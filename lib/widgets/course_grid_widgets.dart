@@ -360,6 +360,11 @@ class CourseWeekGrid extends StatelessWidget {
   /// 课表页恒为 1.0。
   final double previewScale;
 
+  /// 本页需要「淡入」的课程 id（2026-11-29）。
+  /// 换周时只让**这一周新出现的课**淡入 180ms：整页飞入会让人觉得在看幻灯片，
+  /// 而真正变化的信息只是那几门课。空集合 = 不做动画（设置页预览不走这里）。
+  final Set<String> fadeInIds;
+
   const CourseWeekGrid({
     super.key,
     required this.blocks,
@@ -373,6 +378,7 @@ class CourseWeekGrid extends StatelessWidget {
     required this.onResolveConflict,
     this.useFixedRowHeight = true,
     this.previewScale = 1.0,
+    this.fadeInIds = const <String>{},
   });
 
   @override
@@ -504,13 +510,17 @@ class CourseWeekGrid extends StatelessWidget {
               left: timeColW + (wd - 1) * dayWidth,
               width: dayWidth,
               height: height,
-              child: cellCourses.length == 1
-                  ? CourseCardWidget(
-                      course: cellCourses.first,
-                      onTap: () => onOpenDetail(cellCourses.first),
-                      dimmed: !cellCourses.first.isActiveOnWeek(selectedWeek),
-                    )
-                  : ConflictCell(
+              child: _FadeInOnce(
+                run: fadeInIds.contains(cellCourses.first.id),
+                stamp: '$selectedWeek-${cellCourses.first.id}',
+                child: cellCourses.length == 1
+                    ? CourseCardWidget(
+                        course: cellCourses.first,
+                        onTap: () => onOpenDetail(cellCourses.first),
+                        dimmed:
+                            !cellCourses.first.isActiveOnWeek(selectedWeek),
+                      )
+                    : ConflictCell(
                       courses: cellCourses,
                       // 🔴 T1：组容器高度仍取组内最长课（避免长课溢出），但组内
                       //    每门卡片必须按**自己的**节次定位与撑高，不能再 fill
@@ -525,9 +535,10 @@ class CourseWeekGrid extends StatelessWidget {
                       // 点击先看详情（用户以为是卡片）；解决冲突走长按，
                       // 避免「想看一眼是什么课，结果直接被问要不要删掉」。
                       // 2026-11-04：传**当前轮播到的那门**，不是恒取 first。
-                      onOpenDetailOf: (c) => onOpenDetail(c),
-                      onResolve: () => onResolveConflict(cellCourses),
-                    ),
+                        onOpenDetailOf: (c) => onOpenDetail(c),
+                        onResolve: () => onResolveConflict(cellCourses),
+                      ),
+              ),
             ));
           }
         }
@@ -1210,6 +1221,38 @@ class _ConflictCellState extends State<ConflictCell>
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 换周时只让「这一周新出现的课」淡入。
+///
+/// 为什么不整页做 transition：整格飞入会盖住真正变化的信息，
+/// 而用户换周想看的只是「这周多了哪几门」。所以只对 [run] 为真的格子
+/// 跑一次 180ms 的透明度动画；[stamp] 变化（换周 / 换课）会重新触发。
+class _FadeInOnce extends StatelessWidget {
+  const _FadeInOnce({
+    required this.run,
+    required this.stamp,
+    required this.child,
+  });
+
+  final bool run;
+
+  /// 换周 / 换课的标记，变化时重新触发一次淡入。
+  final String stamp;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!run) return child;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey<String>('fade-$stamp'),
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      builder: (context, v, c) => Opacity(opacity: v, child: c),
+      child: child,
     );
   }
 }

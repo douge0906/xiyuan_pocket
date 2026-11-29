@@ -1,3 +1,4 @@
+import 'onboarding_page.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -19,6 +20,7 @@ import 'user/user_cards.dart';
 import 'settings_page.dart';
 import 'widget_hub_page.dart';
 import '../services/data_wipe.dart';
+import '../widgets/coach_tip.dart';
 import '../services/current_tab.dart';
 import '../services/auth_gate.dart';
 import 'invite/invite_page.dart';
@@ -60,6 +62,15 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   bool _loggingIn = false;
   String? _loginError;
   bool _obscurePassword = true;
+
+  /// 登录页顶部那张「友情提醒」是否已关掉。
+  bool _loginTipHidden = false;
+  // 引导气泡要悬在「统一认证那一行」正上方，位置只能量出来：
+  // `_tipBottom` 是气泡下沿到 Stack 底部的距离，`_tipArrowInset` 让箭头水平对准那一行。
+  double? _tipBottom;
+  double _tipArrowInset = 60;
+  final GlobalKey _loginStackKey = GlobalKey();
+  final GlobalKey _loginLinkKey = GlobalKey();
 
   /// 学生姓名（来自教务成绩查询的学生信息；拿不到时为空）
   String _studentName = '';
@@ -144,6 +155,10 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 第 3 条：给第一次登录的人看一次；关过就不再显示。
+    unawaited(StorageService.loadGuideSeen('login_tip').then((seen) {
+      if (mounted && seen) setState(() => _loginTipHidden = true);
+    }));
     // 设置页改了导航（隐藏/排序）→ 本页开关状态跟着变
     NavPrefs.notifier.addListener(_onNavPrefsChanged);
     // 首页齿轮请求「打开设置」时，由本页接收并打开（2026-11-03）。
@@ -183,6 +198,15 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _openInvite(context);
+    });
+  }
+
+  @override
+  void didChangeMetrics() {
+    // 键盘弹起会把链接顶上去，气泡要跟着走，否则箭头指空。
+    if (_loginTipHidden || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _measureLoginTip();
     });
   }
 
@@ -811,21 +835,74 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
 
   // ------------------------------------------------------------ 登录页
 
+  /// 登录页顶部的一次性「友情提醒」。
+  ///
+  /// 只给还没登录过的人看：登录成功后这个页面本身就不再出现；
+  /// 确实用不上的人点右上角 × 永久关掉。
+  /// 量出「统一认证那一行」在页面里的位置，好把引导气泡悬在它正上方。
+  ///
+  /// 为什么不用固定数值：登录表单在可滚动区域里，不同机型、键盘弹起/收起都会变；
+  /// 写死一个 bottom 在某个屏幕上正好，在另一个屏幕上就指到别处了。
+  void _measureLoginTip() {
+    final stackCtx = _loginStackKey.currentContext;
+    final linkCtx = _loginLinkKey.currentContext;
+    if (stackCtx == null || linkCtx == null) return;
+    final stack = stackCtx.findRenderObject() as RenderBox?;
+    final link = linkCtx.findRenderObject() as RenderBox?;
+    if (stack == null || !stack.hasSize) return;
+    if (link == null || !link.hasSize) return;
+
+    final origin = link.localToGlobal(Offset.zero, ancestor: stack);
+    // 气泡底边离目标上方 12px；箭头 10px 见方，压住卡片下沿 5px。
+    // 上界是为了键盘弹起、链接被顶到顶部时不至于把气泡顶出屏幕（卡片约 190 高）。
+    final rawBottom = stack.size.height - origin.dy + 12;
+    final maxBottom = stack.size.height - 210;
+    final bottom = rawBottom.clamp(12.0, maxBottom < 12 ? 12.0 : maxBottom);
+    final centerX = origin.dx + link.size.width / 2;
+    // 气泡本身是 `right: 14` 贴右边摆的，所以箭头在**卡片内部**的偏移要再减 14；
+    // 箭头 10px 宽，取中心再减 5。
+    final inset = (stack.size.width - 14 - centerX - 5).clamp(12.0, 240.0);
+
+    if (_tipBottom == null ||
+        (bottom - _tipBottom!).abs() > 1 ||
+        (inset - _tipArrowInset).abs() > 1) {
+      setState(() {
+        _tipBottom = bottom;
+        _tipArrowInset = inset;
+      });
+    }
+  }
+
+  Future<void> _dismissLoginTip() async {
+    await StorageService.saveGuideSeen('login_tip');
+    if (!mounted) return;
+    setState(() => _loginTipHidden = true);
+  }
+
   Widget _buildLoginPage(bool isDark) {
+    if (!_loginTipHidden) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _measureLoginTip();
+      });
+    }
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       body: SafeArea(
-        child: SingleChildScrollView(
-          // 2026-11-25 Web UX 审查 P0：软键盘避让。
-          // 手机上键盘弹起后，可视高度只剩一半，密码框与登录按钮容易被顶到
-          // 屏幕外（表现为一打开键盘就「看不见要输的框」）。这里在滚动内容
-          // 底部补一段键盘高度，保证内容能完整滚上来。
-          padding: EdgeInsets.fromLTRB(
-            24,
-            0,
-            24,
-            24 + MediaQuery.of(context).viewInsets.bottom,
-          ),
+        child: Stack(
+          key: _loginStackKey,
+          fit: StackFit.expand,
+          children: [
+            SingleChildScrollView(
+              // 2026-11-25 Web UX 审查 P0：软键盘避让。
+              // 手机上键盘弹起后，可视高度只剩一半，密码框与登录按钮容易被顶到
+              // 屏幕外（表现为一打开键盘就「看不见要输的框」）。这里在滚动内容
+              // 底部补一段键盘高度，保证内容能完整滚上来。
+              padding: EdgeInsets.fromLTRB(
+                24,
+                0,
+                24,
+                24 + MediaQuery.of(context).viewInsets.bottom,
+              ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -994,6 +1071,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
               // 点击跳转（…）直接这样就行」，即只留这一行可点击指引，不再有两行小字。
               // v1.6.5：新生账户激活指引 + 同一跳转地址）
               GestureDetector(
+                key: _loginLinkKey,
                 onTap: () => launchUrl(
                   Uri.parse('https://wxcas.cwxu.edu.cn/lyuapServer/login'
                       '?service=https://my.cwxu.edu.cn/shiro-cas'),
@@ -1018,6 +1096,19 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
               const SizedBox(height: 40),
             ],
           ),
+        ),
+            if (!_loginTipHidden && _tipBottom != null)
+              CoachTipOverlay(
+                bottom: _tipBottom!,
+                arrowDown: true,
+                arrowRightInset: _tipArrowInset,
+                title: '友情提醒',
+                message: '系统使用学校统一认证登录。忘记密码或账号还没激活，'
+                    '点下面那行「新生需要进行统一认证登录账户激活」，'
+                    '去统一认证页面处理完再回来登录。',
+                onDismissed: _dismissLoginTip,
+              ),
+          ],
         ),
       ),
     );
@@ -1189,6 +1280,22 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                                   color: context.textTertiary)),
                         ),
 
+                        _divider(),
+                        // 引导页只有第一次会自己弹。想再看一遍、或者演示给别人看，
+                        // 从这里进去；不会重置任何设置。
+                        InkWell(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<bool>(
+                              builder: (_) => const OnboardingPage(),
+                            ),
+                          ),
+                          child: _listTile(
+                            icon: Icons.auto_awesome_rounded,
+                            title: '再看一遍快速开始',
+                            trailing: const Icon(Icons.chevron_right,
+                                color: Color(0xFF9CA3AF)),
+                          ),
+                        ),
                         _divider(),
                         InkWell(
                           onTap: _openSettings,

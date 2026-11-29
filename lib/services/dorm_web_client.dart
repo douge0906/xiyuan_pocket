@@ -299,7 +299,14 @@ class DormWebClient {
     String path,
     Map<String, dynamic> body,
   ) async {
-    final uri = Uri.parse('$_base$prefix/$path');
+    // 以 `/` 开头的 path 视为「已经带全路径」（例如云打印在
+    // `/api/v1/campus/cprint/link`，不挂在 dorm 前缀下）——
+    // 2026-11-30 踩过：cprintLink 传了绝对路径，结果拼成
+    // `/api/v1/campus/dorm/api/v1/campus/cprint/link`，服务端 404，
+    // 网页版点「打开云打印网页」只剩一个空白窗。
+    final uri = Uri.parse(
+      path.startsWith('/') ? '$_base$path' : '$_base$prefix/$path',
+    );
     final client = debugClient;
     return client == null
         ? http.post(

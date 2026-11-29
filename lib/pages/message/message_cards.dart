@@ -119,14 +119,24 @@ class MessageCard extends StatelessWidget {
                   ),
                 ),
                 if (isUnread)
-                  Container(
-                    width: 9,
-                    height: 9,
-                    margin: const EdgeInsets.only(left: AppTheme.gapSm),
-                    decoration: BoxDecoration(
-                      // 未读圆点用 dangerColor 语义红，深色下自动降饱和。
-                      color: context.dangerColor,
-                      shape: BoxShape.circle,
+                  // 红点只在「刚出现」时放大一次（0.6→1，220ms），
+                  // 不做无限脉冲 —— 常亮呼吸会让人误以为页面在催他。
+                  TweenAnimationBuilder<double>(
+                    key: ValueKey<String>('dot-${message.key}'),
+                    tween: Tween<double>(begin: 0.6, end: 1),
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutBack,
+                    builder: (context, v, child) =>
+                        Transform.scale(scale: v, child: child),
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      margin: const EdgeInsets.only(left: AppTheme.gapSm),
+                      decoration: BoxDecoration(
+                        // 未读圆点用 dangerColor 语义红，深色下自动降饱和。
+                        color: context.dangerColor,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
                 Icon(

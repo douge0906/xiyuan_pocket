@@ -28,6 +28,7 @@ import 'notification_reminder_page.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/course_day_header.dart';
+import '../widgets/coach_tip.dart';
 import 'class_picker_page.dart';
 import '../widgets/course_date_picker.dart';
 import 'course/course_form_sheet.dart';
@@ -125,6 +126,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   /// 正在导入课表（v1.6.8）：抓教务期间盖一层加载遮罩，避免"点了没反应"。
   bool _importing = false;
+
+  /// 第 9 条 A：首次进课表页时指向右上角导入按钮的引导气泡。
+  bool _showImportTip = false;
+
+  /// 换周时「这一周新出现」的课程 id —— 只让它们淡入（见 CourseWeekGrid.fadeInIds）。
+  Set<String> _fadeInIds = const <String>{};
   late int _selectedWeek;
   DateTime? _semesterStart;
 
@@ -193,7 +200,25 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     await _maybeShowWelcome();
     if (!mounted) return;
     if (_ratingEnabled) await _maybeShowRating();
+    unawaited(_maybeShowImportTip());
   }
+
+  Future<void> _maybeShowImportTip() async {
+    if (!mounted || _showImportTip) return;
+    if (await StorageService.loadGuideSeen('course_import')) return;
+    if (!mounted) return;
+    setState(() => _showImportTip = true);
+  }
+
+  Future<void> _dismissImportTip() async {
+    await StorageService.saveGuideSeen('course_import');
+    if (!mounted) return;
+    setState(() => _showImportTip = false);
+  }
+
+  /// 评价触发的四道档位（2026-11-27 用户要求：10 / 50 / 100 / 200 次点击）。
+  /// 点「以后再说」就升一档，四档都过了就不再打扰 —— 越用越熟的人才值得问。
+  static const List<int> _kRatingThresholds = [10, 50, 100, 200];
 
   Future<void> _bumpCourseEntryCount() async {
     if (_entryCounting) return;
@@ -229,6 +254,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       return;
     }
     final count = await StorageService.loadCourseRatingEntryCount();
+    final stage = await StorageService.loadCourseRatingStage();
+    // 四档都问过了：不再打扰（想再问只能等下一个大版本）。
+    if (stage >= _kRatingThresholds.length) return;
+    final threshold = _kRatingThresholds[stage];
     // 等待期间可能弹了配色引导，或另一路已开始弹评价：再检查一次。
     if (!mounted ||
         _ratingBusy ||
@@ -236,7 +265,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         _welcomeBusy ||
         _semesterOpen ||
         _conflictOpen ||
-        count < 3) {
+        count < threshold) {
       return;
     }
     _ratingBusy = true;
@@ -245,13 +274,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       final rated = await AppRatingDialog.show(context);
       if (!mounted) return;
       if (rated == true) {
-        // 真正点过星才永久标记；「以后再说」只延后 7 天，不再一次性关闭。
+        // 真正点过星才永久标记。
         await StorageService.saveCourseRatingShown(true);
         _ratingDone = true;
       } else {
-        await StorageService.saveCourseRatingSnoozeUntil(
-          DateTime.now().add(const Duration(days: 7)),
-        );
+        // 「以后再说」不是关闭，是升一档：下次要等更多次点击才问。
+        await StorageService.saveCourseRatingStage(stage + 1);
       }
     } finally {
       _ratingBusy = false;
@@ -2929,7 +2957,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     semesterStart: _effectiveStart,
                     onSemesterStartChanged: _changeSemesterStart,
                     onWeekChanged: (w) {
-                      setState(() => _selectedWeek = w);
+                      setState(() {
+                        _applyWeekFade(_selectedWeek, w);
+                        _selectedWeek = w;
+                      });
                       // 周选择器与下方 PageView 双向同步
                       if (_pageController.hasClients) {
                         _pageController.animateToPage(
@@ -2950,7 +2981,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       onPageChanged: (i) {
                         final w = i + 1;
                         if (w != _selectedWeek && mounted) {
-                          setState(() => _selectedWeek = w);
+                          setState(() {
+                            _applyWeekFade(_selectedWeek, w);
+                            _selectedWeek = w;
+                          });
                         }
                       },
                       itemBuilder: (ctx, i) =>
@@ -2961,6 +2995,15 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               ),
             ),
             if (_importing) _buildImportingOverlay(context),
+            if (_showImportTip)
+              CoachTipOverlay(
+                top: MediaQuery.of(context).padding.top + 64,
+                arrowRightInset: 58,
+                title: '可以导入更多课程',
+                message: '教务系统、PDF 课表、实验课都能导进来；'
+                    '同学的课表也能从「锡院在线课表」直接导入。',
+                onDismissed: _dismissImportTip,
+              ),
           ],
         ),
       ),
@@ -2969,6 +3012,21 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   /// 构建某一教学周的课表网格。
   /// 课程卡片作为绝对定位的 overlay，支持连续多节合并成一块。
+  /// 某一周实际会上课的课程 id。
+  Set<String> _activeIdsOn(int week) {
+    if (week < 1) return const <String>{};
+    return <String>{
+      for (final c in _courses)
+        if (c.isActiveOnWeek(week)) c.id,
+    };
+  }
+
+  /// 换周：把「新出现」的课算出来交给格子做淡入，再切过去。
+  void _applyWeekFade(int from, int to) {
+    final added = _activeIdsOn(to).difference(_activeIdsOn(from));
+    _fadeInIds = added;
+  }
+
   Widget _buildWeekGrid(int week, bool isDark, Color surfaceColor) {
     final grid = CourseWeekGrid(
       blocks: _blocks,
@@ -2985,6 +3043,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         onSave: _saveCourse,
         onDelete: _deleteCourse,
       ),
+      fadeInIds: week == _selectedWeek ? _fadeInIds : const <String>{},
       onOpenDetail: (course) => showCourseDetailSheet(
         context,
         course,

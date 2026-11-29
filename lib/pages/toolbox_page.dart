@@ -4,6 +4,7 @@ import '../app.dart';
 import '../models/service_group.dart';
 import '../models/tool_model.dart';
 import '../services/service_catalog.dart';
+import '../services/ui_prefs.dart';
 import '../services/current_tab.dart';
 import '../services/dorm_service.dart';
 import '../services/storage_service.dart';
@@ -59,18 +60,11 @@ class _ToolboxPageState extends State<ToolboxPage> {
   /// 卡片被滑掉时的计数：让对应格子亮一下（值是第几次，变化即重放动画）。
   final Map<String, int> _pulse = <String, int>{};
 
-  /// 本批新功能的展示标记。以后再加服务时换成新日期即可再展示一次。
-  ///
-  /// 为什么要一个手写标记而不是「跟上次见过的服务集合做差」：差集算法在老用户
-  /// 第一次升级时会把 12 个服务全当成「新的」，一口气弹 3 张卡讲云打印，
-  /// 而用户可能压根不用云打印 —— 那是打扰，不是介绍。宁可人工指定这一批讲什么。
-  static const String _kIntroTag = 'showcase_2026-11-26';
-
-  static const List<String> _kIntroIds = [
-    'timetable_library',
-    'cprint_scan',
-    'chaoxing_sync',
-  ];
+  // 2026-11-27 第二次改：取消「只介绍新增服务」那条线。
+  // 用户的判断是：第一次就该把每个服务都过一遍，由本人决定要不要留着 ——
+  // 这正是「服务管理」里关掉某个入口的代价最低的时机。
+  // 判据只剩一个：这一条有没有被决定过（`service_decided_v1`）。
+  // 决定过的永远不再出现；没决定过的，不管新旧，一次轮一遍。
 
   @override
   void initState() {
@@ -244,31 +238,45 @@ class _ToolboxPageState extends State<ToolboxPage> {
   /// 因为 App 启动会把五个 Tab 全建出来，预热阶段弹就是弹给空气看。
   Future<void> _maybeShowIntro() async {
     if (!mounted || _introTools.isNotEmpty) return;
-    final seen = await StorageService.loadServiceIntroSeen();
-    if (!mounted || seen.contains(_kIntroTag)) return;
+    final decided = await StorageService.loadServiceDecided();
+    if (!mounted) return;
     final tools = <ToolModel>[
-      for (final id in _kIntroIds)
-        if (!_hidden.contains(id))
-          for (final t in mainServices)
-            if (t.id == id) t,
+      for (final t in mainServices)
+        if (!decided.contains(t.id)) t,
     ];
     if (tools.isEmpty) return;
     setState(() => _introTools = tools);
   }
 
-  Future<void> _finishIntro() async {
-    final seen = await StorageService.loadServiceIntroSeen();
-    seen
-      ..add(_kIntroTag)
-      ..addAll(_kIntroIds);
-    await StorageService.saveServiceIntroSeen(seen);
+  /// 用户在叠层卡片上做了决定：左滑/「启用」= 保留，右滑/「不启用」= 隐藏。
+  ///
+  /// 这里直接改 `_hidden` —— 它和服务设置页的开关是同一份数据，
+  /// 所以「服务页滑一下」和「去设置里关掉」是等价操作，不会互相打架。
+  Future<void> _onIntroDecided(ToolModel tool, bool enabled) async {
+    final decided = await StorageService.loadServiceDecided();
+    decided.add(tool.id);
+    await StorageService.saveServiceDecided(decided);
+
+    final hidden = List<String>.of(_hidden);
+    if (enabled) {
+      hidden.remove(tool.id);
+    } else if (!hidden.contains(tool.id)) {
+      hidden.add(tool.id);
+    }
+    await StorageService.saveHiddenServices(hidden);
+
     if (!mounted) return;
-    setState(() => _introTools = const []);
+    setState(() {
+      _hidden = hidden;
+      _introTools = _introTools.where((t) => t.id != tool.id).toList();
+      if (enabled) _pulse[tool.id] = (_pulse[tool.id] ?? 0) + 1;
+    });
   }
 
-  void _pulseTool(ToolModel tool) {
+  Future<void> _finishIntro() async {
+    // 兼容上一版留下的键：写一次就不再写，读的地方已经删了。
     if (!mounted) return;
-    setState(() => _pulse[tool.id] = (_pulse[tool.id] ?? 0) + 1);
+    setState(() => _introTools = const []);
   }
 
   @override
@@ -332,7 +340,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
             Positioned.fill(
               child: ServiceIntroOverlay(
                 tools: _introTools,
-                onCardDismissed: _pulseTool,
+                onDecided: _onIntroDecided,
                 onFinished: _finishIntro,
               ),
             ),
@@ -357,9 +365,14 @@ class _ToolboxPageState extends State<ToolboxPage> {
         final tool = tools[index - 1];
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: ServiceTile(
-            tool: tool,
-            onTap: () => _onTap(context, tool),
+          // 刚在卡片里点「启用」的服务，从上方 8px 淡入归位：
+          // 让「它确实回到列表里了」这件事看得见。
+          child: _TileEnter(
+            key: ValueKey<String>('tile-${tool.id}-${_pulse[tool.id] ?? 0}'),
+            child: ServiceTile(
+              tool: tool,
+              onTap: () => _onTap(context, tool),
+            ),
           ),
         );
       },
@@ -528,5 +541,28 @@ class _ToolboxPageState extends State<ToolboxPage> {
     final counts = await ToolUsageStorage.loadCounts();
     if (!mounted) return;
     setState(() => _counts = counts);
+  }
+}
+
+/// 单个服务行/格子的入场：220ms 淡入 + 8px 上移归位。
+/// 只在「刚启用」那一刻重建（key 里带 pulse 计数），平常滚动不会重播。
+class _TileEnter extends StatelessWidget {
+  const _TileEnter({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (UiPrefs.motionOff) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, c) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, 8 * (1 - v)), child: c),
+      ),
+      child: child,
+    );
   }
 }

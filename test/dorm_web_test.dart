@@ -44,6 +44,24 @@ void main() {
   }
 
   group('DormWebClient 契约', () {
+    test('cprintLink：绝对路径不叠加 dorm 前缀，并解析两组地址', () async {
+      final log = <http.BaseRequest>[];
+      DormWebClient.debugClient = fakeClient(log, {
+        'ok': true,
+        'login_url': 'https://webvpn.cwxu.edu.cn/login?cas_login=true&ticket=ST-1',
+        'target_url':
+            'https://webvpn.cwxu.edu.cn/http-9130/abc/client/new/cprintPc/scanDoc.html',
+      });
+
+      final link = await DormWebClient.cprintLink('sid-1');
+
+      expect(link.loginUrl, contains('ticket=ST-1'));
+      expect(link.targetUrl, contains('/http-9130/'));
+      final req = log.single as http.Request;
+      expect(req.url.path, '/api/v1/campus/cprint/link');
+      expect(jsonDecode(req.body)['session_id'], 'sid-1');
+    });
+
     test('session/start：带学号密码，返回 session_id 与已登录标记', () async {
       final log = <http.BaseRequest>[];
       DormWebClient.debugClient = fakeClient(log, {
