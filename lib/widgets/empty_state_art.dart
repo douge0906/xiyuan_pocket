@@ -71,9 +71,15 @@ class _EmptyArtState extends State<EmptyArt>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2800),
+      duration: const Duration(milliseconds: 420),
     );
-    if (!UiPrefs.motionOff) _ctrl.repeat(reverse: true);
+    // 只在出现时「画」一次（420ms 缩放入场），不再无限呼吸：
+    // 空状态是静的场景，一直动反而像在催用户点它（2026-11-29）。
+    if (UiPrefs.motionOff) {
+      _ctrl.value = 1;
+    } else {
+      _ctrl.forward();
+    }
   }
 
   @override
@@ -90,11 +96,14 @@ class _EmptyArtState extends State<EmptyArt>
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (context, child) {
-          // 极轻微呼吸：±3% 缩放 + 2% 位移，几乎察觉不到但画面「活」着。
-          final t = Curves.easeInOut.transform(_ctrl.value);
-          return Transform.translate(
-            offset: Offset(0, -2 * t),
-            child: Transform.scale(scale: 1 + 0.03 * t, child: child),
+          // 入场一次：从 0.94 放大到 1，同时淡入，像刚画上去。
+          final t = Curves.easeOutCubic.transform(_ctrl.value);
+          return Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, 6 * (1 - t)),
+              child: Transform.scale(scale: 0.94 + 0.06 * t, child: child),
+            ),
           );
         },
         child: CustomPaint(

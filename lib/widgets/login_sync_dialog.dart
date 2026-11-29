@@ -23,10 +23,11 @@ class LoginSyncDialog extends StatefulWidget {
   const LoginSyncDialog({super.key});
 
   /// 一进来至少显示这么久，再快也要让用户看清标题。
+  /// 只用来避免「刚弹出来就被点掉」的空窗，不再用于自动关窗。
   static const Duration minVisible = Duration(milliseconds: 1700);
 
   /// 全部完成后停留多久再自动关。
-  static const Duration lingerAfterDone = Duration(milliseconds: 1600);
+
 
   /// 弹出并等待关闭。**不等待同步结束** —— 同步由调用方在后台跑完。
   static Future<void> show(BuildContext context) {
@@ -43,43 +44,10 @@ class LoginSyncDialog extends StatefulWidget {
 }
 
 class _LoginSyncDialogState extends State<LoginSyncDialog> {
-  Timer? _autoClose;
-  late final DateTime _shownAt;
-
-  @override
-  void initState() {
-    super.initState();
-    _shownAt = DateTime.now();
-    LoginSyncProgress.notifier.addListener(_onChanged);
-  }
-
-  @override
-  void dispose() {
-    _autoClose?.cancel();
-    LoginSyncProgress.notifier.removeListener(_onChanged);
-    super.dispose();
-  }
-
-  void _onChanged() {
-    final items = LoginSyncProgress.notifier.value;
-    final finished = items.every((e) =>
-        e.status != LoginSyncStatus.pending &&
-        e.status != LoginSyncStatus.running);
-    if (!finished) {
-      _autoClose?.cancel();
-      _autoClose = null;
-      return;
-    }
-    if (_autoClose != null) return;
-    // 剩下的「最短可见时间」+ 完成后的停留时间。
-    final elapsed = DateTime.now().difference(_shownAt);
-    var remain = LoginSyncDialog.lingerAfterDone;
-    if (elapsed < LoginSyncDialog.minVisible) {
-      remain += LoginSyncDialog.minVisible - elapsed;
-    }
-    _autoClose = Timer(remain, _closeIfOnTop);
-  }
-
+  /// 2026-11-29：这里原来有一个「完成后 1.6 秒自动关」的定时器。
+  /// 真机上表现为「同步刚跑完，框自己就没了，用户根本没点到完成」——
+  /// 用户会以为是自己误触，或者以为页面崩了。等待类界面必须由用户收尾，
+  /// 所以定时器整个删掉，只有点「完成」/「让它在后台继续」才关。
   /// 只关自己。之前直接 `nav.pop()`，会把调用方随后弹出的对话框（比如
   /// 宿舍号选择框）一起关掉。
   void _closeIfOnTop() {

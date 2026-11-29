@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../services/campus_net_service.dart';
 import '../../services/exam_storage.dart';
@@ -86,6 +88,8 @@ class HomeTodayOverview extends StatelessWidget {
                 sub: '待办完成',
                 titleColor: titleColor,
                 subColor: subColor,
+                // 细进度弧：和数字同一拍填满，扫一眼就知道今天做了多少。
+                progress: todoTotal <= 0 ? null : todoDone / todoTotal,
               ),
             ),
             _overviewDivider(isDark),
@@ -120,6 +124,7 @@ class _OverviewItem extends StatelessWidget {
     required this.sub,
     required this.titleColor,
     required this.subColor,
+    this.progress,
   });
 
   final IconData icon;
@@ -129,6 +134,9 @@ class _OverviewItem extends StatelessWidget {
   final Color titleColor;
   final Color subColor;
 
+  /// 0~1；给 null 就不画弧（课程数、考试倒计时没有「完成了多少」这回事）。
+  final double? progress;
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -136,11 +144,16 @@ class _OverviewItem extends StatelessWidget {
       children: [
         Icon(icon, size: 20, color: iconColor),
         const SizedBox(height: 4),
-        Text(
-          main,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.bold, color: titleColor),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: _RollingText(text: main, color: titleColor)),
+            if (progress != null) ...[
+              const SizedBox(width: 5),
+              _MiniArc(value: progress!.clamp(0.0, 1.0)),
+            ],
+          ],
         ),
         const SizedBox(height: 2),
         Padding(
@@ -158,6 +171,113 @@ class _OverviewItem extends StatelessWidget {
   }
 }
 
+
+/// 数字变化时上下滚一下：只动数字本身，卡片不重绘、不闪。
+///
+/// 用 `AnimatedSwitcher` + `ValueKey(text)` 而不是自绘滚轮：一是零依赖，
+/// 二是「2/5 → 2/6」这种整串变化的场景本来就该整串换，逐位滚反而乱。
+class _RollingText extends StatelessWidget {
+  const _RollingText({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final slide = Tween<Offset>(
+          begin: const Offset(0, 0.55),
+          end: Offset.zero,
+        ).animate(animation);
+        return ClipRect(
+          child: FadeTransition(
+            opacity: animation,
+            child: SlideTransition(position: slide, child: child),
+          ),
+        );
+      },
+      child: Text(
+        text,
+        key: ValueKey<String>(text),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: AppTheme.fontHeading,
+          fontWeight: FontWeight.bold,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+/// 待办旁的细进度弧（14px，2px 描边），跟着数字一起填。
+class _MiniArc extends StatelessWidget {
+  const _MiniArc({required this.value});
+
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, _) => SizedBox(
+        width: 14,
+        height: 14,
+        child: CustomPaint(
+          painter: _MiniArcPainter(
+            value: v,
+            track: context.borderColor,
+            fill: const Color(0xFF10B981),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniArcPainter extends CustomPainter {
+  _MiniArcPainter({
+    required this.value,
+    required this.track,
+    required this.fill,
+  });
+
+  final double value;
+  final Color track;
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final center = rect.center;
+    final radius = (size.shortestSide - 2) / 2;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawCircle(center, radius, paint..color = track);
+    if (value <= 0) return;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -math.pi / 2,
+      2 * math.pi * value,
+      false,
+      paint..color = fill,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MiniArcPainter old) =>
+      old.value != value || old.track != track || old.fill != fill;
+}
 
 /// 校园网连接状态指示（点按重新检测）。
 class HomeCampusNetStatus extends StatelessWidget {

@@ -128,6 +128,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   /// 第 9 条 A：首次进课表页时指向右上角导入按钮的引导气泡。
   bool _showImportTip = false;
+
+  /// 换周时「这一周新出现」的课程 id —— 只让它们淡入（见 CourseWeekGrid.fadeInIds）。
+  Set<String> _fadeInIds = const <String>{};
   late int _selectedWeek;
   DateTime? _semesterStart;
 
@@ -2948,7 +2951,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     semesterStart: _effectiveStart,
                     onSemesterStartChanged: _changeSemesterStart,
                     onWeekChanged: (w) {
-                      setState(() => _selectedWeek = w);
+                      setState(() {
+                        _applyWeekFade(_selectedWeek, w);
+                        _selectedWeek = w;
+                      });
                       // 周选择器与下方 PageView 双向同步
                       if (_pageController.hasClients) {
                         _pageController.animateToPage(
@@ -2969,7 +2975,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       onPageChanged: (i) {
                         final w = i + 1;
                         if (w != _selectedWeek && mounted) {
-                          setState(() => _selectedWeek = w);
+                          setState(() {
+                            _applyWeekFade(_selectedWeek, w);
+                            _selectedWeek = w;
+                          });
                         }
                       },
                       itemBuilder: (ctx, i) =>
@@ -2997,6 +3006,21 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   /// 构建某一教学周的课表网格。
   /// 课程卡片作为绝对定位的 overlay，支持连续多节合并成一块。
+  /// 某一周实际会上课的课程 id。
+  Set<String> _activeIdsOn(int week) {
+    if (week < 1) return const <String>{};
+    return <String>{
+      for (final c in _courses)
+        if (c.isActiveOnWeek(week)) c.id,
+    };
+  }
+
+  /// 换周：把「新出现」的课算出来交给格子做淡入，再切过去。
+  void _applyWeekFade(int from, int to) {
+    final added = _activeIdsOn(to).difference(_activeIdsOn(from));
+    _fadeInIds = added;
+  }
+
   Widget _buildWeekGrid(int week, bool isDark, Color surfaceColor) {
     final grid = CourseWeekGrid(
       blocks: _blocks,
@@ -3013,6 +3037,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         onSave: _saveCourse,
         onDelete: _deleteCourse,
       ),
+      fadeInIds: week == _selectedWeek ? _fadeInIds : const <String>{},
       onOpenDetail: (course) => showCourseDetailSheet(
         context,
         course,

@@ -3,6 +3,7 @@ import '../app.dart';
 import '../models/service_group.dart';
 import '../models/tool_model.dart';
 import '../services/service_catalog.dart';
+import '../services/ui_prefs.dart';
 import '../services/current_tab.dart';
 import '../services/dorm_service.dart';
 import '../services/storage_service.dart';
@@ -361,9 +362,14 @@ class _ToolboxPageState extends State<ToolboxPage> {
         final tool = tools[index - 1];
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: ServiceTile(
-            tool: tool,
-            onTap: () => _onTap(context, tool),
+          // 刚在卡片里点「启用」的服务，从上方 8px 淡入归位：
+          // 让「它确实回到列表里了」这件事看得见。
+          child: _TileEnter(
+            key: ValueKey<String>('tile-${tool.id}-${_pulse[tool.id] ?? 0}'),
+            child: ServiceTile(
+              tool: tool,
+              onTap: () => _onTap(context, tool),
+            ),
           ),
         );
       },
@@ -532,5 +538,28 @@ class _ToolboxPageState extends State<ToolboxPage> {
     final counts = await ToolUsageStorage.loadCounts();
     if (!mounted) return;
     setState(() => _counts = counts);
+  }
+}
+
+/// 单个服务行/格子的入场：220ms 淡入 + 8px 上移归位。
+/// 只在「刚启用」那一刻重建（key 里带 pulse 计数），平常滚动不会重播。
+class _TileEnter extends StatelessWidget {
+  const _TileEnter({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (UiPrefs.motionOff) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, c) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, 8 * (1 - v)), child: c),
+      ),
+      child: child,
+    );
   }
 }
