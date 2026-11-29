@@ -22,13 +22,6 @@ import '../theme/app_theme.dart';
 class LoginSyncDialog extends StatefulWidget {
   const LoginSyncDialog({super.key});
 
-  /// 一进来至少显示这么久，再快也要让用户看清标题。
-  /// 只用来避免「刚弹出来就被点掉」的空窗，不再用于自动关窗。
-  static const Duration minVisible = Duration(milliseconds: 1700);
-
-  /// 全部完成后停留多久再自动关。
-
-
   /// 弹出并等待关闭。**不等待同步结束** —— 同步由调用方在后台跑完。
   static Future<void> show(BuildContext context) {
     LoginSyncProgress.reset();

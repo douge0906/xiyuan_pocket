@@ -466,12 +466,17 @@ class _ToolboxPageState extends State<ToolboxPage> {
             for (final t in tools)
               SizedBox(
                 width: w,
-                child: ServiceEntry(
-                  tool: t,
-                  favorite: _favorites.contains(t.id),
-                  highlightTick: _pulse[t.id] ?? 0,
-                  onTap: () => _onTap(context, t),
-                  onLongPress: () => _toggleFavorite(t.id),
+                // 与单列形态一致：刚启用的服务淡入归位（key 里带 pulse 计数，
+                // 只有「刚启用」那一下重播，滚动不会重来）。
+                child: _TileEnter(
+                  key: ValueKey<String>('grid-${t.id}-${_pulse[t.id] ?? 0}'),
+                  child: ServiceEntry(
+                    tool: t,
+                    favorite: _favorites.contains(t.id),
+                    highlightTick: _pulse[t.id] ?? 0,
+                    onTap: () => _onTap(context, t),
+                    onLongPress: () => _toggleFavorite(t.id),
+                  ),
                 ),
               ),
           ],
