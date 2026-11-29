@@ -132,8 +132,16 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
                   const SizedBox(height: 16),
                   // 步骤数会随功能增长（现在是 7 步），备注也可能长到一行半
                   // （「教务未配置培养方案」）。给行区域一个上限、超出就滚。
+                  //
+                  // 上限必须按屏高算，不能写死 258：7 行 × 约 46 已经 322，
+                  // 写死 258 会把最后一步（电费）裁掉一半且看不出能滚 ——
+                  // 顶部却写着 6/7，自相矛盾（2026-11-29 真机截图）。
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 258),
+                    constraints: BoxConstraints(
+                      maxHeight: (MediaQuery.of(context).size.height * 0.42)
+                          .clamp(240.0, 340.0)
+                          .toDouble(),
+                    ),
                     child: SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
