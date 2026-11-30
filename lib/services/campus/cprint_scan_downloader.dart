@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../cancel_token.dart';
 import 'campus_session.dart';
 import 'cprint_client.dart';
@@ -93,7 +95,8 @@ class CprintScanDownloader {
       }
     }
     if (!res.ok) {
-      throw CprintDownloadFailure('下载失败（HTTP ${res.statusCode}）');
+      debugPrint('[cprint] 扫描件下载失败 HTTP ${res.statusCode}');
+      throw CprintDownloadFailure('下载没成功，请稍后再试。');
     }
     if (res.bytes.isEmpty) {
       throw const CprintDownloadFailure('下载到的文件是空的，请稍后重试');

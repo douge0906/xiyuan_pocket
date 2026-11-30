@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'campus_session.dart';
 import 'jwgl_client.dart' show CampusException;
 
@@ -114,7 +116,10 @@ class CourseFetcher {
       }
     }
 
-    throw CampusException('未能解析课程表数据，请检查学期参数。最后响应：$lastError');
+    // 技术细节只进日志：学生要看到「怎么办」，不是「哪个参数不对」。
+    debugPrint('[course] 课表解析失败：学期 $xnm-$xqm，末次响应 ${lastError ?? '空'}');
+    throw CampusException('这个学期的课表暂时没拿到，可能课还没排好，也可能学校改版了。'
+        '过一会儿再试，或在课表设置里换一个学期。');
   }
 
   /// 打开课表页取 csrftoken（对应 Python `fetch_schedule_page`）。

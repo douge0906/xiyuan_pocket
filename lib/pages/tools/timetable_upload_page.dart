@@ -1291,7 +1291,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
   Future<void> _revoke(TimetableOwnUpload u) async {
     final ok = await _confirmDialog(
       title: '撤销这次上传？',
-      body: '「${u.bj}」v${u.version} 会从服务器删掉，以后要重新上传。',
+      body: '「${u.bj}」第 ${u.version} 版会从服务器删掉，以后要重新上传。',
       confirmText: '撤销',
       danger: true,
     );
