@@ -803,9 +803,6 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
     StateSetter? setDialog;
     var progress = 0.0;
     var cancelling = false;
-    // 下完不要把进度框「啪」地关掉：圈填满 → 变成勾 → 再收，
-    // 用户才确认「这个文件确实到手了」。
-    var finished = false;
     final cancelToken = CancelToken();
     showDialog<void>(
       context: context,
@@ -850,9 +847,13 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: AppTheme.fontSmall)),
-                    const SizedBox(height: 18),
-                    _DownloadRing(progress: progress, finished: finished),
                     const SizedBox(height: 14),
+                    LinearProgressIndicator(
+                        value: progress > 0 ? progress : null),
+                    const SizedBox(height: 8),
+                    Text('${(progress * 100).toInt()}%',
+                        style: const TextStyle(fontSize: AppTheme.fontSmall)),
+                    const SizedBox(height: 16),
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
@@ -897,11 +898,6 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
               cancelToken: cancelToken,
               onProgress: report,
             );
-      if (dialogCtx != null && dialogCtx!.mounted) {
-        setDialog?.call(() => finished = true);
-        // 让「勾」显示 260ms 再关，比立刻消失更容易被看见。
-        await Future<void>.delayed(const Duration(milliseconds: 260));
-      }
       if (dialogCtx != null && dialogCtx!.mounted) {
         Navigator.of(dialogCtx!).pop();
       }
@@ -1254,53 +1250,6 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// 下载进度圈：填充弧 → 完成时缩成勾。替代原来的横条 + 百分比文字。
-class _DownloadRing extends StatelessWidget {
-  const _DownloadRing({required this.progress, required this.finished});
-
-  final double progress;
-  final bool finished;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 64,
-      height: 64,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SizedBox(
-            width: 64,
-            height: 64,
-            child: CircularProgressIndicator(
-              value: finished ? 1 : (progress > 0 ? progress : null),
-              strokeWidth: 4,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                finished ? const Color(0xFF16A34A) : AppTheme.primaryColor,
-              ),
-            ),
-          ),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            child: finished
-                ? const Icon(Icons.check_rounded,
-                    key: ValueKey<String>('ring-done'),
-                    size: 26,
-                    color: Color(0xFF16A34A))
-                : Text(
-                    '${(progress * 100).toInt()}%',
-                    key: ValueKey<int>((progress * 100).toInt()),
-                    style: const TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        fontWeight: FontWeight.w600),
-                  ),
-          ),
-        ],
-      ),
     );
   }
 }

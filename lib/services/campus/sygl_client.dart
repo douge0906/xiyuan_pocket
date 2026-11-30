@@ -193,7 +193,9 @@ class SyglClient {
     if (endpoint == null) {
       return const SyglLabFetchResult(
         labs: [],
-        note: '实验课表接口没找到（栏目 JS 与默认地址都不可用）',
+        // 这些 note 会原样显示给学生（course_table_home_page 的导入提示），
+        // 所以写人话，技术细节只进 debugPrint。
+        note: '没找到实验课的入口，可能是学校改版了。稍后重试，或直接手动导入实验课表。',
       );
     }
 
@@ -212,7 +214,7 @@ class SyglClient {
     } catch (e) {
       return SyglLabFetchResult(
         labs: const [],
-        note: '实验课表接口请求失败：$e',
+        note: '读取实验课表时出错了，请稍后再试。',
       );
     }
 
@@ -220,7 +222,7 @@ class SyglClient {
     if (r.statusCode != 200) {
       return SyglLabFetchResult(
         labs: const [],
-        note: '实验课表接口 HTTP ${r.statusCode}：${_statusHint(r.statusCode)}',
+        note: '实验课系统暂时打不开：${_statusHint(r.statusCode)}',
         needRelogin: r.statusCode == 401,
       );
     }
@@ -229,7 +231,7 @@ class SyglClient {
     if (rows == null) {
       return SyglLabFetchResult(
         labs: const [],
-        note: '实验课表接口返回的内容看不懂（不是 JSON，也不是 XML 包 JSON）',
+        note: '实验课系统返回的内容看不懂，可能是改版了。稍后重试，或手动导入实验课表。',
       );
     }
     if (rows.isEmpty) {
@@ -272,8 +274,8 @@ class SyglClient {
     return SyglLabFetchResult(
       labs: labs,
       note: labs.isEmpty
-          ? '实验课表有 ${allRows.length} 条记录，但没有一条能解析出星期与节次'
-          : '从实验课表接口取到 ${allRows.length} 条排课，合并成 ${labs.length} 条课表记录',
+          ? '读到了 ${allRows.length} 条实验安排，但看不出星期和节次，请手动导入。'
+          : '已从实验课系统读到 ${labs.length} 门实验课。',
       menuDump: 'Syjx.asmx/getRuleManage · ${endpoint.path}',
     );
   }
@@ -551,9 +553,8 @@ class SyglClient {
       if (linksFromHtml.isEmpty) {
         return SyglLabFetchResult(
           labs: const [],
-          note: '实验课系统没有返回菜单（菜单接口 HTTP $_lastStatus）：'
-              '${_statusHint(_lastStatus)}'
-              '${page == null ? '；用户中心页也打不开' : '；用户中心页里也没有实验栏目'}',
+          note: '没找到实验课栏目：${_statusHint(_lastStatus)}'
+              '${page == null ? '（用户中心页也打不开）' : '（用户中心页里也没有实验栏目）'}',
           needRelogin: _lastStatus == 401 || _lastStatus == 0,
         );
       }
@@ -635,17 +636,17 @@ class SyglClient {
   static String _statusHint(int code) {
     switch (code) {
       case 0:
-        return '连不上站点。实验课系统只开 http（第 80 端口），https 不通。';
+        return '连不上实验课系统，检查一下是不是校园网断了。';
       case 401:
-        return '站点认为没有登录会话 —— 统一认证过了，但实验课系统没接住，请重新登录一次。';
+        return '实验课系统还没认出你的登录状态，请重新登录一次。';
       case 403:
-        return '站点拒绝了这次请求（可能限制了校园网访问）。';
+        return '学校限制了这次访问，换校园网再试。';
       case 404:
-        return '这个接口在站点上不存在，站点已改版。';
+        return '学校把这个页面换掉了，等我们跟进。';
       case 500:
-        return '站点自己出错了，不是本应用的问题，稍后再试。';
+        return '学校那边自己出错了，不是你的问题，稍后再试。';
       default:
-        return 'HTTP $code。';
+        return '学校那边返回了个没见过的结果，稍后再试。';
     }
   }
 

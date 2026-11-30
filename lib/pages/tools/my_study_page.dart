@@ -756,6 +756,12 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       final n = b.courses.where((c) => c.state == StudyState.failed).length;
       parts.add('未过 $n');
     }
+    // 2026-11-30：百分比改成向下取整，并且只有真的 100% 才写 100。
+    // `round()` 有两处会说谎：2/3 = 66.7% 被写成 67%（多算了），
+    // 199/200 = 99.5% 被写成 100% —— 明明还有一门没过，进度却说「完成 100%」。
+    // 学业进度宁可少说一点，也不能说「完成了」。
+    final rawProgress = (originalProgress ?? b.progress).clamp(0.0, 1.0);
+    final pct = rawProgress >= 1 ? 100 : (rawProgress * 100).floor();
     return Row(
       children: [
         Expanded(
@@ -764,7 +770,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
             style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary),
           ),
         ),
-        Text('完成 ${((originalProgress ?? b.progress) * 100).round()}%',
+        Text('完成 $pct%',
             style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
       ],
     );

@@ -110,22 +110,11 @@ class TodoTimelineItem extends StatelessWidget {
         ? '${shownTime.hour.toString().padLeft(2, '0')}:${shownTime.minute.toString().padLeft(2, '0')}'
         : '全天';
 
-    final now = DateTime.now();
-    // 🔴 用组件自己的 `date`（当前展示的那天），不是 `todo.date`。
-    //    重复待办的 date 是「起始日」，用它判断 isToday 会让每天 8:00 的
-    //    待办只有创建当天能命中「即将到期」高亮，之后永久失效。
-    final isToday = date.year == now.year &&
-        date.month == now.month &&
-        date.day == now.day;
-    // 「即将到期」的判断用同一个时刻来源（与上方显示保持一致）。
-    // 重复待办的 reminderTime 是创建时写死的绝对时刻，起始日之后
-    // `shownTime.isAfter(now)` 恒 false —— 所以把时分搬到 date 上再比。
-    final isHighlighted = !_done &&
-        isToday &&
-        shownTime != null &&
-        DateTime(date.year, date.month, date.day, shownTime.hour,
-                shownTime.minute)
-            .isAfter(now);
+    // 2026-11-30：删掉「即将到期」高亮。
+    // 它原本把「今天还没到点」的那条整卡刷成墨黑实底（0xFF1F2937），
+    // 手机上看着不像提示、更像「另一类卡片」；一列里只有一条深色，
+    // 视觉重量也压过了标题。现在卡片一律 surfaceColor，
+    // 时间远近只靠排序表达（`date` 参数仍保留：完成态是按天判定的）。
     final priorityColor = switch (todo.priority) {
       2 => const Color(0xFFDC2626),
       1 => const Color(0xFFF59E0B),
@@ -148,7 +137,7 @@ class TodoTimelineItem extends StatelessWidget {
           // 深色 1E1E1E）。原来未完成走 surfaceColor、完成走 0xFF161616 /
           // 0xFFF3F4F6 —— 同一条列表里两种底色，深色下完成项比卡片更黑，
           // 看起来像「块状阴影」。完成态改为只降文字对比度，不换底色。
-          color: isHighlighted ? AppTheme.textPrimaryLight : context.surfaceColor,
+          color: context.surfaceColor,
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           // 2026-11-03：轮廓统一走 6% 黑的内侧 Border.all（高亮态靠实色
           // 块本身 + 同一圈描边区分，不再切页时分量不同）。
@@ -179,16 +168,18 @@ class TodoTimelineItem extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       // 等宽数字：09:00 → 10:00 宽度不变，列表不会左右抖。
                       fontFeatures: const [FontFeature.tabularFigures()],
-                      color: isHighlighted ? Colors.white70 : (context.textTertiary),
+                      color: context.textTertiary,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  // 2026-11-30：时间与标题之间原来是 4，收成 2 ——
+                  // 两行挨近一点才像「一条待办」，而不是两张卡拼起来。
+                  const SizedBox(height: 2),
                   AnimatedDefaultTextStyle(
                     duration: const Duration(milliseconds: 300),
                     style: TextStyle(
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.bold,
-                      color: isHighlighted ? Colors.white : (context.textPrimary),
+                      color: context.textPrimary,
                       decoration: TextDecoration.none,
                     ),
                     // 2026-11-04（m18409 #1）：标题**必须只占一行**。
@@ -207,7 +198,7 @@ class TodoTimelineItem extends StatelessWidget {
                         duration: const Duration(milliseconds: 300),
                         style: TextStyle(
                           fontSize: AppTheme.fontSmall,
-                          color: isHighlighted ? Colors.white70 : (context.textSecondary),
+                          color: context.textSecondary,
                           decoration: TextDecoration.none,
                         ),
                         child: Text(todo.description!),
@@ -236,10 +227,10 @@ class TodoTimelineItem extends StatelessWidget {
                   border: _done
                       ? null
                       : Border.all(
-                          color: isHighlighted
-                              ? AppTheme.primaryColor
-                              : (isDark ? Colors.grey.shade600 : const Color(0xFFD1D5DB)),
-                          width: isHighlighted ? 2 : 1.6,
+                          color: isDark
+                              ? Colors.grey.shade600
+                              : const Color(0xFFD1D5DB),
+                          width: 1.6,
                         ),
                 ),
                 child: _done
@@ -273,7 +264,11 @@ class TodoTimelineItem extends StatelessWidget {
                   width: 12,
                   height: 12,
                   decoration: BoxDecoration(
-                    color: _done ? const Color(0xFF10B981) : (isHighlighted ? AppTheme.primaryColor : (isDark ? Colors.grey.shade600 : Colors.grey.shade400)),
+                    color: _done
+                        ? const Color(0xFF10B981)
+                        : (isDark
+                            ? Colors.grey.shade600
+                            : Colors.grey.shade400),
                     shape: BoxShape.circle,
                     border: Border.all(color: isDark ? const Color(0xFF121212) : Colors.white, width: 2),
                   ),

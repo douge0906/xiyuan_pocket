@@ -348,7 +348,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                 const SizedBox(height: 8),
                 _hint('要人机验证或短信验证时，先用手机 App 登录一次学习通再回来。'),
                 _hint('连着输错密码会被临时锁定，等一会儿再试。'),
-                _hint('依赖学习通私有接口，它改版后可能同步不到。'),
+                _hint('数据来自学习通，它改版之后可能就对不上了。'),
               ],
               const SizedBox(height: 14),
               TextField(

@@ -548,7 +548,7 @@ class UserBalanceCards extends StatelessWidget {
     } else {
       elecHint = elecError ?? '暂不可用';
     }
-    return Row(
+    final Widget cards = Row(
       children: [
         Expanded(
           child: _BalanceCard(
@@ -591,6 +591,26 @@ class UserBalanceCards extends StatelessWidget {
                 onTap: onElecTap,
               );
             },
+          ),
+        ),
+      ],
+    );
+
+    // 手机/桌面浏览器不会主动询问弹窗权限，静默拦掉后用户只看到「点了没反应」
+    // （2026-11-30 反馈）→ 在卡片下面常驻一行说明，提前告诉他会发生什么。
+    if (!kIsWeb) return cards;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        cards,
+        const SizedBox(height: 8),
+        Text(
+          '网页版查电费、一卡通明细和充值时，会在新标签页里完成校内访问。'
+          '点了没反应就是被浏览器拦了，允许本站弹窗后再点一次。',
+          style: TextStyle(
+            fontSize: AppTheme.fontCaption,
+            height: 1.5,
+            color: Colors.grey.shade500,
           ),
         ),
       ],

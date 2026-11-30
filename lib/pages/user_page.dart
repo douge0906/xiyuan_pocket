@@ -429,7 +429,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       context: context,
       builder: (ctx) => AlertDialog(
         title:
-            const Text('连接诊断', style: TextStyle(fontSize: AppTheme.fontTitle)),
+            const Text('帮你看看哪里没通',
+                style: TextStyle(fontSize: AppTheme.fontTitle)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -456,11 +457,12 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
               ),
             const SizedBox(height: 8),
             const Text(
-              '登录页通、验证码接口不通 → 多半是学校对接口做了限制；\n两者都不通 → 网络或校园网限制。',
+              '只有登录页打不开：多半是网络问题，换个网或连上校园网再试。\n'
+              '只有验证码打不开：学校那边限制得比较严，过一会儿再试。\n'
+              '两个都打不开：一般就是断网了。',
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
-                  height: 1.6,
-                  color: Colors.grey),
+                  height: 1.6, color: Colors.grey),
             ),
           ],
         ),

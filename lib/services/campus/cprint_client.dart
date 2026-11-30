@@ -280,7 +280,7 @@ class CprintClient {
       if (chk == null) {
         return const CprintAuthResult(
           CprintAuthStage.failed,
-          '云打印授权失败（接口没有返回可识别的数据），请稍后重试。',
+          '云打印没能授权成功，请稍后重试；一直不行可以先点右上角在网页里打印。',
         );
       }
       if (chk.code == CprintError.noAccount) {
@@ -292,7 +292,9 @@ class CprintClient {
       if (chk.code != 0) {
         return CprintAuthResult(
           CprintAuthStage.failed,
-          chk.message.isEmpty ? '云打印授权失败（代码 ${chk.code}）' : chk.message,
+          chk.message.isEmpty
+              ? '云打印还没连上，请稍后重试。'
+              : chk.message,
         );
       }
 
@@ -545,7 +547,7 @@ class CprintClient {
           ? '已删除'
           : code == CprintError.deleteFailed
               ? '删除失败，请稍后重试'
-              : '删除失败（代码 $code）';
+              : '删除没成功，请稍后再试。';
       return CprintScanResult(errorCode: code, message: msg, items: const []);
     } on CampusException catch (e) {
       return CprintScanResult(errorCode: -1, message: e.message, items: const []);
@@ -748,7 +750,7 @@ class CprintClient {
           ? '已删除'
           : raw.isNotEmpty
               ? raw
-              : '删除失败（代码 $code）';
+              : '删除没成功，请稍后再试。';
       return CprintScanResult(errorCode: code, message: msg, items: const []);
     } on CampusException catch (ex) {
       return CprintScanResult(errorCode: -1, message: ex.message, items: const []);

@@ -120,7 +120,7 @@ class CasClient {
         return CasLoginResult(networkError, null, '取验证码失败：$e');
       }
       if (cap == null) {
-        lastNote = '验证码接口返回异常';
+        lastNote = '验证码这一步没走通';
         continue;
       }
 
@@ -166,7 +166,7 @@ class CasClient {
         continue;
       }
       if (j == null) {
-        lastNote = '登录响应不是 JSON';
+        lastNote = '登录页面没有返回预期的内容';
         continue;
       }
 

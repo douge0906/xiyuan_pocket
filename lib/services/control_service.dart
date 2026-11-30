@@ -366,7 +366,8 @@ class ControlService {
         'Authorization': 'Device $token',
       }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        String message = '资源同步失败（HTTP ${response.statusCode}）';
+        String message = '资源同步失败，请稍后重试。';
+        debugPrint('[resource] 同步失败 HTTP ${response.statusCode}');
         try {
           final decoded = jsonDecode(utf8.decode(response.bodyBytes));
           if (decoded is Map && decoded['error'] is Map) {

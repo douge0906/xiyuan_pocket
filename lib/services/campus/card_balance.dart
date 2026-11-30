@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'campus_session.dart';
 import 'cas_client.dart';
 import 'jwgl_client.dart' show CampusException;
@@ -89,7 +91,10 @@ class CardBalanceClient {
         : uri.replace(queryParameters: params);
     final r = await session.get(q.toString(), headers: _apiHeaders);
     final j = CampusSession.tryJson(r.body);
-    if (j == null) throw CampusException('门户返回的不是 JSON');
+    if (j == null) {
+      debugPrint('[card] 一卡通页面返回的不是 JSON，多半跳到了登录页或改版');
+      throw CampusException('一卡通页面暂时打不开，请稍后重试。');
+    }
     return j;
   }
 

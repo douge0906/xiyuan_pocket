@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../constants/control_config.dart';
+import '../models/invite_perk.dart';
 import '../services/invite_service.dart';
 
 /// 一条脱敏的邀请记录。名单只回服务端脱敏标签，不暴露伪名/学号。
@@ -37,6 +38,10 @@ class InviteState {
   final List<InviteRelation> relations;
   final bool eggEnabled;
 
+  /// 顶部横幅文字与「?」里的福利列表 —— 都来自服务端 `content/invite.json`。
+  final String banner;
+  final List<InvitePerk> perks;
+
   /// 绑定交互态。
   final bool binding;
   final String? bindMessage;
@@ -52,6 +57,8 @@ class InviteState {
     this.activatedCount = 0,
     this.relations = const [],
     this.eggEnabled = true,
+    this.banner = InvitePerk.fallbackBanner,
+    this.perks = InvitePerk.fallback,
     this.binding = false,
     this.bindMessage,
     this.bindSuccess = false,
@@ -68,6 +75,8 @@ class InviteState {
     int? activatedCount,
     List<InviteRelation>? relations,
     bool? eggEnabled,
+    String? banner,
+    List<InvitePerk>? perks,
     bool? binding,
     Object? bindMessage = _unset,
     bool? bindSuccess,
@@ -83,6 +92,8 @@ class InviteState {
         activatedCount: activatedCount ?? this.activatedCount,
         relations: relations ?? this.relations,
         eggEnabled: eggEnabled ?? this.eggEnabled,
+        banner: banner ?? this.banner,
+        perks: perks ?? this.perks,
         binding: binding ?? this.binding,
         bindMessage: identical(bindMessage, _unset)
             ? this.bindMessage
@@ -119,6 +130,8 @@ class InviteNotifier extends Notifier<InviteState> {
       bool eggEnabled = true;
       bool activityActive = true;
       bool configLoaded = false;
+      String banner = InvitePerk.fallbackBanner;
+      List<InvitePerk> perks = InvitePerk.fallback;
       Map<String, dynamic>? me;
       try {
         // 先读开关配置（设备鉴权即可），失败按保守默认：活动开、彩蛋开。
@@ -127,6 +140,9 @@ class InviteNotifier extends Notifier<InviteState> {
           configLoaded = true;
           eggEnabled = cfg['egg_enabled'] != false;
           activityActive = cfg['active'] != false;
+          final rawBanner = (cfg['banner'] ?? '').toString().trim();
+          if (rawBanner.isNotEmpty) banner = rawBanner;
+          perks = InvitePerk.listFrom(cfg['perks']);
         }
         me = await InviteService.fetchMe();
       } catch (_) {
@@ -142,6 +158,8 @@ class InviteNotifier extends Notifier<InviteState> {
           available: activityActive,
           configLoaded: configLoaded,
           eggEnabled: eggEnabled,
+          banner: banner,
+          perks: perks,
           code: null,
           shareUrl: null,
           totalInvited: 0,
@@ -177,6 +195,8 @@ class InviteNotifier extends Notifier<InviteState> {
         available: activityActive,
         configLoaded: configLoaded,
         eggEnabled: eggEnabled,
+        banner: banner,
+        perks: perks,
         code: code,
         shareUrl: shareUrl,
         totalInvited: totalInvited,

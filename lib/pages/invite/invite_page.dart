@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../providers/invite_provider.dart';
+import 'invite_perks_page.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
@@ -132,7 +133,7 @@ class _InvitePageState extends ConsumerState<InvitePage>
                         ),
                         const SizedBox(height: 12),
                       ] else ...[
-                        _buildSvipBanner(),
+                        _buildSvipBanner(state),
                         const SizedBox(height: 12),
                         _buildHero(state),
                         const SizedBox(height: 12),
@@ -154,9 +155,12 @@ class _InvitePageState extends ConsumerState<InvitePage>
     );
   }
 
-  /// 里程碑激励。只做一行：一句能看完的话 + 一个礼物图标，
-  /// 不占版面，也不做成需要点进去的活动页（奖品是人工发的）。
-  Widget _buildSvipBanner() {
+  /// 里程碑激励 + 福利入口。
+  ///
+  /// 2026-11-30 用户要求：横幅尾部加一个「?」，点开是完整的福利详情页；
+  /// 文案与福利条目改成服务端下发（`content/invite.json`），加规则不用发版。
+  /// 横幅只留一句能看完的话 —— 明细放详情页，不在这里堆小字。
+  Widget _buildSvipBanner(InviteState state) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
@@ -172,11 +176,29 @@ class _InvitePageState extends ConsumerState<InvitePage>
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '累计邀请 10 位新同学，可获 1 个月 QQ SVIP，先到先得，联系开发者领取',
+              state.banner,
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   height: 1.35,
                   color: context.textPrimary),
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 22,
+            height: 22,
+            child: IconButton(
+              tooltip: '查看全部福利',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.help_outline_rounded,
+                  size: 17, color: AppTheme.primaryColor),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => InvitePerksPage(perks: state.perks),
+                ),
+              ),
             ),
           ),
         ],
