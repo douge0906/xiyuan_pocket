@@ -12,6 +12,10 @@ import 'study_store.dart';
 import 'textbook_storage.dart';
 import 'widget_sync_service.dart';
 
+/// 宿舍选择回调：预取到电费步骤且本机未绑定宿舍时，由持有 context 的登录
+/// 流程弹出宿舍选择框，填完返回已保存的宿舍；取消返回 null。
+typedef DormSelector = Future<DormInfo?> Function();
+
 /// 登录成功后的自动同步（2026-11-04 重做进度反馈）。
 ///
 /// 用户要求：「登录成功 自动同步成绩 中.... 同步成功。 自动同步...中 ...
@@ -36,6 +40,7 @@ class LoginPrefetchService {
   static Future<void> run(
     ProviderContainer container, {
     bool runCourses = false,
+    DormSelector? onRequireDorm,
   }) async {
     if (_running) return;
     _running = true;
@@ -46,7 +51,7 @@ class LoginPrefetchService {
         // 课表由调用方负责，这里只把它标成就绪，进度条不会卡住。
         LoginSyncProgress.done(LoginSyncStep.courses, note: '已单独同步');
       }
-      await _prefetch(container);
+      await _prefetch(container, onRequireDorm: onRequireDorm);
     } finally {
       LoginSyncProgress.skipRest(note: '已跳过');
       _running = false;
@@ -68,7 +73,10 @@ class LoginPrefetchService {
     }
   }
 
-  static Future<void> _prefetch(ProviderContainer container) async {
+  static Future<void> _prefetch(
+    ProviderContainer container, {
+    DormSelector? onRequireDorm,
+  }) async {
     // 学期码唯一真源见 models/academic_term.dart（原来这里 month>=8 的写法
     // 在 1 月会把寒假算成「第二学期」，导致预取全空）。
     final term0 = currentAcademicTerm();
@@ -155,8 +163,10 @@ class LoginPrefetchService {
       } else {
         LoginSyncProgress.failed(LoginSyncStep.card, note: '未取到余额');
       }
-    } catch (_) {
-      LoginSyncProgress.failed(LoginSyncStep.card, note: '网络异常');
+    } catch (err) {
+      // 不再一律「网络异常」：这条路的失败几乎都是 CAS 节流或门户取票失败，
+      // `CampusException.toString()` 里就带着那句中文原因。
+      LoginSyncProgress.failed(LoginSyncStep.card, note: _reasonOf(err));
     }
 
     // 我的学业（培养方案 / 已修课程 / GPA）。
@@ -187,20 +197,24 @@ class LoginPrefetchService {
       LoginSyncProgress.failed(LoginSyncStep.study, note: '网络异常');
     }
 
-    // 电费（只在宿舍已绑定时查；没绑定不弹窗，绑定入口在「我的」页）。
-    //
-    // 为什么静默：登录时宿舍还没绑的人占多数，这里只补「已绑定的人」
-    // 首屏就有电费余额，不替用户做绑定的决定。绑定引导在
-    // UserPage._afterLogin 里单独做（那里有 context，能弹窗）。
+    // 电费：已绑定则直接查询；未绑定先由登录流程弹出宿舍选择，等用户填完
+    // 再继续抓取。回调只返回宿舍，不持有 BuildContext，服务层不直接弹窗。
     LoginSyncProgress.running(LoginSyncStep.elec);
     try {
-      final dorm = await DormStore.load();
+      var dorm = await DormStore.load();
+      if (dorm == null && onRequireDorm != null) {
+        dorm = await onRequireDorm();
+      }
       if (dorm == null) {
         LoginSyncProgress.failed(LoginSyncStep.elec, note: '未绑定宿舍');
       } else {
         final info = await DormService.query(dorm);
         if (info == null) {
-          LoginSyncProgress.failed(LoginSyncStep.elec, note: '暂不可用');
+          // 电费失败**不抛异常**，真因只记在 lastLoginError 上（见 dorm_service）。
+          // 与电费卡（`balance_cards.dart` 的 `_loadElec`）保持同一口径。
+          final reason = DormService.lastLoginError.trim();
+          LoginSyncProgress.failed(LoginSyncStep.elec,
+              note: reason.isEmpty ? '暂不可用' : reason);
         } else {
           await DormService.saveElecCache(info, dorm);
           if (info.balance != null) {
@@ -213,8 +227,28 @@ class LoginPrefetchService {
                   : '¥ ${info.balance!.toStringAsFixed(2)}');
         }
       }
-    } catch (_) {
-      LoginSyncProgress.failed(LoginSyncStep.elec, note: '网络异常');
+    } catch (err) {
+      LoginSyncProgress.failed(LoginSyncStep.elec, note: _reasonOf(err));
     }
+  }
+
+  /// 把一次失败压成一句人能读的原因（截到 24 字，同步弹窗一行放得下）。
+  ///
+  /// 顺序：异常自带的 message → `DormService.lastLoginError` → 「网络异常」。
+  /// 前面两个都取不到才是真的没信息（那时「网络异常」也不算错）。
+  static String _reasonOf(Object err) {
+    final text = err.toString().replaceFirst('Exception: ', '').trim();
+    if (text.isNotEmpty) {
+      if (text.contains('Timeout')) return '网络超时';
+      if (text.contains('SocketException') ||
+          text.contains('ClientException') ||
+          text.contains('HandshakeException')) {
+        final login = DormService.lastLoginError.trim();
+        return login.isEmpty ? '连不上服务器' : login;
+      }
+      return text.length > 24 ? '${text.substring(0, 24)}…' : text;
+    }
+    final login = DormService.lastLoginError.trim();
+    return login.isEmpty ? '网络异常' : login;
   }
 }

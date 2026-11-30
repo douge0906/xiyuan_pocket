@@ -41,7 +41,10 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
   String? _message;
 
-  /// 是否展开「全部 / 选修 / 学年」细账（2026-11-04 用户 m19892 #3）。
+  /// 已展开的学期（key = 学期名）。默认只显示 3 门课（2026-11-30）。
+  final Set<String> _expandedSems = <String>{};
+
+  /// 是否展开「全部 / 选修」细账（2026-11-04 用户 m19892 #3）。
   ///
   /// 默认关：评奖评优只看必修，先把必修的那两个数摆出来；
   /// 想核对总和与选修时点一下展开。
@@ -336,10 +339,9 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                   isDark, context.textPrimary),
             ],
           ),
-          // 2026-11-06（用户 m01524 #6）：「我校评奖评优是按照每学年一次的，
-          // 所以总览可以按照学年」。学年分账因此从折叠区提到主视图，
-          // 累计三数仍在上方供整体参考。
-          ..._buildYearRows(isDark),
+          // 2026-11-30：按学年那一块整段删除（用户要求）。
+          // 评奖评优确实是按学年算的，但三行小字讲不清「这一年算哪几学期」，
+          // 反而把总览撑成一大块；要按学年看，用学期选择器逐学期翻更直接。
           if (_showAllStats && !every.isEmpty) ...[
             const SizedBox(height: 12),
             Divider(height: 1, color: context.borderColor),
@@ -394,79 +396,6 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         ),
       ],
     );
-  }
-
-  /// 按学年聚合（评奖评优是每学年一次，用户 m19892 #3 明确要求）。
-  ///
-  /// 学年从学期名里取：教务给的是 `2025-2026 第1学期` 这种，
-  /// 取前 9 个字符即 `2025-2026`，展示时压成 `25-26`。
-  List<Widget> _buildYearRows(bool isDark) {
-    final buckets = <String, List<Map<String, dynamic>>>{};
-    for (final s in _semesters) {
-      if (s is! Map) continue;
-      final m = Map<String, dynamic>.from(s);
-      final name = (m['name'] ?? '').toString();
-      final match = RegExp(r'(\d{4})-(\d{4})').firstMatch(name);
-      final key = match == null
-          ? (name.isEmpty ? '未知学年' : name)
-          : '${match.group(1)}-${match.group(2)}';
-      buckets.putIfAbsent(key, () => []).addAll(_semesterCourses(m));
-    }
-    if (buckets.isEmpty) return const [];
-
-    final keys = buckets.keys.toList()..sort((a, b) => b.compareTo(a));
-    final rows = <Widget>[];
-    for (final k in keys) {
-      final list = buckets[k]!;
-      // 学年平均同样只算必修：与主视图同一口径，否则用户没法拿它对账。
-      final reqOnly =
-          list.where((c) => kindOfCourse(c) == CourseKind.required).toList();
-      final source = reqOnly.isEmpty ? list : reqOnly;
-      final s = CourseStats.from(source);
-      if (s.isEmpty) continue;
-      final tag = RegExp(r'^(\d{4})-(\d{4})$').firstMatch(k);
-      final label = tag == null
-          ? k
-          : '${tag.group(1)!.substring(2)}-${tag.group(2)!.substring(2)} 学年';
-      final muted = context.textTertiary;
-      rows.add(Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 78,
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      fontWeight: FontWeight.w500,
-                      color: context.textSecondary)),
-            ),
-            Expanded(
-              child: Text(
-                '绩点 ${s.gpa.toStringAsFixed(2)}'
-                '${reqOnly.isEmpty ? '' : '（必修）'} · 加权 ${s.avgText}'
-                ' · ${s.count} 门',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: muted),
-              ),
-            ),
-          ],
-        ),
-      ));
-    }
-    if (rows.isEmpty) return const [];
-    return [
-      const SizedBox(height: 12),
-      Divider(height: 1, color: context.borderColor),
-      const SizedBox(height: 10),
-      Text('按学年',
-          style: TextStyle(
-              fontSize: AppTheme.fontCaption,
-              fontWeight: FontWeight.w600,
-              color: context.textSecondary)),
-      ...rows,
-    ];
   }
 
   /// 所有学期的全部课程（不去重，一个学期一门课算一门）。
@@ -597,8 +526,15 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
           onTap: sections.isEmpty ? null : () => _pickSemesterFilter(sections),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Container(
+            // 2026-11-30：加一圈 1px 描边，让它一眼是「可以点的筛选器」，
+            // 而不是一行带下划箭头的文字。
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: context.surfaceColor,
+              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+              border: Border.all(color: context.borderColor),
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -728,11 +664,27 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       if (eleOnly.isNotEmpty) '另有选修 ${eleOnly.length} 门',
     ].join(' · ');
 
-    return Column(
+    // 2026-11-30（用户要求）：每个学期整体套一个 1px 描边的盒子，
+    // 默认只露 3 门，其余折叠成「展开全部」——一学期十几门会把页面拉得很长。
+    final expanded = _expandedSems.contains(name);
+    final shown = expanded || visible.length <= 3
+        ? visible
+        : visible.sublist(0, 3);
+    final hiddenCount = visible.length - shown.length;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+      decoration: BoxDecoration(
+        color: context.surfaceColor,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        border: Border.all(color: context.borderColor),
+      ),
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(2, 12, 2, 4),
+          padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
           child: Row(
             children: [
               Expanded(
@@ -764,8 +716,35 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                 fontSize: AppTheme.fontSmall, height: 1.35, color: muted),
           ),
         ),
-        for (final c in visible) _buildCourseTile(isDark, c),
+        for (final c in shown) _buildCourseTile(isDark, c),
+        if (hiddenCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: TextButton(
+              onPressed: () => setState(() => _expandedSems.add(name)),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: Text('展开全部（还有 $hiddenCount 门）',
+                  style: const TextStyle(fontSize: AppTheme.fontSmall)),
+            ),
+          )
+        else if (expanded && visible.length > 3)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: TextButton(
+              onPressed: () => setState(() => _expandedSems.remove(name)),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: const Text('收起',
+                  style: TextStyle(fontSize: AppTheme.fontSmall)),
+            ),
+          ),
       ],
+      ),
     );
   }
 
@@ -948,13 +927,12 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       builder: (ctx) => AlertDialog(
         title: const Text('绩点怎么算'),
         content: const Text(
-          '总览默认只统计**必修课**：绩点 = Σ(必修学分 × 教务绩点) ÷ Σ必修学分，'
+          '总览默认只统计必修课：绩点 = Σ(必修学分 × 教务绩点) ÷ Σ必修学分，'
           '加权 = Σ(必修学分 × 分数) ÷ Σ参与计算的必修学分。\n\n'
           '选修课按用户所在学校的评奖口径单列（点「全部 / 选修」展开看），'
           '不并入主视图。\n\n'
-          '加权平均只计入**有数字成绩**的课程；「优秀 / 良好 / 通过」这类等级制'
+          '加权平均只计入有数字成绩的课程；「优秀 / 良好 / 通过」这类等级制'
           '成绩没有可换算的数值，不计入平均，也不影响绩点以外的数字。\n\n'
-          '学年平均按学期名的学年前缀聚合，同样只算必修。\n\n'
           '课程学分、绩点全部来自教务成绩查询结果，App 不自行换算；'
           '是否及格由学校认定，本页只呈现原始分数与学分。',
           style: TextStyle(fontSize: AppTheme.fontBody, height: 1.55),

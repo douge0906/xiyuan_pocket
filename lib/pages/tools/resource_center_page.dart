@@ -1,19 +1,25 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../services/cancel_token.dart';
 import '../../services/control_service.dart';
 import '../../services/resource_download_service.dart';
 import '../../services/resource_store.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/empty_state_art.dart' show EmptyArtVariant;
 import '../../widgets/state_views.dart';
+import 'my_resource_downloads_page.dart';
 import 'my_resource_uploads_page.dart';
 import 'resource_upload_page.dart';
+import 'resource_text_preview_page.dart';
 import 'resource_viewer_page.dart';
 
 /// 资源中心（）。
 ///
-/// 只按课程名和教材聚合，不按教师区分 —— 同一门课可能换老师。
-/// 课程内两区：教材 PDF / 试卷（答案绑定在试卷下）。
+/// 按「课程 + 教材」聚合，不按教师区分 —— 同一门课可能换老师、换教材。
+/// 课程内两区：教材 PDF / 试卷（答案绑定在试卷下，未关联答案单列）。
 class ResourceCenterPage extends StatefulWidget {
   const ResourceCenterPage({super.key});
 
@@ -109,6 +115,12 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     ));
   }
 
+  Future<void> _openMyDownloads() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => const MyResourceDownloadsPage(),
+    ));
+  }
+
   Future<void> _upload() async {
     final submitted = await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const ResourceUploadPage()),
@@ -133,11 +145,16 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     return Scaffold(
       backgroundColor: isDark ? context.scaffoldColor : Colors.white,
       appBar: AppBar(
-        title: const Text('资源中心',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title:
+            const Text('资源中心', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         elevation: 0,
         actions: [
+          IconButton(
+            onPressed: _openMyDownloads,
+            icon: const Icon(Icons.download_for_offline_outlined),
+            tooltip: '我的下载',
+          ),
           IconButton(
             onPressed: _openMyUploads,
             icon: const Icon(Icons.cloud_upload_outlined),
@@ -183,9 +200,33 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     );
   }
 
+  /// 只有「设备身份」相关的失败才给「重新登记」，别让普通网络错误也长两个按钮。
+  bool _needsReRegister(ControlFailure failure) {
+    final m = failure.message;
+    return m.contains('设备令牌') ||
+        m.contains('设备登记') ||
+        m.contains('设备身份');
+  }
+
+  Future<void> _reRegisterDevice() async {
+    setState(() => _loading = true);
+    final token = await ControlService.reRegisterDevice();
+    if (!mounted) return;
+    if (token == null || token.isEmpty) {
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('重新登记没成功，检查下网络再试。')),
+      );
+      return;
+    }
+    setState(() => _loading = false);
+    await _load();
+  }
+
   Widget _buildOfflineBanner() {
     final failure = _failure!;
-    final time = _syncedAt == null ? '暂无本地缓存' : '上次同步 ${_formatDate(_syncedAt!)}';
+    final time =
+        _syncedAt == null ? '暂无本地缓存' : '上次同步 ${_formatDate(_syncedAt!)}';
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -208,16 +249,28 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
             child: Text(
               '${failure.message} · $time',
               style: TextStyle(
-                  fontSize: AppTheme.fontCaption, color: Colors.orange.shade900),
+                  fontSize: AppTheme.fontCaption,
+                  color: Colors.orange.shade900),
             ),
           ),
+          // 设备身份那两类失败，多给一个「重新登记」：不用重新登录、不用清数据。
+          if (_needsReRegister(failure))
+            TextButton(
+              onPressed: _loading ? null : _reRegisterDevice,
+              style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 28)),
+              child: const Text('重新登记',
+                  style: TextStyle(fontSize: AppTheme.fontCaption)),
+            ),
           if (failure.canRetry)
             TextButton(
               onPressed: _loading ? null : _load,
               style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 28)),
-              child: const Text('重试', style: TextStyle(fontSize: AppTheme.fontCaption)),
+              child: const Text('重试',
+                  style: TextStyle(fontSize: AppTheme.fontCaption)),
             ),
         ],
       ),
@@ -256,8 +309,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
             ),
           ),
           TextButton.icon(
-            onPressed: () =>
-                setState(() => _sortRecent = !_sortRecent),
+            onPressed: () => setState(() => _sortRecent = !_sortRecent),
             icon: Icon(
                 _sortRecent
                     ? Icons.schedule_rounded
@@ -295,9 +347,8 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
             children: [
               const SizedBox(height: 40),
               ErrorState(
-                message: failure.message.isEmpty
-                    ? '暂时无法加载资源列表'
-                    : failure.message,
+                message:
+                    failure.message.isEmpty ? '暂时无法加载资源列表' : failure.message,
                 onRetry: _load,
               ),
             ],
@@ -394,7 +445,8 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: AppTheme.fontSmall, color: context.textSecondary)),
+                              fontSize: AppTheme.fontSmall,
+                              color: context.textSecondary)),
                     ],
                     const SizedBox(height: 4),
                     Wrap(
@@ -415,7 +467,8 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                     Text(
                       '${_formatDate(course.latestAt)} · ${_formatBytes(course.totalSize)}',
                       style: TextStyle(
-                          fontSize: AppTheme.fontCaption, color: context.textTertiary),
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textTertiary),
                     ),
                   ],
                 ),
@@ -473,14 +526,84 @@ class _CourseResourcesPage extends StatefulWidget {
 
 class _CourseResourcesPageState extends State<_CourseResourcesPage> {
   late final ResourceCourse _course;
+  ResourceQuota? _quota;
+
+  /// 下载/打开闸门：进度框是 barrierDismissible: false，连点会叠出第二层，
+  /// 而两层各拿一个 CancelToken，取消一层另一层还在跑，关不干净。
+  bool _busy = false;
+
+  /// 试卷区简易检索关键词（匹配试卷文件名，忽略大小写与空白）。
+  final TextEditingController _paperController = TextEditingController();
+  String _paperQuery = '';
 
   @override
   void initState() {
     super.initState();
     _course = widget.course;
+    _loadQuota();
+  }
+
+  Future<void> _loadQuota() async {
+    final quota = await ControlService.fetchResourceQuota();
+    if (!mounted || quota == null) return;
+    setState(() => _quota = quota);
+  }
+
+  @override
+  void dispose() {
+    _paperController.dispose();
+    super.dispose();
   }
 
   Future<void> _openEntry(ResourceEntry entry) async {
+    if (entry.isDocx) {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ResourceTextPreviewPage(
+          title: entry.name,
+          fileId: entry.fileId,
+          onDownload: () => _download(entry),
+        ),
+      ));
+      return;
+    }
+    if (entry.isDoc) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            side: BorderSide(color: context.borderColor),
+          ),
+          title: Row(
+            children: [
+              const Expanded(child: Text('暂不支持在线预览')),
+            IconButton(
+              tooltip: '关闭',
+              onPressed: () => Navigator.pop(ctx),
+              icon: Icon(Icons.close_rounded,
+                  size: 20, color: context.textTertiary),
+            ),
+            ],
+          ),
+          content: Text(
+            '${entry.name}\n\n旧版 .doc 文件需要下载后用 Word / WPS 打开。',
+            style: const TextStyle(fontSize: AppTheme.fontSmall),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _download(entry);
+              },
+              child: const Text('下载'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     if (!entry.isPdf) {
       await _download(entry);
       return;
@@ -496,20 +619,168 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
   }
 
   Future<void> _download(ResourceEntry entry) async {
+    // 先看本机有没有：有就别再下一遍（费流量，也费用户等待）。
+    // `listDownloads()` 已经过滤掉文件已被删掉的条目，命中的一定点得开。
+    final local = await _findLocalCopy(entry);
+    if (!mounted) return;
+    if (local != null) {
+      final again = await _askReuseLocal(local);
+      if (!mounted || again == null) return;
+      if (!again) {
+        // 「直接打开」：不再联网，走本地文件。
+        await _openLocal(local);
+        return;
+      }
+      // 「重新下载」：落到下面原来的流程。
+    }
     final path = await _downloadWithProgress(entry, save: true);
     if (path == null || !mounted) return;
+    unawaited(_loadQuota());
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('已保存到：$path')),
     );
+  }
+
+  /// 本机是否已有这个文件（按服务端 fileId 认，同名不同课不会串）。
+  Future<DownloadedResource?> _findLocalCopy(ResourceEntry entry) async {
+    if (entry.fileId <= 0) return null;
+    try {
+      final items = await ResourceDownloadService.listDownloads();
+      for (final it in items) {
+        if (it.fileId == entry.fileId) return it;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// 「这个文件已经下载过了」→ true = 重新下载，false = 直接打开，null = 取消。
+  Future<bool?> _askReuseLocal(DownloadedResource local) async {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: BorderSide(color: context.borderColor),
+        ),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text('这个文件已经下载过了',
+                  style: TextStyle(fontSize: AppTheme.fontTitle)),
+            ),
+            IconButton(
+              tooltip: '关闭',
+              onPressed: () => Navigator.pop(ctx),
+              icon: Icon(Icons.close_rounded,
+                  size: 20, color: context.textTertiary),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(local.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: AppTheme.fontSmall)),
+            const SizedBox(height: 8),
+            Text('本机已保存，可以直接打开，不用再下一遍。',
+                style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    color: context.textSecondary)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('重新下载'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('直接打开'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 打开本机已保存的那份（不联网）。
+  Future<void> _openLocal(DownloadedResource local) async {
+    final lower = local.name.toLowerCase();
+    if (lower.endsWith('.pdf')) {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ResourceViewerPage(
+          title: local.name,
+          filePath: local.path,
+        ),
+      ));
+      return;
+    }
+    if (lower.endsWith('.docx')) {
+      // 正文是服务端抽的：抽不到时（断网 / 服务端没存正文）必须还有出口，
+      // 所以两个参数都要给 —— 只给 downloadLabel 不给 onDownload 的话，
+      // `ResourceTextPreviewPage` 压根不会渲染那个按钮。
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ResourceTextPreviewPage(
+          title: local.name,
+          fileId: local.fileId,
+          onDownload: () => _shareLocal(local),
+          downloadLabel: '用其他应用打开本地文件',
+        ),
+      ));
+      return;
+    }
+    // .doc 等：本机有文件但没法在 App 内看，直接甩给系统打开。
+    await _shareLocal(local);
+  }
+
+  /// 把本机这份文件交给系统（选其他 App 打开 / 发给自己）。
+  Future<void> _shareLocal(DownloadedResource local) async {
+    try {
+      await Share.shareXFiles([XFile(local.path)], text: local.name);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              '打开失败：${e.toString().replaceFirst('Exception: ', '')}'),
+        ),
+      );
+    }
   }
 
   Future<String?> _downloadWithProgress(
     ResourceEntry entry, {
     required bool save,
   }) async {
+    if (_busy) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('上一个文件还在处理，请等它完成')),
+      );
+      return null;
+    }
+    _busy = true;
+    try {
+      return await _downloadWithProgressInner(entry, save: save);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<String?> _downloadWithProgressInner(
+    ResourceEntry entry, {
+    required bool save,
+  }) async {
     BuildContext? dialogCtx;
     StateSetter? setDialog;
     var progress = 0.0;
+    var cancelling = false;
+    final cancelToken = CancelToken();
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -519,8 +790,31 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
           builder: (ctx, setStateDialog) {
             setDialog = setStateDialog;
             return AlertDialog(
-              title: Text(save ? '正在保存' : '正在打开',
-                  style: const TextStyle(fontSize: AppTheme.fontTitle)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                side: BorderSide(color: context.borderColor),
+              ),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(save ? '正在保存' : '正在打开',
+                        style: const TextStyle(fontSize: AppTheme.fontTitle)),
+                  ),
+                  IconButton(
+                    tooltip: '关闭',
+                    // 进度框不能点外部关，但右上角 × 就是「取消」的同义入口，
+                    // 与 R8「点 × 或保存/取消才关闭」一致。
+                    onPressed: cancelling
+                        ? null
+                        : () {
+                            cancelToken.cancel();
+                            setDialog?.call(() => cancelling = true);
+                          },
+                    icon: Icon(Icons.close_rounded,
+                        size: 20, color: context.textTertiary),
+                  ),
+                ],
+              ),
               content: SizedBox(
                 width: 260,
                 child: Column(
@@ -536,6 +830,19 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                     const SizedBox(height: 8),
                     Text('${(progress * 100).toInt()}%',
                         style: const TextStyle(fontSize: AppTheme.fontSmall)),
+                    const SizedBox(height: 16),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: cancelling
+                            ? null
+                            : () {
+                                cancelToken.cancel();
+                                setDialog?.call(() => cancelling = true);
+                              },
+                        child: Text(cancelling ? '正在取消…' : '取消'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -559,11 +866,13 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
           ? await ResourceDownloadService.saveToDocuments(
               entry,
               _course.name,
+              cancelToken: cancelToken,
               onProgress: report,
             )
           : await ResourceDownloadService.ensureCached(
               entry,
               _course.name,
+              cancelToken: cancelToken,
               onProgress: report,
             );
       if (dialogCtx != null && dialogCtx!.mounted) {
@@ -574,7 +883,9 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
       if (dialogCtx != null && dialogCtx!.mounted) {
         Navigator.of(dialogCtx!).pop();
       }
-      if (mounted) {
+      final cancelled =
+          e is ControlFailure && e.kind == ControlFailureKind.cancelled;
+      if (!cancelled && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
         );
@@ -608,15 +919,67 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                 border: Border.all(color: context.borderColor),
               ),
               child: Text('教材：${_course.book}',
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textPrimary)),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textPrimary)),
             ),
+          if (_quota != null) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withValues(alpha: .07),
+                  borderRadius: AppTheme.radiusSmAll,
+                ),
+                child: Text(
+                  '今日下载剩余 ${_quota!.remaining}/${_quota!.limit} 次'
+                  '（基础 ${_quota!.baseLimit} 次/天'
+                  '${_quota!.bonusLimit > 0 ? '，已邀 ${_quota!.invitedCount} 人 +${_quota!.bonusLimit} 次' : '，邀请 1 人 +${_quota!.bonusPerInvite} 次'}）',
+                  style: TextStyle(
+                      fontSize: AppTheme.fontCaption,
+                      color: AppTheme.primaryColor),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           _sectionTitle('一区 · 教材 PDF'),
           _entryList(_course.of(ResourceKind.textbook), '暂无教材 PDF'),
           const SizedBox(height: 16),
           _sectionTitle('二区 · 试卷'),
+          if (_course.of(ResourceKind.examPaper).isNotEmpty) ...[
+            _paperSearchBox(),
+            const SizedBox(height: 10),
+          ],
           _buildExamSection(),
         ],
+      ),
+    );
+  }
+
+  /// 课程内试卷简易检索框：按试卷文件名关键词过滤（答案跟随命中的试卷）。
+  Widget _paperSearchBox() {
+    return TextField(
+      controller: _paperController,
+      onChanged: (v) => setState(() => _paperQuery = v),
+      decoration: InputDecoration(
+        hintText: '检索试卷（按文件名 / 年份）',
+        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+        isDense: true,
+        filled: true,
+        fillColor: context.surfaceColor,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        border: OutlineInputBorder(
+          borderRadius: AppTheme.radiusMdAll,
+          borderSide: BorderSide(color: context.borderColor),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: AppTheme.radiusMdAll,
+          borderSide: BorderSide(color: context.borderColor),
+        ),
       ),
     );
   }
@@ -634,25 +997,124 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
   }
 
   Widget _buildExamSection() {
-    final papers = _course.of(ResourceKind.examPaper);
+    final allPapers = _course.of(ResourceKind.examPaper);
     final answers = _course.of(ResourceKind.answer);
+    // 🔴 v1.0.9：旧数据里 parent_id=0 的答案不再默认挂到第一份试卷。
+    //    没有绑定关系的答案单独列成“未关联答案”，避免用户误以为它属于某份卷子。
+    final orphans = answers.where((a) => a.parentId == 0).toList();
+    if (allPapers.isEmpty) {
+      return Column(
+        children: [
+          _entryList(const [], '暂无试卷'),
+          if (orphans.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _sectionTitle('未关联答案'),
+            _entryList(orphans, ''),
+          ],
+        ],
+      );
+    }
+    final q = _paperQuery.trim().toLowerCase();
+    final papers = q.isEmpty
+        ? allPapers
+        : allPapers.where((p) => p.name.toLowerCase().contains(q)).toList();
     if (papers.isEmpty) {
-      return _entryList(const [], '暂无试卷');
+      return _entryList(const [], '没有匹配「$_paperQuery」的试卷');
     }
     return Column(
       children: [
         for (var i = 0; i < papers.length; i++) ...[
           _entryList([papers[i]], ''),
-          for (final a in answers.where((a) =>
-              a.parentId == papers[i].fileId ||
-              (a.parentId == 0 && i == 0)))
+          for (final a in answers
+              .where((a) => a.parentId != 0 && a.parentId == papers[i].fileId))
             Padding(
               padding: const EdgeInsets.only(left: 16),
               child: _entryList([a], ''),
             ),
           if (i != papers.length - 1) const SizedBox(height: 8),
         ],
+        if (orphans.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _sectionTitle('未关联答案'),
+          _entryList(orphans, ''),
+        ],
       ],
+    );
+  }
+
+  Future<void> _reportEntry(ResourceEntry entry, String reason) async {
+    final detail = TextEditingController();
+    const labels = {
+      'broken': '文件失效 / 打不开',
+      'mismatch': '内容与课程不符',
+      'duplicate': '重复资源',
+      'copyright': '侵权 / 不宜内容',
+      'other': '其他问题',
+    };
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: BorderSide(color: context.borderColor),
+        ),
+        title: Row(
+          children: [
+            Expanded(child: Text('反馈：${labels[reason] ?? '资源问题'}')),
+            IconButton(
+              tooltip: '关闭',
+              onPressed: () => Navigator.pop(ctx, false),
+              icon: Icon(Icons.close_rounded,
+                  size: 20, color: context.textTertiary),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(entry.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: AppTheme.fontSmall)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: detail,
+              maxLength: 200,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: '补充说明（可选）',
+                hintText: '例如：打开后是空白页、答案与试卷不对应',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('提交反馈')),
+        ],
+      ),
+    );
+    if (submitted != true || !mounted) {
+      detail.dispose();
+      return;
+    }
+    final detailText = detail.text.trim();
+    detail.dispose();
+    final failure = await ControlService.reportResource(
+      uploadId: entry.uploadId,
+      fileId: entry.fileId,
+      reason: reason,
+      detail: detailText,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(failure?.message ?? '反馈已提交，管理员会尽快处理')),
     );
   }
 
@@ -667,7 +1129,8 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
           border: Border.all(color: context.borderColor),
         ),
         child: Text(emptyText,
-            style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+            style: TextStyle(
+                fontSize: AppTheme.fontSmall, color: context.textTertiary)),
       );
     }
     return Column(
@@ -706,7 +1169,8 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                                     : entry.name,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: AppTheme.fontBody)),
+                                style: const TextStyle(
+                                    fontSize: AppTheme.fontBody)),
                             const SizedBox(height: 3),
                             Text(
                               '${_formatBytes(entry.size)} · '
@@ -730,6 +1194,24 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                           ],
                         ),
                       ),
+                      if (entry.fileId > 0 && entry.uploadId > 0)
+                        PopupMenuButton<String>(
+                          tooltip: '反馈问题',
+                          icon: Icon(Icons.more_horiz_rounded,
+                              size: 19, color: context.textSecondary),
+                          onSelected: (value) => _reportEntry(entry, value),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                                value: 'broken', child: Text('文件失效 / 打不开')),
+                            PopupMenuItem(
+                                value: 'mismatch', child: Text('内容与课程不符')),
+                            PopupMenuItem(
+                                value: 'duplicate', child: Text('重复资源')),
+                            PopupMenuItem(
+                                value: 'copyright', child: Text('侵权 / 不宜内容')),
+                            PopupMenuItem(value: 'other', child: Text('其他问题')),
+                          ],
+                        ),
                       IconButton(
                         onPressed: () => _download(entry),
                         icon: const Icon(Icons.download_rounded, size: 19),

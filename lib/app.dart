@@ -8,6 +8,7 @@ import 'pages/home_page.dart';
 import 'pages/notification_page.dart';
 import 'pages/toolbox_page.dart';
 import 'pages/user_page.dart';
+import 'pages/onboarding_page.dart';
 import 'pages/course_table_home_page.dart';
 import 'services/app_locale.dart';
 import 'services/current_tab.dart';
@@ -15,7 +16,9 @@ import 'services/nav_prefs.dart';
 import 'services/app_update_service.dart';
 import 'services/course_storage.dart';
 import 'services/course_sync_service.dart';
+import 'services/onboarding_prefs.dart';
 import 'services/legal_consent.dart';
+import 'services/storage_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/pressable.dart';
 
@@ -103,6 +106,13 @@ class AppTabs {
   /// 原来是 `goUser()`（我的页），但余额详情是 `CardBalancePage`，
   /// 不在「我的」页里。改走服务页消费，与 exam 同一条路径。
   static bool pendingOpenCard = false;
+
+  /// 「打开邀请页」的一次性请求（2026-11-18 深链）。
+  ///
+  /// 邀请落地页的「打开 App」走 `xiyuan://invite?c=<码>`：原生把完整 URI
+  /// 交给 Dart，Dart 先把 code 存进待填码，再切到「我的」页并由它消费后
+  /// 直接打开邀请页（邀请页 initState 本来就会读待填码）。
+  static bool pendingOpenInvite = false;
 
   /// 「倒数日组件点某一格 → 直接弹该槽的新建框」（2026-11-05，用户 m24495 #3）。
   ///
@@ -205,7 +215,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) AppUpdateService.checkAndPrompt(context);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _ensurePrivacyConsent());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bootGate());
     _registerTabBridge();
     WidgetsBinding.instance.addPostFrameCallback((_) => _handleWidgetClick());
     // 🔴 预热全部 Tab（2026-10-30 六次自检）。
@@ -218,6 +228,40 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     //   · 切页时页面已有内容 → 无「空 → 满」的跳变；
     //   · IndexedStack 本来就只绘制当前页，其余页不产生绘制开销。
     WidgetsBinding.instance.addPostFrameCallback((_) => _prewarmPages());
+  }
+
+  /// 启动闸门：第一次打开先走「快速开始」，走完直接去登录页。
+  ///
+  /// 为什么把它排在隐私弹窗前面：引导的最后一步就是「同意并去登录」，
+  /// 同意在那一步落盘 —— 再弹一次同样的弹窗只会让人以为刚才没生效。
+  /// 老用户（已走过引导）仍然会命中后面的隐私检查，行为和原来一致。
+  Future<void> _bootGate() async {
+    if (!mounted) return;
+    var done = await OnboardingPrefs.isDone();
+    if (!mounted) return;
+    // 老用户升级上来也走一遍：这次是「介绍新版本」的机会，
+    // 而且第二步是他自己动手排标签，不是被动看广告。
+    if (!mounted) return;
+    if (!done) {
+      final finished = await Navigator.of(context).push<bool>(
+        PageRouteBuilder<bool>(
+          opaque: true,
+          transitionDuration: const Duration(milliseconds: 340),
+          pageBuilder: (_, animation, __) => FadeTransition(
+            opacity: animation,
+            child: const OnboardingPage(),
+          ),
+        ),
+      );
+      if (!mounted) return;
+      // 用户按返回键退出引导：这次先按老流程走，下次启动再引导。
+      if (finished == true) {
+        // 最终落在登录页（也就是「我的」）。
+        AppTabs.go(NavPage.user);
+      }
+    }
+    if (!mounted) return;
+    await _ensurePrivacyConsent();
   }
 
   /// 首次启动隐私政策确认：拒绝则退出 App，同意后进入。
@@ -284,6 +328,17 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     //      · 插件腿（完整 URI）
     void route(Uri? uri) {
       if (uri == null) return;
+      // xiyuan://invite?c=XXXXXXXX：邀请落地页「打开 App」深链。
+      // 先把码落到待填缓存，再由「我的」页消费 pendingOpenInvite 打开邀请页。
+      if (uri.scheme == 'xiyuan' && uri.host == 'invite') {
+        final code = (uri.queryParameters['c'] ?? '').trim().toUpperCase();
+        if (code.length == 8) {
+          unawaited(StorageService.saveInvitePendingCode(code));
+        }
+        AppTabs.pendingOpenInvite = true;
+        AppTabs.goUser();
+        return;
+      }
       final target = uri.host.isNotEmpty ? uri.host : uri.path;
       if (target.isEmpty) return; // 空 Uri() 不当成「打开课表」
       switch (target) {

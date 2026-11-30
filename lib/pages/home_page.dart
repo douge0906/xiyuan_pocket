@@ -9,6 +9,9 @@ import '../models/todo.dart';
 import '../repositories/todo_repository.dart';
 import '../providers/course_provider.dart';
 import '../services/course_todo_service.dart';
+// 学习通同步：启动时顺手检查一次（服务内部有 6 小时间隔与开关判断，
+// 未绑定/已关闭/距上次不足 6 小时都会直接返回，不发任何请求）。
+import '../services/chaoxing/chaoxing_sync_service.dart';
 import '../services/storage_service.dart';
 import '../services/app_locale.dart';
 import '../services/course_storage.dart';
@@ -121,6 +124,15 @@ class HomePageState extends ConsumerState<HomePage>
     // 放到首帧之后：不要和首屏的当天加载抢同一把锁，否则首屏要多等 7 天。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       CourseTodoService.syncCoursesForWeek(_selectedDate);
+      // 学习通同步：放这里是为了不跟首屏抢 IO，也不阻塞 runApp。
+      // 服务自己会判断「有没有绑定 / 开关关没关 / 距上次是否满 6 小时」，
+      // 三个条件任一不满足就直接返回，平时连一次网络请求都不会发。
+      unawaited(ChaoxingSyncService.syncIfDue().then((r) {
+        if (r == null || r.error != null || !mounted) return;
+        // 只有真的写入了东西才提示，否则每次冷启动都弹一条「没有新的」很吵。
+        if (r.addedTodos == 0 && r.exams == 0) return;
+        setState(() {});
+      }));
     });
     _rescheduleAll();
     _loadOverview();
@@ -492,6 +504,11 @@ class HomePageState extends ConsumerState<HomePage>
     if (todo.id.startsWith('course_')) {
       await CourseTodoService.suppress(todo.id, todo.date);
     }
+    // 学习通同步来的待办同理：不登记抑制键的话，下次同步会原样重建一条，
+    // 用户看到的就是「删了又回来」—— 课程待办当年栽过的同一个坑。
+    if (todo.id.startsWith(ChaoxingSyncService.todoIdPrefix)) {
+      await ChaoxingSyncService.suppress(todo.id, todo.date);
+    }
     await TodoRepository.instance.delete(todo);
     _load(); // 从存储重新加载，确保持久化生效
     _loadOverview();
@@ -509,6 +526,9 @@ class HomePageState extends ConsumerState<HomePage>
               // 反着来的话，中间窗口里同步会把它当成「用户不要了」跳过。
               if (todo.id.startsWith('course_')) {
                 await CourseTodoService.unsuppress(todo.id, todo.date);
+              }
+              if (todo.id.startsWith(ChaoxingSyncService.todoIdPrefix)) {
+                await ChaoxingSyncService.unsuppress(todo.id, todo.date);
               }
               await TodoRepository.instance.add(todo);
               await _load();
@@ -910,21 +930,8 @@ class HomePageState extends ConsumerState<HomePage>
                 child: _loadingTodos
                     // 加载中：显示骨架占位，**绝不显示上一天的旧数据**
                     // （否则切到明天会看到「今天早上的课已完成」）。
-                    ? Column(
-                        children: [
-                          for (var i = 0; i < 3; i++)
-                            Container(
-                              height: 62,
-                              margin: const EdgeInsets.only(bottom: 10),
-                              decoration: BoxDecoration(
-                                color: context.surfaceColor,
-                                borderRadius:
-                                    BorderRadius.circular(AppTheme.radiusLg),
-                                border: Border.all(color: context.borderColor),
-                              ),
-                            ),
-                        ],
-                      )
+                    // 2026-11-29：静态灰块换成柔和扫光 —— 有动的东西才像「在加载」。
+                    ? const TodoSkeleton()
                     : HomeTodoList(
                         key: ValueKey(_dataDay),
                         todos: _todos,
@@ -1020,5 +1027,111 @@ class HomePageState extends ConsumerState<HomePage>
     } finally {
       _campusDetecting = false;
     }
+  }
+}
+
+/// 待办加载时的骨架：形状照真实卡（62 高、同样圆角与描边），
+/// 一道柔光 1.1 秒扫过一遍。**只在真正加载时出现**，缓存已经在屏幕上时
+/// 不会走到这里 —— 首屏不该一直有动静。
+class TodoSkeleton extends StatefulWidget {
+  const TodoSkeleton({super.key});
+
+  @override
+  State<TodoSkeleton> createState() => _TodoSkeletonState();
+}
+
+class _TodoSkeletonState extends State<TodoSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final base = context.surfaceColor;
+    final glow = (isDark ? Colors.white : Colors.black)
+        .withValues(alpha: isDark ? 0.06 : 0.035);
+    final line = (isDark ? Colors.white : Colors.black)
+        .withValues(alpha: isDark ? 0.07 : 0.05);
+
+    return AnimatedBuilder(
+      animation: _sweep,
+      builder: (context, _) {
+        final width = MediaQuery.of(context).size.width;
+        return Column(
+          children: [
+            for (var i = 0; i < 3; i++)
+              Container(
+                height: 62,
+                margin: const EdgeInsets.only(bottom: 10),
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: base,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                  border: Border.all(color: context.borderColor),
+                ),
+                child: Stack(
+                  children: [
+                    // 两条占位线，让骨架看得出「这是一张待办卡」。
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 15, 14, 15),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            width: width * (i == 1 ? 0.42 : 0.52),
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: line,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ),
+                          Container(
+                            width: width * 0.28,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: line.withValues(alpha: 0.7),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // 扫光：一条窄渐变从左跑到右。
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: (_sweep.value * 2 - 0.6) * width,
+                      width: width * 0.5,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              glow.withValues(alpha: 0),
+                              glow,
+                              glow.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 }

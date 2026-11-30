@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'campus_http_fetcher.dart' show CampusFetchException;
 import 'campus_web.dart';
 import 'jwc_crawler.dart' show NoticeItem, NoticeDetail;
@@ -8,7 +10,13 @@ class InfoColumn {
   final String name;
   final String host;
   final String listUrl;
-  final String kind; // main / xgc / tw_list
+  /// 列表页模板。**5 种**（9 个栏目按这 5 种模板归并），必须分别解析：
+  ///   · `main`    —— 主站三栏目（`<div class="time">` + `<a title>`）
+  ///   · `xgc`     —— 学工处（`<p class="day">` + 英文月）
+  ///   · `tw_list` —— 团委子栏（`<span>日期</span><a><em>标题</em></a>`）
+  ///   · `li_block`—— 教务处/图书馆那套（`<li>` + `<a>` + `<span>日期</span>`）
+  ///   · `dd_block`—— 信息化中心（`<dd>` + `<a class="fl">` + `<span class="fr">`）
+  final String kind; // main / xgc / tw_list / li_block / dd_block
   final String pagePattern;
 
   const InfoColumn({
@@ -80,6 +88,59 @@ class CampusInfoCrawler {
       kind: 'tw_list',
       pagePattern: 'https://tw.cwxu.edu.cn/index/tzgg/{n}.htm',
     ),
+    // ---- 2026-11-23 新增三栏（都实测过：首页 200、模板已比对、翻页链接存在） ----
+    InfoColumn(
+      id: 'xkjs',
+      name: '学科竞赛',
+      host: 'https://jwc.cwxu.edu.cn',
+      listUrl: 'https://jwc.cwxu.edu.cn/cxcy/xkjs.htm',
+      kind: 'li_block',
+      // 实测：每页 12 条、共 338 条、翻页 `xkjs/{n}.htm`（首页最大页 28）
+      pagePattern: 'https://jwc.cwxu.edu.cn/cxcy/xkjs/{n}.htm',
+    ),
+    InfoColumn(
+      id: 'library',
+      name: '图书馆',
+      host: 'https://lib.cwxu.edu.cn',
+      listUrl: 'https://lib.cwxu.edu.cn/index/tzgg.htm',
+      kind: 'li_block',
+      // 实测：15 条/页、翻页 `tzgg/{n}.htm`（最大页 21）；
+      // ⚠️ 这一栏的日期是 `YYYY/MM/DD`（斜杠），其余栏目是短横线 —— 解析里两种都收。
+      pagePattern: 'https://lib.cwxu.edu.cn/index/tzgg/{n}.htm',
+    ),
+    InfoColumn(
+      // 讲座与学术报告：日期结构与 `main` 模板逐字段一致
+      // （`<div class="time"><p>日</p><p>年-月</p></div>`），所以零改动复用
+      // `_parseMain`，只有翻页前缀是 `xsdt1/{n}.htm`。
+      // 内容全是「鼎新大讲堂第 N 期」「明湖人才·科技沙龙」，学生能直接去的活动。
+      id: 'xsdt',
+      name: '讲座与学术',
+      host: _mainHost,
+      listUrl: '$_mainHost/index/xsdt1.htm',
+      kind: 'main',
+      pagePattern: '$_mainHost/index/xsdt1/{n}.htm',
+    ),
+    InfoColumn(
+      // 奖学金与资助：模板与学工处主栏同一个（`<p class="day">日</p>` +
+      // `<p class="month">英文月</p>`），所以 kind 也复用 `xgc`。
+      // 单独成栏而不是并进「学工处」的理由：实测两页 10 条里只重复 2 条，
+      // 而这里的每一条都带截止时间与金额，漏看一条可能直接损失一笔钱。
+      id: 'zzgl',
+      name: '奖学金与资助',
+      host: 'https://xgc.cwxu.edu.cn',
+      listUrl: 'https://xgc.cwxu.edu.cn/xszz1/tzgg.htm',
+      kind: 'xgc',
+      pagePattern: 'https://xgc.cwxu.edu.cn/xszz1/tzgg/{n}.htm',
+    ),
+    InfoColumn(
+      id: 'nic',
+      name: '校园网与一卡通',
+      host: 'https://nic.cwxu.edu.cn',
+      listUrl: 'https://nic.cwxu.edu.cn/index/tzgg.htm',
+      kind: 'dd_block',
+      // 实测：10 条/页、共 84 条、翻页 `tzgg/{n}.htm`（最大页 8）
+      pagePattern: 'https://nic.cwxu.edu.cn/index/tzgg/{n}.htm',
+    ),
   ];
 
   static InfoColumn? columnById(String id) {
@@ -123,7 +184,7 @@ class CampusInfoCrawler {
 
     // 翻页（页码越大越新 → 从最大页往小翻，得到从最新连续往旧的一段）
     if (col.pagePattern.isNotEmpty && items.length < targetItems) {
-      final maxp = _detectMaxPage(html);
+      final maxp = _detectMaxPage(html, col);
       var pages = 1; // 首页已算一页
       var failures = 0;
       for (var n = maxp; n >= 1; n--) {
@@ -158,12 +219,26 @@ class CampusInfoCrawler {
   }
 
   /// 按模板类型分派解析。
+  /// 只给测试用的入口：把一份已经抓下来的 HTML 按模板解析。
+  ///
+  /// 生产路径永远走 [fetchList]；这个包装存在的唯一理由是单测里不该联网，
+  /// 但又必须验证「新栏目页面的真实结构能被解析」—— 各校二级站点模板漂移
+  /// 是本模块历史上最容易静默出错的点。
+  @visibleForTesting
+  static List<NoticeItem> debugParse(
+          String kind, String html, String host) =>
+      _parse(kind, html, host);
+
   static List<NoticeItem> _parse(String kind, String html, String host) {
     switch (kind) {
       case 'xgc':
         return _parseXgc(html, host);
       case 'tw_list':
         return _parseTwList(html, host);
+      case 'li_block':
+        return _parseLiBlock(html, host);
+      case 'dd_block':
+        return _parseNic(html, host);
       default:
         return _parseMain(html, host);
     }
@@ -276,6 +351,85 @@ class CampusInfoCrawler {
     return out;
   }
 
+  /// 教务处 / 图书馆那一套：`<li>` 里放 `<a href>`，日期在 `<span>`。
+  ///
+  /// 两种变体一次收掉：
+  ///   · `<a><em>标题</em><span>2026-11-23</span></a>`（教务处/学科竞赛，span 在 a 内）
+  ///   · `<a>标题</a><span>2026/11/23</span>`          （图书馆，span 在 a 外）
+  /// ⇒ 日期从**整个 li 块**里找，标题只从 `<a>` 里取（有 em 用 em，没有就剥掉 span）。
+  static List<NoticeItem> _parseLiBlock(String html, String host) {
+    final out = <NoticeItem>[];
+    final aRe = RegExp(r'''<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>''',
+        dotAll: true, caseSensitive: false);
+    final emRe = RegExp(r'<em[^>]*>(.*?)</em>', dotAll: true, caseSensitive: false);
+    final spanRe =
+        RegExp(r'<span[^>]*>.*?</span>', dotAll: true, caseSensitive: false);
+    final dateRe = RegExp(r'(\d{4})[-/](\d{1,2})[-/](\d{1,2})');
+
+    for (final block in _splitItems(html)) {
+      final am = aRe.firstMatch(block);
+      if (am == null) continue;
+      final href = am.group(1)!.trim();
+      if (href.isEmpty || href == '#' || href.contains('index.htm')) continue;
+
+      final dm = dateRe.firstMatch(block);
+      if (dm == null) continue;
+
+      final em = emRe.firstMatch(am.group(2)!);
+      var title = em != null
+          ? CampusWeb.stripTags(em.group(1)!)
+          : CampusWeb.stripTags(am.group(2)!.replaceAll(spanRe, ''));
+      title = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (title.length < 6) continue;
+      if (title.length > 80) title = title.substring(0, 80);
+
+      final url = CampusWeb.resolveUrl(href, host);
+      out.add(NoticeItem(
+        id: _noticeId(url),
+        title: title,
+        date: '${dm.group(1)}-${dm.group(2)!.padLeft(2, '0')}-'
+            '${dm.group(3)!.padLeft(2, '0')}',
+        url: url,
+      ));
+    }
+    return out;
+  }
+
+  /// 信息化中心那一套：`<dd id="line_u8_N"><a class="fl">标题</a><span class="fr">日期</span></dd>`。
+  ///
+  /// ⚠️ 这一栏**不是 `<li>`**，[_splitItems] 切不到，必须按 `<dd>` 切。
+  static List<NoticeItem> _parseNic(String html, String host) {
+    final out = <NoticeItem>[];
+    final aRe = RegExp(r'''<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>''',
+        dotAll: true, caseSensitive: false);
+    final dateRe = RegExp(r'(\d{4})-(\d{1,2})-(\d{1,2})');
+
+    for (final block in _splitItemsByTag(html, 'dd')) {
+      final am = aRe.firstMatch(block);
+      if (am == null) continue;
+      final href = am.group(1)!.trim();
+      if (href.isEmpty || href == '#' || href.contains('index.htm')) continue;
+
+      final dm = dateRe.firstMatch(block);
+      if (dm == null) continue;
+
+      var title = CampusWeb.stripTags(am.group(2)!);
+      title = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (title.length < 6) continue;
+      if (title.length > 80) title = title.substring(0, 80);
+
+      final url = CampusWeb.resolveUrl(href, host);
+      out.add(NoticeItem(
+        id: _noticeId(url),
+        title: title,
+        date: '${dm.group(1)}-${dm.group(2)!.padLeft(2, '0')}-'
+            '${dm.group(3)!.padLeft(2, '0')}',
+        url: url,
+      ));
+    }
+    return out;
+  }
+
   /// 抓详情（复用教务处那套：标题/日期/正文 Markdown/附件）。
   static Future<NoticeDetail?> fetchDetail({
     required Future<Object?> Function(String, Map<String, String>) fetcher,
@@ -288,11 +442,14 @@ class CampusInfoCrawler {
   // ---------- 内部工具 ----------
 
   /// 按 `<li>` 切分（**必须**，否则日期会配错条目）。
-  static List<String> _splitItems(String html) => RegExp(r'<li[^>]*>(.*?)</li>',
-          dotAll: true, caseSensitive: false)
-      .allMatches(html)
-      .map((m) => m.group(1)!)
-      .toList();
+  static List<String> _splitItems(String html) => _splitItemsByTag(html, 'li');
+
+  /// 按任意标签切分（信息化中心那栏用的是 `<dd>`）。
+  static List<String> _splitItemsByTag(String html, String tag) =>
+      RegExp('<$tag[^>]*>(.*?)</$tag>', dotAll: true, caseSensitive: false)
+          .allMatches(html)
+          .map((m) => m.group(1)!)
+          .toList();
 
   /// 标题优先级：title 属性 → h2 → em → 纯文本。
   static String _pickTitle(String attrs, String inner) {
@@ -328,10 +485,26 @@ class CampusInfoCrawler {
     return s.length > 40 ? s.substring(s.length - 40) : s;
   }
 
-  static int _detectMaxPage(String html) {
-    final tp = RegExp(r'totalpage=(\d+)').allMatches(html).map((m) => int.tryParse(m.group(1)!) ?? 0);
+  /// 从首页里的翻页链接推最大页码（页码越大越新）。
+  ///
+  /// 🔴 以前这里把路径段**写死**成 `(?:xyyw|xykx|tzgg)`。2026-11-23 加「学科竞赛」
+  /// 时它的路径是 `xkjs/{n}.htm`，写死的正则一条也匹配不到 → 永远只抓到首页
+  /// （用户看到的就是「这一栏只有 12 条」）。现在从栏目自己的
+  /// [InfoColumn.pagePattern] 里取出 `{n}` 前面那段路径名现拼正则，
+  /// 以后加栏目不用再改这个函数。
+  static int _detectMaxPage(String html, InfoColumn col) {
+    final tp = RegExp(r'totalpage=(\d+)')
+        .allMatches(html)
+        .map((m) => int.tryParse(m.group(1)!) ?? 0);
     if (tp.isNotEmpty) return tp.reduce((a, b) => a > b ? a : b);
-    final nums = RegExp(r'(?:xyyw|xykx|tzgg)/(\d+)\.htm')
+
+    if (col.pagePattern.isEmpty) return 1;
+    final seg = RegExp(r'([A-Za-z0-9_]+)/\{n\}')
+        .firstMatch(col.pagePattern)
+        ?.group(1);
+    if (seg == null || seg.isEmpty) return 1;
+
+    final nums = RegExp('$seg/(\\d+)\\.htm')
         .allMatches(html)
         .map((m) => int.tryParse(m.group(1)!) ?? 0);
     if (nums.isEmpty) return 1;

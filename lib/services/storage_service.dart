@@ -32,7 +32,8 @@ class UserConfig {
     bool? rememberPassword,
     ThemeMode? themeMode,
     int? primaryColor,
-  }) => UserConfig(
+  }) =>
+      UserConfig(
         showdocUrl: showdocUrl ?? this.showdocUrl,
         username: username ?? this.username,
         password: password ?? this.password,
@@ -53,6 +54,17 @@ class StorageService {
   static const String _kStudentName = 'student_name'; // 学生姓名缓存（「我的」页展示）
   static const String _kHiddenServices = 'hidden_services'; // v1.9.0 服务页显示/隐藏
 
+  // 邀请拉新：待回填的邀请码（退出账号时清除）
+  static const String _kInvitePendingCode = 'invite_pending_code';
+
+  // App 体验：累计进入课表页次数、是否已弹过五星评价、最近一次评分与时间
+  static const String _kCourseRatingEntryCount = 'course_rating_entry_count';
+  static const String _kCourseRatingShown = 'course_rating_shown';
+  static const String _kCourseRatingSnoozeUntil = 'course_rating_snooze_until';
+  static const String _kCourseRatingStage = 'course_rating_stage';
+  static const String _kAppRatingScore = 'app_rating_score';
+  static const String _kAppRatingAt = 'app_rating_at';
+
   // 教务密码专用键：存放在系统安全存储（Android Keystore / iOS Keychain），
   // 不写入 SharedPreferences 明文。
   static const String _kSecurePassword = 'secure_school_password';
@@ -66,22 +78,20 @@ class StorageService {
 
   static Future<UserConfig> loadUserConfig() async {
     final prefs = await SharedPreferences.getInstance();
-    final remember = prefs.getBool(_kRemember) ??
-        prefs.getBool(_kOldRemember) ??
-        true;
+    final remember =
+        prefs.getBool(_kRemember) ?? prefs.getBool(_kOldRemember) ?? true;
 
-    String showdoc = prefs.getString(_kShowdoc) ??
-        prefs.getString(_kOldShowdoc) ??
-        '';
-    String username = prefs.getString(_kUsername) ??
-        prefs.getString(_kOldUsername) ??
-        '';
+    String showdoc =
+        prefs.getString(_kShowdoc) ?? prefs.getString(_kOldShowdoc) ?? '';
+    String username =
+        prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '';
     String password = '';
     if (remember) {
       // 密码仅从安全存储读取；若为首次运行且旧版曾明文存于 SP，则迁移后删除明文
       password = await _secure.read(key: _kSecurePassword) ?? '';
       if (password.isEmpty) {
-        final legacy = prefs.getString(_kPassword) ?? prefs.getString(_kOldPassword);
+        final legacy =
+            prefs.getString(_kPassword) ?? prefs.getString(_kOldPassword);
         if (legacy != null && legacy.isNotEmpty) {
           await _secure.write(key: _kSecurePassword, value: legacy);
           password = legacy;
@@ -185,7 +195,8 @@ class StorageService {
 
   static Future<void> saveTodoSortMode(String mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kTodoSortMode, mode == 'priority' ? 'priority' : 'time');
+    await prefs.setString(
+        _kTodoSortMode, mode == 'priority' ? 'priority' : 'time');
   }
 
   // ---------------- 服务页排序（2026-11-03） ----------------
@@ -206,6 +217,114 @@ class StorageService {
   static Future<void> saveHiddenServices(List<String> ids) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kHiddenServices, ids);
+  }
+
+  // ---------------- 服务页收藏（2026-11-25） ----------------
+  // 收藏 = 「我常用，钉在最上面」。存 id 列表，顺序不重要（同组内按清单原序）。
+  static const String _kFavoriteServices = 'favorite_services';
+
+  static Future<List<String>> loadFavoriteServices() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(_kFavoriteServices) ?? <String>[];
+  }
+
+  static Future<void> saveFavoriteServices(List<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kFavoriteServices, ids);
+  }
+
+  // ---------------- 服务页排序模式（2026-11-25） ----------------
+  // 'manual' = 用户拖出来的顺序（默认，向后兼容）
+  // 'usage'  = 按使用次数从多到少
+  // 收藏永远优先于两种模式 —— 它不是排序，是「钉住」。
+  static const String _kServiceSortMode = 'service_sort_mode';
+
+  /// 已经用叠层卡片介绍过的服务 id（含一个 `showcase_yyyy-mm-dd` 标记位）。
+  /// 用集合而不是布尔：以后再加新服务时，只介绍「没见过的那些」。
+  static const String _kServiceIntroSeen = 'service_intro_seen_v1';
+
+  // ---- 服务「用户是否处理过」（2026-11-27）----
+  //
+  // 和上面的 `service_intro_seen_v1` 不是一件事：那个记「这批展示看过没有」，
+  // 这个记「**这一条服务**用户做过决定了没有」。按条记，才能做到
+  // 「以后加新服务只弹没处理过的那几个」，而不是每发一版把老服务重弹一遍。
+  // ---- 一次性引导气泡（2026-11-27 第 9 条）----
+  //
+  // 三处引导各用一个 key（`course_import` / `course_export` / `message_add`），
+  // 登录页那张友情提醒也用这套（`login_tip`）。
+  static const String _kGuidePrefix = 'guide_seen_';
+
+  static Future<bool> loadGuideSeen(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('$_kGuidePrefix$key') ?? false;
+  }
+
+  static Future<void> saveGuideSeen(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('$_kGuidePrefix$key', true);
+  }
+
+  // 2026-11-27 第二轮：key 升到 v2 —— v1 那一版把「老服务」预置成了已处理，
+  // 那批数据留着会让升级上来的人只看到两张卡片，与「全部轮一遍」相悖。
+  static const String _kServiceDecided = 'service_decided_v2';
+  static const String _kServiceDecidedSeeded = 'service_decided_seeded_v1';
+
+  static Future<Set<String>> loadServiceDecided() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_kServiceDecided) ?? const <String>[]).toSet();
+  }
+
+  static Future<void> saveServiceDecided(Set<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kServiceDecided, ids.toList());
+  }
+
+  /// 是否已经做过一次「老服务全部记为已处理」的初始化。
+  static Future<bool> loadServiceDecidedSeeded() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kServiceDecidedSeeded) ?? false;
+  }
+
+  static Future<void> saveServiceDecidedSeeded() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kServiceDecidedSeeded, true);
+  }
+
+  static Future<Set<String>> loadServiceIntroSeen() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_kServiceIntroSeen) ?? const <String>[]).toSet();
+  }
+
+  static Future<void> saveServiceIntroSeen(Set<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kServiceIntroSeen, ids.toList());
+  }
+
+  static Future<String> loadServiceSortMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getString(_kServiceSortMode) ?? 'manual';
+    return v == 'usage' ? 'usage' : 'manual';
+  }
+
+  static Future<void> saveServiceSortMode(String mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kServiceSortMode, mode == 'usage' ? 'usage' : 'manual');
+  }
+
+  // ---------------- 服务页是否分组（2026-11-25） ----------------
+  // false = 原样的单列平铺（默认）
+  // true  = 按用途分四块（教务与成绩 / 课程与学习 / 资料与工具 / 校园与生活）
+  // 用户 2026-11-25：分组是「可以在设置里自己选」的东西，不是默认行为。
+  static const String _kServicesGrouped = 'services_grouped';
+
+  static Future<bool> loadServicesGrouped() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kServicesGrouped) ?? false;
+  }
+
+  static Future<void> saveServicesGrouped(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kServicesGrouped, value);
   }
 
   // ---- 我的成绩（本地缓存，仅在推送时更新） ----
@@ -257,7 +376,8 @@ class StorageService {
   }
 
   /// 读取一卡通余额缓存；无 / 解析失败返回 null。
-  static Future<({double balance, DateTime savedAt})?> loadCardBalanceCache() async {
+  static Future<({double balance, DateTime savedAt})?>
+      loadCardBalanceCache() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kCardBalanceCache);
     if (raw == null || raw.isEmpty) return null;
@@ -303,7 +423,8 @@ class StorageService {
     // 0.2 是更早的「趋近直角」默认值，直接归到新默认，不再经过中间态 0.55。
     const migrated020 = 'ui_radius_default_migrated_055';
     const migratedDefault = 'ui_radius_default_migrated_design';
-    final lookedLikeOldDefault = (v - 0.2).abs() < 0.001 || (v - 0.55).abs() < 0.001;
+    final lookedLikeOldDefault =
+        (v - 0.2).abs() < 0.001 || (v - 0.55).abs() < 0.001;
     if (lookedLikeOldDefault && prefs.getBool(migratedDefault) != true) {
       await prefs.setBool(migrated020, true);
       await prefs.setBool(migratedDefault, true);
@@ -576,5 +697,78 @@ class StorageService {
   static Future<void> saveMessageAutoRefresh(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kMessageAutoRefresh, value);
+  }
+
+  // ---- 邀请拉新 / App 体验本地状态 ----
+
+  static Future<int> loadCourseRatingEntryCount() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kCourseRatingEntryCount) ?? 0;
+  }
+
+  static Future<void> saveCourseRatingEntryCount(int count) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kCourseRatingEntryCount, count);
+  }
+
+  /// 评价已经问到第几档（0 = 10 次，1 = 50，2 = 100，3 = 200）。
+  /// 点「以后再说」就升一档；四档用完不再打扰。
+  static Future<int> loadCourseRatingStage() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kCourseRatingStage) ?? 0;
+  }
+
+  static Future<void> saveCourseRatingStage(int stage) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kCourseRatingStage, stage);
+  }
+
+  static Future<bool> loadCourseRatingShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kCourseRatingShown) ?? false;
+  }
+
+  static Future<void> saveCourseRatingShown(bool shown) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kCourseRatingShown, shown);
+  }
+
+  /// 「以后再说」的延后时间：到点之前不再弹评价，但不是永久关闭。
+  static Future<DateTime?> loadCourseRatingSnoozeUntil() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getInt(_kCourseRatingSnoozeUntil);
+    if (raw == null) return null;
+    return DateTime.fromMillisecondsSinceEpoch(raw);
+  }
+
+  static Future<void> saveCourseRatingSnoozeUntil(DateTime until) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kCourseRatingSnoozeUntil, until.millisecondsSinceEpoch);
+  }
+
+  /// 最近一次五星评分；没评过返回 null。
+  static Future<int?> loadAppRatingScore() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kAppRatingScore);
+  }
+
+  static Future<void> saveAppRating(int score, String at) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kAppRatingScore, score);
+    await prefs.setString(_kAppRatingAt, at);
+  }
+
+  static Future<String?> loadInvitePendingCode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kInvitePendingCode);
+  }
+
+  static Future<void> saveInvitePendingCode(String? code) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (code == null || code.isEmpty) {
+      await prefs.remove(_kInvitePendingCode);
+    } else {
+      await prefs.setString(_kInvitePendingCode, code.trim());
+    }
   }
 }

@@ -8,6 +8,7 @@ import 'message_channel_service.dart';
 import 'message_source.dart';
 import 'sources/cached_source.dart';
 import 'sources/campus_source.dart';
+import 'sources/daily_digest_source.dart';
 import 'sources/control_announcement_source.dart';
 import 'sources/jwc_source.dart';
 import 'storage_service.dart';
@@ -238,6 +239,16 @@ class MessageRepository extends ChangeNotifier {
   Future<List<MessageSource>> registerSources({Set<String>? subscribedIds}) async {
     final ids = subscribedIds ?? await MessageChannelService.loadSubscribed();
     _sources.clear();
+    // 🔴 「每日消息」排第一：`registeredSources` 的顺序就是 chip 顺序与
+    // PageView 页序（见 notification_page 的 `_tabs`），用户要它排最前。
+    // 它读的是别人的档案，所以**刷新时**必须排最后 —— 见 refreshAll 里的排序。
+    //
+    // 一个栏目都没订阅时**不注册**它：汇总视图没有可汇总的东西，
+    // 显示出来只会是一个永远空的页签，还会把「还没有订阅任何栏目」那个
+    // 引导空态挡掉（那个空态是按 `_tabs.isEmpty` 判断的）。
+    if (ids.isNotEmpty) {
+      _addSource(DailyDigestSource(subscribedIds: ids));
+    }
     if (ids.contains(kJwcChannelId)) _addSource(_jwc);
     if (ids.contains(kControlAnnouncementChannelId)) {
       _addSource(ControlAnnouncementSource());
@@ -281,10 +292,25 @@ class MessageRepository extends ChangeNotifier {
   /// [silent] = true（默认）不置 loading、不推进 `loadSeq`：
   /// 这一趟不是「用户在等的一次更新」，不该亮更新条、也不该弹提示。
   Future<void> primeArchives({bool silent = true}) async {
+    // ① 先铺联网源的档案。
     for (final s in registeredSources) {
       if (_disposed) return;
+      if (s.isLocalOnly) continue; // 汇总源要读别人，得等别人铺完
       if (!await s.hasArchive()) continue;
       if (_disposed) return;
+      await load(s.channel.id, mode: FetchMode.archive, silent: silent);
+    }
+    // ② 再算汇总源（「每日消息」）。
+    //
+    // 🔴 这一步不能省，也不能用 `hasArchive()` 过滤：汇总源自己**从不写档案**
+    //    （它只是把别人的档案读出来按日期合并），`hasArchive()` 永远是 false。
+    //    以前它只在 `refreshAll` 里排到最后才第一次算，而前面那 10 个源要联网、
+    //    校外 5G 下要等十几秒 —— 用户进消息页看到的就是「暂无每日消息内容 / 下拉
+    //    可刷新」，可本机档案里明明有东西（2026-11-26 实机截图）。
+    //    放这里：纯本地读盘，零网络、零等待。
+    for (final s in registeredSources) {
+      if (_disposed) return;
+      if (!s.isLocalOnly) continue;
       await load(s.channel.id, mode: FetchMode.archive, silent: silent);
     }
   }
@@ -293,11 +319,14 @@ class MessageRepository extends ChangeNotifier {
   ///
   /// 两趟走：① [primeArchives] 铺档案（所有页签立刻有内容）
   /// ② [refreshAll] 串行联网更新（于是自动拿到 `done/total` 进度与计时）。
-  Future<void> syncAll() async {
+  /// [silent] = true 用于「进消息页时后台补一次网」：不亮更新条、不置 loading，
+  /// 用户看到的是本机档案直接在那儿、数字悄悄变新。
+  /// 用户主动下拉刷新（[notification_page] 的 RefreshIndicator）才传 false。
+  Future<void> syncAll({bool silent = false}) async {
     if (registeredSources.isEmpty) return;
     await primeArchives();
     if (_disposed) return;
-    await refreshAll(mode: FetchMode.incremental);
+    await refreshAll(mode: FetchMode.incremental, silent: silent);
   }
 
   /// 强刷**所有**已注册消息源，逐个串行。
@@ -316,22 +345,32 @@ class MessageRepository extends ChangeNotifier {
   Future<int> refreshAll({
     FetchMode mode = FetchMode.full,
     void Function(int done, int total)? onProgress,
+    bool silent = false,
   }) async {
-    final sources = registeredSources;
+    // 🔴 纯本地源（「每日消息」）必须排到**最后**：
+    // 它读的是别的栏目刚写好的档案，排在前面就会拿到本轮还没刷新的旧数据，
+    // 表现为「每日消息里没有刚在教务处刷出来的新公告」。
+    // 注意 registeredSources 返回的是 growable: false，这里先拷一份再排。
+    final sources = [...registeredSources]
+      ..sort((a, b) => (a.isLocalOnly ? 1 : 0) - (b.isLocalOnly ? 1 : 0));
     final total = sources.length;
     // 一个源都没有时直接收工：否则更新条会闪一下「0/0」。
     if (total == 0) return 0;
     var done = 0;
-    _markBusy(); // 计时起点：与更新条出现是同一刻
-    _setProgress((done: done, total: total));
+    // [silent] = true 不亮更新条、不置 loading —— 用于「进页面时后台悄悄补一下」。
+    // 用户主动下拉刷新走非静默，那时确实需要看到进度。
+    if (!silent) {
+      _markBusy(); // 计时起点：与更新条出现是同一刻
+      _setProgress((done: done, total: total));
+    }
     onProgress?.call(done, total);
     try {
       for (final source in sources) {
         if (_disposed) break;
-        await load(source.channel.id, mode: mode);
+        await load(source.channel.id, mode: mode, silent: silent);
         if (_disposed) break;
         done++;
-        _setProgress((done: done, total: total));
+        if (!silent) _setProgress((done: done, total: total));
         onProgress?.call(done, total);
       }
     } finally {

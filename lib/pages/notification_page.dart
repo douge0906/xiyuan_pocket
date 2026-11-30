@@ -16,6 +16,7 @@ import 'message/message_cards.dart';
 import 'message/message_detail.dart';
 import 'message/msg_style.dart';
 import 'message_settings_page.dart';
+import '../widgets/coach_tip.dart';
 
 /// 消息页 —— **一个页签 = 一个消息源**，所有源的渲染完全同一套代码。
 ///
@@ -57,8 +58,11 @@ class _NotificationPageState extends State<NotificationPage>
 
   // ---------------- 「累计加载条数」渐隐提示 ----------------
   // 需求原文：「将累计加载的各项条数做成渐变消失提示」。
-  // 每次加载跑完弹一次，停 3 秒后淡出。**不占布局**（浮层），
+  // **只在用户主动下拉刷新后**弹一次，停 3 秒后淡出。**不占布局**（浮层），
   // 所以它出现和消失都不会让列表抖一下。
+  //
+  // 2026-11-23 修 bug：原来每次加载（含进入页面的自动更新）都弹，
+  // 用户每次进来都被一条「共 N 条」拦一下，实际信息量为零。
   Timer? _noticeTimer;
 
   /// 提示内容；`null` = 从来没弹过（首屏前）。
@@ -71,6 +75,18 @@ class _NotificationPageState extends State<NotificationPage>
 
   /// 已处理到的加载完成序号（见 [MessageRepository.loadSeq]）。
   int _seenLoadSeq = 0;
+
+  /// 本轮加载是否需要弹「共 N 条」。
+  ///
+  /// 🔴 2026-11-23 修 bug：「每次进入都会弹出现在加载了多少」。
+  /// 原来只要 [MessageRepository.loadSeq] 前进就弹，而进入消息页本身就会
+  /// 走一次 [MessageRepository.syncAll]（`_boot` + `_onEntered`），于是每次
+  /// 进来都弹一条 —— 那不是用户要的信息，是噪音。现在只有**用户自己拉**
+  /// （下拉刷新）才弹，自动更新静默完成。
+  bool _noticeWanted = false;
+
+  /// 第 9 条 C：首次进消息页，指一下「＋」（订阅更多栏目）。
+  bool _showAddTip = false;
 
   // ---------------- 教程锚点（v2.0.0）----------------
   final GlobalKey _kTabsRow = GlobalKey();
@@ -95,13 +111,30 @@ class _NotificationPageState extends State<NotificationPage>
   @override
   void initState() {
     super.initState();
+    // 第 9 条 C：只在真正进到消息页且没看过时弹。
+    unawaited(StorageService.loadGuideSeen('message_add').then((seen) {
+      if (!mounted || seen) return;
+      setState(() => _showAddTip = true);
+    }));
     _loadMessageStyle();
     // 发布-订阅是**两端**契约：只写 notifyListeners() 而没人订阅，
     // 等于没接线（历史上「搜索完全失效」就是这么来的）。
     _repo.addListener(_onRepoChanged);
     // 用户真正切到消息页时才更新（App 启动会预热所有 Tab，预热不联网）。
     _unsubEntered = CurrentTab.addListener(_onEntered);
+    // 从「我的 → 设置 → 消息设置」改开关时没有本页的 repository，
+    // 只能靠信号把「内存镜像过期了」传回来（见 MessageSettingsSignals）。
+    MessageSettingsSignals.autoRefreshChanged.addListener(_onAutoRefreshSignal);
     _boot();
+  }
+
+  /// 另一个入口改了「每次进入自动更新」→ 把开关重读进内存镜像。
+  ///
+  /// `initSettings()` 只读存储并 `_notify()`，幂等；本页已 dispose 时它也安全
+  /// （内部判 `_disposed`），这里再判一次 mounted 是防 setState 落到死树上。
+  void _onAutoRefreshSignal() {
+    if (!mounted) return;
+    unawaited(_repo.initSettings());
   }
 
   void _onRepoChanged() {
@@ -109,7 +142,12 @@ class _NotificationPageState extends State<NotificationPage>
     final seq = _repo.loadSeq;
     if (seq != _seenLoadSeq) {
       _seenLoadSeq = seq;
-      _armCountNotice();
+      // 序号照样推进（否则下一次用户主动刷新会被误判成「同一轮」），
+      // 但只有主动刷新那一次才弹提示。
+      if (_noticeWanted) {
+        _noticeWanted = false;
+        _armCountNotice();
+      }
     }
     setState(() {});
   }
@@ -194,13 +232,27 @@ class _NotificationPageState extends State<NotificationPage>
   /// - 关 → 只读档案（[FetchMode.archive]），**档案为空才兜底抓一次**
   ///   （否则全新安装的用户面对一个空页面，且怎么点都没有内容）。
   ///
-  /// 两条路都会亮同一条更新条、走同一套计时 —— 只是抓不抓网络不同。
-  Future<void> _refreshFromEntry() => _repo.autoRefresh
-      ? _repo.syncAll()
-      : _repo.refreshAll(mode: FetchMode.archive);
+  /// 🔴 两条路都必须 `silent: true`（用户 2026-11-24 报的实机问题：
+  /// 「开启自动刷新时，会触发不加载缓存的重新刷新，影响视觉体验」）。
+  ///
+  /// 进页面这一趟属于「后台补一次网」：本机档案先原样显示，数字悄悄变新。
+  /// 之前传的是非静默，于是每进一次页面就亮更新条、每个源都置 loading，
+  /// 列表先被清成骨架再填回来 —— 用户看到的就是「白闪一下 + 重排」。
+  /// 用户主动下拉刷新走 [_buildChannelContent] 的 RefreshIndicator，
+  /// 那里才是非静默（要看到进度、要拿到「共 N 条」的提示）。
+  /// [silent] 默认 true（后台补一次网，不动界面）。
+  ///
+  /// **只有「用户刚改完订阅」那一处传 false**：那时被新勾上的栏目从没加载过，
+  /// 静默跑会让它先显示「这个栏目还没有消息」，等网络回来才变出内容 ——
+  /// 用户刚点的动作却先得到一句「没有消息」，比转圈更让人困惑。
+  Future<void> _refreshFromEntry({bool silent = true}) => _repo.autoRefresh
+      ? _repo.syncAll(silent: silent)
+      : _repo.refreshAll(mode: FetchMode.archive, silent: silent);
 
   @override
   void dispose() {
+    MessageSettingsSignals.autoRefreshChanged
+        .removeListener(_onAutoRefreshSignal);
     _unsubEntered?.call();
     _noticeTimer?.cancel();
     _repo.removeListener(_onRepoChanged);
@@ -249,10 +301,17 @@ class _NotificationPageState extends State<NotificationPage>
     if (!mounted) return;
     setState(() => _subscribedIds = picked);
     _syncActiveTab();
-    // 新勾上的栏目还是空的（从没加载过）—— 顺手走一次总的更新，别让用户
-    // 切过去看到一个转圈。取消订阅不会走到这里造成多余请求：注册表里已经
-    // 没有那个源了。
-    unawaited(_refreshFromEntry());
+    // 新勾上的栏目还是空的（从没加载过）—— 顺手走一次总的更新。
+    // 这里**必须非静默**：用户刚勾完就想看到东西，转圈是正确反馈；
+    // 静默会让新页签先冒出一句「还没有消息」。取消订阅不会走到这里造成
+    // 多余请求：注册表里已经没有那个源了。
+    unawaited(_refreshFromEntry(silent: false));
+  }
+
+  Future<void> _dismissAddTip() async {
+    await StorageService.saveGuideSeen('message_add');
+    if (!mounted) return;
+    setState(() => _showAddTip = false);
   }
 
   /// 让「当前页签」始终有效：被取消订阅后落到第一个栏目。
@@ -332,7 +391,10 @@ class _NotificationPageState extends State<NotificationPage>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _booting ? '加载中…' : '共 ${_tabs.length} 个栏目',
+                  _booting
+                      ? '加载中…'
+                      // 「每日消息」是汇总视图、不是可订阅栏目，不计入栏目数。
+                      : '共 ${_tabs.where((t) => t.id != kDailyChannelId).length} 个栏目',
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textTertiary,
@@ -500,7 +562,24 @@ class _NotificationPageState extends State<NotificationPage>
       return _channelError(ch, state.error!, isDark);
     }
     if (state.items.isEmpty) {
-      return _channelEmpty(ch, isDark, searching: _searchQuery.trim().isNotEmpty);
+      // 空态也要能下拉。原来这里直接返回空态组件、外面没套 RefreshIndicator，
+      // 而空态文案写着「下拉可刷新」—— 用户拉半天毫无反应（审查 A5 P1-1）。
+      return RefreshIndicator(
+        color: AppTheme.primaryColor,
+        onRefresh: () => _refreshFromEntry(silent: false),
+        child: LayoutBuilder(
+          builder: (ctx, cons) => ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              SizedBox(
+                height: cons.maxHeight,
+                child: _channelEmpty(ch, isDark,
+                    searching: _searchQuery.trim().isNotEmpty),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     return RefreshIndicator(
@@ -509,7 +588,17 @@ class _NotificationPageState extends State<NotificationPage>
       // 理由：更新条只有一条、进度是「N 个源里的第几个」，单刷一个源时
       // 那条进度只会显示 1/1 —— 与「总的更新」这个概念自相矛盾。
       // 另外它**不受「每次进入自动更新」影响** —— 那是用户的明确动作。
-      onRefresh: () => _repo.syncAll(),
+      onRefresh: () async {
+        // 用户明确要求的更新 —— 这一轮跑完要告诉 TA 拿到了多少条。
+        _noticeWanted = true;
+        try {
+          await _repo.syncAll();
+        } finally {
+          // syncAll 抛错时不弹（错误态自己会显示）；顺手清掉闸门，
+          // 免得下一次自动更新捡到这面旗子。
+          _noticeWanted = false;
+        }
+      },
       // 🔴 移动端默认**没有**滚动条（MaterialScrollBehavior 只给桌面平台加），
       //    长列表滑到哪儿全靠记忆 —— 这就是「滑动质感缺失」的一大块。
       //    这里显式加一根细滚动条，滑动时右侧淡入、停手后淡出。
@@ -547,6 +636,9 @@ class _NotificationPageState extends State<NotificationPage>
             key: ValueKey(m.id),
             message: m,
             isUnread: _repo.isUnread(m),
+            // 来源小标识：只有「每日消息」这种**跨来源混合列表**才需要，
+            // 单一栏目的列表里来源是显然的（页签写着），再标一次是噪音。
+            showBadge: ch.id == kDailyChannelId,
             onTap: () => _openDetail(ch, m),
           );
         },
@@ -846,6 +938,15 @@ class _NotificationPageState extends State<NotificationPage>
               bottom: 20,
               child: IgnorePointer(child: _buildStatusBar()),
             ),
+            if (_showAddTip)
+              CoachTipOverlay(
+                top: MediaQuery.of(context).padding.top + 138,
+                arrowRightInset: 22,
+                title: '栏目可以自己加',
+                message: '点这个 ＋ 能订阅更多栏目：教务处、校园要闻、图书馆、'
+                    '讲座与资助……已订阅的也能在这里取消。',
+                onDismissed: _dismissAddTip,
+              ),
           ],
         ),
       ),
