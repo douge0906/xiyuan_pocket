@@ -138,4 +138,19 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('网页版多一页「关于网页版」，能继续走到最后并勾同意', (tester) async {
+    OnboardingPage.debugForceWebNotice = true;
+    addTearDown(() => OnboardingPage.debugForceWebNotice = null);
+    await pumpOnboarding(tester);
+
+    await tapText(tester, '开始设置');
+    // 网页版专属页：能力边界与账密风险都要读得到
+    expect(find.text('关于网页版'), findsOneWidget);
+    expect(find.text('iOS 由网页模拟'), findsOneWidget);
+    expect(find.text('介意就不要用'), findsOneWidget);
+
+    await tapText(tester, '继续');
+    expect(find.text('五大功能，统一锡院'), findsOneWidget);
+  });
 }

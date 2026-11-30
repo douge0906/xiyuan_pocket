@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../services/legal_consent.dart';
@@ -11,12 +12,20 @@ import 'legal_doc_page.dart';
 
 /// 首次启动的「快速开始」。
 ///
-/// 四步：欢迎 → 五个 Tab 是干什么的 → 默认 / 极简二选一 → 隐私同意并去登录。
+/// 安卓四步：欢迎 → 五个 Tab 是干什么的 → 默认 / 极简二选一 → 隐私同意并去登录。
+///
+/// 网页版（iPhone 上看到的就是这一套）多一步「关于网页版」：iOS 由网页模拟、
+/// 部分能力做不到、登录必须经我们自建的中转服务器。这段话要在用户点同意之前
+/// 读到，所以放在第一页之后。
 ///
 /// 设计上刻意和 App 内一致：墨黑主色、白卡、1px 淡描边、20 圆角；
 /// 每屏只做一件事，正文不超过一行 —— 首屏引导最怕小字堆成说明书。
 /// 动效只用三样：出现（位移 + 淡入，错峰）、放大弹出、抖动（点错时）。
 class OnboardingPage extends StatefulWidget {
+  /// 测试用：强制打开/关闭「关于网页版」那一页（真机上由 kIsWeb 决定）。
+  @visibleForTesting
+  static bool? debugForceWebNotice;
+
   const OnboardingPage({super.key});
 
   @override
@@ -25,7 +34,12 @@ class OnboardingPage extends StatefulWidget {
 
 class _OnboardingPageState extends State<OnboardingPage>
     with TickerProviderStateMixin {
-  static const int _stepCount = 4;
+  /// 网页版才有「关于网页版」那一页；安卓仍是四步。
+  /// 测试里用 [OnboardingPage.debugForceWebNotice] 强制打开。
+  bool get _showWebNotice =>
+      OnboardingPage.debugForceWebNotice ?? kIsWeb;
+
+  int get _stepCount => _showWebNotice ? 5 : 4;
 
   final PageController _pager = PageController();
   int _step = 0;
@@ -126,6 +140,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                 onPageChanged: _onPageChanged,
                 children: [
                   _buildWelcome(context),
+                  if (_showWebNotice) _buildWebNotice(context),
                   _buildTabs(context),
                   _buildMode(context),
                   _buildConsent(context),
@@ -320,6 +335,190 @@ class _OnboardingPageState extends State<OnboardingPage>
                     style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: context.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ 网页版说明
+
+  /// 网页版专属说明页（只在 Web 上出现）。
+  ///
+  /// 写清三件事：iOS 就是这套网页、浏览器做不到哪些能力、登录为什么要经
+  /// 我们自建的中转服务器 —— 并且明确告诉用户「不能接受就别用」。
+  Widget _buildWebNotice(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 6),
+          Center(
+            child: _Reveal(
+              animation: _enter,
+              from: 0.00,
+              to: 0.45,
+              offset: const Offset(0, 14),
+              child: Text(
+                '关于网页版',
+                style: TextStyle(
+                  fontSize: AppTheme.fontHero - 6,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                  color: context.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: _Reveal(
+              animation: _enter,
+              from: 0.10,
+              to: 0.55,
+              child: Text(
+                'iOS 端就是这一套网页，先看清边界',
+                style: TextStyle(
+                  fontSize: AppTheme.fontSmall,
+                  color: context.textTertiary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          _noticeRow(
+            context,
+            index: 0,
+            icon: Icons.phone_iphone_rounded,
+            title: 'iOS 由网页模拟',
+            desc: 'iPhone 上没有原生 App，界面和功能都在浏览器里跑出来。',
+          ),
+          _noticeRow(
+            context,
+            index: 1,
+            icon: Icons.block_rounded,
+            title: '有些能力做不到',
+            desc: '读写本机文件（云打印上传、扫描件下载）、系统通知、后台任务、'
+                '安装包更新 —— 这些在网页里只能看，做不了。',
+          ),
+          _noticeRow(
+            context,
+            index: 2,
+            icon: Icons.dns_rounded,
+            title: '数据经自建服务器中转',
+            desc: '浏览器连不到校内网，课表、一卡通、电费要靠我们自建的中转服务器'
+                '代为访问学校系统。',
+          ),
+          _noticeRow(
+            context,
+            index: 3,
+            icon: Icons.key_rounded,
+            title: '账密会经过服务器，但不留存',
+            desc: '登录时学号与密码会经过这台服务器，只在内存里换一次学校票据，'
+                '服务端不落盘；票据到期即失效。',
+          ),
+          const SizedBox(height: 4),
+          _Reveal(
+            animation: _enter,
+            from: 0.72,
+            to: 1.0,
+            offset: const Offset(0, 12),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.error.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                border: Border.all(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .error
+                      .withValues(alpha: 0.22),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '介意就不要用',
+                    style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      fontWeight: FontWeight.w700,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '为了免重登，密码还会加密保存在你自己的浏览器里（「我的 → 记住密码」可以关，公用电脑请一定关掉）。\n'
+                    '如果你不能接受学号密码经过我们自建的中转服务器，'
+                    '请一定不要使用网页版，改用安卓 App —— 安卓端由手机直连学校系统，'
+                    '密码不经过我们的服务器。',
+                    style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      height: 1.6,
+                      color: context.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _noticeRow(
+    BuildContext context, {
+    required int index,
+    required IconData icon,
+    required String title,
+    required String desc,
+  }) {
+    return _Reveal(
+      animation: _enter,
+      from: 0.28 + index * 0.10,
+      to: 0.78 + index * 0.05,
+      offset: const Offset(0, 14),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+              ),
+              child: Icon(icon, size: 18, color: AppTheme.primaryColor),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      fontWeight: FontWeight.w600,
+                      color: context.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    desc,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      height: 1.55,
+                      color: context.textSecondary,
                     ),
                   ),
                 ],
