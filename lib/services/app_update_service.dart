@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../constants/control_config.dart';
 import '../theme/app_theme.dart';
 import 'control_service.dart';
+import 'update_installer.dart';
 
 /// 控制台版本更新提示。
 ///
@@ -69,16 +71,20 @@ class AppUpdateService {
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('稍后'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-            ),
+          // 浏览器那条留着当退路：系统限制应用内安装时，用户还能走它。
+          TextButton(
             onPressed: () async {
               Navigator.of(ctx).pop();
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             },
-            child: const Text('去下载'),
+            child: const Text('用浏览器下载'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              unawaited(_installInApp(context, uri, latest));
+            },
+            child: const Text('立即更新'),
           ),
         ],
       ),
@@ -161,16 +167,20 @@ class AppUpdateService {
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('稍后'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-            ),
+          // 浏览器那条留着当退路：系统限制应用内安装时，用户还能走它。
+          TextButton(
             onPressed: () async {
               Navigator.of(ctx).pop();
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             },
-            child: const Text('去下载'),
+            child: const Text('用浏览器下载'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              unawaited(_installInApp(context, uri, latest));
+            },
+            child: const Text('立即更新'),
           ),
         ],
       ),
@@ -178,6 +188,81 @@ class AppUpdateService {
     // 手动检查也记一次，避免下次启动又弹一遍同一版本。
     await SharedPreferences.getInstance()
         .then((p) => p.setString(_kPromptedVersion, latest));
+  }
+
+  /// 应用内下载并拉起安装器。
+  ///
+  /// 2026-12-01：用户问「app 内直接更新的功能没了」—— 1.0.x 重写时确实丢了，
+  /// 2.6.x 是有的（Dio 下载 + open_filex + REQUEST_INSTALL_PACKAGES）。这里补回来，
+  /// 并且把「下载失败」与「系统不给装」分开说，否则用户只会看到一句『下载失败』。
+  static Future<void> _installInApp(
+      BuildContext context, Uri uri, String latest) async {
+    if (!context.mounted) return;
+    final progress = ValueNotifier<double>(0);
+    var cancelled = false;
+    var dialogOpen = true;
+    final navigator = Navigator.of(context, rootNavigator: true);
+
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _InstallProgressDialog(
+        version: latest,
+        progress: progress,
+        onCancel: () {
+          cancelled = true;
+          dialogOpen = false;
+          Navigator.of(ctx).pop();
+        },
+      ),
+    ));
+
+    final result = await UpdateInstaller.downloadAndInstall(
+      uri: uri,
+      progress: progress,
+      isCancelled: () => cancelled,
+    );
+    if (dialogOpen && navigator.canPop()) navigator.pop();
+    if (!context.mounted) return;
+
+    switch (result) {
+      case UpdateInstallResult.launched:
+        _toast(context, '下载好了，按系统提示点「安装」就行');
+      case UpdateInstallResult.cancelled:
+        break;
+      case UpdateInstallResult.downloadFailed:
+        _toast(context, '下载没成功，检查下网络；也可以用「用浏览器下载」');
+      case UpdateInstallResult.installBlocked:
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              side: BorderSide(color: ctx.borderColor),
+            ),
+            title: Row(children: [
+              const Expanded(child: Text('系统拦下了安装')),
+              IconButton(
+                tooltip: '关闭',
+                icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ]),
+            content: Text(
+              '安装包已经下好了，但系统不允许掌上锡院安装应用。\n\n'
+              '去「设置 → 应用 → 掌上锡院 → 安装未知应用」打开开关，'
+              '再回来点一次更新即可。',
+              style: const TextStyle(fontSize: AppTheme.fontSmall, height: 1.6),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('知道了'),
+              ),
+            ],
+          ),
+        );
+    }
   }
 
   static void _toast(BuildContext context, String msg) {
@@ -213,5 +298,77 @@ class AppUpdateService {
     final preB = b.contains('-');
     if (preA != preB) return preA ? -1 : 1;
     return 0;
+  }
+}
+
+/// 下载进度框：居中小盒子 + 右上角 ×（点 × 等于取消），并拦返回键 ——
+/// 下载中误触返回会让用户以为「点了一下就没了」。
+class _InstallProgressDialog extends StatelessWidget {
+  const _InstallProgressDialog({
+    required this.version,
+    required this.progress,
+    required this.onCancel,
+  });
+
+  final String version;
+  final ValueNotifier<double> progress;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: BorderSide(color: context.borderColor),
+        ),
+        title: Row(children: [
+          Expanded(child: Text('正在下载 v$version')),
+          IconButton(
+            tooltip: '取消',
+            icon: Icon(Icons.close_rounded, size: 20, color: context.textTertiary),
+            onPressed: onCancel,
+          ),
+        ]),
+        content: ValueListenableBuilder<double>(
+          valueListenable: progress,
+          builder: (ctx, value, _) {
+            final pct = (value * 100).clamp(0, 100).toStringAsFixed(0);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: value <= 0 ? null : value,
+                    minHeight: 6,
+                    backgroundColor: ctx.borderColor,
+                    valueColor:
+                        AlwaysStoppedAnimation(AppTheme.primaryColor),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  value <= 0 ? '正在连接…' : '已下载 $pct%',
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall, color: ctx.textTertiary),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '下完会自动打开安装界面，中途可以取消。',
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall, color: ctx.textTertiary),
+                ),
+              ],
+            );
+          },
+        ),
+        actions: [
+          TextButton(onPressed: onCancel, child: const Text('取消')),
+        ],
+      ),
+    );
   }
 }
