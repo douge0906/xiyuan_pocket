@@ -66,31 +66,26 @@ class AppUpdateService {
             ),
           ],
         ),
+        // 只有两个出口：更新，或者明确表示「这一版别再问我」。
+        // 点外面 / 按返回关掉不记录 —— 那不等于不想更新，下次启动还该问一次。
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('稍后'),
-          ),
-          // 浏览器那条留着当退路：系统限制应用内安装时，用户还能走它。
-          TextButton(
-            onPressed: () async {
+            onPressed: () {
               Navigator.of(ctx).pop();
-              await launchUrl(uri, mode: LaunchMode.externalApplication);
+              unawaited(prefs.setString(_kPromptedVersion, latest));
             },
-            child: const Text('用浏览器下载'),
+            child: const Text('稍后，不再提醒'),
           ),
           FilledButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               unawaited(_installInApp(context, uri, latest));
             },
-            child: const Text('立即更新'),
+            child: const Text('更新'),
           ),
         ],
       ),
     );
-    // 弹窗已真正展示（用户点了「稍后」/「去下载」或返回键关闭）→ 记为已提示。
-    await prefs.setString(_kPromptedVersion, latest);
   }
 
   /// 「检查更新」—— 用户**手动**点版本号时调用（2026-11-03）。
@@ -165,27 +160,19 @@ class AppUpdateService {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('稍后'),
-          ),
-          // 浏览器那条留着当退路：系统限制应用内安装时，用户还能走它。
-          TextButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await launchUrl(uri, mode: LaunchMode.externalApplication);
-            },
-            child: const Text('用浏览器下载'),
+            child: const Text('稍后，不再提醒'),
           ),
           FilledButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               unawaited(_installInApp(context, uri, latest));
             },
-            child: const Text('立即更新'),
+            child: const Text('更新'),
           ),
         ],
       ),
     );
-    // 手动检查也记一次，避免下次启动又弹一遍同一版本。
+    // 手动点过来的人已经看见了，别再让它下次启动重复弹。
     await SharedPreferences.getInstance()
         .then((p) => p.setString(_kPromptedVersion, latest));
   }
@@ -231,7 +218,7 @@ class AppUpdateService {
       case UpdateInstallResult.cancelled:
         break;
       case UpdateInstallResult.downloadFailed:
-        _toast(context, '下载没成功，检查下网络；也可以用「用浏览器下载」');
+        await _showDownloadFailed(context, uri, latest);
       case UpdateInstallResult.installBlocked:
         await showDialog<void>(
           context: context,
@@ -263,6 +250,51 @@ class AppUpdateService {
           ),
         );
     }
+  }
+
+  /// 下载失败给两条真路：重试一次，或者退回浏览器下载。
+  /// 只弹一句 toast 等于把用户扔在原地 —— 他不知道该干什么。
+  static Future<void> _showDownloadFailed(
+      BuildContext context, Uri uri, String latest) async {
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: BorderSide(color: ctx.borderColor),
+        ),
+        title: Row(children: [
+          const Expanded(child: Text('下载没成功')),
+          IconButton(
+            tooltip: '关闭',
+            icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+        ]),
+        content: Text(
+          '可能是网络断了，或者下到一半被系统清掉了。\n\n'
+          '可以再试一次；一直不行就用浏览器下载，效果一样。',
+          style: const TextStyle(fontSize: AppTheme.fontSmall, height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
+            },
+            child: const Text('用浏览器下载'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              unawaited(_installInApp(context, uri, latest));
+            },
+            child: const Text('再试一次'),
+          ),
+        ],
+      ),
+    );
   }
 
   static void _toast(BuildContext context, String msg) {
