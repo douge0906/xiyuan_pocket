@@ -16,6 +16,7 @@ import 'notification_reminder_page.dart';
 import '../services/app_cache.dart';
 import '../services/app_locale.dart';
 import '../services/app_update_service.dart';
+import '../services/control_service.dart';
 import '../services/legal_consent.dart';
 import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
@@ -161,6 +162,20 @@ class _SettingsPageState extends State<SettingsPage> {
               ]),
             ),
             const SizedBox(height: 12),
+            // 网页版独占：手机/电脑换着用时，旧设备被归档会撤销令牌，
+            // 这里给一个不需要重新登录的补救入口。
+            if (kIsWeb) ...[
+              SettingsCard(
+                children: settingsWithDividers(context, [
+                  SettingsEntryRow(
+                    icon: Icons.sync_lock_rounded,
+                    title: S.t('item_refresh_token'),
+                    onTap: _refreshDeviceToken,
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 12),
+            ],
             // 存储与危险操作同卡：放一起才看得懂「清理」与「清除」的区别。
             SettingsCard(
               children: settingsWithDividers(context, [
@@ -361,6 +376,21 @@ class _SettingsPageState extends State<SettingsPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(freed > 0 ? '已释放 ${AppCache.format(freed)}' : '缓存已清理'),
+      ));
+  }
+
+  /// 网页版专用：换设备 / 旧设备被归档会让设备令牌失效，
+  /// 这里重新登记一次换新令牌，不用重新登录统一认证。
+  Future<void> _refreshDeviceToken() async {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(S.t('refresh_token_running'))));
+    final ok = await ControlService.refreshDeviceToken();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(ok ? S.t('refresh_token_ok') : S.t('refresh_token_failed')),
       ));
   }
 

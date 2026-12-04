@@ -169,49 +169,18 @@ class ControlService {
 
   static Future<String?> _ensureDeviceOnce() async {
     if (!await ControlApi.allowed()) return null;
-
+    // 已经有令牌就直接用；没有才登记。登记逻辑与「令牌失效后自救」
+    // 共用 ControlApi.registerDevice()，避免两处签名各写一遍。
     final existing = await DeviceIdentity.loadToken();
     if (existing != null && existing.isNotEmpty) return existing;
-
-    try {
-      final identity = await DeviceIdentity.load();
-      final info = await PackageInfo.fromPlatform();
-      final createdAt = isoTimestamp();
-      // 平台标识同时进签名与请求体，两者必须一致（服务端按签名校验）。
-      final platformId = ControlConfig.currentPlatform;
-
-      final signature = identity.signLines([
-        ControlConfig.deviceSignPrefix,
-        identity.installationId,
-        identity.publicKeyEncoded,
-        platformId,
-        '${info.version}+${info.buildNumber}',
-        createdAt,
-      ]);
-
-      final res = await ControlApi.postJson(
-        ControlConfig.pathDeviceRegister,
-        {
-          'installation_id': identity.installationId,
-          'public_key': identity.publicKeyEncoded,
-          'platform': platformId,
-          'app_version': '${info.version}+${info.buildNumber}',
-          'created_at': createdAt,
-          'signature': signature,
-        },
-        withDeviceToken: false,
-      );
-      final token = res?['token']?.toString();
-      if (token == null || token.isEmpty) return null;
-      await DeviceIdentity.saveToken(token);
-      final serial = res?['device_serial']?.toString();
-      if (serial != null) await DeviceIdentity.saveSerial(serial);
-      return token;
-    } catch (_) {
-      // 注册失败保持静默：这是后台预热路径，不该弹任何提示。
-      return null;
-    }
+    return ControlApi.registerDevice();
   }
+
+  /// 网页版「快速重新登录」：丢掉旧设备令牌，重新登记换一张新的。
+  ///
+  /// 换设备 / 旧设备被归档会把令牌撤销，此时不必重新登录统一认证，
+  /// 只要设备密钥还在本机，重新登记就能恢复控制端功能（下载、反馈、版本）。
+  static Future<bool> refreshDeviceToken() => ControlApi.refreshDeviceToken();
 
   /// 断言登录：拿一次性挑战 → 用设备私钥签名 → 换会话令牌。
   ///
@@ -352,19 +321,15 @@ class ControlService {
         failure: ControlFailure(ControlFailureKind.unknown, '资源服务未启用'),
       );
     }
-    final uri =
-        Uri.parse('${ControlConfig.baseUrl}${ControlConfig.pathResources}');
-    final token = await ensureDevice();
-    if (token == null || token.isEmpty) {
-      return const ResourceFetchResult(
-        failure:
-            ControlFailure(ControlFailureKind.unauthorized, '设备身份未就绪，无法同步资源'),
-      );
-    }
     try {
-      final response = await http.get(uri, headers: {
-        'Authorization': 'Device $token',
-      }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
+      // 走 ControlApi：设备令牌被撤销时会自动重新登记并重放本次请求。
+      final response = await ControlApi.getRaw(ControlConfig.pathResources);
+      if (response == null) {
+        return const ResourceFetchResult(
+          failure: ControlFailure(
+              ControlFailureKind.unauthorized, '设备身份未就绪，无法同步资源'),
+        );
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         String message = '资源同步失败，请稍后重试。';
         debugPrint('[resource] 同步失败 HTTP ${response.statusCode}');
@@ -405,13 +370,9 @@ class ControlService {
   /// 当前设备今日下载额度；失败返回 null，页面不强行挡下载。
   static Future<ResourceQuota?> fetchResourceQuota() async {
     if (!ControlConfig.enabled) return null;
-    final token = await ensureDevice();
-    if (token == null || token.isEmpty) return null;
-    final uri = Uri.parse('${ControlConfig.baseUrl}/api/v1/resources/quota');
     try {
-      final response = await http.get(uri, headers: {
-        'Authorization': 'Device $token',
-      }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
+      final response = await ControlApi.getRaw('/api/v1/resources/quota');
+      if (response == null) return null;
       if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is! Map) return null;
@@ -446,19 +407,15 @@ class ControlService {
         failure: ControlFailure(ControlFailureKind.unknown, '资源服务未启用'),
       );
     }
-    final token = await ensureDevice();
-    if (token == null || token.isEmpty) {
-      return const ResourceDownloadLink(
-        failure:
-            ControlFailure(ControlFailureKind.unauthorized, '设备身份未就绪，无法下载'),
-      );
-    }
-    final uri = Uri.parse(
-        '${ControlConfig.baseUrl}/api/v1/resources/files/$fileId/link');
     try {
-      final response = await http.get(uri, headers: {
-        'Authorization': 'Device $token',
-      }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
+      final response =
+          await ControlApi.getRaw('/api/v1/resources/files/$fileId/link');
+      if (response == null) {
+        return const ResourceDownloadLink(
+          failure: ControlFailure(
+              ControlFailureKind.unauthorized, '设备身份未就绪，无法下载'),
+        );
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         String message = '下载链接获取失败，请稍后重试';
         try {
@@ -507,19 +464,15 @@ class ControlService {
         failure: ControlFailure(ControlFailureKind.unknown, '资源服务未启用'),
       );
     }
-    final token = await ensureDevice();
-    if (token == null || token.isEmpty) {
-      return const ResourceTextPreview(
-        failure:
-            ControlFailure(ControlFailureKind.unauthorized, '设备身份未就绪，无法预览'),
-      );
-    }
-    final uri = Uri.parse(
-        '${ControlConfig.baseUrl}/api/v1/resources/files/$fileId/text');
     try {
-      final response = await http.get(uri, headers: {
-        'Authorization': 'Device $token',
-      }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
+      final response =
+          await ControlApi.getRaw('/api/v1/resources/files/$fileId/text');
+      if (response == null) {
+        return const ResourceTextPreview(
+          failure: ControlFailure(
+              ControlFailureKind.unauthorized, '设备身份未就绪，无法预览'),
+        );
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         String message = '该格式暂不支持在线预览，请下载后打开';
         try {
