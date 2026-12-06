@@ -191,6 +191,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: () => _openLegal(
                       S.t('item_privacy'), 'assets/legal/privacy_policy.md'),
                 ),
+                // 2026-12-07：个人信息收集清单单独给一页。
+                // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
+                SettingsEntryRow(
+                  icon: Icons.checklist_rtl_rounded,
+                  title: '个人信息收集清单',
+                  onTap: () => _openLegal('个人信息收集清单',
+                      'assets/legal/data_and_permissions.md'),
+                ),
                 SettingsEntryRow(
                   icon: Icons.description_outlined,
                   title: S.t('item_terms'),

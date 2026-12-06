@@ -1139,6 +1139,19 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                         ),
 
                         _divider(),
+                        // 2026-12-07：非官方声明放在关于页最显眼的位置之一。
+                        // 校园类应用最容易被误认为"学校官方 App"，一句话能省掉很多误解。
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                          child: Text(
+                            '本应用由个人开发维护，与无锡学院官方无关。',
+                            style: TextStyle(
+                                fontSize: AppTheme.fontSmall,
+                                height: 1.5,
+                                color: context.textTertiary),
+                          ),
+                        ),
+                        _divider(),
                         // 引导页只有第一次会自己弹。想再看一遍、或者演示给别人看，
                         // 从这里进去；不会重置任何设置。
                         InkWell(

@@ -22,7 +22,7 @@ const String kIcpUrl = 'https://beian.miit.gov.cn/';
 class LegalConsentService {
   LegalConsentService._();
 
-  static const String consentVersion = '2026-10-30';
+  static const String consentVersion = '2026-12-07';
   static const String _key = 'privacy_consent_version';
 
   static Future<bool> isAccepted() async {

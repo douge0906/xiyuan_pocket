@@ -94,6 +94,7 @@ flutter:
     - assets/map/campus3d.html
     # 法务文本（隐私政策 / 用户协议）
     - assets/legal/privacy_policy.md
+    - assets/legal/data_and_permissions.md
     - assets/legal/user_agreement.md
     # 实验室 → 标准教室对照表（来源：无锡学院实验室_机器可读.csv）
     - assets/data/lab_rooms.json
