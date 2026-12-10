@@ -417,4 +417,6 @@ const Map<String, String> enTools = {
   '没拿到学院或专业，请手动补一下再继续':
       "Couldn't get your school or major; fill them in to continue",
   '读取本机课表失败，请重试': "Couldn't read the local timetable. Try again.",
+  // 2026-12-11：校历页图例。
+  '节': 'Hol.',
 };

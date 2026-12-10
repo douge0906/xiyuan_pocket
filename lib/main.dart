@@ -335,14 +335,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
               ),
             ),
           ),
-          // 🔴 2026-11-03（1.0.9）：语言切换后除少数几个页面外全 App 不跟着变。
-          //    根因是 `home: const MainApp()` —— const 实例，`AppLocale.notifier`
-          //    变化只能让 MaterialApp 自己重建，MainApp 子树纹丝不动。
-          //    给 MainApp 换 key 会强制丢弃整棵子树重建，语言才真正全局生效；
-          //    key 只在语言变化时才换，不影响别的重建路径。
-          //    注意 key 加在 `home` 而不是 `builder` 的 child 上：后者会把
-          //    Navigator 一起重建，用户正在子页面切语言会被弹回首页。
-          home: MainApp(key: ValueKey<String>('locale-${AppLocale.current.code}')),
+          home: const MainApp(),
         ),
         ),
         ),

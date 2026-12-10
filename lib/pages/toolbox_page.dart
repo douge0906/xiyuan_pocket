@@ -15,6 +15,7 @@ import '../widgets/balance_cards.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/service_entry.dart';
 import '../widgets/service_intro_overlay.dart';
+import '../widgets/coach_tip.dart';
 import '../widgets/service_tile.dart';
 import '../widgets/state_views.dart';
 import 'balance_detail_pages.dart';
@@ -82,7 +83,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
     _unsubEntered = CurrentTab.addListener(_onEntered);
     // 首帧后再问一次要不要弹新功能卡片：启动时停在服务页也算一次「看到」。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || CurrentTab.current != NavPageRef.service) return;
+      if (!_canIntroduce || _openingWidget) return;
       _maybeShowIntro();
     });
   }
@@ -103,11 +104,14 @@ class _ToolboxPageState extends State<ToolboxPage> {
   /// 优先级按 exam > card > countdown（同一次点击只会置一个）。
   void _onEntered(NavPageRef page) {
     if (page != NavPageRef.service || !mounted) return;
-    _maybeShowIntro();
     final openExam = AppTabs.pendingOpenExam;
     final openCard = AppTabs.pendingOpenCard;
     final openCountdown = AppTabs.pendingOpenCountdown;
-    if (!openExam && !openCard && !openCountdown) return;
+    if (!openExam && !openCard && !openCountdown) {
+      _maybeShowIntro();
+      return;
+    }
+    _openingWidget = true;
     final slot = AppTabs.pendingCountdownSlot;
     AppTabs.pendingOpenExam = false;
     AppTabs.pendingOpenCard = false;
@@ -117,22 +121,25 @@ class _ToolboxPageState extends State<ToolboxPage> {
     // （与课表页 _consumePendingSettings 同一处理）。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      if (openExam) {
-        await ToolNavigator.open(context, 'exam_query');
-        return;
+      try {
+        if (openExam) {
+          await ToolNavigator.open(context, 'exam_query');
+        } else if (openCard) {
+          await _openCardDetail();
+        } else {
+          await ToolNavigator.open(context, 'countdown', arguments: slot);
+        }
+      } finally {
+        _openingWidget = false;
+        if (_canIntroduce) _maybeShowIntro();
       }
-      if (openCard) {
-        await _openCardDetail();
-        return;
-      }
-      await ToolNavigator.open(context, 'countdown', arguments: slot);
     });
   }
 
   Future<void> _openCardDetail() async {
     final balance = await DormService.loadCardCache();
     if (!mounted) return;
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => CardBalancePage(balance: balance)),
     );
   }
@@ -250,15 +257,37 @@ class _ToolboxPageState extends State<ToolboxPage> {
   ///
   /// 只在这个页面**真正被看到**之后才弹（见 [_onEntered] / 首帧回调），
   /// 因为 App 启动会把五个 Tab 全建出来，预热阶段弹就是弹给空气看。
+  bool _openingWidget = false;
+  bool _introBusy = false;
+  bool get _canIntroduce =>
+      mounted &&
+      CurrentTab.current == NavPageRef.service &&
+      ModalRoute.of(context)?.isCurrent == true;
+
   Future<void> _maybeShowIntro() async {
-    if (!mounted || _introTools.isNotEmpty) return;
+    if (!_canIntroduce ||
+        _openingWidget ||
+        _introBusy ||
+        _introTools.isNotEmpty) {
+      return;
+    }
+    _introBusy = true;
+    try {
+      await _runIntro();
+    } finally {
+      _introBusy = false;
+    }
+  }
+
+  Future<void> _runIntro() async {
     // 第一次进服务页：先让用户选展示样式（列表 / 分类），再逐张介绍功能卡。
     if (!await StorageService.loadServiceLayoutChosen()) {
+      if (!_canIntroduce) return;
       await _chooseServiceLayout();
-      if (!mounted) return;
+      if (!_canIntroduce) return;
     }
     final decided = await StorageService.loadServiceDecided();
-    if (!mounted) return;
+    if (!_canIntroduce) return;
     // 2026-12-08 用户更正：首次进入不要把服务预启用。
     // 全部当成「未处理」并默认隐藏；卡片里选一个才启用一个，
     // 「一键加入全部」则一次全启用。
@@ -276,20 +305,16 @@ class _ToolboxPageState extends State<ToolboxPage> {
       for (final t in mainServices)
         if (!decided.contains(t.id)) t,
     ];
-    if (tools.isEmpty) return;
+    if (tools.isEmpty || !_canIntroduce) return;
     setState(() => _introTools = tools);
   }
-
-  bool _layoutPromptOpen = false;
 
   /// 首次进入服务页的样式选择：竖向列表 / 功能分类。
   ///
   /// 选完写 [StorageService.saveServicesGrouped] + 一个「已选过」标记，
   /// 以后不再弹；想换可以在「服务管理」里切。
   Future<void> _chooseServiceLayout() async {
-    if (_layoutPromptOpen) return;
-    _layoutPromptOpen = true;
-    final chosen = await showDialog<bool>(
+    final route = DialogRoute<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
@@ -299,65 +324,75 @@ class _ToolboxPageState extends State<ToolboxPage> {
         return PopScope(
           canPop: false,
           child: Dialog(
+            clipBehavior: Clip.antiAlias,
             backgroundColor: ctx.surfaceColor,
             insetPadding: EdgeInsets.symmetric(horizontal: inset),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            side: BorderSide(color: ctx.borderColor),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  S.tr('服务页怎么排？'),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontHeading,
-                    fontWeight: FontWeight.w700,
-                    color: ctx.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  S.tr('先选一种，之后可以在「服务管理」里随时切换。'),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    color: ctx.textTertiary,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+              side: BorderSide(color: ctx.borderColor),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
                     Expanded(
-                      child: _layoutOption(
-                        ctx,
-                        grouped: false,
-                        title: S.tr('竖向列表'),
-                        desc: S.tr('一行一个服务，从上往下滑'),
+                        child: Text(
+                      S.tr('服务页怎么排？'),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontHeading,
+                        fontWeight: FontWeight.w700,
+                        color: ctx.textPrimary,
                       ),
+                    )),
+                    IconButton(
+                      tooltip: S.tr('关闭'),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close_rounded),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _layoutOption(
-                        ctx,
-                        grouped: true,
-                        title: S.tr('功能分类'),
-                        desc: S.tr('按用途分块，两列格子'),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text(
+                    S.tr('先选一种，之后可以在「服务管理」里随时切换。'),
+                    style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: ctx.textTertiary,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _layoutOption(
+                          ctx,
+                          grouped: false,
+                          title: S.tr('竖向列表'),
+                          desc: S.tr('一行一个服务，从上往下滑'),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _layoutOption(
+                          ctx,
+                          grouped: true,
+                          title: S.tr('功能分类'),
+                          desc: S.tr('按用途分块，两列格子'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
         );
       },
     );
-    _layoutPromptOpen = false;
+    final chosen = await Navigator.of(context, rootNavigator: true).push(route);
+    await route.completed;
     final value = chosen ?? _grouped;
     await StorageService.saveServicesGrouped(value);
     await StorageService.saveServiceLayoutChosen();
@@ -377,7 +412,11 @@ class _ToolboxPageState extends State<ToolboxPage> {
   }) {
     return InkWell(
       borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-      onTap: () => Navigator.of(ctx).pop(grouped),
+      onTap: () {
+        if (ModalRoute.of(ctx)?.isCurrent == true) {
+          Navigator.of(ctx).pop(grouped);
+        }
+      },
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
@@ -406,7 +445,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
                 )),
             const SizedBox(height: 2),
             Text(desc,
-                maxLines: 1,
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: AppTheme.fontCaption,
@@ -494,15 +533,22 @@ class _ToolboxPageState extends State<ToolboxPage> {
                 : ctx.borderColor,
           ),
         ),
-        child: Center(
-          child: Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: .5),
-              borderRadius: BorderRadius.circular(2),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          children: [
+            Icon(accent ? Icons.calendar_today_outlined : Icons.layers_outlined,
+                size: 9, color: color),
+            const SizedBox(width: 3),
+            Expanded(
+              child: Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .5),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       );
     }
@@ -516,8 +562,6 @@ class _ToolboxPageState extends State<ToolboxPage> {
           child: Row(
             children: [
               Expanded(child: cell(accent: true)),
-              const SizedBox(width: 6),
-              Expanded(child: cell()),
               const SizedBox(width: 6),
               Expanded(child: cell()),
             ],
@@ -656,7 +700,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
           ),
             ),
           if (_introTools.isNotEmpty)
-            Positioned.fill(
+            GuideLayer(
               child: ServiceIntroOverlay(
                 tools: _introTools,
                 onDecided: _onIntroDecided,
@@ -710,21 +754,13 @@ class _ToolboxPageState extends State<ToolboxPage> {
           child: BalanceCardsSection(),
         ),
         if (favorites.isNotEmpty) ...[
-          _groupHeader(S.tr('我的收藏'), null, favorites.length,
-              icon: Icons.star_rounded),
+          _groupHeader(S.tr('我的收藏')),
           _grid(favorites),
           const SizedBox(height: 16),
         ],
         for (final g in ServiceGroup.order)
           if ((groups[g] ?? const <ToolModel>[]).isNotEmpty) ...[
-            _groupHeader(
-              S.tr(ServiceGroup.titleOf(g)),
-              ServiceGroup.hintOf(g) == null
-                  ? null
-                  : S.tr(ServiceGroup.hintOf(g)!),
-              groups[g]!.length,
-              icon: ServiceGroup.iconOf(g),
-            ),
+            _groupHeader(S.tr(ServiceGroup.titleOf(g))),
             _grid(groups[g]!),
             const SizedBox(height: 16),
           ],
@@ -732,83 +768,56 @@ class _ToolboxPageState extends State<ToolboxPage> {
     );
   }
 
-  Widget _groupHeader(String title, String? hint, int count, {IconData? icon}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8, left: 2, right: 2),
-      child: Row(
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 15, color: context.textTertiary),
-            const SizedBox(width: 5),
-          ],
-          Text(
-            title,
+  Widget _groupHeader(String title) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(title,
             style: TextStyle(
-              fontSize: AppTheme.fontSmall,
+              fontSize: AppTheme.fontTitle,
               fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
-              color: context.textSecondary,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$count',
-            style: TextStyle(
-              fontSize: AppTheme.fontCaption,
-              color: context.textTertiary,
-            ),
-          ),
-          if (hint != null) ...[
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                hint,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: AppTheme.fontCaption,
-                  color: context.textTertiary,
-                ),
-              ),
-            ),
+              color: context.textPrimary,
+            )),
+      );
+
+  Widget _grid(List<ToolModel> tools) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(AppTheme.fontBody);
+      final columns = constraints.maxWidth >= 2 * (64 + 5 * scale) ? 2 : 1;
+      final line = BorderSide(color: context.borderColor);
+      return Material(
+        color: context.cardColor,
+        shape: RoundedRectangleBorder(
+          side: line,
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Table(
+          border: TableBorder(horizontalInside: line, verticalInside: line),
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: [
+            for (var offset = 0; offset < tools.length; offset += columns)
+              TableRow(children: [
+                for (var index = offset; index < offset + columns; index++)
+                  if (index < tools.length)
+                    _groupItem(tools[index])
+                  else
+                    const SizedBox.shrink(),
+              ]),
           ],
-        ],
-      ),
-    );
+        ),
+      );
+    });
   }
 
-  /// 两列格子。用 Wrap 而不是 GridView：服务名可能是两行，
-  /// childAspectRatio 固定高度会把字裁掉或留出难看的下边距。
-  Widget _grid(List<ToolModel> tools) {
-    const gap = 10.0;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = (constraints.maxWidth - gap) / 2;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final t in tools)
-              SizedBox(
-                width: w,
-                // 与单列形态一致：刚启用的服务淡入归位（key 里带 pulse 计数，
-                // 只有「刚启用」那一下重播，滚动不会重来）。
-                child: _TileEnter(
-                  key: ValueKey<String>('grid-${t.id}-${_pulse[t.id] ?? 0}'),
-                  child: ServiceEntry(
-                    tool: t,
-                    favorite: _favorites.contains(t.id),
-                    highlightTick: _pulse[t.id] ?? 0,
-                    onTap: () => _onTap(context, t),
-                    onLongPress: () => _toggleFavorite(t.id),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
+  Widget _groupItem(ToolModel tool) => _TileEnter(
+        key: ValueKey<String>('grid-${tool.id}-${_pulse[tool.id] ?? 0}'),
+        child: ServiceEntry(
+          tool: tool,
+          favorite: _favorites.contains(tool.id),
+          highlightTick: _pulse[tool.id] ?? 0,
+          onTap: () => _onTap(context, tool),
+          onLongPress: () => _toggleFavorite(tool.id),
+        ),
+      );
 
   Future<void> _toggleFavorite(String id) async {
     final next = List<String>.of(_favorites);

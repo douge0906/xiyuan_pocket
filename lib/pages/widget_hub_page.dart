@@ -4,7 +4,6 @@ import '../services/widget_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'widget_info_page.dart';
 import 'widget_settings_page.dart';
-import 'countdown_page.dart';
 import '../services/app_locale.dart';
 
 /// 桌面小组件总入口：怎么添加 + 当前组件列表。
@@ -15,12 +14,27 @@ class WidgetHubPage extends StatefulWidget {
   State<WidgetHubPage> createState() => _WidgetHubPageState();
 }
 
-class _WidgetHubPageState extends State<WidgetHubPage> {
+class _WidgetHubPageState extends State<WidgetHubPage>
+    with WidgetsBindingObserver {
+  bool _checked = false;
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
   Set<WidgetComponent> _installed = {};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
   }
 
@@ -29,9 +43,68 @@ class _WidgetHubPageState extends State<WidgetHubPage> {
     if (mounted) {
       setState(() {
         _installed = kinds;
+        _checked = true;
       });
     }
   }
+
+  Future<void> _open(Widget page) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => page),
+    );
+    if (mounted) await _refresh();
+  }
+
+  Future<void> _guide() => showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => Dialog(
+          backgroundColor: context.cardColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppTheme.radiusLgAll,
+            side: BorderSide(color: context.borderColor),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 12, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                Expanded(
+                    child: Text(S.tr('如何添加'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: AppTheme.fontTitle))),
+                IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    tooltip: S.tr('关闭'),
+                    icon: const Icon(Icons.close)),
+              ]),
+              Flexible(
+                  child: SingleChildScrollView(
+                      child: Column(children: [
+                for (final entry in const [
+                  '长按手机桌面空白处',
+                  '点「小组件」，找到「掌上锡院」',
+                  '选择组件和尺寸，拖到桌面',
+                ].indexed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                              width: 28,
+                              child: Text('${entry.$1 + 1}',
+                                  style: TextStyle(
+                                      color: AppTheme.primaryColor,
+                                      fontWeight: FontWeight.w600))),
+                          Expanded(child: Text(S.tr(entry.$2))),
+                        ]),
+                  ),
+              ]))),
+            ]),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -39,185 +112,174 @@ class _WidgetHubPageState extends State<WidgetHubPage> {
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
         title: Text(S.tr('桌面小组件'),
-            style: TextStyle(fontWeight: FontWeight.w600)),
+            style: const TextStyle(fontWeight: FontWeight.w600)),
+        actions: [TextButton(onPressed: _guide, child: Text(S.tr('如何添加')))],
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
-            _card(
-              title: '如何添加',
-              children: [
-                _step('1', '长按手机桌面空白处'),
-                _step('2', '点「小组件」，找到「掌上锡院」'),
-                _step('3', '选择组件和尺寸，拖到桌面'),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _card(
-              title: '组件',
-              children: [
-                _item(
-                  icon: Icons.schedule_rounded,
-                  title: '下一节课 / 今日课表',
-                  desc: '下一节课 1×2 · 今日课表 2×2 / 4×2',
-                  installed: _installed.contains(WidgetComponent.schedule),
-                  onTap: () => _open(const WidgetSettingsPage()),
-                ),
-                Divider(height: 1, color: context.borderColor),
-                _item(
-                  icon: Icons.event_note_rounded,
-                  title: '考试倒计时',
-                  desc: '最近一场考试的剩余天数 · 2×2',
-                  installed: _installed.contains(WidgetComponent.exam),
-                  onTap: () => _open(
-                      const WidgetInfoPage(kind: WidgetInfoKind.exam)),
-                ),
-                Divider(height: 1, color: context.borderColor),
-                _item(
-                  icon: Icons.credit_card_rounded,
-                  title: '校园卡余额',
-                  desc: '最近一次同步余额 · 2×1',
-                  installed: _installed.contains(WidgetComponent.card),
-                  onTap: () => _open(
-                      const WidgetInfoPage(kind: WidgetInfoKind.card)),
-                ),
-                Divider(height: 1, color: context.borderColor),
-                // 2026-11-04：倒数日（用户需求第 6 条）。
-                // 点进去是「管理页」，不是组件参数页 —— 用户要先加日子，
-                // 才谈得上调组件；把新增入口藏进组件设置是反直觉的。
-                _item(
-                  icon: Icons.hourglass_bottom_rounded,
-                  title: '倒数日',
-                  desc: '离重要日子还有几天 · 2×2',
-                  installed: _installed.contains(WidgetComponent.countdown),
-                  onTap: () => _open(
-                      const CountdownPage()),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _open(Widget page) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => page),
-    );
-    _refresh();
-  }
-
-  Widget _card({required String title, required List<Widget> children}) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(
-        color: context.surfaceColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  fontWeight: FontWeight.w600,
-                  color: context.textPrimary)),
-          const SizedBox(height: 12),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _step(String n, String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-              ),
-              child: Text(n,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryColor)),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-                child: Text(text,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall, color: context.textPrimary))),
-          ],
-        ),
-      );
-
-  Widget _item({
-    required IconData icon,
-    required String title,
-    required String desc,
-    required bool installed,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        height: 64,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-          children: [
-            Icon(icon, size: 21, color: AppTheme.primaryColor),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight: FontWeight.w600,
-                          color: context.textPrimary)),
-                  const SizedBox(height: 2),
-                  Text(desc,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontCaption, color: context.textTertiary)),
-                ],
-              ),
-            ),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: (installed ? const Color(0xFF10B981) : Colors.grey)
-                    .withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              ),
-              child: Text(
-                installed ? '已添加' : '未添加',
+            Text(
+                _checked
+                    ? S.trArgs('已添加 {n} 种组件', {'n': _installed.length})
+                    : S.tr('组件'),
                 style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: installed
-                      ? const Color(0xFF059669)
-                      : context.textTertiary,
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textSecondary)),
+            const SizedBox(height: 12),
+            LayoutBuilder(builder: (context, box) {
+              final narrow = box.maxWidth < 290 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 20;
+              final columns = narrow
+                  ? 1
+                  : box.maxWidth >= 660
+                      ? 3
+                      : 2;
+              final width = (box.maxWidth - 12 * (columns - 1)) / columns;
+              final cards = [
+                (
+                  WidgetComponent.schedule,
+                  '下一节课',
+                  '2×1',
+                  Icons.schedule_rounded,
+                  const WidgetSettingsPage()
                 ),
-              ),
-            ),
-            Icon(Icons.chevron_right, color: context.textTertiary),
+                (
+                  WidgetComponent.schedule,
+                  '今日课表',
+                  '2×2',
+                  Icons.view_agenda_outlined,
+                  const WidgetSettingsPage(initialSize: 'medium')
+                ),
+                (
+                  WidgetComponent.schedule,
+                  '今日课表',
+                  '4×2',
+                  Icons.calendar_month_rounded,
+                  const WidgetSettingsPage(initialSize: 'large')
+                ),
+                (
+                  WidgetComponent.exam,
+                  '考试倒计时',
+                  '2×2',
+                  Icons.event_note_rounded,
+                  const WidgetInfoPage(kind: WidgetInfoKind.exam)
+                ),
+                (
+                  WidgetComponent.card,
+                  '校园卡余额',
+                  '2×1',
+                  Icons.credit_card_rounded,
+                  const WidgetInfoPage(kind: WidgetInfoKind.card)
+                ),
+                (
+                  WidgetComponent.countdown,
+                  '倒数日',
+                  '2×2',
+                  Icons.hourglass_bottom_rounded,
+                  const WidgetInfoPage(kind: WidgetInfoKind.countdown)
+                ),
+              ];
+              return Wrap(spacing: 12, runSpacing: 12, children: [
+                for (final (kind, title, size, icon, page) in cards)
+                  SizedBox(
+                      width: width,
+                      child: Material(
+                        color: context.cardColor,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: AppTheme.radiusLgAll,
+                            side: BorderSide(color: context.borderColor)),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _open(page),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _silhouette(kind, icon, size),
+                                  const SizedBox(height: 12),
+                                  Row(children: [
+                                    Expanded(
+                                        child: Text(S.tr(title),
+                                            style: const TextStyle(
+                                                fontSize: AppTheme.fontBody,
+                                                fontWeight: FontWeight.w600))),
+                                    const Icon(Icons.chevron_right_rounded,
+                                        size: 18),
+                                  ]),
+                                  const SizedBox(height: 4),
+                                  Row(children: [
+                                    Text(size,
+                                        style: TextStyle(
+                                            fontSize: AppTheme.fontSmall,
+                                            color: context.textSecondary)),
+                                    const Spacer(),
+                                    if (_installed.contains(kind))
+                                      Tooltip(
+                                          message: S.tr('已添加'),
+                                          child: Icon(
+                                              Icons.check_circle_rounded,
+                                              size: 16,
+                                              color: AppTheme.primaryColor)),
+                                  ]),
+                                ]),
+                          ),
+                        ),
+                      )),
+              ]);
+            }),
           ],
-          ),
         ),
       ),
     );
+  }
+
+  Widget _silhouette(WidgetComponent kind, IconData icon, String size) {
+    final accent = switch (kind) {
+      WidgetComponent.exam => AppTheme.warning,
+      WidgetComponent.card => context.textSecondary,
+      WidgetComponent.countdown => context.dangerColor,
+      _ => AppTheme.primaryColor,
+    };
+    final lines = size == '4×2'
+        ? 4
+        : size == '2×1'
+            ? 1
+            : 2;
+    return ExcludeSemantics(
+        child: Container(
+      height: 100,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+          color: accent.withValues(alpha: .075),
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
+      child: Container(
+        width: size == '2×2' ? 90 : 118,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+            color: context.cardColor,
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+            border: Border.all(color: accent.withValues(alpha: .2))),
+        child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: accent, size: 18),
+              for (var index = 0; index < lines; index++)
+                FractionallySizedBox(
+                    widthFactor: index.isEven ? 0.94 : 0.64,
+                    child: Container(
+                        height: 4,
+                        margin: const EdgeInsets.only(top: 7),
+                        decoration: BoxDecoration(
+                            color: accent.withValues(
+                                alpha: index == 0 ? 0.6 : 0.22),
+                            borderRadius: BorderRadius.circular(4)))),
+            ]),
+      ),
+    ));
   }
 }

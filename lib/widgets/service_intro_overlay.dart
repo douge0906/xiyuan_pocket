@@ -409,6 +409,9 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
     if (tool.id == 'cprint_scan') {
       return S.tr('图书馆那台打印机，手机上就能传文件、看扫描件。');
     }
+    if (tool.id == 'notebook') {
+      return S.tr('班会、考试、报告，随手记在这里');
+    }
     if (tool.id == 'chaoxing_sync') {
       return S.tr('把学习通的作业和考试拉进来，别漏交。');
     }

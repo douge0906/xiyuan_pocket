@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:charset/charset.dart';
 import 'package:dio/dio.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html;
 
 import 'chaoxing_knowledge_models.dart';
 import 'chaoxing_models.dart';
@@ -239,105 +241,59 @@ class ChaoxingApiService {
     return parseWorkList(await _getText(session, uri), base: _moocBase);
   }
 
-  /// Homework + exams for one course/class, merged (homework first). Each
-  /// source is best-effort: if one page fails or is WAF-blocked, the other still
-  /// comes back, so a course never loses its whole task list to one bad call.
-  Future<List<ChaoxingCourseTask>> fetchCourseTasks(
-    ChaoxingSession session, {
-    required String courseId,
-    required String classId,
-  }) async {
-    final work = await fetchWorkList(
-      session,
-      courseId: courseId,
-      classId: classId,
-    ).catchError((_) => const <ChaoxingCourseTask>[]);
-    final exam = await fetchExamList(
-      session,
-      courseId: courseId,
-      classId: classId,
-    ).catchError((_) => const <ChaoxingCourseTask>[]);
-    return [...work, ...exam];
-  }
+  static List<ChaoxingCourseTask> parseWorkList(String source, {String base = ''}) =>
+      _readList(source, base, exam: false);
 
-  /// Parses the `workList` H5 page. Each row is a
-  /// `<dt data="<do-task path>" status="n"><h3>title</h3><p>date</p>…<b>action</b>`.
-  /// [base] is prepended to the relative `data` path to form an absolute URL.
-  static List<ChaoxingCourseTask> parseWorkList(String html, {String base = ''}) {
+  static List<ChaoxingCourseTask> parseExamList(String source, {String base = ''}) =>
+      _readList(source, base, exam: true);
+
+  static List<ChaoxingCourseTask> _readList(String source, String base,
+      {required bool exam}) {
+    final fragment = html.parseFragment(source, container: exam && !source.contains(RegExp('<table',caseSensitive:false)) ? 'tbody' : 'div');
+    for (final element in fragment.querySelectorAll('script,style,noscript,template,[hidden]')) {
+      element.remove();
+    }
+    String clean(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    String texts(Iterable<dom.Element> elements) =>
+        clean(elements.map((element) => element.text).join(' '));
+    final rows = fragment.querySelectorAll(exam ? 'tr' : 'dt');
     final tasks = <ChaoxingCourseTask>[];
-    for (final m in RegExp(r'<dt\b[^>]*>(.*?)</dt>', dotAll: true).allMatches(html)) {
-      final tag = m.group(0)!;
-      final inner = m.group(1)!;
-      final data = _htmlAttr(tag, 'data');
-      if (data == null || data.isEmpty) continue;
-      tasks.add(
-        ChaoxingCourseTask(
-          title: _cleanText(_innerTag(inner, 'h3')),
-          url: _absoluteUrl(base, data),
-          type: ChaoxingCourseTask.work,
-          statusText: _cleanText(_innerTag(inner, 'b')),
-          detail: _cleanText(_innerTag(inner, 'p')),
-          status: int.tryParse(_htmlAttr(tag, 'status') ?? '') ?? 0,
-        ),
-      );
+    for (final row in rows) {
+      final cells = row.querySelectorAll('td');
+      final attrs = row.attributes;
+      final action = row.querySelector('a[href]')?.attributes['href'];
+      final path = (attrs['data'] ?? action ?? '').trim();
+      final title = clean(exam
+          ? (attrs['title']?.trim().isNotEmpty == true
+              ? attrs['title']!
+              : cells.isEmpty ? '' : cells.first.text)
+          : row.querySelector('h3')?.text ?? attrs['title'] ?? '');
+      if (title.isEmpty || title == '考试名称' || title == '作业名称') continue;
+      if (exam && cells.length < 2 && !attrs.containsKey('status') && path.isEmpty) continue;
+      final statusText = exam
+          ? texts(cells.skip(2))
+          : texts(row.querySelectorAll('b,span,.status,em'));
+      final detail = exam
+          ? texts(cells.skip(1))
+          : texts(row.querySelectorAll('p,time,.deadline'));
+      if (path.isEmpty && !attrs.containsKey('status') && statusText.isEmpty &&
+          !RegExp('未提交|已提交|待批阅|已完成|待考试|已过期').hasMatch(detail)) {
+        continue;
+      }
+      tasks.add(ChaoxingCourseTask(
+        title: title,
+        url: path.isEmpty ? '' : _absoluteUrl(base, path),
+        type: exam ? ChaoxingCourseTask.exam : ChaoxingCourseTask.work,
+        statusText: statusText,
+        detail: detail,
+        status: int.tryParse(attrs['status'] ?? '') ?? 0,
+      ));
+    }
+    if (tasks.isEmpty && !RegExp(r'暂无(?:相关|任何)?(?:作业|考试|数据)|没有(?:相关|任何)?(?:作业|考试)|无(?:作业|考试)记录').hasMatch(fragment.text ?? '')) {
+      throw const FormatException('未识别到学习通任务列表');
     }
     return tasks;
   }
-
-  /// Parses the `examList` H5 page. Each row is a
-  /// `<tr data="<do-task path>" title="…" status="n">` followed by
-  /// `<td>`cells: title, score, status text. The header `<tr>` has no `data`
-  /// attribute and is skipped.
-  static List<ChaoxingCourseTask> parseExamList(String html, {String base = ''}) {
-    final tasks = <ChaoxingCourseTask>[];
-    final rowRe = RegExp(r'<tr\b[^>]*\bdata="[^"]*"[^>]*>(.*?)</tr>', dotAll: true);
-    for (final m in rowRe.allMatches(html)) {
-      final tag = m.group(0)!;
-      final inner = m.group(1)!;
-      final data = _htmlAttr(tag, 'data');
-      if (data == null || data.isEmpty) continue;
-      final cells = [
-        for (final td in RegExp(r'<td\b[^>]*>(.*?)</td>', dotAll: true).allMatches(inner))
-          _cleanText(td.group(1)!),
-      ];
-      var title = _decodeEntities(_htmlAttr(tag, 'title') ?? '');
-      if (title.isEmpty && cells.isNotEmpty) title = cells[0];
-      tasks.add(
-        ChaoxingCourseTask(
-          title: title,
-          url: _absoluteUrl(base, data),
-          type: ChaoxingCourseTask.exam,
-          statusText: cells.length > 2 ? cells[2] : '',
-          detail: cells.length > 1 ? cells[1] : '',
-          status: int.tryParse(_htmlAttr(tag, 'status') ?? '') ?? 0,
-        ),
-      );
-    }
-    return tasks;
-  }
-
-  static String? _htmlAttr(String tag, String name) {
-    final m = RegExp('$name="([^"]*)"').firstMatch(tag);
-    return m == null ? null : _decodeEntities(m.group(1)!);
-  }
-
-  static String _innerTag(String html, String tag) =>
-      RegExp('<$tag\\b[^>]*>(.*?)</$tag>', dotAll: true)
-          .firstMatch(html)
-          ?.group(1) ??
-      '';
-
-  static String _cleanText(String s) => _decodeEntities(
-    s.replaceAll(RegExp(r'<[^>]+>'), ''),
-  ).replaceAll(RegExp(r'\s+'), ' ').trim();
-
-  static String _decodeEntities(String s) => s
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"')
-      .replaceAll('&#39;', "'")
-      .replaceAll('&nbsp;', ' ');
 
   static String _absoluteUrl(String base, String path) {
     final p = path.trim();
@@ -421,9 +377,10 @@ class ChaoxingApiService {
       },
     );
     final body = asMap(await _getJson(session, uri));
-    if (body['result'] != 1) return const [];
     final list = body['data'];
-    if (list is! List) return const [];
+    if (body['result'].toString() != '1' || list is! List) {
+      throw const FormatException('任务列表暂不可用');
+    }
     return [
       for (final item in list)
         if (item is Map)
@@ -1818,10 +1775,12 @@ class ChaoxingTaskItem {
   };
 
   static DateTime _parseTime(dynamic v) {
-    if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
+    final stamp = int.tryParse(v.toString());
+    if (stamp != null) {
+      if (stamp <= 0 || stamp > 8640000000000000) return DateTime.fromMillisecondsSinceEpoch(0);
+      return DateTime.fromMillisecondsSinceEpoch(stamp < 10000000000 ? stamp * 1000 : stamp);
+    }
     if (v is String) {
-      final ms = int.tryParse(v);
-      if (ms != null) return DateTime.fromMillisecondsSinceEpoch(ms);
       return DateTime.tryParse(v) ?? DateTime.fromMillisecondsSinceEpoch(0);
     }
     return DateTime.fromMillisecondsSinceEpoch(0);

@@ -36,7 +36,6 @@ class _OnboardingPageState extends State<OnboardingPage>
   OnboardingMode _mode = OnboardingMode.full;
   AppLanguage _language = AppLocale.current;
   AppLanguage? _langSwitching;
-  Timer? _langTimer;
   bool _agreed = false;
   bool _finishing = false;
 
@@ -71,7 +70,6 @@ class _OnboardingPageState extends State<OnboardingPage>
 
   @override
   void dispose() {
-    _langTimer?.cancel();
     _pager.dispose();
     _enter.dispose();
     _shake.dispose();
@@ -84,7 +82,12 @@ class _OnboardingPageState extends State<OnboardingPage>
   }
 
   void _go(int index) {
-    if (_finishing || index < 0 || index >= _stepCount) return;
+    if (_finishing ||
+        _langSwitching != null ||
+        index < 0 ||
+        index >= _stepCount) {
+      return;
+    }
     _pager.animateToPage(
       index,
       duration: const Duration(milliseconds: 420),
@@ -107,6 +110,7 @@ class _OnboardingPageState extends State<OnboardingPage>
   }
 
   Future<void> _finish() async {
+    if (_finishing || _langSwitching != null) return;
     setState(() => _finishing = true);
     // 同意就落在这里 —— 原来那个启动弹窗把它合进了这一步。
     await LegalConsentService.accept();
@@ -473,20 +477,23 @@ class _OnboardingPageState extends State<OnboardingPage>
           padding: const EdgeInsets.only(bottom: 12),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            onTap: () {
+            onTap: () async {
+              if (lang == _language || _langSwitching != null) return;
               Haptics.tap();
-              if (lang == _language) return;
               // 2026-12-09 用户更正：立即切换、留在本页预览，点「下一步」才翻页；
               // 切换时的加载动画保留，但只是短暂遮罩，不再自动翻页。
               setState(() {
                 _language = lang;
                 _langSwitching = lang;
               });
-              unawaited(AppLocale.setLanguage(lang));
-              _langTimer?.cancel();
-              _langTimer = Timer(const Duration(milliseconds: 420), () {
+              try {
+                await Future.wait([
+                  AppLocale.setLanguage(lang),
+                  Future<void>.delayed(const Duration(milliseconds: 420)),
+                ]);
+              } finally {
                 if (mounted) setState(() => _langSwitching = null);
-              });
+              }
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
@@ -912,11 +919,13 @@ class _OnboardingPageState extends State<OnboardingPage>
                       : null,
                 ),
                 const SizedBox(width: 10),
-                Text(
-                  S.tr('我已阅读并同意'),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    color: context.textPrimary,
+                Expanded(
+                  child: Text(
+                    S.tr('我已阅读并同意'),
+                    style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: context.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -996,6 +1005,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                   onPressed: _finishing ? null : _next,
                   style: FilledButton.styleFrom(
                     backgroundColor: AppTheme.primaryColor,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
@@ -1009,7 +1019,11 @@ class _OnboardingPageState extends State<OnboardingPage>
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(label),
+                      Flexible(
+                          child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(label),
+                      )),
                       const SizedBox(width: 6),
                       const Icon(Icons.arrow_forward_rounded, size: 18),
                     ],
@@ -1238,7 +1252,7 @@ class _DoneFlashState extends State<_DoneFlash>
   @override
   Widget build(BuildContext context) {
     return Positioned.fill(
-      child: ColoredBox(
+      child: Material(
         color: context.scaffoldColor,
         child: Center(
           child: Column(
@@ -1307,95 +1321,28 @@ class _DoneFlashState extends State<_DoneFlash>
   }
 }
 
-/// 「欢迎进入」的逐字入场。
-///
-/// 每个字从下方 18px 浮起、由 0.82 放大归位（easeOutBack 带一点回弹），
-/// 错峰 90ms；字都到位后一道主色渐变从左扫过，再淡入品牌名与短线。
 class _WelcomeText extends StatelessWidget {
   const _WelcomeText({required this.progress});
 
   final Animation<double> progress;
 
-  static const List<String> _chars = ['欢', '迎', '进', '入'];
-
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: progress,
-      builder: (context, _) {
-        final v = progress.value;
-        final sweep =
-            Curves.easeOutCubic.transform(((v - .45) / .35).clamp(0.0, 1.0));
-        final sub =
-            Curves.easeOutCubic.transform(((v - .62) / .30).clamp(0.0, 1.0));
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (rect) => LinearGradient(
-                colors: [
-                  AppTheme.primaryColor,
-                  context.textPrimary,
-                  context.textPrimary,
-                ],
-                stops: [0.0, (sweep * 1.4).clamp(0.0, 1.0), 1.0],
-              ).createShader(rect),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (int i = 0; i < _chars.length; i++) _char(context, i, v),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Opacity(
-              opacity: sub,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 26 * sub,
-                    height: 1.5,
-                    color: AppTheme.primaryColor.withValues(alpha: .45),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    S.tr('掌上锡院'),
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      letterSpacing: 6,
-                      color: context.textTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _char(BuildContext context, int i, double v) {
-    final raw = ((v - i * .09) / .5).clamp(0.0, 1.0);
-    final t = Curves.easeOutBack.transform(raw);
-    return Transform.translate(
-      offset: Offset(0, 18 * (1 - t)),
-      child: Transform.scale(
-        scale: .82 + .18 * raw,
-        child: Opacity(
-          opacity: raw,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 3),
-            child: Text(
-              _chars[i],
-              style: TextStyle(
-                fontSize: 30,
-                fontWeight: FontWeight.w700,
-                color: context.textPrimary,
-              ),
-            ),
+    final reveal = progress.drive(CurveTween(
+      curve: const Interval(.15, .68, curve: Curves.easeOutCubic),
+    ));
+    return FadeTransition(
+      opacity: reveal,
+      child: SlideTransition(
+        position: Tween(begin: const Offset(0, .15), end: Offset.zero)
+            .animate(reveal),
+        child: Text(
+          S.tr('掌上锡院'),
+          style: TextStyle(
+            fontSize: AppTheme.fontTitle,
+            fontWeight: FontWeight.w600,
+            color: context.textPrimary,
+            decoration: TextDecoration.none,
           ),
         ),
       ),

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,18 +19,21 @@ class WeatherHour {
     required this.temp,
     required this.code,
     this.rainChance,
+    this.isDay,
   });
 
   final DateTime time;
   final double temp;
   final int code;
   final int? rainChance;
+  final bool? isDay;
 
   Map<String, dynamic> toJson() => {
         'time': time.toIso8601String(),
         'temp': temp,
         'code': code,
         'rainChance': rainChance,
+        'isDay': isDay,
       };
 
   factory WeatherHour.fromJson(Map<String, dynamic> j) => WeatherHour(
@@ -36,6 +41,7 @@ class WeatherHour {
         temp: (j['temp'] as num).toDouble(),
         code: (j['code'] as num).toInt(),
         rainChance: (j['rainChance'] as num?)?.toInt(),
+        isDay: j['isDay'] as bool?,
       );
 }
 
@@ -51,8 +57,8 @@ class WeatherDay {
 
   final DateTime date;
   final int code;
-  final double high;
-  final double low;
+  final double? high;
+  final double? low;
   final int? rainChance;
 
   Map<String, dynamic> toJson() => {
@@ -66,8 +72,8 @@ class WeatherDay {
   factory WeatherDay.fromJson(Map<String, dynamic> j) => WeatherDay(
         date: DateTime.parse(j['date'] as String),
         code: (j['code'] as num).toInt(),
-        high: (j['high'] as num).toDouble(),
-        low: (j['low'] as num).toDouble(),
+        high: (j['high'] as num?)?.toDouble(),
+        low: (j['low'] as num?)?.toDouble(),
         rainChance: (j['rainChance'] as num?)?.toInt(),
       );
 }
@@ -96,18 +102,39 @@ class WeatherSnapshot {
   final List<WeatherDay> days;
   final List<WeatherHour> hours;
 
-  WeatherDay? get today => days.isEmpty ? null : days.first;
+  static bool sameDay(DateTime first, DateTime second) =>
+      first.year == second.year &&
+      first.month == second.month &&
+      first.day == second.day;
 
-  /// 缓存是否已经过期（页面用它在离线旧数据上加一行说明）。
+  WeatherDay? dayAt(DateTime date) =>
+      days.where((item) => sameDay(item.date, date)).firstOrNull;
+
+  WeatherDay? get today => dayAt(WeatherService.nowWuxi);
+
+  List<WeatherDay> get forecast {
+    final now = WeatherService.nowWuxi;
+    final start = DateTime(now.year, now.month, now.day);
+    return days.where((item) => !item.date.isBefore(start)).take(7).toList();
+  }
+
+  bool get previousDate => !sameDay(updatedWuxi, WeatherService.nowWuxi);
   bool get isStale =>
-      DateTime.now().difference(updatedAt) > WeatherService.cacheTtl;
+      previousDate ||
+      DateTime.now().difference(updatedAt) >= WeatherService.cacheTtl;
+
+  String get updateLabel {
+    final stamp = updatedWuxi;
+    String digits(int value) => value.toString().padLeft(2, '0');
+    final date = previousDate ? '${stamp.month}/${stamp.day} ' : '';
+    return '$date${digits(stamp.hour)}:${digits(stamp.minute)}';
+  }
 
   /// 更新时间换算到无锡当地时间再展示。
   ///
   /// [updatedAt] 是一个瞬间：服务端给的是带 +08:00 的时间，直连时是设备本地时间。
   /// 直接取 `.hour` 在非东八区的手机会显示成用户的时区，而不是天气所在的时区。
-  DateTime get updatedWuxi =>
-      updatedAt.toUtc().add(const Duration(hours: 8));
+  DateTime get updatedWuxi => updatedAt.toUtc().add(const Duration(hours: 8));
 
   Map<String, dynamic> toJson() => {
         'temp': temp,
@@ -142,9 +169,9 @@ class WeatherSnapshot {
     final cur = j['current'] as Map<String, dynamic>;
     final daily = j['daily'] as Map<String, dynamic>;
     final dates = (daily['time'] as List).cast<String>();
-    final codes = (daily['weather_code'] as List);
-    final highs = (daily['temperature_2m_max'] as List);
-    final lows = (daily['temperature_2m_min'] as List);
+    final codes = (daily['weather_code'] as List?) ?? const [];
+    final highs = (daily['temperature_2m_max'] as List?) ?? const [];
+    final lows = (daily['temperature_2m_min'] as List?) ?? const [];
     final rains = (daily['precipitation_probability_max'] as List?) ?? const [];
     final hourly = j['hourly'] as Map<String, dynamic>?;
     final hours = <WeatherHour>[];
@@ -153,6 +180,7 @@ class WeatherSnapshot {
       final temps = (hourly['temperature_2m'] as List?) ?? const [];
       final codesH = (hourly['weather_code'] as List?) ?? const [];
       final rainsH = (hourly['precipitation_probability'] as List?) ?? const [];
+      final daylight = hourly['is_day'] as List? ?? const [];
       final n = [times.length, temps.length, codesH.length].reduce((a, b) => a < b ? a : b);
       for (int i = 0; i < n; i++) {
         final temp = temps[i] as num?;
@@ -164,6 +192,9 @@ class WeatherSnapshot {
           temp: temp.toDouble(),
           code: code.toInt(),
           rainChance: i < rainsH.length ? (rainsH[i] as num?)?.toInt() : null,
+          isDay: i < daylight.length && daylight[i] is num
+              ? daylight[i] == 1
+              : null,
         ));
       }
     }
@@ -181,9 +212,9 @@ class WeatherSnapshot {
         for (int i = 0; i < dates.length; i++)
           WeatherDay(
             date: DateTime.parse(dates[i]),
-            code: _intAt(codes, i),
-            high: _doubleAt(highs, i),
-            low: _doubleAt(lows, i),
+            code: _at(codes, i)?.toInt() ?? -1,
+            high: _at(highs, i)?.toDouble(),
+            low: _at(lows, i)?.toDouble(),
             rainChance: i < rains.length ? (rains[i] as num?)?.toInt() : null,
           ),
       ],
@@ -199,7 +230,8 @@ class WeatherSnapshot {
 class WeatherService {
   WeatherService._();
 
-  static const String _kCache = 'weather_cache_v1';
+  static const String _kCache = 'weather_cache_v2';
+  static final latest = ValueNotifier<WeatherSnapshot?>(null);
   static const Duration cacheTtl = Duration(minutes: 30);
 
   /// 无锡当地的「现在」。
@@ -221,7 +253,9 @@ class WeatherService {
     final future = _load(force: force);
     _inflight = future;
     try {
-      return await future;
+      final result = await future;
+      if (identical(_inflight, future)) latest.value = result;
+      return result;
     } finally {
       if (identical(_inflight, future)) _inflight = null;
     }
@@ -271,7 +305,7 @@ class WeatherService {
           'is_day,weather_code,wind_speed_10m',
       'daily':
           'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
-      'hourly': 'temperature_2m,weather_code,precipitation_probability',
+      'hourly': 'temperature_2m,weather_code,precipitation_probability,is_day',
       'forecast_hours': '36',
       'timezone': 'Asia/Shanghai',
       'forecast_days': '7',
@@ -302,9 +336,5 @@ class WeatherService {
   }
 }
 
-/// 数组越界或空值时返回 0：服务端字段缺失时宁可显示 0°，也不要整页抛异常。
-int _intAt(List<dynamic> list, int i) =>
-    i < list.length && list[i] != null ? (list[i] as num).toInt() : 0;
-
-double _doubleAt(List<dynamic> list, int i) =>
-    i < list.length && list[i] != null ? (list[i] as num).toDouble() : 0;
+num? _at(List<dynamic> values, int index) =>
+    index < values.length ? values[index] as num? : null;

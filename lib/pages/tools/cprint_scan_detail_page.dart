@@ -273,8 +273,9 @@ class CprintScanDetailPage extends StatelessWidget {
 
   String _fmtDate() {
     final at = item.submittedAt;
-    if (at == null)
+    if (at == null) {
       return item.submitDate.isEmpty ? S.tr('未知') : item.submitDate;
+    }
     String two(int n) => n.toString().padLeft(2, '0');
     return '${at.year}-${two(at.month)}-${two(at.day)} '
         '${two(at.hour)}:${two(at.minute)}';

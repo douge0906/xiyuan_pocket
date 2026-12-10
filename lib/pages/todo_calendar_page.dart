@@ -4,6 +4,7 @@ import '../models/todo.dart';
 import '../models/course_model.dart';
 import '../repositories/todo_repository.dart';
 import '../services/app_locale.dart';
+import '../services/chaoxing/chaoxing_sync_service.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
 
@@ -71,7 +72,14 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     final now = DateTime.now();
     _selected = DateTime(now.year, now.month, now.day);
     _month = DateTime(now.year, now.month);
+    ChaoxingSyncService.revision.addListener(_load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    ChaoxingSyncService.revision.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -457,7 +465,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     final done = t.isDoneOn(_selected);
     // 与 _todosOf 的排序口径保持一致（reminderTime ?? dueAt）。
     // 课程待办只写 reminderTime 不写 dueAt，只看 dueAt 会全部显示成「全天」。
-    final t0 = t.reminderTime ?? t.dueAt;
+    final t0 = t.isLearningWork && !DateUtils.isSameDay(_selected, t.dueAt)
+        ? null : t.reminderTime ?? t.dueAt;
     final time = t0 != null
         ? '${t0.hour.toString().padLeft(2, '0')}:'
             '${t0.minute.toString().padLeft(2, '0')}'

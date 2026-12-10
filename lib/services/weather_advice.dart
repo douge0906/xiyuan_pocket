@@ -12,13 +12,15 @@ List<String> weatherAdvice(WeatherSnapshot w) {
   if (rainy) tips.add('出门带伞');
 
   if (today != null) {
-    if (today.low <= 8) {
+    final low = today.low;
+    final high = today.high;
+    if (low != null && low <= 8) {
       tips.add('早晚偏冷，加件外套');
-    } else if (today.low <= 14) {
+    } else if (low != null && low <= 14) {
       tips.add('早晚偏凉，注意添衣');
     }
-    if (today.high >= 32) tips.add('午间炎热，补水防晒');
-    if (today.high - today.low >= 10) tips.add('昼夜温差大，别急着减衣');
+    if (high != null && high >= 32) tips.add('午间炎热，补水防晒');
+    if (low != null && high != null && high - low >= 10) tips.add('昼夜温差大，别急着减衣');
   }
 
   if (w.wind >= 25) tips.add('风大，骑行注意');

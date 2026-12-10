@@ -25,7 +25,7 @@ WeatherSnapshot _snap({
       updatedAt: DateTime.now(),
       days: [
         WeatherDay(
-          date: DateTime(2026, 12, 9),
+          date: WeatherService.nowWuxi,
           code: code,
           high: high,
           low: low,
@@ -36,6 +36,35 @@ WeatherSnapshot _snap({
     );
 
 void main() {
+  test('跨日旧缓存按无锡日期取预报，不把缺测低温当零度', () {
+    final now = WeatherService.nowWuxi;
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final snapshot = WeatherSnapshot.fromOpenMeteo({
+      'current': {
+        'temperature_2m': 6,
+        'apparent_temperature': 4,
+        'relative_humidity_2m': 70,
+        'wind_speed_10m': 2,
+        'weather_code': 2,
+        'is_day': 0
+      },
+      'updatedAt':
+          DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
+      'daily': {
+        'time': [yesterday.toIso8601String(), today.toIso8601String()],
+        'weather_code': [1, 2],
+        'temperature_2m_max': [21, 11],
+        'temperature_2m_min': [7, null],
+      },
+    });
+    expect(snapshot.isStale, isTrue);
+    expect(snapshot.forecast.single.high, 11);
+    expect(snapshot.today!.low, isNull);
+    expect(snapshot.isDay, isFalse);
+    expect(WeatherSnapshot.fromJson(snapshot.toJson()).today!.low, isNull);
+  });
+
   test('降水概率高时提醒带伞', () {
     expect(weatherAdvice(_snap(rain: 60)), contains('出门带伞'));
   });

@@ -150,34 +150,16 @@ class _CourseFormPageState extends State<_CourseFormPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        backgroundColor: context.surfaceColor,
+        backgroundColor: context.scaffoldColor,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        centerTitle: true,
-        title: Text(
-          widget.course == null ? S.tr('添加课程') : S.tr('编辑课程'),
-          style: TextStyle(
-              fontSize: AppTheme.fontHeading,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : AppTheme.textPrimaryLight),
-        ),
+        scrolledUnderElevation: 0,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
             Text(
               widget.course == null ? S.tr('添加课程') : S.tr('编辑课程'),
               style: TextStyle(

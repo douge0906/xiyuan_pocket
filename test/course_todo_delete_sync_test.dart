@@ -60,6 +60,25 @@ void main() {
     return all.where((t) => t.id.startsWith('course_')).toList();
   }
 
+  test('换教室后刷新自动待办，删掉最后一门课也清理未来待办', () async {
+    await seedCourse();
+    await CourseTodoService.syncCoursesForDate(day);
+    final course = (await CourseStorage.loadCourses()).single;
+    await CourseStorage.saveCourses([course.copyWith(classroom: '新教室')]);
+    await CourseTodoService.syncCoursesForDate(day);
+    expect((await courseTodos()).single.description, contains('新教室'));
+    await CourseStorage.saveCourses([]);
+    await CourseTodoService.syncCoursesForDate(day);
+    expect(await courseTodos(), isEmpty);
+  });
+
+  test('课表周次超出学期时不生成循环课', () async {
+    await seedCourse();
+    await CourseTodoService.syncCoursesForDate(
+        day.add(const Duration(days: 175)));
+    expect(await courseTodos(), isEmpty);
+  });
+
   test('前置自检：课表能生成待办（否则后面几条都是空跑）', () async {
     await seedCourse();
     final added = await CourseTodoService.syncCoursesForDate(day);

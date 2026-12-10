@@ -5,6 +5,7 @@ import '../services/app_locale.dart';
 import '../services/weather_advice.dart';
 import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
+import 'weather_feed.dart';
 import 'weather_visuals.dart';
 
 /// 「每日消息」顶部的天气简报：当天天气 + 一句建议，点一下进完整天气页。
@@ -17,25 +18,8 @@ class DailyWeatherBrief extends StatefulWidget {
   State<DailyWeatherBrief> createState() => _DailyWeatherBriefState();
 }
 
-class _DailyWeatherBriefState extends State<DailyWeatherBrief> {
-  WeatherSnapshot? _weather;
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load({bool force = false}) async {
-    if (force) setState(() => _loading = true);
-    final w = await WeatherService.load(force: force);
-    if (!mounted) return;
-    setState(() {
-      _weather = w;
-      _loading = false;
-    });
-  }
+class _DailyWeatherBriefState extends State<DailyWeatherBrief>
+    with WidgetsBindingObserver, WeatherFeed<DailyWeatherBrief> {
 
   void _open() {
     Navigator.of(context).push(
@@ -45,7 +29,7 @@ class _DailyWeatherBriefState extends State<DailyWeatherBrief> {
 
   @override
   Widget build(BuildContext context) {
-    final w = _weather;
+    final w = weather;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
       child: w == null
@@ -66,11 +50,11 @@ class _DailyWeatherBriefState extends State<DailyWeatherBrief> {
           border: Border.all(color: context.borderColor),
         ),
         child: InkWell(
-          onTap: _loading ? null : () => _load(force: true),
+          onTap: weatherLoading ? null : () => loadWeather(force: true),
           borderRadius: radius,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-            child: _loading ? _skeleton(context) : _retry(context),
+            child: weatherLoading ? _skeleton(context) : _retry(context),
           ),
         ),
       ),
@@ -140,17 +124,18 @@ class DailyWeatherBriefView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = weatherTint(context, weather.code);
+    final tint = weatherTint(context, weather.code, isDay: weather.isDay);
     final today = weather.today;
     final desc = S.tr(WeatherService.describe(weather.code));
     final headline = today == null
         ? '${weather.temp.round()}° · $desc'
         : S.trArgs('今天 {l}–{h}°，{d}', {
-            'l': today.low.round().toString(),
-            'h': today.high.round().toString(),
+            'l': today.low?.round().toString() ?? '—',
+            'h': today.high?.round().toString() ?? '—',
             'd': desc,
           });
-    final tips = weatherAdvice(weather).map(S.tr).join(' · ');
+    final tips = weather.isStale ? '${weather.updateLabel} · ${S.tr("离线数据")}' :
+        weatherAdvice(weather).map(S.tr).join(' · ');
     final radius = BorderRadius.circular(AppTheme.radiusLg);
 
     return Semantics(

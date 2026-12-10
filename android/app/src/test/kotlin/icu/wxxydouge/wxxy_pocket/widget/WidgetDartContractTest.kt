@@ -1,5 +1,6 @@
 package icu.wxxydouge.wxxy_pocket.widget
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -7,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import java.io.InputStream
+import java.util.Calendar
 
 /**
  * 跨语言契约测试：**Dart 侧真实产出**的 JSON 必须能被 Kotlin 解析器认得。
@@ -49,6 +51,14 @@ class WidgetDartContractTest {
         }
     }
 
+    private fun fixtureWeek(week: Int): WidgetTodayData {
+        val date = Calendar.getInstance().apply {
+            time = WidgetDataStore.parseYmd(JSONObject(payload).getString("date"))!!
+            add(Calendar.WEEK_OF_YEAR, week - 1)
+        }
+        return WidgetDataStore.parseTodayData(payload, date.time)!!
+    }
+
     @Test
     fun `Dart 真实 JSON 必须能被原生解析器解析`() {
         val data = WidgetDataStore.parseTodayData(payload)
@@ -58,21 +68,16 @@ class WidgetDartContractTest {
 
     @Test
     fun `整学期数据 allCourses 不能被静默忽略`() {
-        val data = WidgetDataStore.parseTodayData(payload)!!
-        // 🔴 这一条就是三次返工的靶心：Dart 一直在发 allCourses，
-        //    而原生某次回退把它丢掉了 —— 表现是「不闪退但没数据」。
-        //    这里通过「解析后能算出今天有课」间接证明 allCourses 被消费了。
-        assertTrue(
-            "解析结果必须有日期；allCourses 被消费后 date 应为今天",
-            data.date.isNotEmpty(),
-        )
+        val data = fixtureWeek(2)
+        assertEquals(2, data.semesterWeek)
+        assertTrue(data.courses.any { it.name == "高等数学" })
     }
 
     @Test
     fun `每天模式 pattern=1 的课必须命中（它的 weekday 是 0）`() {
         // Dart 侧「早自习」pattern=daily、weekday=0 —— 如果原生拿 weekday
         // 直接比星期几，这门课永远上不了。
-        val data = WidgetDataStore.parseTodayData(payload)!!
+        val data = fixtureWeek(2)
         val names = data.courses.map { it.name }
         assertTrue(
             "每天模式的课必须出现（pattern 优先于 weekday），实际=$names",
@@ -82,36 +87,19 @@ class WidgetDartContractTest {
 
     @Test
     fun `周次带单周后缀的课在双周不该出现`() {
-        val data = WidgetDataStore.parseTodayData(payload)!!
-        val names = data.courses.map { it.name }
-        // 夹具里「大学物理」是 1-18(单)，而教学周由 semesterStart 推算。
-        // 单周出现 / 双周不出现，两者都合法，关键是不能因为解析失败而丢。
-        val week = data.semesterWeek
-        val odd = week % 2 == 1
-        assertEquals(
-            "第 ${week} 周（${if (odd) "单" else "双"}）周下，1-18(单) 的课应当${if (odd) "出现" else "不出现"}",
-            odd,
-            names.contains("大学物理"),
-        )
+        assertFalse(fixtureWeek(2).courses.any { it.name == "大学物理" })
+        assertTrue(fixtureWeek(3).courses.any { it.name == "大学物理" })
     }
 
     @Test
     fun `课程字段逐项落到位（name 教室 节次 分钟 颜色）`() {
-        val data = WidgetDataStore.parseTodayData(payload)!!
-        assertTrue("夹具日期应当是今天或可重算", data.date.isNotEmpty())
-
-        // 「高等数学」是固定星期且 1-20 周 —— 只要今天是那门课的星期就会出现。
-        // 这里不做「一定出现」的断言（夹具是几天前生成的，星期会变），
-        // 只断言「只要出现了就一定字段完整」。
-        val math = data.courses.firstOrNull { it.name == "高等数学" }
-        if (math != null) {
-            assertEquals("A301", math.classroom)
-            assertEquals(1, math.startSlot)
-            assertEquals(2, math.endSlot)
-            assertEquals(480, math.startMinute)
-            assertEquals(580, math.endMinute)
-            assertEquals("08:00-09:40", math.timeText)
-        }
+        val math = fixtureWeek(2).courses.single { it.name == "高等数学" }
+        assertEquals("A301", math.classroom)
+        assertEquals(1, math.startSlot)
+        assertEquals(2, math.endSlot)
+        assertEquals(480, math.startMinute)
+        assertEquals(580, math.endMinute)
+        assertEquals("08:00-09:40", math.timeText)
     }
 
     @Test

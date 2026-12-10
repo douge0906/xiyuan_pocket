@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
 
 import '../../widgets/state_views.dart';
+import '../../widgets/learning_actions.dart';
 
 /// 学习通同步。
 ///
@@ -35,6 +36,26 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
   bool _busy = false;
   bool _bound = false;
   bool _enabled = true;
+  bool _pendingOnly = true;
+  Timer? _expiry;
+
+  void _scheduleExpiry() {
+    _expiry?.cancel();
+    final now = DateTime.now();
+    final times = [
+      DateTime(now.year, now.month, now.day + 1),
+      for (final row in _works)
+        if (row.isTodo && row.deadline != null && row.deadline!.isAfter(now))
+          row.deadline!,
+    ]..sort();
+    _expiry = Timer(times.first.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleExpiry();
+    });
+  }
+
+  int _generation = 0;
   bool _obscure = true;
   bool _showHints = false;
   String _account = '';
@@ -48,17 +69,22 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
   @override
   void initState() {
     super.initState();
+    ChaoxingSyncService.revision.addListener(_load);
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    _expiry?.cancel();
+    ChaoxingSyncService.revision.removeListener(_load);
     _accountCtl.dispose();
     _pwdCtl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    final request = ++_generation;
+    await ChaoxingSyncService.prepareLocal();
     final bound = await ChaoxingSyncService.isBound();
     final account = await ChaoxingSyncService.account();
     final enabled = await ChaoxingSyncService.enabled();
@@ -66,7 +92,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     final summary = await ChaoxingSyncService.lastSummary();
     final works = await ChaoxingSyncService.works();
     final exams = await ChaoxingSyncService.exams();
-    if (!mounted) return;
+    if (!mounted || request != _generation) return;
     setState(() {
       _bound = bound;
       _account = account;
@@ -77,6 +103,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
       _exams = exams;
       _loading = false;
     });
+    _scheduleExpiry();
   }
 
   Future<void> _bind() async {
@@ -107,6 +134,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
   }
 
   Future<void> _syncNow() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -119,8 +147,6 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
         _toast(S.trArgs('同步失败：{err}', {'err': r.error}));
         return;
       }
-      await _load();
-      if (!mounted) return;
       _toast(r.summary);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -128,9 +154,10 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
   }
 
   Future<void> _unbind() async {
+    if (_busy) return;
     final ok = await _confirm(
       title: S.tr('解除绑定'),
-      body: S.tr('只清除本机的学习通登录凭证。已经同步到待办和考试里的内容会保留。'),
+      body: S.tr('清除本机学习通登录信息和列表缓存，保留已导入的待办和考试。'),
       confirmText: S.tr('解除'),
       danger: true,
     );
@@ -189,7 +216,8 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
             ),
             IconButton(
               tooltip: S.tr('关闭'),
-              icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
+              icon:
+                  Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
               onPressed: () => Navigator.of(ctx).pop(false),
             ),
           ],
@@ -298,9 +326,23 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
             ),
         ],
       ),
-      body: _loading
-          ? const LoadingState()
-          : (_bound ? _buildBound() : _buildBind()),
+      body: Column(children: [
+        ValueListenableBuilder(
+          valueListenable: ChaoxingSyncService.progress,
+          builder: (context, progress, child) {
+            if (progress == null) return const SizedBox.shrink();
+            return LinearProgressIndicator(
+              value:
+                  progress.total == 0 ? null : progress.done / progress.total,
+              minHeight: 3,
+            );
+          },
+        ),
+        Expanded(
+            child: _loading
+                ? const LoadingState()
+                : (_bound ? _buildBound() : _buildBind())),
+      ]),
     );
   }
 
@@ -451,37 +493,40 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
   // ───────────────── 已绑定：顶栏 + 两个列表 ─────────────────
 
   Widget _buildBound() {
+    final works = _works.where((row) => row.isTodo).length;
+    final exams = _exams.where((row) => row.isTodo).length;
     final header = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
-        children: [
-          Icon(Icons.account_circle_outlined,
-              size: 18, color: context.textSecondary),
-          const SizedBox(width: 6),
-          Expanded(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Row(children: [
+        Expanded(
+          child: Tooltip(
+            message: [
+              if (_account.length > 6)
+                '${_account.substring(0, 3)}••••${_account.substring(_account.length - 3)}',
+              _summary,
+            ].join(' · '),
             child: Text(
-              _account.isEmpty ? S.tr('已绑定学习通') : _account,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppTheme.fontBody,
-                fontWeight: FontWeight.w500,
-                color: context.textPrimary,
-              ),
-            ),
+                _lastSync == null
+                    ? S.tr('尚未同步')
+                    : '${_fmtDateTime(_lastSync!)} ${S.tr("已同步")}',
+                style: TextStyle(
+                    color: context.textSecondary,
+                    fontSize: AppTheme.fontSmall)),
           ),
-          if (_lastSync != null)
-            Text(
-              _fmtDateTime(_lastSync!),
-              style: TextStyle(
-                fontSize: AppTheme.fontCaption,
-                color: context.textTertiary,
-              ),
-            ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 8),
+        FilterChip(
+          label: Text(S.tr('只看待处理')),
+          selected: _pendingOnly,
+          selectedColor: context.textPrimary.withValues(alpha: .08),
+          checkmarkColor: context.textPrimary,
+          labelStyle: TextStyle(
+              color: context.textPrimary, fontSize: AppTheme.fontSmall),
+          side: BorderSide.none,
+          onSelected: (value) => setState(() => _pendingOnly = value),
+        ),
+      ]),
     );
-
     final errLine = _error == null
         ? const SizedBox.shrink()
         : Padding(
@@ -489,7 +534,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
             child: _errorBox(_error!),
           );
 
-    final summaryLine = _summary.isEmpty
+    final summaryLine = !_summary.startsWith('部分')
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -511,58 +556,91 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
           errLine,
           summaryLine,
           TabBar(
-            labelColor: AppTheme.primaryColor,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            labelColor: context.textPrimary,
             unselectedLabelColor: context.textTertiary,
-            indicatorColor: AppTheme.primaryColor,
+            indicatorColor: context.textPrimary,
             indicatorSize: TabBarIndicatorSize.label,
             labelStyle: const TextStyle(
                 fontSize: AppTheme.fontBody, fontWeight: FontWeight.w600),
-            unselectedLabelStyle:
-                const TextStyle(fontSize: AppTheme.fontBody),
+            unselectedLabelStyle: const TextStyle(fontSize: AppTheme.fontBody),
             tabs: [
-              Tab(text: S.trArgs('作业 {n}', {'n': _works.length})),
-              Tab(text: S.trArgs('考试 {n}', {'n': _exams.length})),
+              Tab(
+                  text: S.trArgs(
+                      '作业 {n}', {'n': _pendingOnly ? works : _works.length})),
+              Tab(
+                  text: S.trArgs(
+                      '考试 {n}', {'n': _pendingOnly ? exams : _exams.length})),
             ],
           ),
           Expanded(
             child: TabBarView(
               children: [
-                _taskList(_works, empty: S.tr('没有待处理的作业')),
-                _taskList(_exams, empty: S.tr('没有考试')),
+                _taskList(_works,
+                    empty: S.tr(_pendingOnly ? '没有待处理的作业' : '暂无作业')),
+                _taskList(_exams,
+                    empty: S.tr(_pendingOnly ? '没有待处理的考试' : '没有考试')),
               ],
             ),
           ),
+          if (_works.any((row) => row.todo != null))
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(children: [
+                  Icon(Icons.info_outline,
+                      size: 17, color: context.textSecondary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Text(S.tr('勾选仅在本机完成，不会提交作业。关闭筛选可撤销。'),
+                          style: TextStyle(
+                              fontSize: AppTheme.fontCaption,
+                              color: context.textSecondary))),
+                ]),
+              ),
+            ),
         ],
       ),
     );
   }
 
   Widget _taskList(List<CxTaskRow> rows, {required String empty}) {
+    if (_pendingOnly) rows = rows.where((row) => row.isTodo).toList();
     if (rows.isEmpty) {
-      return Center(
-        child: Text(
-          empty,
-          style: TextStyle(
-            fontSize: AppTheme.fontBody,
-            color: context.textTertiary,
-          ),
+      return RefreshIndicator(
+        onRefresh: _syncNow,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                  child: Text(empty,
+                      style: TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          color: context.textTertiary))),
+            ),
+          ],
         ),
       );
     }
     final sorted = [...rows]..sort((a, b) {
-      final r = a.sortRank.compareTo(b.sortRank);
-      if (r != 0) return r;
-      final ad = a.deadline, bd = b.deadline;
-      if (ad == null && bd == null) return 0;
-      if (ad == null) return 1;
-      if (bd == null) return -1;
-      return ad.compareTo(bd);
-    });
+        final r = a.sortRank.compareTo(b.sortRank);
+        if (r != 0) return r;
+        final ad = a.deadline, bd = b.deadline;
+        if (ad == null && bd == null) return 0;
+        if (ad == null) return 1;
+        if (bd == null) return -1;
+        return ad.compareTo(bd);
+      });
     return RefreshIndicator(
       onRefresh: _syncNow,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
         itemCount: sorted.length,
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (_, i) => _taskRow(sorted[i]),
@@ -571,66 +649,126 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
   }
 
   Widget _taskRow(CxTaskRow row) {
-    final overdue = row.isOverdue || row.status == ChaoxingSyncService.cxOverdue;
-    final done = row.isGraded || row.isSubmitted;
-    final statusColor = overdue
+    final overdue =
+        row.isOverdue || row.status == ChaoxingSyncService.cxOverdue;
+    final done = row.isGraded || row.isSubmitted || row.locallyDone;
+    final todo = row.todo;
+    final actionable = todo != null && (row.locallyDone || row.isTodo);
+    final deadline = row.deadline;
+    final imminent = row.isTodo &&
+        !row.isExam &&
+        DateUtils.isSameDay(deadline, DateTime.now());
+    final dueText = deadline == null
+        ? S.tr(row.isExam ? '未提供开考时间' : '未提供截止时间')
+        : '${_fmtDateTime(deadline)} ${S.tr(row.isExam ? "开考" : "截止")}';
+    final dueColor = overdue
         ? context.dangerColor
-        : (done ? context.textTertiary : AppTheme.primaryColor);
-
-    final meta = <String>[
-      if (row.courseName.trim().isNotEmpty) row.courseName.trim(),
-      if (row.deadline != null) _fmtDate(row.deadline!),
-    ];
-
+        : imminent
+            ? context.warningColor
+            : context.textSecondary;
     return AppCard(
-      radius: AppTheme.radiusMd,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  row.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    height: 1.3,
-                    fontWeight: FontWeight.w500,
-                    color: done || overdue
-                        ? context.textSecondary
-                        : context.textPrimary,
-                  ),
-                ),
-                if (meta.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    meta.join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 14),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (actionable)
+          IconButton(
+            tooltip: S.tr(done ? '撤销本机完成' : '标记本机完成'),
+            color: done ? context.textPrimary : context.textSecondary,
+            icon: Icon(done
+                ? Icons.check_circle_rounded
+                : Icons.radio_button_unchecked),
+            onPressed: _busy
+                ? null
+                : () => runLearningAction(
+                    context,
+                    () =>
+                        LearningPlan.setCompleted(todo, !done, DateTime.now())),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 12, 12, 0),
+            child: Icon(
+                row.isExam
+                    ? Icons.event_note_outlined
+                    : Icons.assignment_outlined,
+                color: context.textSecondary),
+          ),
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+                child: Text(row.title,
                     style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary,
-                    ),
-                  ),
-                ],
+                        fontSize: AppTheme.fontBody,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: done || overdue
+                            ? context.textSecondary
+                            : context.textPrimary))),
+            PopupMenuButton<String>(
+              tooltip: S.tr('更多'),
+              enabled: !_busy,
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (_) => confirmLearningRemoval(
+                  context, row.title, () => LearningPlan.remove(row)),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                    value: 'remove',
+                    child: Text(S.tr('永久移除'),
+                        style: TextStyle(color: context.dangerColor))),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            row.statusLabel,
-            style: TextStyle(
-              fontSize: AppTheme.fontCaption,
-              fontWeight: FontWeight.w500,
-              color: statusColor,
+          ]),
+          if (row.courseName.trim().isNotEmpty || !row.isTodo)
+            Text(
+                [row.courseName.trim(), if (!row.isTodo) S.tr(row.statusLabel)]
+                    .where((part) => part.isNotEmpty)
+                    .join(' · '),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textSecondary)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Icon(Icons.calendar_today_outlined, size: 16, color: dueColor),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(dueText,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: dueColor,
+                        fontWeight: FontWeight.w500))),
+          ]),
+          if (actionable && !done) ...[
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Material(
+                color: context.textPrimary.withValues(alpha: .055),
+                borderRadius: AppTheme.radiusMdAll,
+                child: InkWell(
+                  borderRadius: AppTheme.radiusMdAll,
+                  onTap: _busy ? null : () => editLearningRange(context, todo),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 11),
+                    child: Row(children: [
+                      const Icon(Icons.notifications_none_rounded, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Text(learningRange(todo),
+                              style: const TextStyle(
+                                  fontSize: AppTheme.fontSmall))),
+                      const Icon(Icons.edit_outlined, size: 17),
+                    ]),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ])),
+      ]),
     );
   }
 
@@ -664,20 +802,6 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     );
   }
 
-  String _fmtDate(DateTime d) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final that = DateTime(d.year, d.month, d.day);
-    final diff = that.difference(today).inDays;
-    if (diff == 0) return S.tr('今天截止');
-    if (diff == 1) return S.tr('明天截止');
-    if (diff < 0) {
-      return S.trArgs('{d} 已截止', {'d': '${d.month}-${two(d.day)}'});
-    }
-    return S.trArgs('{d} 截止', {'d': '${d.month}-${two(d.day)}'});
-  }
-
   String _fmtDateTime(DateTime d) {
     String two(int n) => n.toString().padLeft(2, '0');
     final now = DateTime.now();
@@ -686,6 +810,6 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     if (sameDay) {
       return S.trArgs('今天 {t}', {'t': '${two(d.hour)}:${two(d.minute)}'});
     }
-    return '${d.month}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+    return '${d.month}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 }

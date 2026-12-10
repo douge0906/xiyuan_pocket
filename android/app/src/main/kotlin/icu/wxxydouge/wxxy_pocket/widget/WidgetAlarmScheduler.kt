@@ -25,6 +25,7 @@ object WidgetAlarmScheduler {
             try {
                 // 闹钟到点：重渲染全部组件（内部会排下一轮闹钟）
                 TodayWidgetRenderer.updateAll(context)
+                InfoWidgetRenderer.updateAll(context, InfoWidgetRenderer.Kind.EXAM)
             } catch (_: Exception) {
                 // 极端异常不崩溃，静默
             }
@@ -34,14 +35,18 @@ object WidgetAlarmScheduler {
     /** 计算下次需要刷新的时刻：找「还没结束的下一堂课的 开始时刻」与「当前进行中课程的 结束时刻」中更早者。 */
     fun computeNextRefreshMillis(context: Context): Long? {
         val data = WidgetDataStore.read(context) ?: return null
-        if (WidgetDataStore.isStale(data) || data.courses.isEmpty()) return null
+        if (WidgetDataStore.isStale(data)) return null
+        val smallInstalled = android.appwidget.AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(android.content.ComponentName(context, SmallWidgetProvider::class.java))
+            .isNotEmpty()
+        return nextRefresh(data, java.util.Calendar.getInstance(), smallInstalled)
+    }
 
-        val now = System.currentTimeMillis()
-        val calendar = java.util.Calendar.getInstance()
+    internal fun nextRefresh(data: WidgetTodayData, calendar: java.util.Calendar, smallInstalled: Boolean): Long {
+        val now = calendar.timeInMillis
         val nowMinute = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
             calendar.get(java.util.Calendar.MINUTE)
-
-        var next = Long.MAX_VALUE
+        var next = startOfMinute(now, 24 * 60)
         for (course in data.courses) {
             // 未开始的课：在开始时刻刷新（切到「下一节」）
             if (course.startMinute > nowMinute) {
@@ -55,11 +60,10 @@ object WidgetAlarmScheduler {
         // 2026-10-26：倒计时开关打开时**每分钟**刷一次文案 ——
         // 「还有 X 分钟」是静态文本，只靠课程切换点刷新会一直显示旧值。
         // 与下一个课程切换点取较早者，闹钟链自动持续。
-        if (data.prefs.countdown) {
-            val perMinute = now + 60_000
-            if (perMinute < next) next = perMinute
+        if (smallInstalled && data.prefs.smallMode == "countdown" && data.courses.any { it.endMinute > nowMinute }) {
+            next = minOf(next, startOfMinute(now, nowMinute + 1))
         }
-        return if (next == Long.MAX_VALUE) null else next
+        return next
     }
 
     private fun startOfMinute(now: Long, minuteOfDay: Int): Long {
@@ -74,7 +78,9 @@ object WidgetAlarmScheduler {
 
     /** 对每个已添加的小部件排下一个刷新闹钟（去重：同时刻只排一个）。 */
     fun scheduleNext(context: Context) {
-        val target = computeNextRefreshMillis(context) ?: return
+        val course = if (TodayWidgetRenderer.isWidgetInstalled(context))
+            computeNextRefreshMillis(context) else null
+        val target = listOfNotNull(course, InfoWidgetRenderer.nextBoundary(context)).minOrNull() ?: return
         // 已在过去则 +1ms 兜底，避免立即触发
         val trigger = if (target <= System.currentTimeMillis()) {
             System.currentTimeMillis() + 1000

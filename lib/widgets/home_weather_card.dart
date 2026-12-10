@@ -4,6 +4,7 @@ import '../pages/weather_page.dart';
 import '../services/app_locale.dart';
 import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
+import 'weather_feed.dart';
 import 'weather_visuals.dart';
 
 /// 首页天气简报卡：当前温度 + 今日高低温，点一下进完整天气页。
@@ -17,24 +18,8 @@ class HomeWeatherCard extends StatefulWidget {
   State<HomeWeatherCard> createState() => _HomeWeatherCardState();
 }
 
-class _HomeWeatherCardState extends State<HomeWeatherCard> {
-  WeatherSnapshot? _weather;
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final w = await WeatherService.load();
-    if (!mounted) return;
-    setState(() {
-      _weather = w;
-      _loading = false;
-    });
-  }
+class _HomeWeatherCardState extends State<HomeWeatherCard>
+    with WidgetsBindingObserver, WeatherFeed<HomeWeatherCard> {
 
   void _openPage() {
     Navigator.of(context).push(
@@ -44,8 +29,8 @@ class _HomeWeatherCardState extends State<HomeWeatherCard> {
 
   @override
   Widget build(BuildContext context) {
-    final w = _weather;
-    final tint = weatherTint(context, w?.code ?? 3);
+    final w = weather;
+    final tint = weatherTint(context, w?.code ?? 3, isDay: w?.isDay ?? true);
     final isDark = context.isDark;
     final radius = BorderRadius.circular(AppTheme.radiusLg);
 
@@ -82,7 +67,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard> {
               onTap: _openPage,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-                child: _loading && w == null
+                child: weatherLoading && w == null
                     ? _skeleton(context)
                     : _content(context, w),
               ),
@@ -139,13 +124,13 @@ class _HomeWeatherCardState extends State<HomeWeatherCard> {
       ]);
     }
     final today = w.today;
-    final tint = weatherTint(context, w.code);
+    final tint = weatherTint(context, w.code, isDay: w.isDay);
     final rain = today?.rainChance;
     final detail = today == null
         ? S.tr('今天没有预报数据')
         : S.trArgs('最低 {l}° · 最高 {h}°', {
-              'l': today.low.round().toString(),
-              'h': today.high.round().toString(),
+              'l': today.low?.round().toString() ?? '—',
+              'h': today.high?.round().toString() ?? '—',
             }) +
             (rain == null
                 ? ''
@@ -205,7 +190,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard> {
               ),
               const SizedBox(height: 4),
               Text(
-                detail,
+                w.isStale ? '${w.updateLabel} · ${S.tr("离线数据")} · $detail' : detail,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

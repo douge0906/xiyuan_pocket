@@ -9,6 +9,8 @@ import '../models/course_model.dart';
 import '../models/course_table.dart';
 import '../services/course_reminder_service.dart';
 import '../services/course_storage.dart';
+import '../services/exam_storage.dart';
+import 'tools/exam_query_page.dart' show ExamSync, WeekExam, WeekExamBar;
 import '../services/course_transfer_service.dart';
 import '../services/auth_gate.dart';
 import '../services/api_service.dart';
@@ -138,6 +140,16 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   late final PageController _pageController;
 
   /// 上课时间块（可自定义并持久化）；未自定义时用默认表。
+  List<Map<String, dynamic>> _examRows = [];
+
+  Future<void> _reloadExams() async {
+    final version = ExamStorage.revision.value;
+    final rows = await ExamStorage.loadExams();
+    if (mounted && version == ExamStorage.revision.value) {
+      setState(() => _examRows = rows);
+    }
+  }
+
   List<CourseBlock> _blocks = List.of(kDefaultCourseBlocks);
 
   DateTime get _effectiveStart =>
@@ -146,6 +158,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   @override
   void initState() {
     super.initState();
+    ExamStorage.revision.addListener(_reloadExams);
+    unawaited(_reloadExams());
     _selectedWeek = CourseStorage.teachingWeek(DateTime.now(), _effectiveStart);
     _pageController = PageController(
       initialPage:
@@ -183,27 +197,48 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     _ratingConfigReady = true;
   }
 
-  /// 累计进入课表页次数：第 3 次进入时弹一次五星评价 + 推荐同学。
+  int _visit = 0;
+  int _ratingVisit = -1;
+  Future<void> _promptQueue = Future.value();
+
+  bool get _canPrompt =>
+      mounted &&
+      _isUserFacingPage &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      !_showImportTip;
+
   Future<void> _onEnterCoursePage() async {
-    if (!mounted) return;
-    // 等配置请求落地再判断，避免「默认开启」抢先弹窗、随后又被开关关掉。
+    final visit = ++_visit;
+    unawaited(ExamSync.refresh());
     await _ratingConfigFuture;
-    if (!mounted) return;
-    if (_ratingEnabled) {
-      await _bumpCourseEntryCount();
-      if (!mounted) return;
-    }
-    // 首次进入的配色引导优先；引导关闭后 [_maybeShowWelcome] 会补一次评价。
-    await _maybeShowWelcome();
-    if (!mounted) return;
-    if (_ratingEnabled) await _maybeShowRating();
-    unawaited(_maybeShowImportTip());
+    if (visit != _visit || !mounted || !_isUserFacingPage) return;
+    if (_ratingEnabled) await _bumpCourseEntryCount();
+    if (visit == _visit && mounted) _queuePrompts(entering: true);
+  }
+
+  void _queuePrompts({bool entering = false}) {
+    final visit = _visit;
+    bool ready() => visit == _visit && _canPrompt;
+    _promptQueue = _promptQueue.then((_) async {
+      if (!ready()) return;
+      await _maybeShowWelcome();
+      if (!ready()) return;
+      await _maybeAskSemesterStart();
+      if (!ready()) return;
+      await _maybeWarnSelfConflicts();
+      if (!entering || !ready()) return;
+      if (_ratingEnabled) await _maybeShowRating();
+      if (ready()) await _maybeShowImportTip();
+    }).catchError((Object error, StackTrace trace) {
+      FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: trace));
+    });
   }
 
   Future<void> _maybeShowImportTip() async {
     if (!mounted || _showImportTip) return;
     if (await StorageService.loadGuideSeen('course_import')) return;
-    if (!mounted) return;
+    if (!_canPrompt) return;
     setState(() => _showImportTip = true);
   }
 
@@ -211,6 +246,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     await StorageService.saveGuideSeen('course_import');
     if (!mounted) return;
     setState(() => _showImportTip = false);
+    _queuePrompts();
   }
 
   /// 评价触发的四道档位（2026-11-27 用户要求：10 / 50 / 100 / 200 次点击）。
@@ -239,7 +275,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         !mounted) {
       return;
     }
-    if (_ratingDone) return;
+    final visit = _visit;
+    if (_ratingDone || _ratingVisit == visit || !_canPrompt) return;
     // 评价要上报到控制端；未登录时不弹，避免用户点星后服务端静默丢数据。
     if (!await AuthGate.isLoggedIn()) return;
     if (await StorageService.loadCourseRatingShown()) {
@@ -256,7 +293,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (stage >= _kRatingThresholds.length) return;
     final threshold = _kRatingThresholds[stage];
     // 等待期间可能弹了配色引导，或另一路已开始弹评价：再检查一次。
-    if (!mounted ||
+    if (!_canPrompt ||
+        visit != _visit ||
+        _ratingVisit == visit ||
         _ratingBusy ||
         _welcomeOpen ||
         _welcomeBusy ||
@@ -265,6 +304,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         count < threshold) {
       return;
     }
+    _ratingVisit = visit;
     _ratingBusy = true;
     try {
       if (!mounted) return;
@@ -275,8 +315,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         await StorageService.saveCourseRatingShown(true);
         _ratingDone = true;
       } else {
-        // 「以后再说」不是关闭，是升一档：下次要等更多次点击才问。
-        await StorageService.saveCourseRatingStage(stage + 1);
+        final next =
+            _kRatingThresholds.indexWhere((threshold) => threshold > count);
+        await StorageService.saveCourseRatingStage(
+          next == -1 ? _kRatingThresholds.length : next,
+        );
       }
     } finally {
       _ratingBusy = false;
@@ -378,6 +421,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   @override
   void dispose() {
+    ExamStorage.revision.removeListener(_reloadExams);
     _unsubEntered?.call();
     _pageController.dispose();
     super.dispose();
@@ -1075,6 +1119,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     setState(() => _syncing = true);
     final r = await CourseSyncService.sync(
         ProviderScope.containerOf(context, listen: false));
+    unawaited(ExamSync.refresh(force: true));
     if (!mounted) return;
     setState(() => _syncing = false);
     // 只提示，不 setState 课表：课程列表由 `ref.listen(courseProvider)` 统一镜像，
@@ -1111,14 +1156,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         .where((c) => !acked.contains(
             CourseStorage.conflictGroupKey(<Course>[c.server, c.local])))
         .toList();
-    if (pending.isEmpty) return;
+    if (pending.isEmpty || !_canPrompt) return;
     _warnedSelfConflict = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _resolveConflicts(
-            pending.map((c) => <Course>[c.server, c.local]).toList());
-      }
-    });
+    await _resolveConflicts(
+        pending.map((pair) => <Course>[pair.server, pair.local]).toList());
   }
 
   /// 把两类冲突（教务 vs 手动 / 教务内部撞车）转成统一的「冲突组」列表。
@@ -1698,12 +1739,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     await CourseTodoService.repairFutureCompletedCourses();
     // v2.4.0：课程已结束的自动划掉（与首页共用同一判定，避免两处口径不一致）。
     await CourseTodoService.autoCompleteFinishedCourses();
-    // 首次有课表时提醒确认「第 1 周」（只弹一次）
-    unawaited(_maybeAskSemesterStart());
-    // 初次使用：引导挑个背景色（只弹一次）
-    unawaited(_maybeShowWelcome());
-    // 2026-10-13：进课表也兜一次「教务课表内部冲突」提示（每组冲突只弹一次）
-    unawaited(_maybeWarnSelfConflicts());
+    _queuePrompts();
   }
 
   /// 「第 1 周从哪天开始」的首次提醒本页面生命周期内只弹一次。
@@ -1747,7 +1783,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     // 引导层开着时不插队，等它关掉再弹（不标记已弹，下次还会来）
     if (_welcomeOpen) return;
     if (await CourseStorage.loadSemesterStartConfirmed()) return;
-    if (!mounted) return;
+    if (!_canPrompt || _semesterAsked) return;
     _semesterAsked = true; // 无论用户选不选都只弹一次
     await _askSemesterStart();
   }
@@ -1814,6 +1850,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!mounted) return;
     if (page != NavPageRef.course) {
       // 离开课表页：下一次切回算新的进入。
+      if (_countedThisVisit) _visit++;
       _countedThisVisit = false;
       return;
     }
@@ -1843,7 +1880,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   Future<void> _maybeShowWelcome() async {
     if (_welcomeBusy || _welcomeOpen) return;
     _welcomeBusy = true;
-    var showed = false;
     try {
       final sp = await SharedPreferences.getInstance();
       if (sp.getBool('course_welcome_shown') == true) return;
@@ -1851,14 +1887,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // 预热阶段不弹：App 启动会预热所有 Tab（消除切页闪烁），
       // 引导若在 initState 触发就会在用户还没进课表页时误弹。
       // 真正切到课表页时会再调一次 [_maybeShowWelcome]。
-      if (!_isUserFacingPage) return;
-      await sp.setBool('course_welcome_shown', true);
-      if (!mounted) return;
+      if (!_canPrompt) return;
       _welcomeOpen = true;
-      showed = true;
       try {
         await showDialog<void>(
           context: context,
+          barrierDismissible: false,
           builder: (ctx) => Dialog(
             backgroundColor: Colors.white,
             insetPadding:
@@ -1886,16 +1920,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             ),
           ),
         );
+        await sp.setBool('course_welcome_shown', true);
       } finally {
         _welcomeOpen = false;
       }
-      // 关掉引导后补一次「第 1 周」提醒（它刚才让路了）
-      if (mounted) unawaited(_maybeAskSemesterStart());
     } finally {
       _welcomeBusy = false;
     }
-    // 首次进入被引导占住时，评价顺延到引导关闭后（同一次进入仍算第 3 次）。
-    if (showed && mounted) unawaited(_maybeShowRating());
   }
 
   void _toast(String msg) {
@@ -2999,8 +3030,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       if (!mounted) return;
       if (identical(prev?.courses, next.courses)) return;
       setState(() => _courses = next.courses);
-      unawaited(_maybeAskSemesterStart());
-      unawaited(_maybeWarnSelfConflicts());
+      _queuePrompts();
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -3085,6 +3115,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       context, isDark, surfaceColor, now, monday, todayCount),
                   // 多课表：头部下方**向下展开**的切换面板（收起时不占高度）
                   _buildTablePanel(isDark, surfaceColor),
+                  WeekExamBar(exams: WeekExam.forWeek(_examRows, _effectiveStart, _selectedWeek)),
                   CourseDayHeader(
                     selectedWeek: _selectedWeek,
                     todayWeekday: _todayWeekday,
@@ -3141,11 +3172,24 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 构建某一教学周的课表网格。
   /// 课程卡片作为绝对定位的 overlay，支持连续多节合并成一块。
   Widget _buildWeekGrid(int week, bool isDark, Color surfaceColor) {
+    final exams = WeekExam.forWeek(_examRows, _effectiveStart, week);
+    final byId = {for (final exam in exams) exam.id: exam};
+    final courses = [..._courses];
+    for (final exam in exams) {
+      final slot = exam.inGrid(_blocks, week);
+      if (slot == null) continue;
+      bool overlaps(Course course) =>
+          course.weekday == slot.weekday &&
+          course.startSlot <= slot.endSlot && course.endSlot >= slot.startSlot;
+      if (courses.any((course) => overlaps(course) && course.isActiveOnWeek(week))) continue;
+      courses.removeWhere(overlaps);
+      courses.add(slot);
+    }
     final grid = CourseWeekGrid(
       blocks: _blocks,
       todayWeekday: _todayWeekday,
       selectedWeek: week,
-      courses: _courses,
+      courses: courses,
       isDark: isDark,
       surfaceColor: surfaceColor,
       onOpenAdd: (weekday, startSlot, endSlot) => showCourseFormSheet(
@@ -3156,7 +3200,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         onSave: _saveCourse,
         onDelete: _deleteCourse,
       ),
-      onOpenDetail: (course) => showCourseDetailSheet(
+      onOpenDetail: (course) => byId.containsKey(course.id)
+          ? WeekExam.show(context, [byId[course.id]!])
+          : showCourseDetailSheet(
         context,
         course,
         onDelete: (c) => confirmDeleteCourse(

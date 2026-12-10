@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xiyuan_pocket/app.dart' show MainApp;
+import 'package:xiyuan_pocket/main.dart' show XiYuanToolboxApp;
 import 'package:xiyuan_pocket/pages/onboarding_page.dart';
 import 'package:xiyuan_pocket/services/app_locale.dart';
 import 'package:xiyuan_pocket/services/legal_consent.dart';
@@ -74,6 +77,12 @@ void main() {
     expect(find.text('我已阅读并同意'), findsOneWidget);
     await tapText(tester, '我已阅读并同意');
     await tapText(tester, '同意并去登录');
+    expect(
+        find.byWidgetPredicate((widget) =>
+            widget is Text &&
+            widget.data == '掌上锡院' &&
+            widget.style?.decoration == TextDecoration.none),
+        findsOneWidget);
 
     // 模式落进 NavPrefs：只剩课表（「我的」是固定页，永远可见、不参与隐藏）
     expect(NavPrefs.visible, {NavPage.course, NavPage.user});
@@ -88,6 +97,39 @@ void main() {
 
     // 让周期定时器随页面销毁
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('应用切换语言保留主页面和首次引导路由', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const ProviderScope(child: XiYuanToolboxApp()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final main = find.byType(MainApp, skipOffstage: false);
+    final state = tester.state(main);
+    await tapText(tester, '开始设置');
+    await tapText(tester, '继续');
+    await tapText(tester, '就这个');
+    await tester.tap(find.text('English').first);
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.state(main), same(state));
+    expect(find.byType(OnboardingPage, skipOffstage: false), findsOneWidget);
+    expect(find.text('Which language?'), findsOneWidget);
+    await tapText(tester, 'Continue');
+    await tapText(tester, 'Continue');
+    await tapText(tester, 'I have read and agree to');
+    await tapText(tester, 'Agree and sign in');
+    await tester.pump(const Duration(milliseconds: 1400));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(await OnboardingPrefs.isDone(), isTrue);
+    expect(find.byType(OnboardingPage, skipOffstage: false), findsNothing);
+    expect(tester.state(main), same(state));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('语言页点选立即生效并留在本页，点继续才翻页', (tester) async {

@@ -71,7 +71,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
     setState(() => _custom = true);
     // 不 await：设置页要的是即时反馈，组件晚一点重绘无所谓。
     // ignore: discarded_futures
-    widget.onSync();
+    await widget.onSync();
   }
 
   String get _themeLabel => switch (_theme) {
@@ -93,13 +93,16 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           // 浅色 / 深色
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(S.tr('配色'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
-                const Spacer(),
+                const SizedBox(width: 8),
                 _seg('跟随系统', 'system'),
                 _seg('浅色', 'light'),
                 _seg('深色', 'dark'),
@@ -110,13 +113,16 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           // 不再用连续滑杆 —— 用户在设置里能一眼看懂「100%」是什么档位。
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(S.tr('字号'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
-                const Spacer(),
+                const SizedBox(width: 8),
                 _stepper(),
               ],
             ),
@@ -124,13 +130,16 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           // 主题色
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(S.tr('主题色'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
-                const Spacer(),
+                const SizedBox(width: 8),
                 for (final hex in WidgetPrefs.accentChoices) _swatch(hex),
               ],
             ),
@@ -144,7 +153,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
                   await WidgetPrefs.clearAppearanceFor(widget.kind);
                   await _load();
                   // ignore: discarded_futures
-                  widget.onSync();
+                  await widget.onSync();
                 },
                 child: Text(S.tr('恢复跟随全局'),
                     style: TextStyle(
@@ -174,6 +183,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
   Widget _stepper() {
     final pct = (_fontScale * 100).round();
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text('$pct%',
             style: TextStyle(

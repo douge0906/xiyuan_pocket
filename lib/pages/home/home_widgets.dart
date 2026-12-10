@@ -103,7 +103,9 @@ class TodoTimelineItem extends StatelessWidget {
     //    一律显示成「全天」，用户会以为「设了几点都没生效」。
     //    dueAt 是「这天的什么时候」，reminderTime 是「提醒时刻」，
     //    展示上用哪个都该显示同一个时刻，所以取「有提醒优先」。
-    final shownTime = todo.reminderTime ?? todo.dueAt;
+    final shownTime = todo.isLearningWork && !DateUtils.isSameDay(date, todo.dueAt)
+        ? null
+        : todo.reminderTime ?? todo.dueAt;
     final time = shownTime != null
         ? '${shownTime.hour.toString().padLeft(2, '0')}:${shownTime.minute.toString().padLeft(2, '0')}'
         : S.tr('全天');
@@ -294,6 +296,10 @@ class TodoTimelineItem extends StatelessWidget {
       confirmDismiss: (direction) async {
         if (direction == DismissDirection.startToEnd) {
           onToggle();
+          return false;
+        }
+        if (todo.isLearningWork) {
+          onDelete();
           return false;
         }
         return true;

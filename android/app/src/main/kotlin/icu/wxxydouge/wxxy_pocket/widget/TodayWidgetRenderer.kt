@@ -39,45 +39,10 @@ object TodayWidgetRenderer {
         Size.LARGE -> 110
     }
 
-    // 卡片内边距（上下各 12dp）、标题行（13~14sp + 与列表的间距）、
-    // 「还有 N 门」那一行的高度 —— 都按 dp 估，用于算「放得下几门」。
-    private const val CARD_PAD_V = 20
-    private const val TITLE_BLOCK = 20
-    private const val MORE_BLOCK = 12
-
-    /// 条目样式：布局 + 高度（含内边距）+ 间距。
-    ///
-    /// 两个尺寸统一用**单行条目**（21dp）。为什么不用两行的：
-    /// 4×2 的高度（110dp）扣掉内边距与标题只剩约 63dp，
-    /// 两行条目（34dp）一列只放得下 1 门 → 3 列也才 3 门，大块地方空着。
-    /// 单行条目 21dp 一列能放 2 门 → 3 列最多 6 门（本档限 4 门）。
-    private data class ItemStyle(
-        val layoutId: Int,
-        val heightDp: Int,
-        val gapDp: Int,
-        /// 是否三行条目（课程名 / 时间 / 教室 各占一行，v1.6.7）。
-        val isTriple: Boolean = false,
-    )
-
-    private val SLIM = ItemStyle(R.layout.widget_course_item_slim, 21, 4)
-
-    /// 平分条目（v1.6.4）：root 用 height=0 + weight=1 —— 让同一容器里的
-    /// 多门课**平分**可用高度。
-    private val EVEN = ItemStyle(R.layout.widget_course_item_even, 0, 0)
-
-    /// 三行平分条目（v1.6.7）：中号 / 大号用它 —— **课程名 / 上课时间 / 教室**
-    /// 一行一件事（此前挤在一行、信息被截断，用户反馈设计有误）。
-    private val TRIPLE = ItemStyle(R.layout.widget_course_item_triple, 0, 0, isTriple = true)
-
-    // ---------------- 颜色（浅色 / 深色两套皮肤）----------------
-
     private fun ink(dark: Boolean) = if (dark) 0xFFF3F4F6.toInt() else 0xFF1F2937.toInt()
     private fun subText(dark: Boolean) = if (dark) 0xFF9CA3AF.toInt() else 0xFF667085.toInt()
-    private fun moreText(dark: Boolean) = if (dark) 0xFF6B7280.toInt() else 0xFF98A2B3.toInt()
     private fun cardBg(dark: Boolean) =
         if (dark) R.drawable.widget_card_bg_dark else R.drawable.widget_card_bg_light
-    private fun itemBg(dark: Boolean) =
-        if (dark) R.drawable.widget_course_item_bg_dark else R.drawable.widget_course_item_bg
 
     private fun prefsOf(data: WidgetTodayData?) = data?.prefs ?: WidgetPrefs()
 
@@ -182,16 +147,11 @@ object TodayWidgetRenderer {
         } catch (t: Throwable) {
             WidgetDiagnostics.recordError(context, "updateAll(LARGE)", t)
         }
-        try {
-            WidgetAlarmScheduler.scheduleNext(context)
-        } catch (_: Exception) {
-            // 精确闹钟不可用（缺权限/被限制）时静默降级
-        }
+        scheduleAlarmIfAny(context)
     }
 
     /** 若桌面上仍有任意小组件，则排下一个精准闹钟（Provider 用）。 */
     fun scheduleAlarmIfAny(context: Context) {
-        if (!isWidgetInstalled(context)) return
         try {
             WidgetAlarmScheduler.scheduleNext(context)
         } catch (_: Exception) {
@@ -202,8 +162,7 @@ object TodayWidgetRenderer {
     fun build(context: Context, data: WidgetTodayData?, size: Size, heightDp: Int): RemoteViews {
         return when (size) {
             Size.SMALL -> buildSmall(context, data)
-            Size.MEDIUM -> buildMedium(context, data, heightDp)
-            Size.LARGE -> buildLarge(context, data, heightDp)
+            Size.MEDIUM, Size.LARGE -> buildSchedule(context, data, size, heightDp)
         }
     }
 
@@ -223,7 +182,7 @@ object TodayWidgetRenderer {
 
     /// 逐个兜底的反射调用（2026-11-04 晚，用户 m21701 截图取证）。
     ///
-    /// 为什么必须这样：`buildSmall/buildMedium/buildLarge` 原来把
+    /// 为什么必须这样：`buildSmall/buildSchedule` 原来把
     /// `setOnClickPendingIntent` / `applySkin` / `setColorFilter` 全排在
     /// **写文字之前**，其中任何一项抛异常，`updateAll` 里的 try/catch 会把
     /// **整份 RemoteViews 一起丢掉** —— 文字、点击、皮肤统统没写上去，
@@ -235,7 +194,7 @@ object TodayWidgetRenderer {
         try {
             block()
         } catch (t: Throwable) {
-            WidgetDiagnostics.recordError(lastContext.get(), "build.$label", t)
+            lastContext.get()?.let { WidgetDiagnostics.recordError(it, "build.$label", t) }
         }
     }
 
@@ -346,40 +305,23 @@ object TodayWidgetRenderer {
         setSize(views, R.id.widget_next_time, scaled(prefs, 9.5f))
         setSize(views, R.id.widget_next_place, scaled(prefs, 9.5f))
 
+        if (data != null && WidgetDataStore.isStale(data)) {
+            views.setTextViewText(R.id.widget_next, "点击刷新今日课表")
+            views.setTextViewText(R.id.widget_next_time, weekTitle)
+            views.setViewVisibility(R.id.widget_next_place, View.GONE)
+            return views
+        }
         if (data == null || !data.hasSchedule || data.courses.isEmpty()) {
             views.setTextViewText(R.id.widget_next, "今日无课")
             views.setTextViewText(R.id.widget_next_time, weekTitle)
             views.setViewVisibility(R.id.widget_next_place, View.GONE)
             return views
         }
-        if (WidgetDataStore.isStale(data)) {
-            views.setTextViewText(R.id.widget_next, "点击刷新今日课表")
-            views.setTextViewText(R.id.widget_next_time, weekTitle)
-            views.setViewVisibility(R.id.widget_next_place, View.GONE)
-            return views
-        }
 
-        val next = nextUpcomingCourse(data)
+        val now = nowMinute()
+        val window = data.window(Size.SMALL, now)
+        val next = window.courses.firstOrNull()
         if (next == null) {
-            // 今天的课都上完了：默认改显示明天第一节（用户 2026-12-09 反馈），
-            // 设置页可以关掉这个开关。
-            val tomorrow = if (prefs.showTomorrow) data.tomorrowCourses.firstOrNull() else null
-            if (tomorrow != null) {
-                views.setTextViewText(R.id.widget_next, tomorrow.name)
-                val timeLine = if (tomorrow.timeText.isNotBlank()) {
-                    "明天 · ${tomorrow.timeText}"
-                } else {
-                    "明天"
-                }
-                views.setTextViewText(R.id.widget_next_time, timeLine)
-                if (prefs.showClassroom && tomorrow.classroom.isNotBlank()) {
-                    views.setViewVisibility(R.id.widget_next_place, View.VISIBLE)
-                    views.setTextViewText(R.id.widget_next_place, tomorrow.classroom)
-                } else {
-                    views.setViewVisibility(R.id.widget_next_place, View.GONE)
-                }
-                return views
-            }
             views.setTextViewText(R.id.widget_next, "今日课程已结束")
             views.setTextViewText(R.id.widget_next_time, "明天再来看看～")
             views.setViewVisibility(R.id.widget_next_place, View.GONE)
@@ -391,11 +333,11 @@ object TodayWidgetRenderer {
         // 没有教室时第三行留空并隐藏，不留一条空行。
         views.setTextViewText(R.id.widget_next, next.name)
 
-        val now = nowMinute()
         val ongoing = now >= next.startMinute && now < next.endMinute
         val useCountdown = prefs.smallMode == "countdown"
         val cd = if (useCountdown) countdownText(next, now, ongoing) else ""
         val line2 = when {
+            window.tomorrow -> if (next.timeText.isBlank()) "明天" else "明天 · ${next.timeText}"
             cd.isNotEmpty() -> cd
             !useCountdown && next.timeText.isNotBlank() -> next.timeText
             else -> weekTitle
@@ -411,214 +353,83 @@ object TodayWidgetRenderer {
         return views
     }
 
-    /** 当前时间之后的「下一节」：进行中的课优先，其次最近未开始的课。 */
-    private fun nextUpcomingCourse(data: WidgetTodayData): WidgetTodayCourse? {
-        val now = nowMinute()
-        val ongoing = data.courses.firstOrNull { c -> now >= c.startMinute && now < c.endMinute }
-        if (ongoing != null) return ongoing
-        return data.courses.firstOrNull { c -> c.startMinute > now }
-    }
-
-    // ---------------- MEDIUM：单列列表 ----------------
-
-    private fun buildMedium(context: Context, data: WidgetTodayData?, heightDp: Int): RemoteViews = withContext(context) {
-        val prefs = prefsOf(data)
-        val dark = prefs.useDark(context)
-        val views = RemoteViews(context.packageName, R.layout.widget_medium)
-        // 点击与皮肤都是「有更好、没有也能看」的增强，先兜住，别连累文字。
-        // 见 buildSmall 同处：点击不兜 safe，失败就走兜底视图。
-        views.setOnClickPendingIntent(R.id.widget_root, pendingOpenApp(context))
-        safe("skin") { applySkin(views, dark) }
-        views.setTextColor(R.id.widget_title, ink(dark))
-        views.setTextColor(R.id.widget_more, moreText(dark))
-        views.setTextColor(R.id.widget_empty, subText(dark))
-        setSize(views, R.id.widget_title, scaled(prefs, 12f))
-        setSize(views, R.id.widget_more, scaled(prefs, 9f))
-        setSize(views, R.id.widget_empty, scaled(prefs, 11f))
-        // v1.6.8：中号标题也**不带教学周次**（与上一版的大号一致）
-        views.setTextViewText(R.id.widget_title, titleNoWeek(data))
-
-        if (data == null || !data.hasSchedule || data.courses.isEmpty()) {
-            views.setViewVisibility(R.id.widget_courses_container, View.GONE)
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            views.setTextViewText(R.id.widget_empty, "今日无课，好好休息吧")
-            return views
-        }
-        if (WidgetDataStore.isStale(data)) {
-            views.setViewVisibility(R.id.widget_courses_container, View.GONE)
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            views.setTextViewText(R.id.widget_empty, "点击打开 App 刷新今日课表")
-            return views
-        }
-
-        // 只放「还没上完」的课：上完一门就从列表消失，后面的顶上。
-        val remaining = remainingCourses(data)
-        if (remaining.isEmpty()) {
-            views.setViewVisibility(R.id.widget_courses_container, View.GONE)
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            views.setTextViewText(R.id.widget_empty, "今日课程已结束")
-            return views
-        }
-
-        views.setViewVisibility(R.id.widget_empty, View.GONE)
-        views.setViewVisibility(R.id.widget_courses_container, View.VISIBLE)
-        views.removeAllViews(R.id.widget_courses_container)
-
-        // v1.6.4：中号固定 **2 门、平分**（用户要求）—— 每条占容器一半高度；
-        // 超过 2 门仍然明确给「还有 N 门」，不裁半截。
-        val shown = remaining.size.coerceAtMost(2)
-        val extra = remaining.size - shown
-        remaining.take(shown).forEach { course ->
-            // v1.6.7：中号用三行条目（名 / 时间 / 教室）+ 中号自己的开关
-            views.addView(
-                R.id.widget_courses_container,
-                buildCourseItem(context, course, prefs, dark,
-                    size = Size.MEDIUM, style = TRIPLE),
-            )
-        }
-
-        if (extra > 0) {
-            views.setTextViewText(R.id.widget_more, "还有 $extra 门课")
-            views.setViewVisibility(R.id.widget_more, View.VISIBLE)
-        } else {
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-        }
-        return views
-    }
-
-    // ---------------- LARGE：三列列表 ----------------
-
-    private fun buildLarge(context: Context, data: WidgetTodayData?, heightDp: Int): RemoteViews = withContext(context) {
-        val prefs = prefsOf(data)
-        val dark = prefs.useDark(context)
-        val views = RemoteViews(context.packageName, R.layout.widget_large)
-        // 点击与皮肤都是「有更好、没有也能看」的增强，先兜住，别连累文字。
-        // 见 buildSmall 同处：点击不兜 safe，失败就走兜底视图。
-        views.setOnClickPendingIntent(R.id.widget_root, pendingOpenApp(context))
-        safe("skin") { applySkin(views, dark) }
-        views.setTextColor(R.id.widget_title, ink(dark))
-        views.setTextColor(R.id.widget_more, moreText(dark))
-        views.setTextColor(R.id.widget_empty, subText(dark))
-        setSize(views, R.id.widget_title, scaled(prefs, 13f))
-        setSize(views, R.id.widget_more, scaled(prefs, 9f))
-        setSize(views, R.id.widget_empty, scaled(prefs, 11f))
-        // v1.6.7：大号标题**不带教学周次**（用户要求去除）
-        views.setTextViewText(R.id.widget_title, titleNoWeek(data))
-
-        if (data == null || !data.hasSchedule || data.courses.isEmpty()) {
-            views.setViewVisibility(R.id.widget_columns, View.GONE)
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            views.setTextViewText(R.id.widget_empty, "今日无课，好好休息吧")
-            return views
-        }
-        if (WidgetDataStore.isStale(data)) {
-            views.setViewVisibility(R.id.widget_columns, View.GONE)
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            views.setTextViewText(R.id.widget_empty, "点击打开 App 刷新今日课表")
-            return views
-        }
-
-        val remaining = remainingCourses(data)
-        if (remaining.isEmpty()) {
-            views.setViewVisibility(R.id.widget_columns, View.GONE)
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-            views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            views.setTextViewText(R.id.widget_empty, "今日课程已结束")
-            return views
-        }
-
-        views.setViewVisibility(R.id.widget_empty, View.GONE)
-        views.setViewVisibility(R.id.widget_columns, View.VISIBLE)
-
-        val columns = intArrayOf(
-            R.id.widget_left_column,
-            R.id.widget_right_column,
-            R.id.widget_third_column,
-            R.id.widget_fourth_column,
-        )
-        columns.forEach { views.removeAllViews(it) }
-
-        // v1.6.4：大号改 **2×2 网格** —— 4 门课各占四分之一（用户要求"4 门平分"）。
-        val shown = remaining.size.coerceAtMost(MAX_LARGE)
-        remaining.take(shown).forEachIndexed { index, course ->
-            // v1.6.7：大号同样三行条目，开关读大号自己那份（与中号互不影响）
-            views.addView(
-                columns[index],
-                buildCourseItem(context, course, prefs, dark,
-                    size = Size.LARGE, style = TRIPLE),
-            )
-        }
-
-        // 剩余门数按「今天全部没上完的课」算 —— 被 MAX_LARGE 挡掉的也算，
-        // 否则用户会以为今天只有 4 门课。
-        val hidden = remaining.size - shown
-        if (hidden > 0) {
-            views.setTextViewText(R.id.widget_more, "还有 $hidden 门课，打开 App 查看全部")
-            views.setViewVisibility(R.id.widget_more, View.VISIBLE)
-        } else {
-            views.setViewVisibility(R.id.widget_more, View.GONE)
-        }
-        return views
-    }
-
-    // ---------------- 公共：条目 / 标题 / 计数 ----------------
-
-    /// 构造一条课程（单行：色条 + 课程名 + 时间）。
-    private fun buildCourseItem(
+    private fun buildSchedule(
         context: Context,
-        course: WidgetTodayCourse,
-        prefs: WidgetPrefs,
-        dark: Boolean,
-        /// 目标尺寸（v1.6.7）：显示开关**按尺寸独立读取**，中号和大号互不影响。
-        size: Size = Size.SMALL,
-        style: ItemStyle = SLIM,
-    ): RemoteViews {
-        val item = RemoteViews(context.packageName, style.layoutId)
-        item.setInt(R.id.item_root, "setBackgroundResource", itemBg(dark))
-        item.setInt(R.id.item_color_bar, "setBackgroundColor", course.color)
-        item.setTextColor(R.id.item_name, ink(dark))
+        data: WidgetTodayData?,
+        size: Size,
+        heightDp: Int,
+    ): RemoteViews = withContext(context) {
+        val prefs = prefsOf(data)
+        val dark = prefs.useDark(context)
+        val large = size == Size.LARGE
+        val layout = if (large) R.layout.widget_large else R.layout.widget_medium
+        val views = RemoteViews(context.packageName, layout)
+        views.setOnClickPendingIntent(R.id.widget_root, pendingOpenApp(context))
+        safe("skin") { applySkin(views, dark) }
 
-        // v1.6.7：三个开关都按尺寸取各自的那一份
-        val showTeacher = prefs.teacherFor(size)
-        val showTime = prefs.timeFor(size)
-        val showClassroom = prefs.classroomFor(size)
-
-        val title = if (showTeacher && course.teacher.isNotBlank()) {
-            "${course.name} · ${course.teacher}"
-        } else {
-            course.name
+        val stale = data != null && WidgetDataStore.isStale(data)
+        val window = if (stale || data?.hasSchedule != true) null else data.window(size, nowMinute())
+        val courses = window?.courses.orEmpty()
+        val capacity = if (large) MAX_LARGE else 2
+        val extra = courses.size - capacity
+        val twoRows = courses.size > capacity / 2
+        val scale = prefs.fontScale.coerceAtMost(
+            (heightDp.coerceAtLeast(110) - 16) / (if (twoRows) 102f else 60f) /
+                context.resources.configuration.fontScale
+        )
+        views.setTextViewText(R.id.widget_title, window?.title ?: "今日课表")
+        views.setTextColor(R.id.widget_title, ink(dark))
+        views.setTextColor(R.id.widget_more, subText(dark))
+        views.setTextColor(R.id.widget_empty, subText(dark))
+        setSize(views, R.id.widget_title, 11.5f * scale)
+        setSize(views, R.id.widget_more, 9.5f * scale)
+        setSize(views, R.id.widget_empty, 11f * scale)
+        views.setViewVisibility(R.id.widget_more, if (extra > 0) View.VISIBLE else View.GONE)
+        if (extra > 0) views.setTextViewText(R.id.widget_more, "还有 $extra 门")
+        views.setViewVisibility(R.id.widget_row_1, if (courses.isEmpty()) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_row_2, if (twoRows) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_divider, if (twoRows) View.VISIBLE else View.GONE)
+        views.setInt(R.id.widget_divider, "setBackgroundColor", if (dark) 0x24FFFFFF else 0x141F2937)
+        views.setViewVisibility(R.id.widget_empty, if (courses.isEmpty()) View.VISIBLE else View.GONE)
+        if (courses.isEmpty()) {
+            val message = when {
+                stale -> "点击打开 App 刷新今日课表"
+                data?.hasSchedule != true || data.courses.isEmpty() -> "今日无课，好好休息吧"
+                else -> "今日课程已结束"
+            }
+            views.setTextViewText(R.id.widget_empty, message)
+            return views
         }
-        item.setTextViewText(R.id.item_name, title)
 
-        if (style.isTriple) {
-            // 三行：课程名 / 上课时间 / 教室（与小号的排版口径一致）
+        val slots = if (large) {
+            views.setViewVisibility(R.id.widget_right_column, if (courses.size == 1) View.GONE else View.VISIBLE)
+            intArrayOf(R.id.widget_left_column, R.id.widget_right_column,
+                R.id.widget_third_column, R.id.widget_fourth_column)
+        } else {
+            intArrayOf(R.id.widget_row_1, R.id.widget_row_2)
+        }
+        slots.forEach { views.removeAllViews(it) }
+        courses.take(capacity).forEachIndexed { index, course ->
+            val item = RemoteViews(context.packageName, R.layout.widget_course_item_triple)
+            item.setInt(R.id.item_icon, "setColorFilter", iconTint(prefs, dark))
+            item.setTextColor(R.id.item_name, ink(dark))
             item.setTextColor(R.id.item_time, subText(dark))
             item.setTextColor(R.id.item_room, subText(dark))
-            setSize(item, R.id.item_name, scaled(prefs, 10f))
-            setSize(item, R.id.item_time, scaled(prefs, 8f))
-            setSize(item, R.id.item_room, scaled(prefs, 8f))
-            toggleRow(item, R.id.item_time, showTime, course.timeText)
-            toggleRow(item, R.id.item_room, showClassroom, course.classroom)
-        } else {
-            // 单行（小号）：时间 · 教室 拼在课程名右侧
-            item.setTextColor(R.id.item_time, subText(dark))
-            setSize(item, R.id.item_name, scaled(prefs, 11f))
-            setSize(item, R.id.item_time, scaled(prefs, 9f))
+            setSize(item, R.id.item_name, 12f * scale)
+            setSize(item, R.id.item_time, 9.5f * scale)
+            setSize(item, R.id.item_room, 9.5f * scale)
+            item.setTextViewText(R.id.item_name, course.name)
             val detail = listOfNotNull(
-                if (showTime) course.timeText.ifBlank { null } else null,
-                if (showClassroom) course.classroom.ifBlank { null } else null,
+                course.timeText.takeIf { prefs.timeFor(size) && it.isNotBlank() },
+                course.teacher.takeIf { prefs.teacherFor(size) && it.isNotBlank() },
             ).joinToString(" · ")
             toggleRow(item, R.id.item_time, true, detail)
+            toggleRow(item, R.id.item_room, prefs.classroomFor(size), course.classroom)
+            views.addView(slots[index], item)
         }
-        return item
+        return views
     }
 
-    /// 副行（时间 / 教室）：开关关掉或内容为空时整行隐藏，不留空行。
     private fun toggleRow(item: RemoteViews, id: Int, show: Boolean, text: String) {
         if (show && text.isNotBlank()) {
             item.setViewVisibility(id, View.VISIBLE)
@@ -642,14 +453,6 @@ object TodayWidgetRenderer {
         return joined.ifBlank { "今日课表" }
     }
 
-    /// 只显示星期（**不带教学周次**）—— 大号专用（v1.6.7）。
-    private fun titleNoWeek(data: WidgetTodayData?): String {
-        if (data == null) return "今日课表"
-        val weekNames = arrayOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
-        val week = if (data.weekday in 1..7) weekNames[data.weekday] else ""
-        return week.ifBlank { "今日课表" }
-    }
-
     private fun buildTitle(data: WidgetTodayData?): String = titleWithWeek(data, WidgetPrefs())
 
     private fun nowMinute(): Int {
@@ -657,29 +460,5 @@ object TodayWidgetRenderer {
         return cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
     }
 
-    /// 只保留**还没上完**的课：上完的从列表里消失，后面的自动顶上来。
-    private fun remainingCourses(data: WidgetTodayData): List<WidgetTodayCourse> {
-        val now = nowMinute()
-        return data.courses.filter { it.endMinute > now }
-    }
-
     /// 每列能放几条。reserveMore=true 时额外扣掉「还有 N 门」那一行。
-    private fun perColumn(heightDp: Int, style: ItemStyle, reserveMore: Boolean): Int {
-        var usable = heightDp - CARD_PAD_V - TITLE_BLOCK
-        if (reserveMore) usable -= MORE_BLOCK
-        if (usable < style.heightDp) return 0
-        return (usable + style.gapDp) / (style.heightDp + style.gapDp)
-    }
-
-    /// 决定「显示几门 + 还剩几门」。
-    ///
-    /// 先按不显示「还有 N 门」算；如果课程更多就腾出那一行再算一次。
-    private fun planCount(total: Int, heightDp: Int, columns: Int, style: ItemStyle): Pair<Int, Int> {
-        if (total <= 0) return 0 to 0
-        val capFull = perColumn(heightDp, style, false) * columns
-        if (total <= capFull) return total to 0
-        val capWithMore = perColumn(heightDp, style, true) * columns
-        val shown = capWithMore.coerceAtLeast(1).coerceAtMost(total)
-        return shown to (total - shown)
-    }
 }

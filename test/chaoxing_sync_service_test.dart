@@ -120,11 +120,12 @@ void main() {
       }
     });
 
-    test('只调这两个读接口（任务流 + 课程任务）', () {
+    test('仅使用分类只读列表，不访问旧任务流', () {
       final src =
           File('lib/services/chaoxing/chaoxing_sync_service.dart').readAsStringSync();
-      expect(src.contains('fetchTaskFeed'), isTrue);
-      expect(src.contains('fetchCourseTasks'), isTrue);
+      expect(src.contains('fetchTaskFeed'), isFalse);
+      expect(src.contains('fetchWorkList'), isTrue);
+      expect(src.contains('fetchExamList'), isTrue);
 
       // 判据必须落在「HTTP 提交调用」上，不能落在「有没有出现这个词」上：
       // 本服务有 `cxSubmitted` 状态、有解释 status 语义的注释（`1=submitted`），

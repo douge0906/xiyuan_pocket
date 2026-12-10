@@ -342,7 +342,7 @@ class Course {
   /// v2.3.1：唯一真相源——课表页/上课提醒/桌面小组件共用，
   /// 此前同一段 switch 判定在三个文件各有一份拷贝。
   bool occursOn(int weekday, int week) {
-    if (!isActiveOnWeek(week)) return false;
+    if (week < 1 || week > kMaxCourseWeeks || !isActiveOnWeek(week)) return false;
     return switch (pattern) {
       CoursePattern.fixed => this.weekday == weekday,
       CoursePattern.daily => true,

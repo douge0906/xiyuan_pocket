@@ -723,6 +723,13 @@ class CourseStorage {
   /// 硬上限（协议边界）。用户能看到的周数见 [weekCountCache]。
   static const int maxTeachingWeek = kMaxCourseWeeks;
 
+  static int scheduledWeek(DateTime day, DateTime start) {
+    final diff = DateTime(day.year, day.month, day.day)
+        .difference(DateTime(start.year, start.month, start.day)).inDays;
+    if (diff < 0 || diff >= maxTeachingWeek * 7) return 0;
+    return diff ~/ 7 + 1;
+  }
+
   static int teachingWeek(DateTime now, DateTime start) {
     // 两边都归一到当天零点再算：Duration.inDays 是截断取整，
     // 带时分秒的 now 与零点 start 相减会少算一天（跨零点后周次不跳）。

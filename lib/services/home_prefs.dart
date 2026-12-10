@@ -26,6 +26,28 @@ class HomePrefs {
   static const String idOverview = 'overview';
   static const String idWeather = 'weather';
   static const String idTodos = 'todos';
+  static const _orderKey = 'home_section_order';
+  static const _defaultOrder = [
+    idHeader,
+    idWeekStrip,
+    idOverview,
+    idWeather,
+    idTodos
+  ];
+  static List<String> _order = _defaultOrder;
+  static List<String> get order => _order;
+
+  static Future<void> reorder(int from, int to) async {
+    if (to > from) to--;
+    if (from == to) return;
+    final next = _order.toList();
+    final moved = next.removeAt(from);
+    next.insert(to, moved);
+    _order = List.unmodifiable(next);
+    notifier.value++;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_orderKey, _order);
+  }
 
   /// 五个板块当前是否**显示**（默认全显示）。
   static bool showHeader = true;
@@ -41,6 +63,11 @@ class HomePrefs {
   /// 隐藏掉的板块会肉眼可见地闪一下。与 [NavPrefs.ensureLoaded] 同一套路。
   static Future<void> ensureLoaded() async {
     final p = await SharedPreferences.getInstance();
+    final saved = p.getStringList(_orderKey) ?? const <String>[];
+    _order = List.unmodifiable(<String>{
+      ...saved.where(_defaultOrder.contains),
+      ..._defaultOrder,
+    });
     showHeader = p.getBool(_kHeader) ?? true;
     showWeekStrip = p.getBool(_kWeekStrip) ?? true;
     showOverview = p.getBool(_kOverview) ?? true;

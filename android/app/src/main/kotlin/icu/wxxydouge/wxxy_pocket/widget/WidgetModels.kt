@@ -30,13 +30,34 @@ data class WidgetTodayData(
     val weekday: Int,          // 1=周一 ... 7=周日
     val hasSchedule: Boolean,  // 是否配置了课程表数据
     val courses: List<WidgetTodayCourse>,
-    /**
-     * 明天要上的课（升序）。由 [WidgetDataStore] 用整学期数据就地算出，
-     * 2×1 组件在今天课程全部结束后改显示这里的第一节。
-     */
     val tomorrowCourses: List<WidgetTodayCourse> = emptyList(),
     val prefs: WidgetPrefs = WidgetPrefs(),
-)
+) {
+    fun window(size: TodayWidgetRenderer.Size, minute: Int): WidgetCourseWindow {
+        val remaining = courses.filter { it.endMinute > minute }
+        val tomorrow = hasSchedule && courses.isNotEmpty() && remaining.isEmpty() &&
+            prefs.tomorrowFor(size) && tomorrowCourses.isNotEmpty()
+        return if (tomorrow) {
+            WidgetCourseWindow(tomorrowCourses, weekday % 7 + 1, true)
+        } else {
+            WidgetCourseWindow(remaining, weekday, false)
+        }
+    }
+}
+
+data class WidgetCourseWindow(
+    val courses: List<WidgetTodayCourse>,
+    val weekday: Int,
+    val tomorrow: Boolean,
+) {
+    val title: String get() {
+        val day = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日").getOrNull(weekday - 1)
+        return when {
+            tomorrow -> if (day == null) "明日课表" else "明日 · $day"
+            else -> if (day == null) "今日课表" else "今日 · $day"
+        }
+    }
+}
 
 /**
  * 一条「整学期」的课程定义（2026-11-04 新增）。
@@ -98,9 +119,16 @@ data class WidgetPrefs(
     val showTeacherLarge: Boolean = true,
     val showClassroomLarge: Boolean = true,
     val showTimeLarge: Boolean = true,
-    /** 今日课程结束后，2×1 组件是否改显示明日课程（默认开）。 */
     val showTomorrow: Boolean = true,
+    val showTomorrowMedium: Boolean = true,
+    val showTomorrowLarge: Boolean = true,
 ) {
+    fun tomorrowFor(size: TodayWidgetRenderer.Size): Boolean = when (size) {
+        TodayWidgetRenderer.Size.SMALL -> showTomorrow
+        TodayWidgetRenderer.Size.MEDIUM -> showTomorrowMedium
+        TodayWidgetRenderer.Size.LARGE -> showTomorrowLarge
+    }
+
     /** 按尺寸取「任课老师」开关（小号走 [showTeacher]）。 */
     fun teacherFor(size: TodayWidgetRenderer.Size): Boolean = when (size) {
         TodayWidgetRenderer.Size.MEDIUM -> showTeacherMedium
@@ -184,7 +212,7 @@ object WidgetDataStore {
      * 拆成纯函数后可以在 JVM 单测里用 **Dart 侧真实产出的 JSON** 反向验证，
      * 不需要真机、也不需要 App 跑起来。
      */
-    internal fun parseTodayData(raw: String): WidgetTodayData? {
+    internal fun parseTodayData(raw: String, today: java.util.Date = java.util.Date()): WidgetTodayData? {
         return try {
             val root = JSONObject(raw)
             val courses = mutableListOf<WidgetTodayCourse>()
@@ -247,13 +275,7 @@ object WidgetDataStore {
                     )
                 }
             }
-            if (!isStale(saved)) {
-                // 数据是今天写的：今天的课直接用，明天的一并算好给 2×1 用。
-                val tw = if (saved.weekday == 7) saved.semesterWeek + 1 else saved.semesterWeek
-                val td = if (saved.weekday == 7) 1 else saved.weekday + 1
-                return saved.copy(tomorrowCourses = computeCourses(defs, tw, td))
-            }
-            return recomputeToday(saved, defs, root.optString("semesterStart", ""))
+            return recomputeToday(saved, defs, root.optString("semesterStart", ""), today)
         } catch (_: Exception) {
             // 解析失败交由调用方（read）记录到自检，纯函数保持无副作用。
             null
@@ -261,10 +283,8 @@ object WidgetDataStore {
     }
 
     /** 跨天检测：小部件渲染时若今天日期与缓存的 date 不一致，说明是旧数据。 */
-    fun isStale(data: WidgetTodayData): Boolean {
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
-            .format(java.util.Date())
-        return data.date != today
+    fun isStale(data: WidgetTodayData, today: java.util.Date = java.util.Date()): Boolean {
+        return data.date != java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).format(today)
     }
 
     private fun readPrefs(pj: JSONObject?): WidgetPrefs = WidgetPrefs(
@@ -278,7 +298,7 @@ object WidgetDataStore {
         countdown = pj?.optBoolean("countdown", true) ?: true,
         smallMode = pj?.optString(
             "smallMode",
-            if (pj?.optBoolean("countdown", true) == true) "countdown" else "time"
+            if (pj.optBoolean("countdown", true)) "countdown" else "time"
         ) ?: "countdown",
         // 新字段缺失时**回落到全局旧值**，老用户的设置不会丢
         showTeacherMedium = pj?.optBoolean(
@@ -300,6 +320,8 @@ object WidgetDataStore {
             "showTimeLarge", pj.optBoolean("showTime", true)
         ) ?: true,
         showTomorrow = pj?.optBoolean("showTomorrow", true) ?: true,
+        showTomorrowMedium = pj?.optBoolean("showTomorrowMedium", true) ?: true,
+        showTomorrowLarge = pj?.optBoolean("showTomorrowLarge", true) ?: true,
     )
 
     /**
@@ -314,21 +336,21 @@ object WidgetDataStore {
         saved: WidgetTodayData,
         defs: List<WidgetCourseDef>,
         semesterStart: String,
+        today: java.util.Date = java.util.Date(),
     ): WidgetTodayData {
         if (defs.isEmpty()) return saved
         val startCal = startOfDay(parseYmd(semesterStart)) ?: return saved
-        val todayCal = startOfDay(java.util.Date()) ?: return saved
+        val todayCal = startOfDay(today) ?: return saved
 
-        // 与 Dart 侧 CourseStorage.teachingWeek 同口径：按「日」做差整除 7，
-        // 还没开学（负数）算第 1 周。
         val diffDays =
             ((todayCal.timeInMillis - startCal.timeInMillis) / 86_400_000L).toInt()
-        val week = if (diffDays < 0) 1 else diffDays / 7 + 1
+        fun weekFor(days: Int) = if (days in 0 until 25 * 7) days / 7 + 1 else 0
+        val week = weekFor(diffDays)
         // Calendar.DAY_OF_WEEK: 周日=1..周六=7；App 口径 周一=1..周日=7。
         val weekday = ((todayCal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7) + 1
 
         val list = computeCourses(defs, week, weekday)
-        val tomorrowWeek = if (weekday == 7) week + 1 else week
+        val tomorrowWeek = weekFor(diffDays + 1)
         val tomorrowWeekday = if (weekday == 7) 1 else weekday + 1
         val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
         return saved.copy(
@@ -352,7 +374,7 @@ object WidgetDataStore {
         weekday: Int,
     ): List<WidgetTodayCourse> = defs
         .filter { d ->
-            d.startSlot in 1..12 &&
+            week in 1..25 && d.startSlot in 1..12 &&
                 d.endSlot in d.startSlot..12 &&
                 patternMatches(d.pattern, d.weekday, weekday) &&
                 weekMatches(d.weeks, d.weekType, week)

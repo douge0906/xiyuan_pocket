@@ -774,7 +774,7 @@ class DormService {
       final st = await _stFor(s, casService);
       if (st == null) return null;
       // 逐跳找票（票只在中间那一跳，最终落点会丢）
-      return locatePlatformTicket(
+      return await locatePlatformTicket(
         s,
         "$casService&ticket=${Uri.encodeComponent(st)}",
       );

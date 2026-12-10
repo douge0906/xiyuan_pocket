@@ -604,7 +604,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
         children: <Widget>[
           for (final p in visible)
             KeyedSubtree(
-              key: ValueKey<NavPage>(p),
+              key: ValueKey((p, AppLocale.current)),
               child: _visited.contains(p)
                   // 🔴 2026-11-04 审查 P2：IndexedStack 会把**所有**已访问页
                   //    保留在树里（只是不绘制），它们的 `Timer.periodic`、
@@ -787,14 +787,22 @@ class _NavButton extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  S.t('nav_${page.id}'),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontCaption,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? AppTheme.primaryColor
-                        : (isDark ? Colors.grey.shade600 : const Color(0xFF9CA3AF)),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      S.t('nav_${page.id}'),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontCaption,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500,
+                        color: selected
+                            ? AppTheme.primaryColor
+                            : (isDark
+                                ? Colors.grey.shade600
+                                : const Color(0xFF9CA3AF)),
+                      ),
+                    ),
                   ),
                 ),
               ],

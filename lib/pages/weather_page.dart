@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/app_locale.dart';
 import '../services/ui_prefs.dart';
 import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/state_views.dart';
+import '../widgets/weather_feed.dart';
 import '../widgets/weather_visuals.dart';
 
 /// 完整天气页：大号当前天气 + 未来 24 小时 + 未来 7 天。
@@ -21,9 +23,10 @@ class WeatherPage extends StatefulWidget {
 }
 
 class _WeatherPageState extends State<WeatherPage>
-    with SingleTickerProviderStateMixin {
-  WeatherSnapshot? _weather;
-  bool _loading = true;
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        WeatherFeed<WeatherPage> {
   bool _chartMode = false;
   late final AnimationController _fade;
 
@@ -39,7 +42,6 @@ class _WeatherPageState extends State<WeatherPage>
     } else {
       _fade.forward();
     }
-    _load();
   }
 
   @override
@@ -48,48 +50,46 @@ class _WeatherPageState extends State<WeatherPage>
     super.dispose();
   }
 
-  Future<void> _load({bool force = false}) async {
-    setState(() => _loading = true);
-    final w = await WeatherService.load(force: force);
-    if (!mounted) return;
-    setState(() {
-      _weather = w;
-      _loading = false;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    final w = _weather;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
-      body: _loading && w == null
-          ? const SafeArea(child: LoadingState(rows: 6))
-          : w == null
-              ? SafeArea(child: _error(context))
-              : RefreshIndicator(
-                  onRefresh: () => _load(force: true),
-                  edgeOffset: MediaQuery.paddingOf(context).top + 12,
-                  child: ListView(
-                    padding: EdgeInsets.zero,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      _sky(context, w),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
-                        child: Column(
-                          children: [
-                            _reveal(0, _hours(context, w)),
-                            const SizedBox(height: 20),
-                            _reveal(1, _week(context, w)),
-                            const SizedBox(height: 26),
-                            _footer(context, w),
-                          ],
-                        ),
+    final w = weather;
+    if (w == null) {
+      return Scaffold(
+        body: SafeArea(
+            child:
+                weatherLoading ? const LoadingState(rows: 6) : _error(context)),
+      );
+    }
+    final sky = skyColors(w.code, w.isDay);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: w.isDay ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
+      child: Theme(
+        data: w.isDay ? AppTheme.lightTheme : AppTheme.darkTheme,
+        child: Builder(
+            builder: (context) => Scaffold(
+                  backgroundColor: sky.colors.last,
+                  body: DecoratedBox(
+                    decoration: BoxDecoration(gradient: sky),
+                    child: RefreshIndicator(
+                      onRefresh: () => loadWeather(force: true),
+                      edgeOffset: MediaQuery.paddingOf(context).top + 12,
+                      child: ListView(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16,
+                            32 + MediaQuery.paddingOf(context).bottom),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          _sky(context, w),
+                          _reveal(0, _hours(context, w)),
+                          const SizedBox(height: 16),
+                          _reveal(1, _week(context, w)),
+                          const SizedBox(height: 24),
+                          _footer(context, w),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                )),
+      ),
     );
   }
 
@@ -119,24 +119,12 @@ class _WeatherPageState extends State<WeatherPage>
 
   Widget _sky(BuildContext context, WeatherSnapshot w) {
     final top = MediaQuery.paddingOf(context).top;
-    final tint = weatherTint(context, w.code);
-    final isDark = context.isDark;
+    final tint = weatherTint(context, w.code, isDay: w.isDay);
     final today = w.today;
     final desc = S.tr(WeatherService.describe(w.code));
-    final skyTop = Color.alphaBlend(
-      tint.withValues(alpha: isDark ? .30 : .16),
-      context.surfaceColor,
-    );
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [skyTop, context.scaffoldColor],
-        ),
-      ),
-      padding: EdgeInsets.fromLTRB(20, top + 6, 20, 24),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4, top + 6, 4, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -165,7 +153,7 @@ class _WeatherPageState extends State<WeatherPage>
                 context,
                 icon: Icons.refresh_rounded,
                 label: S.tr('刷新'),
-                onTap: () => _load(force: true),
+                onTap: () => loadWeather(force: true),
               ),
             ],
           ),
@@ -177,19 +165,23 @@ class _WeatherPageState extends State<WeatherPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // 这一页唯一的主角。84 是一次性的 hero 字号，不进入文本层级。
-                    Text(
-                      '${w.temp.round()}°',
-                      style: TextStyle(
-                        fontSize: 84,
-                        fontWeight: FontWeight.w200,
-                        height: .94,
-                        letterSpacing: -3,
-                        color: context.textPrimary,
-                      ),
-                    ),
+                    FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${w.temp.round()}°',
+                          style: TextStyle(
+                            fontSize: 84,
+                            fontWeight: FontWeight.w200,
+                            height: .94,
+                            letterSpacing: -3,
+                            color: context.textPrimary,
+                          ),
+                        )),
                     const SizedBox(height: 8),
                     Text(
-                      '$desc · ${S.trArgs('体感 {t}°', {'t': w.feelsLike.round().toString()})}',
+                      '$desc · ${S.trArgs('体感 {t}°', {
+                            't': w.feelsLike.round().toString()
+                          })}',
                       style: TextStyle(
                         fontSize: AppTheme.fontTitle,
                         fontWeight: FontWeight.w500,
@@ -200,8 +192,8 @@ class _WeatherPageState extends State<WeatherPage>
                       const SizedBox(height: 4),
                       Text(
                         S.trArgs('最低 {l}° · 最高 {h}°', {
-                          'l': today.low.round().toString(),
-                          'h': today.high.round().toString(),
+                          'l': today.low?.round().toString() ?? '—',
+                          'h': today.high?.round().toString() ?? '—',
                         }),
                         style: TextStyle(
                           fontSize: AppTheme.fontSmall,
@@ -220,6 +212,11 @@ class _WeatherPageState extends State<WeatherPage>
               ),
             ],
           ),
+          if (w.isStale)
+            Text('${S.tr("离线数据")} · ${w.updateLabel}',
+                style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    color: context.textSecondary)),
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
@@ -235,14 +232,14 @@ class _WeatherPageState extends State<WeatherPage>
                 context,
                 icon: Icons.air_rounded,
                 text: '${S.tr('风速')} ${w.wind.round()} km/h',
-                tint: AppTheme.primaryColor,
+                tint: context.textPrimary,
               ),
               if (today?.rainChance != null)
                 _pill(
                   context,
                   icon: Icons.umbrella_outlined,
-                  text: S.trArgs(
-                      '降水 {n}%', {'n': today!.rainChance.toString()}),
+                  text:
+                      S.trArgs('降水 {n}%', {'n': today!.rainChance.toString()}),
                   tint: AppTheme.info,
                 ),
             ],
@@ -259,7 +256,7 @@ class _WeatherPageState extends State<WeatherPage>
     required VoidCallback onTap,
   }) {
     return Material(
-      color: context.surfaceColor.withValues(alpha: .55),
+      color: Colors.white.withValues(alpha: context.isDark ? .11 : .52),
       shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
@@ -285,14 +282,15 @@ class _WeatherPageState extends State<WeatherPage>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: context.surfaceColor.withValues(alpha: .55),
+        color: Colors.white.withValues(alpha: context.isDark ? .11 : .52),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: context.borderColor.withValues(alpha: .7)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: tint),
+          Icon(icon,
+              size: 13, color: context.isDark ? context.textPrimary : tint),
           const SizedBox(width: 5),
           Text(
             text,
@@ -312,10 +310,12 @@ class _WeatherPageState extends State<WeatherPage>
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: context.surfaceColor,
+        color: context.isDark
+            ? context.surfaceColor.withValues(alpha: .38)
+            : Colors.white.withValues(alpha: .7),
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
-        boxShadow: AppTheme.cardShadowFor(context.isDark),
+        border: Border.all(
+            color: Colors.white.withValues(alpha: context.isDark ? .14 : .64)),
       ),
       child: child,
     );
@@ -328,7 +328,7 @@ class _WeatherPageState extends State<WeatherPage>
         fontSize: AppTheme.fontSmall,
         fontWeight: FontWeight.w600,
         letterSpacing: .2,
-        color: context.textTertiary,
+        color: context.textSecondary,
       ),
     );
   }
@@ -354,7 +354,7 @@ class _WeatherPageState extends State<WeatherPage>
           _sectionLabel(context, S.tr('未来 24 小时')),
           const SizedBox(height: 10),
           SizedBox(
-            height: 82,
+            height: 48 + MediaQuery.textScalerOf(context).scale(60),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: list.length,
@@ -366,13 +366,17 @@ class _WeatherPageState extends State<WeatherPage>
                     h.time.month == now.month &&
                     h.time.day == now.day &&
                     h.time.hour == now.hour;
-                final day = h.time.hour >= 6 && h.time.hour < 18;
+                final day = isNow
+                    ? w.isDay
+                    : h.isDay ?? (h.time.hour >= 6 && h.time.hour < 18);
                 return Container(
-                  width: 46,
+                  width: MediaQuery.textScalerOf(context)
+                      .scale(56)
+                      .clamp(56.0, 150.0),
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   decoration: BoxDecoration(
                     color: isNow
-                        ? AppTheme.primaryColor.withValues(alpha: .08)
+                        ? context.textPrimary.withValues(alpha: .08)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                   ),
@@ -380,11 +384,12 @@ class _WeatherPageState extends State<WeatherPage>
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
+                        maxLines: 1,
                         isNow ? S.tr('现在') : '${h.time.hour} 时',
                         style: TextStyle(
                           fontSize: AppTheme.fontCaption,
                           color: isNow
-                              ? AppTheme.primaryColor
+                              ? context.textPrimary
                               : context.textTertiary,
                         ),
                       ),
@@ -393,10 +398,11 @@ class _WeatherPageState extends State<WeatherPage>
                         isDay: day,
                         size: 18,
                         color: isNow
-                            ? AppTheme.primaryColor
-                            : weatherTint(context, h.code),
+                            ? context.textPrimary
+                            : weatherTint(context, h.code, isDay: day),
                       ),
                       Text(
+                        maxLines: 1,
                         '${h.temp.round()}°',
                         style: TextStyle(
                           fontSize: AppTheme.fontSmall,
@@ -405,6 +411,7 @@ class _WeatherPageState extends State<WeatherPage>
                         ),
                       ),
                       Text(
+                        maxLines: 1,
                         h.rainChance == null ? '--' : '${h.rainChance}%',
                         style: TextStyle(
                           fontSize: AppTheme.fontCaption,
@@ -425,16 +432,19 @@ class _WeatherPageState extends State<WeatherPage>
   // ---------------------------------------------------------------- 7 天
 
   Widget _week(BuildContext context, WeatherSnapshot w) {
-    if (w.days.isEmpty) return const SizedBox.shrink();
+    if (w.forecast.isEmpty) return const SizedBox.shrink();
     return _card(
       context,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 6,
+            spacing: 6,
             children: [
               _sectionLabel(context, S.tr('未来 7 天')),
-              const Spacer(),
               _segmented(context),
             ],
           ),
@@ -443,9 +453,7 @@ class _WeatherPageState extends State<WeatherPage>
             duration: UiPrefs.dur(const Duration(milliseconds: 200)),
             switchInCurve: Curves.easeOut,
             switchOutCurve: Curves.easeIn,
-            child: _chartMode
-                ? _weekChart(context, w)
-                : _weekList(context, w),
+            child: _chartMode ? _weekChart(context, w) : _weekList(context, w),
           ),
         ],
       ),
@@ -480,7 +488,7 @@ class _WeatherPageState extends State<WeatherPage>
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: context.scaffoldColor,
+        color: context.textPrimary.withValues(alpha: .06),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: context.borderColor),
       ),
@@ -489,109 +497,82 @@ class _WeatherPageState extends State<WeatherPage>
         children: [
           item(S.tr('列表'), !_chartMode,
               () => setState(() => _chartMode = false)),
-          item(S.tr('折线'), _chartMode,
-              () => setState(() => _chartMode = true)),
+          item(S.tr('折线'), _chartMode, () => setState(() => _chartMode = true)),
         ],
       ),
     );
   }
 
   Widget _weekList(BuildContext context, WeatherSnapshot w) {
+    final days = w.forecast;
     return Column(
       key: const ValueKey('week-list'),
       children: [
-        for (int i = 0; i < w.days.length; i++) ...[
+        for (int i = 0; i < days.length; i++) ...[
           if (i > 0) Divider(height: 1, color: context.borderColor),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 11),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 42,
-                  child: Text(
-                    '${w.days[i].date.month}/${w.days[i].date.day}',
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 38,
-                  child: Text(
-                    i == 0 ? S.tr('今天') : _weekday(w.days[i].date),
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: i == 0
-                          ? AppTheme.primaryColor
-                          : context.textTertiary,
-                    ),
-                  ),
-                ),
-                WeatherGlyph(
-                  code: w.days[i].code,
-                  size: 20,
-                  color: weatherTint(context, w.days[i].code),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    S.tr(WeatherService.describe(w.days[i].code)),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: context.textSecondary,
-                    ),
-                  ),
-                ),
-                if (w.days[i].rainChance != null)
-                  SizedBox(
-                    width: 34,
-                    child: Text(
-                      '${w.days[i].rainChance}%',
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        fontSize: AppTheme.fontCaption,
-                        color: AppTheme.info,
-                      ),
-                    ),
-                  ),
-                const SizedBox(width: 6),
-                // 最低温在左、最高温在右，与系统天气的读法一致。
-                SizedBox(
-                  width: 62,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+            child: Row(children: [
+              Expanded(
+                  flex: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${w.days[i].low.round()}°',
-                        style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          color: context.textSecondary,
-                        ),
-                      ),
-                      Text(
-                        ' / ',
-                        style: TextStyle(
-                          fontSize: AppTheme.fontCaption,
-                          color: context.textTertiary,
-                        ),
-                      ),
-                      Text(
-                        '${w.days[i].high.round()}°',
-                        style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          fontWeight: FontWeight.w600,
-                          color: context.textPrimary,
-                        ),
-                      ),
+                          days[i] == w.today
+                              ? S.tr('今天')
+                              : _weekday(days[i].date),
+                          style: TextStyle(
+                              fontSize: AppTheme.fontSmall,
+                              fontWeight: FontWeight.w600,
+                              color: context.textPrimary)),
+                      Text('${days[i].date.month}/${days[i].date.day}',
+                          style: TextStyle(
+                              fontSize: AppTheme.fontCaption,
+                              color: context.textSecondary)),
                     ],
-                  ),
-                ),
-              ],
-            ),
+                  )),
+              WeatherGlyph(
+                code: days[i].code,
+                isDay: days[i] != w.today || w.isDay,
+                size: 22,
+                color: weatherTint(context, days[i].code,
+                    isDay: days[i] != w.today || w.isDay),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(S.tr(WeatherService.describe(days[i].code)),
+                          style: TextStyle(
+                              fontSize: AppTheme.fontSmall,
+                              color: context.textPrimary)),
+                      if (days[i].rainChance != null)
+                        Text(
+                            S.trArgs('降水 {n}%',
+                                {'n': days[i].rainChance.toString()}),
+                            style: TextStyle(
+                                fontSize: AppTheme.fontCaption,
+                                color: context.isDark
+                                    ? context.textSecondary
+                                    : AppTheme.info)),
+                    ],
+                  )),
+              Expanded(
+                  flex: 4,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                        '${days[i].low?.round() ?? "—"}° / ${days[i].high?.round() ?? "—"}°',
+                        style: TextStyle(
+                            fontSize: AppTheme.fontBody,
+                            fontWeight: FontWeight.w600,
+                            color: context.textPrimary)),
+                  )),
+            ]),
           ),
         ],
       ],
@@ -599,7 +580,7 @@ class _WeatherPageState extends State<WeatherPage>
   }
 
   Widget _weekChart(BuildContext context, WeatherSnapshot w) {
-    final days = w.days.take(7).toList();
+    final days = w.forecast;
     return Padding(
       key: const ValueKey('week-chart'),
       padding: const EdgeInsets.only(top: 10, bottom: 2),
@@ -608,7 +589,7 @@ class _WeatherPageState extends State<WeatherPage>
         children: [
           Row(
             children: [
-              _legendDot(context, AppTheme.primaryColor, S.tr('最高')),
+              _legendDot(context, context.textPrimary, S.tr('最高')),
               const SizedBox(width: 12),
               _legendDot(context, AppTheme.info, S.tr('最低')),
             ],
@@ -622,9 +603,9 @@ class _WeatherPageState extends State<WeatherPage>
                 days: days,
                 labels: [
                   for (int i = 0; i < days.length; i++)
-                    i == 0 ? S.tr('今天') : _weekday(days[i].date)
+                    days[i] == w.today ? S.tr('今天') : _weekday(days[i].date)
                 ],
-                high: AppTheme.primaryColor,
+                high: context.textPrimary,
                 low: AppTheme.info,
                 grid: context.borderColor.withValues(alpha: .6),
                 text: context.textTertiary,
@@ -678,7 +659,7 @@ class _WeatherPageState extends State<WeatherPage>
             ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: () => _load(force: true),
+              onPressed: () => loadWeather(force: true),
               child: Text(S.tr('重试')),
             ),
           ],
@@ -688,9 +669,7 @@ class _WeatherPageState extends State<WeatherPage>
   }
 
   Widget _footer(BuildContext context, WeatherSnapshot w) {
-    final t = w.updatedWuxi;
-    final hm =
-        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    final hm = w.updateLabel;
     return Column(
       children: [
         Text(
@@ -750,8 +729,10 @@ class _WeekChartPainter extends CustomPainter {
     const bottom = 26.0;
     const topPad = 8.0;
     final h = size.height - bottom - topPad;
-    final minT = days.map((d) => d.low).reduce(math.min);
-    final maxT = days.map((d) => d.high).reduce(math.max);
+    final readings =
+        days.expand((day) => [day.low, day.high]).whereType<double>();
+    final minT = readings.isEmpty ? 0.0 : readings.reduce(math.min);
+    final maxT = readings.isEmpty ? 1.0 : readings.reduce(math.max);
     final span = math.max(1.0, maxT - minT);
     double x(int i) =>
         days.length == 1 ? size.width / 2 : size.width * i / (days.length - 1);
@@ -765,7 +746,7 @@ class _WeekChartPainter extends CustomPainter {
       canvas.drawLine(Offset(0, yy), Offset(size.width, yy), gridPaint);
     }
 
-    void series(double Function(WeatherDay) value, Color color) {
+    void series(double? Function(WeatherDay) value, Color color) {
       final line = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
@@ -774,9 +755,16 @@ class _WeekChartPainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round;
       final dots = Paint()..color = color;
       final path = Path();
+      var connected = false;
       for (var i = 0; i < days.length; i++) {
-        final o = Offset(x(i), y(value(days[i])));
-        if (i == 0) {
+        final reading = value(days[i]);
+        if (reading == null) {
+          connected = false;
+          continue;
+        }
+        final o = Offset(x(i), y(reading));
+        if (!connected) {
+          connected = true;
           path.moveTo(o.dx, o.dy);
         } else {
           path.lineTo(o.dx, o.dy);
@@ -784,7 +772,10 @@ class _WeekChartPainter extends CustomPainter {
       }
       canvas.drawPath(path, line);
       for (var i = 0; i < days.length; i++) {
-        canvas.drawCircle(Offset(x(i), y(value(days[i]))), 3, dots);
+        final reading = value(days[i]);
+        if (reading != null) {
+          canvas.drawCircle(Offset(x(i), y(reading)), 3, dots);
+        }
       }
     }
 

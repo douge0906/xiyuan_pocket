@@ -57,6 +57,11 @@ void main() {
     CurrentTab.set(NavPageRef.service);
 
     await pumpPage(tester);
+    CurrentTab.notifyEntered(NavPageRef.service);
+    await tester.pumpAndSettle();
+    expect(find.text('服务页怎么排？'), findsOneWidget);
+    expect(find.textContaining('一键加入全部', skipOffstage: false), findsNothing);
+    expect(await StorageService.loadServiceDecidedSeeded(), isFalse);
     // 2026-12-08：首次进入先选展示样式，选完才会播种「全部隐藏」并弹卡片。
     await tester.tap(find.text('竖向列表'));
     await tester.pumpAndSettle();

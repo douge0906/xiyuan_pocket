@@ -54,7 +54,8 @@ abstract class BaseScheduleWidgetProvider : AppWidgetProvider() {
         try {
             super.onDisabled(context)
             // 全部组件移除后取消闹钟，避免空转
-            if (!TodayWidgetRenderer.isWidgetInstalled(context)) {
+            if (!TodayWidgetRenderer.isWidgetInstalled(context) &&
+                !InfoWidgetRenderer.isInstalled(context, InfoWidgetRenderer.Kind.EXAM)) {
                 WidgetAlarmScheduler.cancel(context)
             }
         } catch (t: Throwable) {

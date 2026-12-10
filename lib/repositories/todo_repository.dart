@@ -123,8 +123,9 @@ class TodoRepository {
   ///
   ///    真正的身份是 **(id, 日期)** —— 见 [Todo.compositeKey]。
   static int _indexOf(List<Todo> list, Todo todo) {
-    return list.indexWhere((t) =>
-        t.id == todo.id && _sameDay(t.date, todo.date));
+    return list.indexWhere((item) =>
+        item.id == todo.id &&
+        (todo.isLearningWork || _sameDay(item.date, todo.date)));
   }
 
   // ---------------------------------------------------------------------------
@@ -133,6 +134,38 @@ class TodoRepository {
 
   /// 全部待办。
   Future<List<Todo>> getAll() => _db.readAll();
+
+  Future<T> editLearning<T>(T Function(List<Todo> tasks) edit) =>
+      _editSource('chaoxing_', edit);
+
+  Future<void> editCourses(void Function(List<Todo> tasks) edit) =>
+      _editSource('course_', edit);
+
+  Future<T> _editSource<T>(String prefix, T Function(List<Todo> tasks) edit) =>
+      _exclusive(() async {
+        final all = await _db.readAll();
+        final old =
+            all.where((task) => task.id.startsWith(prefix)).toList();
+        final tasks = List<Todo>.of(old);
+        final result = edit(tasks);
+        if (listEquals(old, tasks)) return result;
+        all.removeWhere((task) => task.id.startsWith(prefix));
+        await _db.writeAll([...all, ...tasks]);
+        for (final previous in old) {
+          if (previous.reminderTime != null && !tasks.contains(previous)) {
+            await _cancelAllFor(previous);
+          }
+        }
+        for (final task in tasks) {
+          if (task.reminderTime != null &&
+              !old.contains(task) &&
+              !task.completed &&
+              task.occursOn(task.reminderTime!)) {
+            await _syncNotification(task);
+          }
+        }
+        return result;
+      });
 
   /// 指定日期的待办。
   ///
@@ -203,40 +236,40 @@ class TodoRepository {
   Future<int> completeManyWithDays(
           List<({String id, DateTime day})> targets) =>
       _exclusive(() async {
-    if (targets.isEmpty) return 0;
-    final list = await _db.readAll();
-    final hit = <Todo>[];
-    var changed = 0;
-    for (var i = 0; i < list.length; i++) {
-      final t = list[i];
-      // 找到 (id, 日期) 完全匹配的那一条才动。
-      // 找出匹配的那一天（(id, 日期) 复合键）。
-      DateTime? matchedDay;
-      for (final x in targets) {
-        if (x.id == t.id && _sameDay(t.date, x.day)) {
-          matchedDay = x.day;
-          break;
+        if (targets.isEmpty) return 0;
+        final list = await _db.readAll();
+        final hit = <Todo>[];
+        var changed = 0;
+        for (var i = 0; i < list.length; i++) {
+          final t = list[i];
+          // 找到 (id, 日期) 完全匹配的那一条才动。
+          // 找出匹配的那一天（(id, 日期) 复合键）。
+          DateTime? matchedDay;
+          for (final x in targets) {
+            if (x.id == t.id && _sameDay(t.date, x.day)) {
+              matchedDay = x.day;
+              break;
+            }
+          }
+          if (matchedDay == null) continue;
+          if (t.completed) continue;
+          // 🔴 完成态**按天归属**：记录「这条完成属于哪一天」。
+          //    这样即使库里存在同 id 不同日期的两行，完成态也天然隔离，
+          //    不会「查看明日待办时课程默认完成、状态延续到今日」。
+          list[i] = t.copyWith(
+            completed: true,
+            completedDay: Todo.dayKeyOf(matchedDay),
+          );
+          hit.add(list[i]);
+          changed++;
         }
-      }
-      if (matchedDay == null) continue;
-      if (t.completed) continue;
-      // 🔴 完成态**按天归属**：记录「这条完成属于哪一天」。
-      //    这样即使库里存在同 id 不同日期的两行，完成态也天然隔离，
-      //    不会「查看明日待办时课程默认完成、状态延续到今日」。
-      list[i] = t.copyWith(
-        completed: true,
-        completedDay: Todo.dayKeyOf(matchedDay),
-      );
-      hit.add(list[i]);
-      changed++;
-    }
-    if (changed == 0) return 0;
-    await _db.writeAll(list);
-    for (final t in hit) {
-      await _cancelAllFor(t);
-    }
-    return changed;
-  });
+        if (changed == 0) return 0;
+        await _db.writeAll(list);
+        for (final t in hit) {
+          await _cancelAllFor(t);
+        }
+        return changed;
+      });
 
   /// 编辑待办：落库 + 先取消旧通知再按最新提醒时间重排。
   /// 因 notifyId 由 id 推导、id 不随编辑改变，取消/重排命中同一 id，天然幂等。
@@ -337,27 +370,31 @@ class TodoRepository {
   /// 切换完成态：落库 + 完成则取消通知 / 未完成且提醒在将来则重排。
   /// 返回更新后的待办，便于调用方做乐观 UI 校正。
   Future<Todo> toggleComplete(Todo todo) => _exclusive(() async {
-    final list = await _db.readAll();
-    // ⚠️ 按 (id, 日期) 定位：点明日那行却改到 1 月那行是真实发生过的问题。
-    final idx = _indexOf(list, todo);
-    if (idx < 0) return todo;
-    final cur = list[idx];
-    // 完成态**按天记录**（[Todo.completedDay]）：即使 id 撞号，
-    // 也不会把「某天的完成」带到「另一天」。
-    // 🔴 取消完成必须用 clearCompletedDay：copyWith 的 completedDay
-    //    是 `?? this.completedDay` —— 传 null 表示「不改」，不是「清空」。
-    //    之前写 `completedDay: null` 等于没清，isDoneOn 仍读回旧日期 →
-    //    用户点完成后**再也取消不掉**（2026-11-02 用户报告）。
-    final updated = cur.copyWith(
-      completed: !cur.completed,
-      completedDay: cur.completed ? null : cur.dayKey,
-      clearCompletedDay: cur.completed,
-    );
-    list[idx] = updated;
-    await _db.writeAll(list);
-    await _syncNotification(updated);
-    return updated;
-  });
+        final list = await _db.readAll();
+        // ⚠️ 按 (id, 日期) 定位：点明日那行却改到 1 月那行是真实发生过的问题。
+        final idx = _indexOf(list, todo);
+        if (idx < 0) return todo;
+        final cur = list[idx];
+        // 完成态**按天记录**（[Todo.completedDay]）：即使 id 撞号，
+        // 也不会把「某天的完成」带到「另一天」。
+        // 🔴 取消完成必须用 clearCompletedDay：copyWith 的 completedDay
+        //    是 `?? this.completedDay` —— 传 null 表示「不改」，不是「清空」。
+        //    之前写 `completedDay: null` 等于没清，isDoneOn 仍读回旧日期 →
+        //    用户点完成后**再也取消不掉**（2026-11-02 用户报告）。
+        final updated = cur.copyWith(
+          completed: !cur.completed,
+          completedDay: cur.completed
+              ? null
+              : cur.isLearningWork
+                  ? Todo.dayKeyOf(DateTime.now())
+                  : cur.dayKey,
+          clearCompletedDay: cur.completed,
+        );
+        list[idx] = updated;
+        await _db.writeAll(list);
+        await _syncNotification(updated);
+        return updated;
+      });
 
   /// 切换**某一天**的完成态（2026-10-18，重复任务用）。
   ///

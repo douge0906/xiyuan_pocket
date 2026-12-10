@@ -1,8 +1,6 @@
 package icu.wxxydouge.wxxy_pocket.widget
 
-import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -66,41 +64,14 @@ class WidgetBootReceiver : BroadcastReceiver() {
         }
 
         // 3) 倒数日：纯日期计算，重绘一次即可
-        try {
-            CountdownWidgetRenderer.updateAll(context)
-        } catch (e: Throwable) {
-            Log.e(TAG, "countdown widget update failed", e)
-        }
-
-        // 4) 兜底：桌面上还有任意课表组件就再明确排一次闹钟。
-        //    updateAll(context) 内部已经排过，但那条路径在
-        //    「所有尺寸都没实例」时会提前返回，这里保证只有真的有实例才排。
-        try {
-            if (hasAnyWidget(context)) {
-                WidgetAlarmScheduler.scheduleNext(context)
+        for (slot in 0..1) {
+            try {
+                CountdownWidgetRenderer.updateAll(context, slot)
+            } catch (error: Throwable) {
+                Log.e(TAG, "countdown widget $slot update failed", error)
             }
-        } catch (_: Throwable) {
         }
 
         Log.i(TAG, "widgets rescheduled for $action")
-    }
-
-    private fun hasAnyWidget(context: Context): Boolean {
-        val manager = AppWidgetManager.getInstance(context)
-        val classes = listOf(
-            SmallWidgetProvider::class.java,
-            MediumWidgetProvider::class.java,
-            LargeWidgetProvider::class.java,
-            ExamWidgetProvider::class.java,
-            CardWidgetProvider::class.java,
-            CountdownWidgetProvider::class.java,
-        )
-        return classes.any { c ->
-            try {
-                manager.getAppWidgetIds(ComponentName(context, c)).isNotEmpty()
-            } catch (_: Throwable) {
-                false
-            }
-        }
     }
 }

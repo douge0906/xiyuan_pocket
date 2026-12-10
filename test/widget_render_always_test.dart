@@ -30,6 +30,7 @@ void main() {
 
   late List<MethodCall> widgetCalls;
   late int renderNowCount;
+  late bool bindingsCleared;
 
   /// 让 `saveWidgetData` 抛异常，模拟存储层出问题。
   bool failSave = false;
@@ -40,6 +41,7 @@ void main() {
   setUp(() {
     widgetCalls = <MethodCall>[];
     renderNowCount = 0;
+    bindingsCleared = false;
     failSave = false;
     failBroadcast = false;
 
@@ -69,6 +71,10 @@ void main() {
         .setMockMethodCallHandler(
       const MethodChannel('wxxy/widget_status'),
       (MethodCall call) async {
+        if (call.method == 'clearWidgetBindings') {
+          bindingsCleared = true;
+          return true;
+        }
         if (call.method == 'renderNow') {
           renderNowCount++;
           return <String, Object?>{
@@ -91,7 +97,29 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('home_widget'), null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('wxxy/widget_status'), null);
+        .setMockMethodCallHandler(
+            const MethodChannel('wxxy/widget_status'), null);
+  });
+
+  test('清空四类桌面数据、倒数日绑定并刷新，拒绝清理前的同步回写', () async {
+    final pending = WidgetSyncService.syncExamWidget();
+    await WidgetSyncService.resetAfterWipe();
+    await pending;
+    final writes = widgetCalls
+        .where((call) => call.method == 'saveWidgetData')
+        .map((call) => call.arguments as Map)
+        .toList();
+    expect(
+        writes.map((args) => args['id']),
+        unorderedEquals([
+          'widget_today_courses',
+          'widget_exam_data',
+          'widget_card_data',
+          'widget_countdown_data',
+        ]));
+    expect(writes.every((args) => args['data'] == null), isTrue);
+    expect(bindingsCleared, isTrue);
+    expect(renderNowCount, 1);
   });
 
   /// 播一条今天的课，让 `syncTodayCourses` 有东西可推。

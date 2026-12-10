@@ -145,7 +145,7 @@ class CourseReminderService {
 
       for (var d = 0; d < _days; d++) {
         final day = DateTime(now.year, now.month, now.day + d);
-        final week = CourseStorage.teachingWeek(day, semesterStart);
+        final week = CourseStorage.scheduledWeek(day, semesterStart);
         final wd = day.weekday;
 
         for (final c in courses) {

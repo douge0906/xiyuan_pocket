@@ -1,5 +1,6 @@
 package icu.wxxydouge.wxxy_pocket.widget
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -231,5 +232,109 @@ class WidgetRecomputeTodayTest {
         assertTrue(WidgetDataStore.weekMatches("1-18", 1, 5))
         assertFalse(WidgetDataStore.weekMatches("1-18", 2, 5)) // 只双周，第 5 周
         assertTrue(WidgetDataStore.weekMatches("1-18", 2, 6))
+    }
+
+    private fun sundaySchedule(): WidgetTodayData {
+        val sunday = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 13)
+        }
+        val defs = listOf(
+            def("周日课", 7, weekType = 1),
+            def("下周一", 1, weekType = 2),
+            def("仅单周周一", 1, weekType = 1),
+        )
+        return WidgetDataStore.recomputeToday(staleSaved(), defs, "2026-12-07", sunday.time)
+    }
+
+    @Test
+    fun `三个尺寸在最后一节结束时切到次日且周日跨周不漏早课`() {
+        val schedule = sundaySchedule()
+        for (size in TodayWidgetRenderer.Size.values()) {
+            val ongoing = schedule.window(size, 579)
+            assertFalse(ongoing.tomorrow)
+            assertEquals("周日课", ongoing.courses.single().name)
+            val tomorrow = schedule.window(size, 580)
+            assertTrue(tomorrow.tomorrow)
+            assertEquals("明日 · 周一", tomorrow.title)
+            assertEquals("下周一", tomorrow.courses.single().name)
+            assertFalse(schedule.copy(courses = emptyList()).window(size, 600).tomorrow)
+            assertFalse(schedule.copy(tomorrowCourses = emptyList()).window(size, 600).tomorrow)
+        }
+    }
+
+    @Test
+    fun `三种明日设置独立且兼容旧数据`() {
+        val legacy = WidgetDataStore.parseTodayData("""{"courses":[],"prefs":{"showTomorrow":false}}""")!!
+        assertFalse(legacy.prefs.showTomorrow)
+        assertTrue(legacy.prefs.showTomorrowMedium)
+        assertTrue(legacy.prefs.showTomorrowLarge)
+        val data = WidgetDataStore.parseTodayData(
+            """{"courses":[],"prefs":{"showTomorrowMedium":false,"showTomorrowLarge":true}}"""
+        )!!
+        val schedule = sundaySchedule().copy(prefs = data.prefs)
+        assertTrue(schedule.window(TodayWidgetRenderer.Size.SMALL, 1439).tomorrow)
+        assertFalse(schedule.window(TodayWidgetRenderer.Size.MEDIUM, 1439).tomorrow)
+        assertTrue(schedule.window(TodayWidgetRenderer.Size.LARGE, 1439).tomorrow)
+    }
+
+    @Test
+    fun `仅小号倒计时排分钟刷新且末课结束后只排午夜`() {
+        val schedule = sundaySchedule()
+        fun at(hour: Int, minute: Int) = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 13, hour, minute)
+        }
+        val now = at(7, 42)
+        assertEquals(at(7, 43).timeInMillis, WidgetAlarmScheduler.nextRefresh(schedule, now, true))
+        assertEquals(at(8, 0).timeInMillis, WidgetAlarmScheduler.nextRefresh(schedule, now, false))
+        val clock = schedule.copy(prefs = WidgetPrefs(smallMode = "time"))
+        assertEquals(at(9, 40).timeInMillis, WidgetAlarmScheduler.nextRefresh(clock, at(8, 0), true))
+        val midnight = at(24, 0).timeInMillis
+        assertEquals(midnight, WidgetAlarmScheduler.nextRefresh(schedule, at(9, 40), true))
+        assertEquals(midnight, WidgetAlarmScheduler.nextRefresh(staleSaved(), at(23, 59), false))
+    }
+
+    @Test
+    fun `学期前一天不借用第一周课程 末周周日不借用下学期周一`() {
+        val sunday = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 6)
+        }
+        val defs = listOf(def("周日", 7), def("周一", 1))
+        val before = WidgetDataStore.recomputeToday(staleSaved(), defs, "2026-12-07", sunday.time)
+        assertTrue(before.courses.isEmpty())
+        assertEquals("周一", before.tomorrowCourses.single().name)
+        sunday.add(Calendar.DATE, 25 * 7)
+        val last = WidgetDataStore.recomputeToday(staleSaved(), defs, "2026-12-07", sunday.time)
+        assertEquals(25, last.semesterWeek)
+        assertEquals("周日", last.courses.single().name)
+        assertTrue(last.tomorrowCourses.isEmpty())
+    }
+
+    @Test
+    fun `同日考试在结束时切到下一场`() {
+        val root = JSONObject(
+            """{"hasExam":true,"name":"上午","startsAt":1000,"endsAt":2000,"following":[{"name":"下午","startsAt":3000,"endsAt":4000}]}"""
+        )
+        assertEquals("上午", InfoWidgetRenderer.nextExam(root, 1999L)?.first?.getString("name"))
+        assertEquals("下午", InfoWidgetRenderer.nextExam(root, 2000L)?.first?.getString("name"))
+        assertEquals(null, InfoWidgetRenderer.nextExam(root, 4000L))
+    }
+
+    @Test
+    fun `考试跨日跳过已过日期并按本地日期计算天数`() {
+        val root = JSONObject(
+            """{"hasExam":true,"date":"2000-01-01","daysLeft":3,"following":[{"name":"新考试","date":"${todayYmd()}","daysLeft":7}]}"""
+        )
+        val next = InfoWidgetRenderer.nextExam(root)!!
+        assertEquals("新考试", next.first.getString("name"))
+        assertEquals(0, next.second)
+        root.remove("following")
+        assertEquals(null, InfoWidgetRenderer.nextExam(root))
+        root.remove("date")
+        assertEquals(3, InfoWidgetRenderer.nextExam(root)?.second)
+        assertEquals("已过", CountdownWidgetRenderer.dayLabel(-1))
+        assertEquals("今天", CountdownWidgetRenderer.dayLabel(0))
     }
 }

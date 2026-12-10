@@ -29,7 +29,6 @@ class WidgetPrefs {
   static const String kCountdown = 'widget_countdown';
   // 2026-10-30：小号（下一节课）第二行只保留两种机制 —— 上课时间 / 倒计时。
   static const String kSmallMode = 'widget_small_mode'; // time | countdown
-  // 2026-12-09：今日课程结束后，小号改显示明日课程（默认开）。
   static const String kShowTomorrow = 'widget_show_tomorrow';
 
   // ---------- 默认值 ----------
@@ -154,9 +153,16 @@ class WidgetPrefs {
       (await _p).getBool(kShowClassroomLarge) ?? await showClassroom();
   static Future<bool> showTimeLarge() async =>
       (await _p).getBool(kShowTimeLarge) ?? await showTime();
-  static Future<bool> countdown() async => (await _p).getBool(kCountdown) ?? true;
-  static Future<bool> showTomorrow() async =>
-      (await _p).getBool(kShowTomorrow) ?? true;
+  static Future<bool> countdown() async =>
+      (await _p).getBool(kCountdown) ?? true;
+  static String _tomorrowKey(String size) => switch (size) {
+        'medium' => '${kShowTomorrow}_medium',
+        'large' => '${kShowTomorrow}_large',
+        _ => kShowTomorrow,
+      };
+
+  static Future<bool> showTomorrow([String size = 'small']) async =>
+      (await _p).getBool(_tomorrowKey(size)) ?? true;
 
   static Future<String> smallMode() async {
     final saved = (await _p).getString(kSmallMode);
@@ -196,8 +202,9 @@ class WidgetPrefs {
       (await _p).setBool(kShowWeek, v);
   static Future<void> setCountdown(bool v) async =>
       (await _p).setBool(kCountdown, v);
-  static Future<void> setShowTomorrow(bool v) async =>
-      (await _p).setBool(kShowTomorrow, v);
+  static Future<void> setShowTomorrow(bool value,
+          [String size = 'small']) async =>
+      (await _p).setBool(_tomorrowKey(size), value);
 
   static Future<void> setSmallMode(String v) async {
     final p = await _p;
@@ -221,6 +228,8 @@ class WidgetPrefs {
       'showWeek': p.getBool(kShowWeek) ?? true,
       'countdown': p.getBool(kCountdown) ?? true,
       'showTomorrow': p.getBool(kShowTomorrow) ?? true,
+      'showTomorrowMedium': p.getBool(_tomorrowKey('medium')) ?? true,
+      'showTomorrowLarge': p.getBool(_tomorrowKey('large')) ?? true,
       'smallMode': p.getString(kSmallMode) ??
           ((p.getBool(kCountdown) ?? true) ? 'countdown' : 'time'),
       // v1.6.7：中/大号各自开关（缺失时原生侧会回落到全局旧值）

@@ -85,12 +85,18 @@ const List<ToolModel> mainServices = [
   // 所以 `needsNetwork: true` 且进页面后自己再要一次绑定。
   // 写出去的东西只有待办与考试安排，不碰课表/成绩/一卡通。
   ToolModel(
+    id: 'notebook',
+    name: '记事本',
+    icon: Icons.edit_note_rounded,
+    color: Color(0xFF1F2937),
+    needsNetwork: false,
+    group: ServiceGroup.tools,
+  ),
+  ToolModel(
     id: 'chaoxing_sync',
     name: '学习通同步',
     icon: Icons.sync_rounded,
     color: Color(0xFF1F2937),
-    // 2026-11-26（同学要求）：先明确标出来，别让人以为是做完了的功能。
-    badgeText: '暂未完成',
     needsNetwork: true,
     group: ServiceGroup.study,
   ),

@@ -48,7 +48,11 @@ class HomeTodayOverview extends StatelessWidget {
       examMain = '—';
       examSub = S.tr('暂无考试');
     } else if (nextExam!.daysLeft == 0) {
-      examMain = S.tr('今天');
+      final exam = nextExam!;
+      final now = DateTime.now();
+      examMain = !DateUtils.isSameDay(exam.date, now)
+          ? S.tr('当天')
+          : exam.rank(now) == 0 ? S.tr('进行中') : S.tr('今天');
       examSub = nextExam!.name;
     } else {
       examMain = S.trArgs('{n} 天', {'n': nextExam!.daysLeft});

@@ -25,6 +25,7 @@ class WeatherGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (code < 0) return SizedBox.square(dimension: size);
     return SizedBox(
       width: size,
       height: size,
@@ -69,7 +70,15 @@ class _WeatherGlyphPainter extends CustomPainter {
         _moon(canvas, solid);
       }
     } else if (code == 2) {
-      _sun(canvas, const Offset(8.6, 8.4), 2.7, stroke, rays: 8, rayGap: 1.7);
+      if (isDay) {
+        _sun(canvas, const Offset(8.6, 8.4), 2.7, stroke, rays: 8, rayGap: 1.7);
+      } else {
+        canvas.save();
+        canvas.translate(1, 0);
+        canvas.scale(.68);
+        _moon(canvas, solid);
+        canvas.restore();
+      }
       _cloud(canvas, stroke, filled, shift: const Offset(2.4, 2.6));
     } else if (code == 3) {
       _cloud(canvas, stroke, filled);
@@ -171,7 +180,14 @@ class _WeatherGlyphPainter extends CustomPainter {
 }
 
 /// 图标颜色：晴天暖色、雨雪蓝色、雷暴危险色，其余用次级文字色。
-Color weatherTint(BuildContext context, int code) {
+const _moonBlue = Color(0xFF526BB4);
+const _moonLight = Color(0xFFBFD6FF);
+const _clearSky = Color(0xFFBCE2FF);
+const _nightSky = Color(0xFF122345);
+const _rainNight = Color(0xFF24364D);
+
+Color weatherTint(BuildContext context, int code, {bool isDay = true}) {
+  if (!isDay) return context.isDark ? _moonLight : _moonBlue;
   if (code == 0 || code == 1) return AppTheme.warning;
   if (code >= 95) return AppTheme.danger;
   if (code >= 51) return AppTheme.info;
@@ -187,7 +203,7 @@ LinearGradient weatherGradient(
   int code, {
   bool isDay = true,
 }) {
-  final tint = weatherTint(context, code);
+  final tint = weatherTint(context, code, isDay: isDay);
   final surface = context.surfaceColor;
   final dark = Theme.of(context).brightness == Brightness.dark;
   final top = Color.alphaBlend(
@@ -198,5 +214,20 @@ LinearGradient weatherGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [top, surface],
+  );
+}
+
+LinearGradient skyColors(int code, bool isDay) {
+  final rainy = code >= 51;
+  final clear = code < 3;
+  return LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: isDay
+        ? [clear ? _clearSky : const Color(0xFFB7CCDC), const Color(0xFFEEF5FB)]
+        : [
+            rainy ? _rainNight : _nightSky,
+            clear ? const Color(0xFF344E82) : const Color(0xFF3A5269)
+          ],
   );
 }

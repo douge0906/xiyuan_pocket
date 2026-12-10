@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:xiyuan_pocket/services/app_locale.dart';
+import 'package:xiyuan_pocket/services/countdown_store.dart';
 import 'package:xiyuan_pocket/services/data_wipe.dart';
 import 'package:xiyuan_pocket/services/nav_prefs.dart';
 import 'package:xiyuan_pocket/services/storage_service.dart';
@@ -57,6 +58,18 @@ void main() {
     UiPrefs.setFontFamily('serif');
     AppLocale.current = AppLanguage.en;
   }
+
+  test('清空数据同时清掉已经加载的倒数日', () async {
+    final store = CountdownStore.instance;
+    await store.load();
+    await store
+        .add(CountdownItem(id: 'demo', title: '考试', date: DateTime.now()));
+    expect(store.items, isNotEmpty);
+    await DataWipe.wipeAll();
+    expect(store.items, isEmpty);
+    await store.load();
+    expect(store.items, isEmpty);
+  });
 
   test('wipeAll 之后外观 8 项全部回默认', () async {
     makeEverythingNonDefault();

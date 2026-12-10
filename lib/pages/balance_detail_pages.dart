@@ -528,28 +528,9 @@ class _CardBalancePageState extends State<CardBalancePage> {
     if (_openingRecharge) return;
     setState(() => _openingRecharge = true);
     try {
-      // 先确认当前路径，再取一张新的平台票。充值预热和余额刷新共用
-      // DormService 的认证锁，不会互相顶掉 TGT / 会话。
-      await NetMode.ensureFresh();
-      final warmup = await DormService.cardBagLoginUrl();
-      final url = DormService.cardBagRechargeUrl();
-      if (!context.mounted) return;
-      if (warmup == null || url == null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(NetMode.current == CampusNetMode.offline
-                ? '网络不可用，请连接校园网或检查网络后重试'
-                : (DormService.lastLoginError.isEmpty
-                    ? '充值页准备失败，请稍后重试'
-                    : DormService.lastLoginError))));
-        return;
-      }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => RechargeWebViewPage(
-            url: url,
-            warmupUrl: warmup,
-            title: '一卡通充值',
-          ),
+          builder: (_) => const RechargeWebViewPage.card(),
         ),
       );
     } finally {

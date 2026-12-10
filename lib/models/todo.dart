@@ -26,6 +26,8 @@ class Todo {
   /// 与 [date] 的分工：[date] 决定它属于哪一天，[dueAt] 决定这一天的什么时候。
   /// 两者都为空时按「全天」处理。
   final DateTime? dueAt;
+  final DateTime? learningEnd;
+  final bool courseEdited;
 
   /// 重复规则（2026-10-18）：`null` = 不重复；`daily` = 每天；`weekly` = 每周几。
   ///
@@ -75,6 +77,8 @@ class Todo {
     this.priority = 0,
     this.type,
     this.dueAt,
+    this.learningEnd,
+    this.courseEdited = false,
     this.repeatType,
     this.repeatDays = const <int>[],
     this.completedDates = const <String>[],
@@ -102,13 +106,36 @@ class Todo {
   String get compositeKey => '$id@$dayKey';
 
   /// 是否为重复任务。
+  static const learningPrefix = 'chaoxing_v3|';
+  bool get isLearningWork => id.startsWith(learningPrefix);
+  bool get hasEstimatedEnd =>
+      isLearningWork && learningEnd == null && dueAt == null;
+
+  DateTime get lastLearningDay {
+    final due = dueAt;
+    final last =
+        learningEnd ?? due ?? DateTime(date.year, date.month, date.day + 6);
+    final limit = due != null && last.isAfter(due) ? due : last;
+    return DateTime(limit.year, limit.month, limit.day);
+  }
+
   bool get isRepeating => repeatType == 'daily' || repeatType == 'weekly';
 
   /// 这一天要不要显示这条待办（重复任务按规则展开）。
-  bool occursOn(DateTime day) {
+  bool occursOn(DateTime day, {DateTime? now}) {
     final start =
         DateTime(date.year, date.month, date.day);
     final d = DateTime(day.year, day.month, day.day);
+    if (isLearningWork) {
+      if (completed) return (completedDay ?? dayKey) == dayKeyOf(d);
+      final clock = now ?? DateTime.now();
+      if (dueAt != null &&
+          !dueAt!.isAfter(clock) &&
+          !d.isBefore(DateTime(clock.year, clock.month, clock.day))) {
+        return false;
+      }
+      return !d.isBefore(start) && !d.isAfter(lastLearningDay);
+    }
     if (d.isBefore(start)) return false;
     switch (repeatType) {
       case 'daily':
@@ -127,6 +154,7 @@ class Todo {
   ///   （**按天隔离**，即使 id 撞号也不会串）；
   /// - 非重复任务且没填 [completedDay]（历史数据）：退回 [completed]。
   bool isDoneOn(DateTime day) {
+    if (isLearningWork) return completed;
     if (isRepeating) return completedDates.contains(Todo.dayKeyOf(day));
     final cd = completedDay;
     if (cd != null) return cd == Todo.dayKeyOf(day);
@@ -174,6 +202,7 @@ class Todo {
     String? description,
     bool clearDescription = false,
     DateTime? date,
+    bool? courseEdited,
     DateTime? reminderTime,
     bool clearReminder = false,
     bool? completed,
@@ -181,6 +210,8 @@ class Todo {
     String? type,
     DateTime? dueAt,
     bool clearDueAt = false,
+    DateTime? learningEnd,
+    bool clearLearningEnd = false,
     String? repeatType,
     bool clearRepeat = false,
     List<int>? repeatDays,
@@ -200,6 +231,8 @@ class Todo {
       priority: priority ?? this.priority,
       type: type ?? this.type,
       dueAt: clearDueAt ? null : (dueAt ?? this.dueAt),
+      courseEdited: courseEdited ?? this.courseEdited,
+      learningEnd: clearLearningEnd ? null : (learningEnd ?? this.learningEnd),
       repeatType: clearRepeat ? null : (repeatType ?? this.repeatType),
       repeatDays: repeatDays ?? this.repeatDays,
       completedDates: completedDates ?? this.completedDates,
@@ -218,7 +251,9 @@ class Todo {
         'completed': completed,
         'priority': priority,
         'type': type,
+        if (courseEdited) 'courseEdited': true,
         'dueAt': dueAt?.toIso8601String(),
+        if (learningEnd != null) 'learningEnd': dayKeyOf(learningEnd!),
         'repeatType': repeatType,
         'repeatDays': repeatDays,
         'completedDates': completedDates,
@@ -274,6 +309,7 @@ class Todo {
       description: json['description']?.toString(),
       date: parsedDate ?? DateTime.now(),
       reminderTime: parsedReminder,
+      courseEdited: json['courseEdited'] == true,
       completed: json['completed'] == true || json['completed'] == 1,
       priority: (json['priority'] is num
               ? (json['priority'] as num).toInt()
@@ -283,6 +319,7 @@ class Todo {
           ? typeRaw.trim()
           : null,
       dueAt: parsedDue,
+      learningEnd: DateTime.tryParse(json['learningEnd']?.toString() ?? ''),
       repeatType: repeatType,
       repeatDays: repeatDays,
       completedDates: completedDates,
