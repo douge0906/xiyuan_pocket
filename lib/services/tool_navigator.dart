@@ -14,6 +14,7 @@ import '../pages/tools/handbook_page.dart';
 import '../pages/tools/chaoxing_sync_page.dart';
 import '../pages/tools/notebook_page.dart';
 import '../pages/tools/cprint_page.dart';
+import '../pages/tools/gomoku_page.dart';
 import '../pages/tools/timetable_search_page.dart';
 import '../pages/countdown_page.dart';
 import 'app_locale.dart';
@@ -107,6 +108,11 @@ class ToolNavigator {
       case 'notebook':
         await Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const NotebookPage()));
+        break;
+      // 五子棋：单人模式不需要登录；多人模式在页内自己过登录闸门。
+      case 'gomoku':
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const GomokuPage()));
         break;
       // 学习通同步：独立的服务项页面（绑定 / 同步 / 解绑都在页内）。
       case 'chaoxing_sync':

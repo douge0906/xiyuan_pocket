@@ -115,6 +115,16 @@ const List<ToolModel> mainServices = [
     needsNetwork: true,
     group: ServiceGroup.tools,
   ),
+  // 2026-12-11：五子棋。单人模式纯本地；多人模式走控制端的房间服务，
+  // 所以标成需要网络，离线时会提示。
+  ToolModel(
+    id: 'gomoku',
+    name: '五子棋',
+    icon: Icons.grid_on_rounded,
+    color: Color(0xFF1F2937),
+    needsNetwork: true,
+    group: ServiceGroup.tools,
+  ),
   // 2026-11-26（同学要求）：**不再**在服务页放「锡院在线课表」。
   //
   // 它本质上是「课表导入」的一个可选来源，不是一项独立服务 —— 放在服务页

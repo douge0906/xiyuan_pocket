@@ -39,12 +39,14 @@ class ControlApi {
     bool withDeviceToken = true,
     bool requireLogin = true,
     bool useSessionToken = false,
+    ControlReply? reply,
   }) {
     return _send('GET', path,
         query: query,
         withDeviceToken: withDeviceToken,
         requireLogin: requireLogin,
-        useSessionToken: useSessionToken);
+        useSessionToken: useSessionToken,
+        reply: reply);
   }
 
   static Future<Map<String, dynamic>?> postJson(
@@ -53,12 +55,14 @@ class ControlApi {
     bool withDeviceToken = true,
     bool requireLogin = true,
     bool useSessionToken = false,
+    ControlReply? reply,
   }) {
     return _send('POST', path,
         body: body,
         withDeviceToken: withDeviceToken,
         requireLogin: requireLogin,
-        useSessionToken: useSessionToken);
+        useSessionToken: useSessionToken,
+        reply: reply);
   }
 
   static Future<Map<String, dynamic>?> _send(
@@ -71,9 +75,25 @@ class ControlApi {
     bool useSessionToken = false,
     bool allowRefresh = true,
     bool allowRecovery = true,
+    ControlReply? reply,
   }) async {
-    if (!ControlConfig.enabled) return null;
-    if (requireLogin && !await AuthGate.isLoggedIn()) return null;
+    reply
+      ?..status = null
+      ..data = null
+      ..code = null
+      ..message = null;
+    if (!ControlConfig.enabled) {
+      reply
+        ?..code = 'control_disabled'
+        ..message = '联机服务未配置';
+      return null;
+    }
+    if (requireLogin && !await AuthGate.isLoggedIn()) {
+      reply
+        ?..code = 'not_logged_in'
+        ..message = '请先登录掌上锡院账号';
+      return null;
+    }
 
     try {
       final base = Uri.parse('${ControlConfig.baseUrl}$path');
@@ -151,22 +171,39 @@ class ControlApi {
               requireLogin: requireLogin,
               useSessionToken: false,
               allowRefresh: allowRefresh,
-              allowRecovery: false);
+              allowRecovery: false,
+              reply: reply);
         }
       }
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         _debugLog('$method $path → HTTP ${response.statusCode}');
+        reply?._readError(response.statusCode, response.bodyBytes);
         return null;
       }
 
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is Map<String, dynamic>) return decoded;
-      if (decoded is List) return {'items': decoded};
+      if (decoded is Map<String, dynamic>) {
+        reply
+          ?..status = response.statusCode
+          ..data = decoded;
+        return decoded;
+      }
+      if (decoded is List) {
+        final wrapped = {'items': decoded};
+        reply
+          ?..status = response.statusCode
+          ..data = wrapped;
+        return wrapped;
+      }
+      reply?.status = response.statusCode;
       return null;
     } catch (e) {
       // 静默：控制端只是"锦上添花"，任何失败都不该影响主流程。
       _debugLog('$method $path 失败：$e');
+      reply
+        ?..code = 'network_error'
+        ..message = '网络连接失败，请稍后重试';
       return null;
     }
   }
@@ -238,5 +275,40 @@ class ControlApi {
 
   static void _debugLog(String message) {
     if (kDebugMode) debugPrint('[control] $message');
+  }
+}
+
+/// 一次控制端请求的详细结果（可选）。
+///
+/// 默认的 [ControlApi.getJson] / [ControlApi.postJson] 只返回解析后的 JSON，
+/// 失败一律 null；需要区分「密码错误 / 房间已满 / 断网」的调用方
+/// （如五子棋联机）传一个实例进来，就能读到状态码与服务端错误码。
+class ControlReply {
+  int? status;
+  Map<String, dynamic>? data;
+
+  /// 服务端错误码（`error.code`）或本地错误码（`not_logged_in` 等）。
+  String? code;
+
+  /// 可直接展示的中文说明。
+  String? message;
+
+  bool get ok => status != null && status! >= 200 && status! < 300;
+
+  void _readError(int statusCode, List<int> bytes) {
+    status = statusCode;
+    try {
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is Map<String, dynamic>) {
+        data = decoded;
+        final error = decoded['error'];
+        if (error is Map) {
+          code = error['code']?.toString();
+          message = error['message']?.toString();
+        }
+      }
+    } catch (_) {
+      // 非 JSON 错误页（网关 502 之类）：保留状态码，文案由调用方兜底。
+    }
   }
 }
