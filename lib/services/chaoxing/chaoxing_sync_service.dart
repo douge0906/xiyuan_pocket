@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart' show DateUtils;
+import 'package:pointycastle/digests/sha256.dart';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:flutter_chaoxing/flutter_chaoxing.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,9 +13,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/todo.dart';
 import '../../repositories/todo_repository.dart';
 import '../exam_storage.dart';
+import '../widget_sync_service.dart';
 
-/// 「学习通同步」服务层 —— 本服务项的全部逻辑都收在这一个类里。
-///
+part 'learning_plan.dart';
+
 /// ## 边界（用户 2026-11-23 明确划定）
 /// 「最多其具备同步功能影响外界，其余为其独立服务项功能。」
 ///
@@ -29,13 +33,6 @@ import '../exam_storage.dart';
 /// `uniqueId` 由 [ChaoxingSignCrypto.newUniqueId] 生成一次后**永久复用**——
 /// 每次登录换一个新设备号，学习通会判成新设备并索要短信二次验证。
 ///
-/// ## 待办同步的四个坑（都照抄了 `CourseTodoService` 的既有结论）
-/// 1. **串行锁**：手动「立即同步」与自动同步可能同时进来，两边各自读到的快照
-///    都不含对方刚写的记录 → 同一条作业插两份。用一条 Future 链排队。
-/// 2. **id 里的日期必须补零**：`2026-01-12` 与 `2026-11-02` 不补零会撞成同一天。
-/// 3. **用户删掉的不能在下次同步时又冒出来**：抑制集合 + `suppress/unsuppress`。
-/// 4. **已划掉的不能被同步覆盖回未完成**：`addMany` 按 `compositeKey` 覆盖，
-///    所以写入前要先跳过库里「同键且已完成」的那条。
 class ChaoxingSyncService {
   ChaoxingSyncService._();
 
@@ -81,15 +78,15 @@ class ChaoxingSyncService {
   /// 待办 id 前缀。`home_page` 的删除流程据此决定要不要登记抑制键。
   static const String todoIdPrefix = 'chaoxing_';
 
-  /// 考试 id 前缀。
-  ///
-  /// 为什么不用第三种 `source`：`ExamStorage._normalize` 会把非 `manual` 的来源
-  /// 一律强制写成 `server`，而 `exam_query_page` 用 `source == manual` 判断
-  /// 「是不是手动添加」——加第三种来源只会让这两处同时失真。
-  /// 因此来源仍是 `server`，用 id 前缀区分「这条是学习通来的」。
   static const String examIdPrefix = 'chaoxing|';
 
   // ───────────────── 串行锁 ─────────────────
+
+  static final revision = ValueNotifier<int>(0);
+  static final progress = ValueNotifier<({int done, int total})?>(null);
+  static const _snapshot = 'chaoxing_lists_v2';
+  static DateTime? _lastAttempt;
+  static Future<ChaoxingSyncResult>? _sync;
 
   static Future<void> _lock = Future<void>.value();
 
@@ -175,7 +172,31 @@ class ChaoxingSyncService {
 
   /// 仅供测试。
   @visibleForTesting
-  static void debugResetCaches() => _suppressed.clear();
+  static void debugResetCaches() {
+    _suppressed.clear();
+    _lastAttempt = null;
+    _preparedOwner = null;
+  }
+
+  static String? _preparedOwner;
+
+  static Future<void> prepareLocal() async {
+    final prefs = await SharedPreferences.getInstance();
+    final owner = LearningPlan._owner(prefs);
+    if (_preparedOwner == owner) return;
+    await LearningPlan._serialize(() async {
+      if (_preparedOwner == owner || owner != LearningPlan._owner(prefs)) {
+        return;
+      }
+      final rows = await _rawRows('work', _kWorks);
+      if (rows.isNotEmpty) {
+        await LearningPlan._project(owner, rows,
+            (prefs.getStringList(LearningPlan._deleted) ?? <String>[]).toSet());
+        revision.value++;
+      }
+      _preparedOwner = owner;
+    });
+  }
 
   // ───────────────── 状态读取 ─────────────────
 
@@ -283,7 +304,8 @@ class ChaoxingSyncService {
   /// 绑定账密并立即同步一次。
   ///
   /// 返回值里的 [ChaoxingBindResult.message] 已经是可以直接展示给用户的中文。
-  static Future<ChaoxingBindResult> bind(String account, String password) async {
+  static Future<ChaoxingBindResult> bind(
+      String account, String password) async {
     final acc = account.trim();
     if (acc.isEmpty) {
       return const ChaoxingBindResult(false, '请输入学习通账号（手机号）');
@@ -339,24 +361,40 @@ class ChaoxingSyncService {
   ///
   /// 已写进待办/考试的内容**不删** —— 那是用户自己的数据，解绑不该顺手清掉
   /// 他的待办列表。用户想清可以逐条删。
-  static Future<void> unbind() async {
-    try {
-      await _secure.delete(key: _kSession);
-      await _secure.delete(key: _kUniqueId);
-      final sp = await SharedPreferences.getInstance();
-      await sp.remove(_kAccount);
-      await sp.remove(_kLastSync);
-      await sp.remove(_kLastSummary);
-      await sp.setBool(_kEnabled, false);
-      _suppressed.clear();
-      await sp.remove(_kSuppressed);
-    } catch (_) {}
-  }
+  static Future<void> unbind() => _exclusive(() async {
+        try {
+          await _secure.delete(key: _kSession);
+          await _secure.delete(key: _kUniqueId);
+          final sp = await SharedPreferences.getInstance();
+          await sp.remove(_kAccount);
+          await sp.remove(_snapshot);
+          await sp.remove(_kWorks);
+          await sp.remove(_kExamsCache);
+          _lastAttempt = null;
+          _preparedOwner = null;
+          revision.value++;
+          await sp.remove(_kLastSync);
+          await sp.remove(_kLastSummary);
+          await sp.setBool(_kEnabled, false);
+          _suppressed.clear();
+          await sp.remove(_kSuppressed);
+        } catch (_) {}
+      });
 
   // ───────────────── 同步 ─────────────────
 
   /// 立即同步一次（设置页按钮 / 绑定后自动调）。
-  static Future<ChaoxingSyncResult> syncNow() => _exclusive(_syncInner);
+  static Future<ChaoxingSyncResult> syncNow() => _sync ??= _exclusive(() async {
+        _lastAttempt = DateTime.now();
+        try {
+          return await _syncInner();
+        } catch (_) {
+          return const ChaoxingSyncResult(error: '本地同步未完成，请稍后重试');
+        }
+      }).whenComplete(() {
+        progress.value = null;
+        _sync = null;
+      });
 
   /// 到点才同步：距上次同步超过 [minInterval] 才真的跑。
   ///
@@ -365,21 +403,40 @@ class ChaoxingSyncService {
   ///
   /// 页面要展示全貌：待做的排前面，交完的、过期的也要能看到，否则用户
   /// 会以为「我明明交过这次的作业，怎么列表里没有」。
-  static Future<List<CxTaskRow>> works() async {
-    final sp = await SharedPreferences.getInstance();
-    return _decodeRows(sp.getString(_kWorks));
+  static Future<List<CxTaskRow>> works() => _rows('work', _kWorks);
+  static Future<List<CxTaskRow>> exams() => _rows('exam', _kExamsCache);
+
+  static Future<List<CxTaskRow>> _rows(String kind, String legacyKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    final owner = LearningPlan._owner(prefs);
+    final removed =
+        (prefs.getStringList(LearningPlan._deleted) ?? <String>[]).toSet();
+    final rows = await _rawRows(kind, legacyKey);
+    final todos = <String, Todo>{
+      if (kind == 'work')
+        for (final task in await TodoRepository.instance.getAll())
+          if (task.isLearningWork) task.id: task,
+    };
+    return [
+      for (final row in rows)
+        if (!LearningPlan._removed(removed, owner, row))
+          row.withLocal(owner, todos[LearningPlan.workId(owner, row.id)]),
+    ];
   }
 
-  /// 最近一次同步抓到的**考试**。
-  static Future<List<CxTaskRow>> exams() async {
-    final sp = await SharedPreferences.getInstance();
-    return _decodeRows(sp.getString(_kExamsCache));
-  }
-
-  static List<CxTaskRow> _decodeRows(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return const [];
+  static Future<List<CxTaskRow>> _rawRows(String kind, String legacyKey) async {
     try {
-      final decoded = jsonDecode(raw);
+      final prefs = await SharedPreferences.getInstance();
+      final snapshot = prefs.getString(_snapshot);
+      final cache = snapshot == null ? null : jsonDecode(snapshot);
+      if (cache != null &&
+          cache['owner'] != null &&
+          cache['owner'] != LearningPlan._owner(prefs)) {
+        return const [];
+      }
+      final decoded = cache == null
+          ? jsonDecode(prefs.getString(legacyKey) ?? '[]')
+          : cache[kind];
       if (decoded is! List) return const [];
       final out = <CxTaskRow>[];
       for (final item in decoded) {
@@ -393,32 +450,38 @@ class ChaoxingSyncService {
     }
   }
 
-  /// 把本轮抓到的原始条目落盘（页面秒开用）。
-  ///
-  /// ⚠️ 传进来的必须是**归一化之前**的原始 `ChaoxingTaskItem` 列表：
-  /// 页面上要显示「已批阅 95 分」这种真实状态，而写待办那条链已经把
-  /// 状态压成了三态。所以同步时两条数据流分开走，这里存全貌。
-  static Future<void> _saveRows(String key, List<CxTaskRow> rows) async {
-    try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.setString(key, jsonEncode([for (final r in rows) r.toJson()]));
-    } catch (_) {}
-  }
-
   static CxTaskRow _toRow(ChaoxingTaskItem t) => CxTaskRow(
-        id: t.id,
+        id: LearningTasks.identity(t),
+        titleKey: LearningTasks.titleKey(t),
         title: t.title,
         courseName: t.courseName,
         type: t.type,
-        status: t.status,
-        deadline: t.endTime.millisecondsSinceEpoch > 0 ? t.endTime : null,
-        url: t.doTaskUrl,
+        status: t.isPending &&
+                t.endTime.millisecondsSinceEpoch > 0 &&
+                !t.endTime.isAfter(DateTime.now())
+            ? cxOverdue
+            : t.status,
+        deadline: t.type == 'exam' && t.openTime.millisecondsSinceEpoch > 0
+            ? t.openTime
+            : t.type == 'work' && t.endTime.millisecondsSinceEpoch > 0
+                ? t.endTime
+                : null,
       );
 
   static Future<ChaoxingSyncResult?> syncIfDue({
-    Duration minInterval = const Duration(hours: 6),
+    Duration minInterval = const Duration(minutes: 30),
   }) async {
-    if (!await enabled()) return null;
+    try {
+      await prepareLocal();
+    } catch (_) {
+      return const ChaoxingSyncResult(error: '本地同步未完成，请稍后重试');
+    }
+    if (_sync != null || !await enabled()) return null;
+    if (_lastAttempt != null &&
+        DateTime.now().difference(_lastAttempt!) <
+            const Duration(minutes: 10)) {
+      return null;
+    }
     if (!await isBound()) return null;
     final last = await lastSyncAt();
     if (last != null && DateTime.now().difference(last) < minInterval) {
@@ -427,103 +490,148 @@ class ChaoxingSyncService {
     return syncNow();
   }
 
-  /// 同步主流程。
-  ///
-  /// ## 为什么不是「一个 JSON 接口拿全部」
-  /// 官方 App 用的 `mooc1-api.chaoxing.com/gas/taskmsg` 确实一次能给全
-  /// （字段里连 `taskopentime`/`taskendtime` 都有），但它是 **WAF 保护的**：
-  /// 不在官方客户端的网络里，任何 UA 都是 `403 很抱歉，您没有权限访问这个页面`。
-  /// 2026-11-23 实测，连 `gas/clazz` 也一起 403。
-  ///
-  /// 所以真正能走的是「和客户端 WebView 同一张页面」这条路：
-  ///   1. `mycourse/backclazzdata?view=json` 取课程（JSON，实测存在）
-  ///   2. 每门课 `phone/moocAnalysis/workList` / `examList` 取作业与考试（HTML）
-  /// 代价是每门课两次请求，所以主流程**先试 JSON feed，失败再走这条路**：
-  /// 万一哪天 WAF 放行，就自动省下 N 次请求。
   static Future<ChaoxingSyncResult> _syncInner() async {
+    final owner = LearningPlan._owner(await SharedPreferences.getInstance());
     final session = await _loadSession();
     if (session == null) {
       return const ChaoxingSyncResult(error: '还没有绑定学习通，或会话已失效');
     }
 
     final api = ChaoxingApiService();
-    List<ChaoxingTaskItem> items;
+    TaskBatch batch;
     try {
-      items = await _collectTasks(api, session);
-    } catch (e) {
-      final msg = _friendly(e);
-      await _recordSync('同步失败：$msg');
-      return ChaoxingSyncResult(error: msg);
-    }
-
-    final todos = await _writeTodos(items);
-    final exams = await _writeExams(items);
-    // 全貌落盘（页面秒开用）。刻意放在写待办/考试**之后**：
-    // 那两步可能因为 IO 失败提前抛，宁可缓存不更新，也不要在业务动作
-    // 没做完的时候就告诉用户「已同步」。
-    await _saveRows(_kWorks, [
-      for (final t in items)
-        if (t.type == 'work') _toRow(t),
-    ]);
-    await _saveRows(_kExamsCache, [
-      for (final t in items)
-        if (t.type == 'exam') _toRow(t),
-    ]);
-    final summary = _summaryOf(todos, exams);
-    await _recordSync(summary);
-    return ChaoxingSyncResult(
-      addedTodos: todos.added,
-      removedTodos: todos.removed,
-      exams: exams.written,
-      summary: summary,
-    );
-  }
-
-  /// 取全部任务：JSON feed 优先，不行就按课程逐门抓 HTML 页。
-  static Future<List<ChaoxingTaskItem>> _collectTasks(
-    ChaoxingApiService api,
-    ChaoxingSession session,
-  ) async {
-    try {
-      final feed = await api.fetchTaskFeed(session, userid: session.puid, limit: 50);
-      if (feed.isNotEmpty) return feed;
-    } catch (_) {
-      // 403 WAF 是常态，不是异常情况 —— 直接落到下面那条路。
-    }
-
-    final courses = await _fetchCourses(session);
-    if (courses.isEmpty) {
-      // 课程都拿不到，说明会话已经不可用（或学校没开超星课）。
-      throw const ChaoxingSessionExpired('拿不到课程列表，会话可能已失效');
-    }
-
-    final out = <ChaoxingTaskItem>[];
-    var failed = 0;
-    for (final c in courses) {
-      try {
-        final tasks = await api.fetchCourseTasks(
-          session,
-          courseId: c.courseId,
-          classId: c.classId,
-        );
-        for (final t in tasks) {
-          out.add(_courseTaskToItem(t, courseName: c.courseName, classId: c.classId));
-        }
-      } catch (_) {
-        failed++;
+      progress.value = (done: 0, total: 0);
+      final groups = await _fetchCourses(session);
+      if (groups.isEmpty) {
+        return const ChaoxingSyncResult(error: '未读取到课程，请检查学习通绑定状态');
       }
+      batch = await LearningTasks.collect(
+        groups,
+        (group, type) => type == 'work'
+            ? api.fetchWorkList(session,
+                courseId: group.courseId, classId: group.classId)
+            : api.fetchExamList(session,
+                courseId: group.courseId, classId: group.classId),
+        progress: (done, total) => progress.value = (done: done, total: total),
+      );
+      if (batch.items.isEmpty &&
+          ((await works()).isNotEmpty || (await exams()).isNotEmpty)) {
+        return const ChaoxingSyncResult(error: '本次列表为空，已保留原有作业和考试');
+      }
+    } on FormatException {
+      return const ChaoxingSyncResult(error: '无法识别学习通列表，已保留上次结果');
+    } catch (error) {
+      return ChaoxingSyncResult(error: _friendly(error));
     }
-    // 全部失败 = 真的同步不了，要报错；部分失败 = 用拿到的，别把好数据丢了。
-    if (out.isEmpty && failed == courses.length) {
-      throw const ChaoxingSessionExpired('这门课都没取到，会话可能已失效');
-    }
-    return out;
+    return applyBatch(batch, expectedOwner: owner);
   }
+
+  static List<ChaoxingTaskItem> _matchPrevious(
+    List<ChaoxingTaskItem> tasks,
+    Iterable<CxTaskRow> previous,
+  ) {
+    final oldIds = <(String, String), Set<String>>{};
+    for (final row in previous) {
+      if (row.titleKey.isEmpty || row.id.isEmpty) continue;
+      (oldIds[(row.type, row.titleKey)] ??= {}).add(row.id);
+    }
+    final counts = <(String, String), int>{};
+    for (final task in tasks) {
+      final key = (task.type, LearningTasks.titleKey(task));
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return tasks.map((task) {
+      final titleKey = LearningTasks.titleKey(task);
+      final key = (task.type, titleKey);
+      final matches = oldIds[key];
+      if (counts[key] != 1 || matches == null || matches.length != 1) {
+        return task;
+      }
+      final old = matches.single;
+      if (old == task.id || (old != titleKey && task.id != titleKey)) {
+        return task;
+      }
+      return LearningTasks.withId(task, old);
+    }).toList();
+  }
+
+  static Future<void> _saveRows(SharedPreferences prefs, String owner,
+      Iterable<CxTaskRow> works, Iterable<CxTaskRow> exams) async {
+    final snapshot = {
+      'owner': owner,
+      'work': works.map((row) => row.toJson()).toList(),
+      'exam': exams.map((row) => row.toJson()).toList(),
+    };
+    if (!await prefs.setString(_snapshot, jsonEncode(snapshot))) {
+      throw StateError('任务列表保存失败');
+    }
+    await prefs.remove(_kWorks);
+    await prefs.remove(_kExamsCache);
+  }
+
+  @visibleForTesting
+  static Future<ChaoxingSyncResult> applyBatch(TaskBatch batch,
+          {String? expectedOwner}) =>
+      LearningPlan._serialize(() async {
+        final prefs = await SharedPreferences.getInstance();
+        final owner = LearningPlan._owner(prefs);
+        if (expectedOwner != null && expectedOwner != owner) {
+          return const ChaoxingSyncResult(error: '账号已变化，请重新同步');
+        }
+        final oldWorks = await _rawRows('work', _kWorks);
+        final oldExams = await _rawRows('exam', _kExamsCache);
+        final items = _matchPrevious(batch.items, [...oldWorks, ...oldExams]);
+        final deleted =
+            (prefs.getStringList(LearningPlan._deleted) ?? <String>[]).toSet();
+        bool visible(CxTaskRow row) =>
+            !LearningPlan._removed(deleted, owner, row);
+        List<CxTaskRow> cache(String type, List<CxTaskRow> previous) {
+          final rows = <String, CxTaskRow>{
+            for (final row in previous)
+              if (batch.partial || row.isTodo) row.id: row,
+          };
+          for (final task in items.where((task) => task.type == type)) {
+            final row = _toRow(task);
+            if (row.status == LearningTasks.unknown &&
+                rows.containsKey(row.id)) {
+              continue;
+            }
+            rows[row.id] = row;
+          }
+          return rows.values.toList();
+        }
+
+        final workRows = cache('work', oldWorks);
+        final examRows = cache('exam', oldExams);
+        final todos = await LearningPlan._project(owner, workRows, deleted);
+        final exams = await _writeExams(
+            items
+                .where((task) => task.type == 'exam' && visible(_toRow(task)))
+                .toList(),
+            owner);
+        await _saveRows(
+            prefs, owner, workRows.where(visible), examRows.where(visible));
+        _preparedOwner = owner;
+        final message = _summaryOf(todos, exams);
+        final summary = batch.partial ? '部分任务未取到，已保留旧记录。$message' : message;
+        if (batch.partial) {
+          await prefs.setString(_kLastSummary, summary);
+        } else {
+          await _recordSync(summary);
+        }
+        revision.value++;
+        return ChaoxingSyncResult(
+          addedTodos: todos.added,
+          removedTodos: todos.removed,
+          exams: exams.written,
+          summary: summary,
+        );
+      });
 
   /// 课程列表。`backclazzdata` 是 JSON，结构是「班级 → 课程」：
   /// `channelList[i].content` 是一个班级（`id`=classId、`name`=班级名），
   /// 课程在 `content.course.data[]`（`id`=courseId、`name`=课程名）。
-  static Future<List<_ChaoxingCourseRef>> _fetchCourses(
+  static Future<List<CourseGroup>> _fetchCourses(
     ChaoxingSession session,
   ) async {
     final dio = Dio(BaseOptions(
@@ -560,7 +668,7 @@ class ChaoxingSyncService {
     final list = decoded['channelList'];
     if (list is! List) return const [];
 
-    final out = <_ChaoxingCourseRef>[];
+    final out = <CourseGroup>[];
     for (final ch in list) {
       if (ch is! Map) continue;
       final content = ch['content'];
@@ -576,7 +684,7 @@ class ChaoxingSyncService {
         final courseId = (row['id'] ?? '').toString();
         final name = (row['name'] ?? '').toString().trim();
         if (courseId.isEmpty || classId.isEmpty) continue;
-        out.add(_ChaoxingCourseRef(
+        out.add((
           courseId: courseId,
           classId: classId,
           courseName: name.isEmpty ? className : name,
@@ -586,241 +694,32 @@ class ChaoxingSyncService {
     return out;
   }
 
-  /// 课程页解析出来的一行 → 同步用的统一模型。
-  ///
-  /// 关键缺陷：`workList`/`examList` 的 HTML 行**只带一个日期字符串**
-  /// （作业是 `<p>` 里的那行，考试是 `<td>` 里的分数位），没有成对的
-  /// 「开考/截止」。所以这里做两件事：
-  /// - 用正则从文本里尽力捞出一个日期时间；
-  /// - 捞不到就交 0，由写入侧决定怎么降级（作业放今天、考试跳过）。
-  // ───────── 学习通 task status 的语义（实测，不是猜的）─────────
-  //
-  // 2026-11-24 用真实账号（37 门课 / 37 条作业 / 3 场考试）把每个 status
-  // 对应的页面原文抓下来核对过，对照表如下：
-  //
-  //   status | 页面上那格显示的       | 真实含义
-  //   -------|------------------------|---------------------------
-  //     1    | <b>做作业</b>          | 待做
-  //     2    | 已过期                 | 过期没交
-  //     3    | 待批阅                 | 交了、等老师批
-  //     4    | 95.0 / 100.0           | 已批阅（数字就是分数）
-  //     5    | --- + 客户端           | 待考（要在客户端里打开）
-  //
-  // ⚠️ 之前用 `<b>` 的文案判断「已完成」，但 `parseWorkList` 只读 `<b>`，
-  // 而 `<b>` **只在 status=1 时存在** —— 其余三种状态的文案全在 `<span>`
-  // 里、被解析器丢掉了。于是 37 条作业**全部**被当成待办写进待办列表，
-  // 包括早交完的，还有已出分的。
-  static const int statusTodo = 1;
-  static const int statusExpired = 2;
-  static const int statusAwaitingReview = 3;
-  static const int statusGraded = 4;
-  static const int statusExamPending = 5;
+  static const cxTodo = LearningTasks.pending;
+  static const cxSubmitted = LearningTasks.submitted;
+  static const cxGraded = LearningTasks.graded;
+  static const cxOverdue = LearningTasks.overdue;
 
-  // 以下是**本服务内部**的归一化状态，不是超星原始值。
-  //
-  // 为什么要自己再编一套：`ChaoxingTaskItem.status` 的既有契约是
-  // 0=pending / 1=submitted / 2=graded，塞不下「过期没交」这一档；
-  // 而「过期没交」恰恰是最不能进待办的一种（它永远不会再变成「要动手」）。
-  // 归一之后 `_writeTodos` 只放行 [cxTodo]，其余一律不进列表。
-  static const int cxTodo = 0;
-  static const int cxSubmitted = 1;
-  static const int cxGraded = 2;
-  static const int cxOverdue = 3;
-
-  /// 把超星的 `status` 属性映射成本服务的四态。
-  ///
-  /// 唯一可信的是 `status` 属性本身 —— 页面 `<span>` 里的文案（已过期 /
-  /// 待批阅 / 分数）一个都不在 `ChaoxingCourseTask` 里（解析器只读 `<b>`，
-  /// 而 `<b>` 只在 status=1 时存在）。
-  static int _normalizeStatus(ChaoxingCourseTask t) {
-    switch (t.status) {
-      case statusTodo:
-        return cxTodo;
-      case statusExpired:
-        return cxOverdue;
-      case statusAwaitingReview:
-        return cxSubmitted;
-      case statusGraded:
-        return cxGraded;
-      case statusExamPending:
-        // 待考：还没考，对用户来说「要去做」，按待办处理。
-        return cxTodo;
-      default:
-        // status 属性缺失（接口改版）→ 退回文案，但只认明确的「没交」字样。
-        // 认不出来的一律当已提交，**宁可不进待办，也不要把交完的塞进去**。
-        if (t.statusText.contains('做作业') || t.statusText.contains('未交')) {
-          return cxTodo;
-        }
-        return cxSubmitted;
-    }
-  }
-
-  static ChaoxingTaskItem _courseTaskToItem(
-    ChaoxingCourseTask t, {
-    required String courseName,
-    required String classId,
-  }) {
-    final when = _parseWhen(t.detail) ?? _parseWhen(t.statusText);
-    final start = when ?? DateTime.fromMillisecondsSinceEpoch(0);
-    // 判据是 status 属性，不是文案（理由见上面的归一化注释）。
-    // 归一值直接写进 `status`：`_writeTodos` 靠 `isPending`（== 0）筛，
-    // 于是「过期没交」这一档天然被挡在待办外面，不用再写一遍日期判断。
-    final normalized = _normalizeStatus(t);
-    return ChaoxingTaskItem(
-      id: t.url.isNotEmpty ? t.url.hashCode.toRadixString(16) : t.title.hashCode.toRadixString(16),
-      title: t.title,
-      courseName: courseName,
-      type: t.type,
-      status: normalized,
-      // openTime/endTime 在按课 HTML 页这条路上是同一个日期：
-      // 作业页的 `<p>` 只有一个日期（就是截止日），没有开题时间。
-      openTime: start,
-      endTime: start,
-      doTaskUrl: t.url,
-      classId: classId,
-    );
-  }
-
-  /// 从一段中文/英文文本里捞日期时间。
-  /// 覆盖 `2026-11-30 23:59`、`2026年11月30日`、`11-30 23:59`（无年份按今年）。
-  static DateTime? _parseWhen(String text) {
-    if (text.trim().isEmpty) return null;
-    final withYear = RegExp(
-      r'(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})'
-      r'(?:\s*日)?(?:\s*(\d{1,2}):(\d{2}))?',
-    ).firstMatch(text);
-    if (withYear != null) {
-      return _buildWhen(
-        int.parse(withYear.group(1)!),
-        int.parse(withYear.group(2)!),
-        int.parse(withYear.group(3)!),
-        withYear.group(4),
-        withYear.group(5),
-      );
-    }
-    final noYear = RegExp(
-      r'(?:^|[^\d])(\d{1,2})\s*[-/月]\s*(\d{1,2})(?:\s*日)?'
-      r'(?:\s*(\d{1,2}):(\d{2}))?',
-    ).firstMatch(text);
-    if (noYear != null) {
-      final now = DateTime.now();
-      return _buildWhen(
-        now.year,
-        int.parse(noYear.group(1)!),
-        int.parse(noYear.group(2)!),
-        noYear.group(3),
-        noYear.group(4),
-      );
-    }
-    return null;
-  }
-
-  static DateTime? _buildWhen(
-    int year,
-    int month,
-    int day,
-    String? hour,
-    String? minute,
-  ) {
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    final h = hour == null ? 23 : int.tryParse(hour) ?? 23;
-    final mi = minute == null ? 59 : int.tryParse(minute) ?? 59;
-    if (h > 23 || mi > 59) return null;
-    return DateTime(year, month, day, h, mi);
-  }
-
-  /// 作业 → 待办。
-  ///
-  /// 只同步「还没交的」（`status == 0`）且「截止时间在今天 0 点之后」的，
-  /// 已经过期的不再往待办里塞 —— 那是历史，不是待办。
-  static Future<({int added, int removed})> _writeTodos(
-    List<ChaoxingTaskItem> items,
-  ) async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-
-    final wanted = <String, Todo>{};
-    for (final t in items) {
-      if (t.type != 'work') continue;
-      if (!t.isPending) continue;
-      if (t.title.trim().isEmpty) continue;
-      // 有截止时间的：过期就不要了（那是历史，不是待办）。
-      // 没有截止时间的（按课程 HTML 页解析不出日期）：放到今天，dueAt 留空，
-      // 描述里如实写「学习通没给截止时间」——不要编一个假时间出来。
-      final hasDeadline = t.endTime.millisecondsSinceEpoch > 0;
-      if (hasDeadline && t.endTime.isBefore(today)) continue;
-
-      final end = hasDeadline
-          ? t.endTime
-          : DateTime(now.year, now.month, now.day, 23, 59);
-      final day = hasDeadline ? DateTime(end.year, end.month, end.day) : today;
-      final m = day.month.toString().padLeft(2, '0');
-      final d = day.day.toString().padLeft(2, '0');
-      final id = '$todoIdPrefix${t.id.isNotEmpty ? t.id : '${t.courseId}_${t.title.hashCode}'}_'
-          '${day.year}$m$d';
-
-      if (await isSuppressed(id, day)) continue;
-
-      final hm =
-          '${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}';
-      wanted[id] = Todo(
-        id: id,
-        title: '【学习通】${t.title.trim()}',
-        description: [
-          if (t.courseName.trim().isNotEmpty) t.courseName.trim(),
-          hasDeadline
-              ? '截止 ${end.month.toString().padLeft(2, '0')}-$d $hm'
-              : '学习通没给截止时间',
-        ].join(' · '),
-        date: day,
-        // 时间只写进 dueAt，reminderTime 留空 —— 与课程待办同一套约定：
-        // 提前量统一由「待办提醒」的设置决定，别在这里算死一个时刻。
-        dueAt: hasDeadline ? end : null,
-      );
-    }
-
-    final repo = TodoRepository.instance;
-    final existing = await repo.getAll();
-    final byKey = <String, Todo>{
-      for (final t in existing) t.compositeKey: t,
-    };
-
-    final toWrite = <Todo>[];
-    for (final t in wanted.values) {
-      final old = byKey[t.compositeKey];
-      // 已划掉的不要被同步覆盖回未完成。
-      if (old != null && old.completed) continue;
-      toWrite.add(t);
-    }
-    if (toWrite.isNotEmpty) await repo.addMany(toWrite);
-
-    // 清理：库里属于本服务、但这轮已经不该存在（交过了 / 过期了）的待办。
-    var removed = 0;
-    for (final t in existing) {
-      if (!t.id.startsWith(todoIdPrefix)) continue;
-      if (wanted.containsKey(t.id)) continue;
-      if (t.completed) continue; // 完成的留给人自己看/删
-      if (await isSuppressed(t.id, t.date)) continue;
-      await repo.delete(t);
-      removed++;
-    }
-    return (added: toWrite.length, removed: removed);
-  }
-
-  /// 考试 → 考试安排。
-  ///
-  /// ⚠️ 不能直接调 `saveExams(只含学习通)` —— 那个方法会**整体替换所有
-  /// `source == server` 的项**，等于把教务同步来的考试全抹掉。
-  /// 正确做法：读出全部 → 去掉旧的学习通项 → 拼上新的 → 整体写回。
   static Future<({int written, int skipped})> _writeExams(
     List<ChaoxingTaskItem> items,
+    String owner,
   ) async {
     final fresh = <Map<String, dynamic>>[];
+    final retired = <String>{};
     var skipped = 0;
     for (final t in items) {
       if (t.type != 'exam') continue;
       if (t.title.trim().isEmpty) continue;
-      final start = t.openTime.millisecondsSinceEpoch > 0 ? t.openTime : t.endTime;
+      final key = LearningTasks.identity(t);
+      final id = LearningPlan.examId(owner, key);
+      if (t.status >= cxTodo) retired.add('$examIdPrefix$key');
+      if ((t.status > cxTodo && t.status <= LearningTasks.finished) ||
+          (t.endTime.millisecondsSinceEpoch > 0 &&
+              !t.endTime.isAfter(DateTime.now()))) {
+        retired.add(id);
+        continue;
+      }
+      if (!t.isPending) continue;
+      final start = t.openTime;
       if (start.millisecondsSinceEpoch <= 0) {
         // 没有日期就没法进「考试安排」——排在一张空日期卡上比没有更糟。
         // 计数带出去，让摘要如实说「N 场没解析出日期」。
@@ -829,46 +728,33 @@ class ChaoxingSyncService {
       }
 
       String two(int n) => n.toString().padLeft(2, '0');
-      final date =
-          '${start.year}-${two(start.month)}-${two(start.day)}';
+      final date = '${start.year}-${two(start.month)}-${two(start.day)}';
       fresh.add(<String, dynamic>{
-        'id': '$examIdPrefix${t.id.isNotEmpty ? t.id : '${t.courseId}_${t.title.hashCode}'}',
+        'id': id,
         'name': t.title.trim(),
         'date': date,
         'start_time': '${two(start.hour)}:${two(start.minute)}',
-        'end_time': t.endTime.millisecondsSinceEpoch > 0 &&
-                t.endTime.isAfter(start)
-            ? '${two(t.endTime.hour)}:${two(t.endTime.minute)}'
-            : '',
+        'end_time':
+            t.endTime.millisecondsSinceEpoch > 0 && t.endTime.isAfter(start)
+                ? '${two(t.endTime.hour)}:${two(t.endTime.minute)}'
+                : '',
+        if (t.endTime.isAfter(start) &&
+            (start.day != t.endTime.day ||
+                start.month != t.endTime.month ||
+                start.year != t.endTime.year))
+          'end_date':
+              '${t.endTime.year}-${two(t.endTime.month)}-${two(t.endTime.day)}',
         // 学习通不提供考场与监考老师，留空；考试页对空值本来就有兜底。
         'classroom': '',
         'teacher': '',
-        'source': ExamStorage.sourceServer,
+        'source': ExamStorage.sourceChaoxing,
       });
     }
 
-    final existing = await ExamStorage.loadExams();
-    final keep = existing
-        .where((e) =>
-            !(e['id'] ?? '').toString().startsWith(examIdPrefix))
-        .toList();
-
-    // 新一轮为空时**不写**：见过太多次「接口挂掉 → 返回空 → 空被当有效
-    // 结果写回 → 抹掉好东西」。这里课表考试同样适用。
-    if (fresh.isEmpty && existing.any((e) =>
-        (e['id'] ?? '').toString().startsWith(examIdPrefix))) {
-      // 老的学习通考试还在，说明是「这次真没考试了」还是「这次抓挂了」无法
-      // 区分 —— 保守起见保留老数据，等下次成功再清。
-      return (
-        written: existing
-            .where((e) => (e['id'] ?? '').toString().startsWith(examIdPrefix))
-            .length,
-        skipped: skipped,
-      );
+    await ExamStorage.mergeChaoxing(fresh, retired: retired);
+    if (fresh.isNotEmpty || retired.isNotEmpty) {
+      await WidgetSyncService.syncExamWidget();
     }
-    if (fresh.isEmpty) return (written: 0, skipped: skipped);
-
-    await ExamStorage.saveExams([...keep, ...fresh]);
     return (written: fresh.length, skipped: skipped);
   }
 
@@ -882,7 +768,7 @@ class ChaoxingSyncService {
       if (added > 0) '新增 $added 条待办',
       if (exams.written > 0) '同步 ${exams.written} 场考试',
       if (removed > 0) '清理 $removed 条已结束',
-      if (exams.skipped > 0) '${exams.skipped} 场考试没解析出日期',
+      if (exams.skipped > 0) '${exams.skipped} 场考试缺少开考时间',
     ];
     return parts.isEmpty ? '没有新的作业或考试' : parts.join('，');
   }
@@ -906,18 +792,6 @@ class ChaoxingSyncService {
 
 /// [ChaoxingSyncService.bind] 的结果。
 /// 课程列表里的一条（课程 + 班级）。同步只需要这三个字段。
-class _ChaoxingCourseRef {
-  const _ChaoxingCourseRef({
-    required this.courseId,
-    required this.classId,
-    required this.courseName,
-  });
-
-  final String courseId;
-  final String classId;
-  final String courseName;
-}
-
 /// 页面上要展示的一条作业/考试（同步后落盘、进页面先读它）。
 ///
 /// 与 [ChaoxingTaskItem] 的区别：那个是**超星接口的形状**（一堆用不上的
@@ -932,16 +806,19 @@ class CxTaskRow {
     required this.status,
     this.deadline,
     this.url = '',
+    this.titleKey = '',
+    this.todo,
+    this.owner = '',
   });
 
   final String id;
+  final String titleKey;
   final String title;
   final String courseName;
 
   /// `work` / `exam`。
   final String type;
 
-  /// 本服务归一化后的四态：[ChaoxingSyncService.cxTodo] 等。
   final int status;
 
   /// 截止（作业）或开考（考试）时间；解析不出来就是 null。
@@ -950,18 +827,49 @@ class CxTaskRow {
   /// 点进去在 WebView 里打开的地址。
   final String url;
 
+  final Todo? todo;
+  final String owner;
+  CxTaskRow withLocal(String owner, Todo? todo) => CxTaskRow(
+        id: id,
+        titleKey: titleKey,
+        title: title,
+        type: type,
+        courseName: courseName,
+        status: status,
+        deadline: deadline ?? todo?.dueAt,
+        url: url,
+        owner: owner,
+        todo: todo,
+      );
   bool get isExam => type == 'exam';
-  bool get isTodo => status == ChaoxingSyncService.cxTodo;
-  bool get isOverdue => status == ChaoxingSyncService.cxOverdue;
+  bool get locallyDone =>
+      todo?.completed == true && status == LearningTasks.pending;
+  bool get isTodo =>
+      status == ChaoxingSyncService.cxTodo && !locallyDone && !isOverdue;
+  bool get isOverdue =>
+      status == ChaoxingSyncService.cxOverdue ||
+      (!isExam &&
+          status == LearningTasks.pending &&
+          !locallyDone &&
+          deadline != null &&
+          !deadline!.isAfter(DateTime.now()));
   bool get isGraded => status == ChaoxingSyncService.cxGraded;
-  bool get isSubmitted => status == ChaoxingSyncService.cxSubmitted;
+  bool get isSubmitted =>
+      status == ChaoxingSyncService.cxSubmitted ||
+      status == LearningTasks.reviewing ||
+      status == LearningTasks.finished;
 
-  /// 列表右侧那格的状态字。刻意只有四个词 —— 用户在列表上不该读长句。
   String get statusLabel {
+    if (locallyDone) return '本机已完成';
+    if (status == LearningTasks.reviewing) return '待批阅';
+    if (status == LearningTasks.finished) return '已完成';
+    if (status < 0 || status > ChaoxingSyncService.cxOverdue) {
+      return '状态待确认';
+    }
     if (isOverdue) return '已过期';
     if (isGraded) return '已批阅';
     if (isSubmitted) return '已提交';
-    return isExam ? '待考试' : '待完成';
+    return isExam ? '待考试' : '未提交';
   }
 
   /// 排序键：待办的排最前，然后按截止时间从近到远。
@@ -974,6 +882,7 @@ class CxTaskRow {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'titleKey': titleKey,
         'title': title,
         'course_name': courseName,
         'type': type,
@@ -986,10 +895,11 @@ class CxTaskRow {
     final raw = (j['deadline'] ?? '').toString();
     return CxTaskRow(
       id: (j['id'] ?? '').toString(),
+      titleKey: (j['titleKey'] ?? '').toString(),
       title: (j['title'] ?? '').toString(),
       courseName: (j['course_name'] ?? '').toString(),
       type: (j['type'] ?? 'work').toString(),
-      status: int.tryParse((j['status'] ?? '0').toString()) ?? 0,
+      status: int.tryParse('${j['status']}') ?? LearningTasks.unknown,
       deadline: raw.isEmpty ? null : DateTime.tryParse(raw),
       url: (j['url'] ?? '').toString(),
     );
@@ -1020,4 +930,223 @@ class ChaoxingSyncResult {
 
   /// 非空表示这次同步失败，[summary] 无意义。
   final String? error;
+}
+
+typedef TaskBatch = ({List<ChaoxingTaskItem> items, bool partial});
+
+typedef CourseGroup = ({String courseId, String classId, String courseName});
+typedef ReadList = Future<List<ChaoxingCourseTask>> Function(
+    CourseGroup group, String type);
+
+class LearningTasks {
+  static const pending = 0;
+  static const submitted = 1;
+  static const graded = 2;
+  static const overdue = 3;
+  static const reviewing = 4;
+  static const finished = 5;
+  static const unknown = -1;
+
+  static int classify(ChaoxingCourseTask row) {
+    final text = '${row.statusText} ${row.detail}';
+    if (text.contains('待批阅')) return reviewing;
+    if (RegExp('已完成|已交卷|已结束并提交').hasMatch(text)) return finished;
+    if (RegExp('已批阅|已评分').hasMatch(text)) return graded;
+    if (RegExp('已提交|已交(?!卷)').hasMatch(text)) return submitted;
+    if (RegExp('已过期|已截止|已结束').hasMatch(text)) return overdue;
+    if (RegExp('未提交|未交|未完成|待完成|未开始|待考|未考').hasMatch(text)) {
+      return pending;
+    }
+    return switch (row.status) {
+      1 => pending,
+      2 => overdue,
+      3 => reviewing,
+      4 => graded,
+      5 when row.isExam => pending,
+      _ => RegExp('做作业|去考试').hasMatch(text) ? pending : unknown,
+    };
+  }
+
+  static String identity(ChaoxingTaskItem task) {
+    if (task.id.isNotEmpty) return task.id;
+    return fallbackId(task.courseId, task.classId, task.title);
+  }
+
+  static String fallbackId(String course, String group, String title) =>
+      'course_${course}_${group}_${Uri.encodeComponent(title.trim())}';
+
+  static String titleKey(ChaoxingTaskItem task) =>
+      fallbackId(task.courseId, task.classId, task.title);
+
+  static ChaoxingTaskItem withId(ChaoxingTaskItem task, String id) =>
+      ChaoxingTaskItem(
+        id: id,
+        type: task.type,
+        courseId: task.courseId,
+        classId: task.classId,
+        courseName: task.courseName,
+        title: task.title,
+        status: task.status,
+        openTime: task.openTime,
+        endTime: task.endTime,
+      );
+
+  static ChaoxingTaskItem convert(CourseGroup group, ChaoxingCourseTask row,
+      {DateTime? now}) {
+    final status = classify(row);
+    final text = {row.detail, row.statusText}.join(' ');
+    final missing = DateTime.fromMillisecondsSinceEpoch(0);
+    final reference = now ?? DateTime.now();
+    DateTime? start;
+    DateTime? end;
+    if (status == pending) {
+      final range = times(text, today: reference, exam: row.isExam);
+      final remaining = RegExp(
+              r'剩余\s*(?=\d+\s*(?:天|小时|分))(?:(\d+)\s*天)?\s*(?:(\d+)\s*小时)?\s*(?:(\d+)\s*分)?')
+          .firstMatch(text);
+      if (remaining != null) {
+        final rounded = DateTime(reference.year, reference.month, reference.day,
+            reference.hour, reference.minute);
+        end = rounded.add(Duration(
+          days: int.parse(remaining[1] ?? '0'),
+          hours: int.parse(remaining[2] ?? '0'),
+          minutes: int.parse(remaining[3] ?? '0'),
+        ));
+      }
+      final interval = range.start != null &&
+          range.end != null &&
+          range.end!.isAfter(range.start!);
+      if (row.isExam && (interval || RegExp('开考|开始时间|考试时间').hasMatch(text))) {
+        start = range.start;
+      }
+      if (interval || RegExp('截止|结束时间|最晚提交').hasMatch(text)) {
+        end = range.end ?? end;
+      }
+    }
+    final query =
+        Uri.tryParse(row.url)?.queryParameters ?? const <String, String>{};
+    final remote = row.isExam
+        ? query['examId'] ?? query['examid']
+        : query['workId'] ?? query['workid'];
+    return ChaoxingTaskItem(
+      id: remote?.isNotEmpty == true
+          ? 'remote_${group.courseId}_${group.classId}_$remote'
+          : fallbackId(group.courseId, group.classId, row.title),
+      title: row.title.trim(),
+      courseName: group.courseName,
+      courseId: group.courseId,
+      classId: group.classId,
+      type: row.type,
+      status: status,
+      openTime: start ?? missing,
+      endTime: end ?? missing,
+    );
+  }
+
+  static Future<TaskBatch> collect(Iterable<CourseGroup> groups, ReadList read,
+      {void Function(int done, int total)? progress}) async {
+    final unique = {
+      for (final group in groups) (group.courseId, group.classId): group
+    };
+    final jobs = [
+      for (final group in unique.values)
+        for (final type in const ['work', 'exam']) (group, type),
+    ];
+    final results = <int, List<ChaoxingTaskItem>>{};
+    var cursor = 0;
+    var done = 0;
+    Future<void> worker() async {
+      while (cursor < jobs.length) {
+        final index = cursor++;
+        final (group, type) = jobs[index];
+        try {
+          final rows = await read(group, type);
+          results[index] = [
+            for (final row in rows)
+              if (row.title.trim().isNotEmpty && row.type == type)
+                convert(group, row),
+          ];
+        } catch (_) {
+          results.remove(index);
+        } finally {
+          progress?.call(++done, jobs.length);
+        }
+      }
+    }
+
+    await Future.wait(List.generate(3, (_) => worker()));
+    if (results.isEmpty) throw const FormatException('没有可读的作业或考试列表');
+    final merged = <(String, String), ChaoxingTaskItem>{};
+    var partial = results.length < jobs.length;
+    for (var index = 0; index < jobs.length; index++) {
+      for (final task in results[index] ?? const <ChaoxingTaskItem>[]) {
+        if (task.status == unknown) partial = true;
+        final key = (task.type, identity(task));
+        final previous = merged[key];
+        if (previous != null && previous.status != task.status) {
+          partial = true;
+          if (previous.status > pending || task.status == unknown) continue;
+        }
+        merged[key] = task;
+      }
+    }
+    if (merged.isEmpty && partial) throw const FormatException('未能核对任务状态');
+    return (items: merged.values.toList(), partial: partial);
+  }
+
+  static ({DateTime? start, DateTime? end}) times(String text,
+      {DateTime? today, bool exam = false}) {
+    final now = today ?? DateTime.now();
+    final matches = RegExp(
+            r'(?:^|[^\d])(?:(\d{4})\s*[-/年.]\s*)?(\d{1,2})\s*[-/月.]\s*(\d{1,2})'
+            r'(?:\s*日)?(?:\s*(\d{1,2})[:：](\d{2}))?')
+        .allMatches(text);
+    final dates = <DateTime>[];
+    var hasStartClock = false;
+    var lastIndex = 0;
+    for (final match in matches) {
+      final month = int.parse(match[2]!);
+      final day = int.parse(match[3]!);
+      final hour = int.parse(match[4] ?? '23');
+      final minute = int.parse(match[5] ?? '59');
+      var year = int.tryParse(match[1] ?? '') ??
+          (dates.isNotEmpty ? dates.first.year : now.year);
+      if (match[1] == null) {
+        final reference = dates.isNotEmpty ? dates.first : now;
+        if (reference.month - month > 6) year++;
+        if (dates.isEmpty && month - reference.month > 6) year--;
+      }
+      final date = DateTime(year, month, day, hour, minute);
+      if (date.month != month ||
+          date.day != day ||
+          hour >= 24 ||
+          minute >= 60) {
+        continue;
+      }
+      if (dates.isEmpty) hasStartClock = match[4] != null;
+      dates.add(date);
+      lastIndex = match.end;
+    }
+    if (dates.isEmpty) return (start: null, end: null);
+    final first = dates.first;
+    if (dates.length == 1) {
+      final clock = RegExp(r'^\s*[-~至—～]\s*(\d{1,2})[:：](\d{2})')
+          .firstMatch(text.substring(lastIndex));
+      if (clock != null) {
+        final hour = int.parse(clock[1]!);
+        final minute = int.parse(clock[2]!);
+        final end = DateTime(first.year, first.month, first.day, hour, minute);
+        if (hour < 24 && minute < 60 && end.isAfter(first)) dates.add(end);
+      }
+    }
+    if (dates.length == 1) {
+      if (RegExp('截止|结束时间|最晚提交').hasMatch(text)) {
+        return (start: null, end: first);
+      }
+      if (exam || RegExp('开始时间|开放时间').hasMatch(text)) {
+        return (start: hasStartClock ? first : null, end: null);
+      }
+    }
+    return (start: !exam || hasStartClock ? first : null, end: dates.last);
+  }
 }

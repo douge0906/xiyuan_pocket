@@ -77,6 +77,75 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// 列表 / 内容页的通用加载骨架。
+///
+/// 代替裸转圈：用户能看到「马上会出现几行内容」，数据到达时布局也不会跳。
+/// 只做一条呼吸动画；系统开启「减少动态效果」时保持静态。
+class LoadingState extends StatefulWidget {
+  const LoadingState({
+    super.key,
+    this.rows = 4,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+  });
+
+  final int rows;
+  final EdgeInsets padding;
+
+  @override
+  State<LoadingState> createState() => _LoadingStateState();
+}
+
+class _LoadingStateState extends State<LoadingState>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.onSurface;
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    const widths = [1.0, 0.82, 0.92, 0.66];
+    return Padding(
+      padding: widget.padding,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final t = still ? 0.45 : 0.25 + _c.value * 0.35;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < widget.rows; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: widths[i % widths.length],
+                    child: Container(
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: base.withValues(alpha: t * 0.18),
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusSm),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// 错误 + 重试。与 [EmptyState] 同一套字号与间距，只有图标与按钮不同。
 class ErrorState extends StatelessWidget {
   const ErrorState({

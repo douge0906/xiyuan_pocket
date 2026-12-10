@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/dorm_service.dart';
 import '../theme/app_theme.dart';
+import '../services/app_locale.dart';
 
 /// 一卡通「每日消费」趋势（最近 7 天，柱状）。
 ///
@@ -68,13 +69,13 @@ class CardSpendingChart extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('消费趋势',
+              Text(S.tr('消费趋势'),
                   style: TextStyle(
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600,
                       color: context.textPrimary)),
               const Spacer(),
-              Text('近 7 天 共 ¥${total.toStringAsFixed(2)}',
+              Text(S.trArgs('近 7 天 共 ¥{n}', {'n': total.toStringAsFixed(2)}),
                   style:
                       TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
             ],
@@ -99,7 +100,7 @@ class CardSpendingChart extends StatelessWidget {
                   style:
                       TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
               const Spacer(),
-              Text('峰值 ¥${maxV.toStringAsFixed(2)}',
+              Text(S.trArgs('峰值 ¥{n}', {'n': maxV.toStringAsFixed(2)}),
                   style:
                       TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
               const Spacer(),

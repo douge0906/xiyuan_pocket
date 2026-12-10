@@ -24,4 +24,13 @@ void main() {
     await WidgetPrefs.setSmallMode('time');
     expect(await WidgetPrefs.smallMode(), 'time');
   });
+
+  test('小号课表组件：默认显示明日课程，可以关掉', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(await WidgetPrefs.showTomorrow(), isTrue);
+    expect((await WidgetPrefs.toJson())['showTomorrow'], isTrue);
+    await WidgetPrefs.setShowTomorrow(false);
+    expect(await WidgetPrefs.showTomorrow(), isFalse);
+    expect((await WidgetPrefs.toJson())['showTomorrow'], isFalse);
+  });
 }

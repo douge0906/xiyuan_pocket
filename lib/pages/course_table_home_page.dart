@@ -10,10 +10,13 @@ import '../models/course_model.dart';
 import '../models/course_table.dart';
 import '../services/course_reminder_service.dart';
 import '../services/course_storage.dart';
+import '../services/exam_storage.dart';
+import 'tools/exam_query_page.dart' show ExamSync, WeekExam, WeekExamBar;
 import '../services/course_transfer_service.dart';
 import '../services/auth_gate.dart';
 import '../services/api_service.dart';
 import '../services/course_sync_service.dart';
+import '../services/app_locale.dart';
 import '../services/pdf/course_pdf_parser.dart';
 import '../services/pdf/mini_pdf.dart';
 import '../services/campus/jwgl_client.dart' show CampusException;
@@ -138,6 +141,16 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   late final PageController _pageController;
 
   /// 上课时间块（可自定义并持久化）；未自定义时用默认表。
+  List<Map<String, dynamic>> _examRows = [];
+
+  Future<void> _reloadExams() async {
+    final version = ExamStorage.revision.value;
+    final rows = await ExamStorage.loadExams();
+    if (mounted && version == ExamStorage.revision.value) {
+      setState(() => _examRows = rows);
+    }
+  }
+
   List<CourseBlock> _blocks = List.of(kDefaultCourseBlocks);
 
   DateTime get _effectiveStart =>
@@ -146,6 +159,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   @override
   void initState() {
     super.initState();
+    ExamStorage.revision.addListener(_reloadExams);
+    unawaited(_reloadExams());
     _selectedWeek = CourseStorage.teachingWeek(DateTime.now(), _effectiveStart);
     _pageController = PageController(
       initialPage:
@@ -183,27 +198,48 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     _ratingConfigReady = true;
   }
 
-  /// 累计进入课表页次数：第 3 次进入时弹一次五星评价 + 推荐同学。
+  int _visit = 0;
+  int _ratingVisit = -1;
+  Future<void> _promptQueue = Future.value();
+
+  bool get _canPrompt =>
+      mounted &&
+      _isUserFacingPage &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      !_showImportTip;
+
   Future<void> _onEnterCoursePage() async {
-    if (!mounted) return;
-    // 等配置请求落地再判断，避免「默认开启」抢先弹窗、随后又被开关关掉。
+    final visit = ++_visit;
+    unawaited(ExamSync.refresh());
     await _ratingConfigFuture;
-    if (!mounted) return;
-    if (_ratingEnabled) {
-      await _bumpCourseEntryCount();
-      if (!mounted) return;
-    }
-    // 首次进入的配色引导优先；引导关闭后 [_maybeShowWelcome] 会补一次评价。
-    await _maybeShowWelcome();
-    if (!mounted) return;
-    if (_ratingEnabled) await _maybeShowRating();
-    unawaited(_maybeShowImportTip());
+    if (visit != _visit || !mounted || !_isUserFacingPage) return;
+    if (_ratingEnabled) await _bumpCourseEntryCount();
+    if (visit == _visit && mounted) _queuePrompts(entering: true);
+  }
+
+  void _queuePrompts({bool entering = false}) {
+    final visit = _visit;
+    bool ready() => visit == _visit && _canPrompt;
+    _promptQueue = _promptQueue.then((_) async {
+      if (!ready()) return;
+      await _maybeShowWelcome();
+      if (!ready()) return;
+      await _maybeAskSemesterStart();
+      if (!ready()) return;
+      await _maybeWarnSelfConflicts();
+      if (!entering || !ready()) return;
+      if (_ratingEnabled) await _maybeShowRating();
+      if (ready()) await _maybeShowImportTip();
+    }).catchError((Object error, StackTrace trace) {
+      FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: trace));
+    });
   }
 
   Future<void> _maybeShowImportTip() async {
     if (!mounted || _showImportTip) return;
     if (await StorageService.loadGuideSeen('course_import')) return;
-    if (!mounted) return;
+    if (!_canPrompt) return;
     setState(() => _showImportTip = true);
   }
 
@@ -211,6 +247,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     await StorageService.saveGuideSeen('course_import');
     if (!mounted) return;
     setState(() => _showImportTip = false);
+    _queuePrompts();
   }
 
   /// 评价触发的四道档位（2026-11-27 用户要求：10 / 50 / 100 / 200 次点击）。
@@ -239,7 +276,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         !mounted) {
       return;
     }
-    if (_ratingDone) return;
+    final visit = _visit;
+    if (_ratingDone || _ratingVisit == visit || !_canPrompt) return;
     // 评价要上报到控制端；未登录时不弹，避免用户点星后服务端静默丢数据。
     if (!await AuthGate.isLoggedIn()) return;
     if (await StorageService.loadCourseRatingShown()) {
@@ -256,7 +294,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (stage >= _kRatingThresholds.length) return;
     final threshold = _kRatingThresholds[stage];
     // 等待期间可能弹了配色引导，或另一路已开始弹评价：再检查一次。
-    if (!mounted ||
+    if (!_canPrompt ||
+        visit != _visit ||
+        _ratingVisit == visit ||
         _ratingBusy ||
         _welcomeOpen ||
         _welcomeBusy ||
@@ -265,6 +305,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         count < threshold) {
       return;
     }
+    _ratingVisit = visit;
     _ratingBusy = true;
     try {
       if (!mounted) return;
@@ -275,8 +316,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         await StorageService.saveCourseRatingShown(true);
         _ratingDone = true;
       } else {
-        // 「以后再说」不是关闭，是升一档：下次要等更多次点击才问。
-        await StorageService.saveCourseRatingStage(stage + 1);
+        final next =
+            _kRatingThresholds.indexWhere((threshold) => threshold > count);
+        await StorageService.saveCourseRatingStage(
+          next == -1 ? _kRatingThresholds.length : next,
+        );
       }
     } finally {
       _ratingBusy = false;
@@ -378,6 +422,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   @override
   void dispose() {
+    ExamStorage.revision.removeListener(_reloadExams);
     _unsubEntered?.call();
     _pageController.dispose();
     super.dispose();
@@ -401,6 +446,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (_syncing) return;
     final choice = await showDialog<_ImportChoice>(
       context: context,
+      // 导入面板是选择器：点外面关掉会让人以为「什么都没发生」。
+      barrierDismissible: false,
       builder: (_) => _CourseImportSheet(
         tableName: _tableName,
         courseCount: _courses.length,
@@ -455,6 +502,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (_syncing) return;
     final kind = await showDialog<_BundleImportKind>(
       context: context,
+      barrierDismissible: false,
       builder: (_) => const _BundleImportSheet(),
     );
     if (kind == null || !mounted) return;
@@ -468,13 +516,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           if (n <= 0) return;
           await _load();
           if (!mounted) return;
-          _toast('已导入 $n 份课表');
+          _toast(S.trArgs('已导入 {n} 份课表', {'n': n}));
         case _BundleImportKind.appearance:
           final n = await CourseTransferService.importAppearance();
           if (!mounted) return;
           await _loadDisplaySettings();
           if (!mounted) return;
-          _toast('已导入外观设置（$n 项）');
+          _toast(S.trArgs('已导入外观设置（{n} 项）', {'n': n}));
         case _BundleImportKind.all:
           final r = await CourseTransferService.importBundle();
           if (!mounted) return;
@@ -484,21 +532,18 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           await _loadDisplaySettings();
           if (!mounted) return;
           _toast(r.tables <= 0
-              ? '已导入外观设置'
+              ? S.tr('已导入外观设置')
               : (r.appearance
-                  ? '已导入 ${r.tables} 份课表与外观设置'
-                  : '已导入 ${r.tables} 份课表（文件里没有外观设置）'));
+                  ? S.trArgs('已导入 {n} 份课表与外观设置', {'n': r.tables})
+                  : S.trArgs('已导入 {n} 份课表（文件里没有外观设置）',
+                      {'n': r.tables})));
       }
-    } on CourseTransferException catch (err) {
-      // CourseTransferException 自带可读文案（「不是掌上锡院的方案文件」等），
-      // 直接摊给用户；其他异常一律只说一句人话，不把异常原文甩给用户。
-      debugPrint('[import bundle] 失败: $err');
-      if (!mounted) return;
-      _toast(err.message);
     } catch (err) {
+      // CourseTransferException 自带可读文案（「不是掌上锡院的方案文件」等），
+      // 直接摊给用户；其他异常也只说一句，不打堆栈到界面上。
       debugPrint('[import bundle] 失败: $err');
       if (!mounted) return;
-      _toast('导入失败，请稍后重试');
+      _toast('$err'.replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -514,24 +559,29 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('导入 PDF 课表',
-            style: TextStyle(fontSize: AppTheme.fontTitle)),
+        title: Text(S.tr('导入 PDF 课表'),
+            style: const TextStyle(fontSize: AppTheme.fontTitle)),
         content: Text(
           _courses.isEmpty
-              ? '解析到 ${courses.length} 门课，将写入「$_tableName」。'
-              : '解析到 ${courses.length} 门课。\n'
-                  '「$_tableName」当前的 ${_courses.length} 门课会被替换掉。',
+              ? S.trArgs('解析到 {n} 门课，将写入「{name}」。',
+                  {'n': courses.length, 'name': _tableName})
+              : S.trArgs(
+                  '解析到 {n} 门课。\n「{name}」当前的 {m} 门课会被替换掉。', {
+                  'n': courses.length,
+                  'name': _tableName,
+                  'm': _courses.length,
+                }),
           style: const TextStyle(fontSize: AppTheme.fontBody),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child:
-                const Text('导入', style: TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(S.tr('导入'),
+                style: const TextStyle(fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -546,7 +596,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // 小组件与上课提醒不认 provider，替换后要主动推一次。
       unawaited(WidgetSyncService.syncTodayCourses());
       unawaited(CourseReminderService.rescheduleAll());
-      _toast('已从 PDF 导入 ${courses.length} 门课');
+      _toast(S.trArgs('已从 PDF 导入 {n} 门课', {'n': courses.length}));
     } catch (e) {
       // 🔴 原来只有 finally：写盘失败（SharedPreferences 抛异常 / 磁盘满）时
       // 异常会穿到 Flutter 的 zone 里，release 下用户既看不到错误也看不到
@@ -554,8 +604,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // 这里必须把内存态拉回磁盘真相，避免界面显示成功而重启后消失。
       debugPrint('[import] PDF 导入失败: $e');
       if (mounted) {
-        // 只给用户一句人话，异常原文只留在 debugPrint 里。
-        _toast('导入失败，请稍后重试');
+        _toast(S.trArgs('导入失败：{e}', {'e': '$e'}));
         await _load();
       }
     } finally {
@@ -683,7 +732,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         added++;
       }
       if (added == 0 && updated == 0 && removed == 0) {
-        _toast('选中的实验课都已在课表里，无需重复导入');
+        _toast(S.tr('选中的实验课都已在课表里，无需重复导入'));
         return;
       }
       await ref.read(courseProvider.notifier).replaceAll(byId.values.toList());
@@ -692,11 +741,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       unawaited(WidgetSyncService.syncTodayCourses());
       unawaited(CourseReminderService.rescheduleAll());
       final parts = <String>[
-        if (added > 0) '已添加 $added 门实验课',
-        if (updated > 0) '已更新 $updated 门实验课的教室',
-        if (removed > 0) '已清理 $removed 门已移除的实验课',
+        if (added > 0) S.trArgs('已添加 {n} 门实验课', {'n': added}),
+        if (updated > 0)
+          S.trArgs('已更新 {n} 门实验课的教室', {'n': updated}),
+        if (removed > 0)
+          S.trArgs('已清理 {n} 门已移除的实验课', {'n': removed}),
       ];
-      _toast('${parts.join('，')}，原有课程保留');
+      _toast(S.trArgs('{parts}，原有课程保留', {'parts': parts.join('，')}));
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -711,26 +762,26 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               Icon(Icons.info_outline_rounded,
                   color: AppTheme.primaryColor, size: 20),
               const SizedBox(width: 8),
-              const Expanded(
-                child: Text('导入成功',
+              Expanded(
+                child: Text(S.tr('导入成功'),
                     style: TextStyle(fontSize: AppTheme.fontTitle)),
               ),
               IconButton(
-                tooltip: '关闭',
+                tooltip: S.tr('关闭'),
                 onPressed: () => Navigator.of(ctx).pop(),
                 icon: Icon(Icons.close_rounded,
                     size: 20, color: context.textTertiary),
               ),
             ],
           ),
-          content: const Text(
-            '实验课程由实验室管理系统拉取，需手动校对准确性。',
+          content: Text(
+            S.tr('实验课程由实验室管理系统拉取，需手动校对准确性。'),
             style: TextStyle(fontSize: AppTheme.fontBody),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('知道了'),
+              child: Text(S.tr('知道了')),
             ),
           ],
         ),
@@ -739,7 +790,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       if (mounted) _toast(e.message);
     } catch (_) {
       if (mounted) {
-        _toast('暂时读不到实验安排，请检查网络后重试；仍不行请重新登录');
+        _toast(S.tr('暂时读不到实验安排，请检查网络后重试；仍不行请重新登录'));
       }
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -784,11 +835,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       closeBusy();
       if (!mounted) return;
       if (!recognition.supported) {
-        _toast(recognition.message ?? '当前环境暂不支持图片识别');
+        _toast(recognition.message ?? S.tr('当前环境暂不支持图片识别'));
         return;
       }
       if (recognition.courses.isEmpty) {
-        _toast(recognition.message ?? '未从图片里识别出课程');
+        _toast(recognition.message ?? S.tr('未从图片里识别出课程'));
         return;
       }
 
@@ -855,8 +906,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       }
       if (added == 0 && replaced == 0) {
         _toast(skipped > 0
-            ? '有 $skipped 门课程缺少星期/节次/周次，请编辑补全后再导入'
-            : '选中的课程都已在课表里，无需重复导入');
+            ? S.trArgs('有 {n} 门课程缺少星期/节次/周次，请编辑补全后再导入',
+                {'n': skipped})
+            : S.tr('选中的课程都已在课表里，无需重复导入'));
         return;
       }
       await ref.read(courseProvider.notifier).replaceAll(byId.values.toList());
@@ -864,13 +916,18 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       if (!mounted) return;
       unawaited(WidgetSyncService.syncTodayCourses());
       unawaited(CourseReminderService.rescheduleAll());
+      final updatedPart =
+          replaced > 0 ? S.trArgs('、更新 {n} 门', {'n': replaced}) : '';
       _toast(skipped > 0
-          ? '已添加 $added 门课程${replaced > 0 ? '、更新 $replaced 门' : ''}，另有 $skipped 门因时间不完整未导入；原有课程保留'
-          : '已添加 $added 门课程${replaced > 0 ? '、更新 $replaced 门' : ''}，原有课程保留');
+          ? S.trArgs(
+              '已添加 {a} 门课程{u}，另有 {s} 门因时间不完整未导入；原有课程保留',
+              {'a': added, 'u': updatedPart, 's': skipped})
+          : S.trArgs('已添加 {a} 门课程{u}，原有课程保留',
+              {'a': added, 'u': updatedPart}));
     } catch (e) {
       debugPrint('[import] 图片识别失败: $e');
       if (mounted) {
-        _toast('图片识别失败，请换一张更清晰的截图');
+        _toast(S.tr('图片识别失败，请换一张更清晰的截图'));
         await _load();
       }
     } finally {
@@ -886,7 +943,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 如果有栏目但 0 条，说明解析规则要按真实页面重写。
   Future<void> _showLabEmpty(SyglLabFetchResult result) async {
     final dump = result.menuDump.isEmpty
-        ? '（站点没有返回任何栏目）'
+        ? S.tr('（站点没有返回任何栏目）')
         : result.menuDump
             .split('\n')
             .where((s) => s.trim().isNotEmpty)
@@ -905,12 +962,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           children: [
             Icon(Icons.science_rounded, color: AppTheme.primaryColor, size: 20),
             const SizedBox(width: 8),
-            const Expanded(
-              child: Text('没有读到实验安排',
+            Expanded(
+              child: Text(S.tr('没有读到实验安排'),
                   style: TextStyle(fontSize: AppTheme.fontTitle)),
             ),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               onPressed: () => Navigator.of(ctx).pop(),
               icon: const Icon(Icons.close_rounded),
             ),
@@ -923,12 +980,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             children: [
               Text(
                 result.note.isEmpty
-                    ? '实验管理系统登录成功，但没有解析出可排进课表的实验。'
+                    ? S.tr('实验管理系统登录成功，但没有解析出可排进课表的实验。')
                     : result.note,
                 style: const TextStyle(fontSize: AppTheme.fontBody),
               ),
               const SizedBox(height: 12),
-              Text('站点返回的栏目（用于排查，不影响你的课表）：',
+              Text(S.tr('站点返回的栏目（用于排查，不影响你的课表）：'),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: context.textTertiary)),
@@ -957,11 +1014,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               Navigator.of(ctx).pop();
               if (mounted) _importLabs();
             },
-            child: const Text('重试'),
+            child: Text(S.tr('重试')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('知道了'),
+            child: Text(S.tr('知道了')),
           ),
         ],
       ),
@@ -1022,18 +1079,20 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('清空当前课表',
+        title: Text(S.tr('清空当前课表'),
             style: TextStyle(fontSize: AppTheme.fontTitle)),
-        content: Text('「$_tableName」的 ${_courses.length} 门课程将被删除，无法恢复。',
+        content: Text(
+            S.trArgs('「{name}」的 {n} 门课程将被删除，无法恢复。',
+                {'name': _tableName, 'n': _courses.length}),
             style: const TextStyle(fontSize: AppTheme.fontBody)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清空',
+            child: Text(S.tr('清空'),
                 style: TextStyle(
                     fontWeight: FontWeight.w600, color: Color(0xFFE24B4A))),
           ),
@@ -1046,7 +1105,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!mounted) return;
     unawaited(WidgetSyncService.syncTodayCourses());
     unawaited(CourseReminderService.rescheduleAll());
-    _toast('已清空「$_tableName」');
+    _toast(S.trArgs('已清空「{name}」', {'name': _tableName}));
   }
 
   /// 手动同步课表（右上角刷新键）。
@@ -1061,6 +1120,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     setState(() => _syncing = true);
     final r = await CourseSyncService.sync(
         ProviderScope.containerOf(context, listen: false));
+    unawaited(ExamSync.refresh(force: true));
     if (!mounted) return;
     setState(() => _syncing = false);
     // 只提示，不 setState 课表：课程列表由 `ref.listen(courseProvider)` 统一镜像，
@@ -1097,14 +1157,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         .where((c) => !acked.contains(
             CourseStorage.conflictGroupKey(<Course>[c.server, c.local])))
         .toList();
-    if (pending.isEmpty) return;
+    if (pending.isEmpty || !_canPrompt) return;
     _warnedSelfConflict = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _resolveConflicts(
-            pending.map((c) => <Course>[c.server, c.local]).toList());
-      }
-    });
+    await _resolveConflicts(
+        pending.map((pair) => <Course>[pair.server, pair.local]).toList());
   }
 
   /// 把两类冲突（教务 vs 手动 / 教务内部撞车）转成统一的「冲突组」列表。
@@ -1148,6 +1204,18 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => StatefulBuilder(builder: (ctx, setModal) {
+          // 汇总信息与快捷操作都从当前选择实时算出来（setModal 会重建）。
+          final uniqueIds = <String>{};
+          var pendingDelete = 0;
+          for (int g = 0; g < groups.length; g++) {
+            uniqueIds.addAll(groups[g].map((c) => c.id));
+            final keep = picked[g];
+            if (keep != null) pendingDelete += groups[g].length - 1;
+          }
+          final weekFirstGroups = groups
+              .where((grp) =>
+                  grp.where((c) => c.isActiveOnWeek(_selectedWeek)).length == 1)
+              .length;
           return AlertDialog(
             backgroundColor: context.cardColor,
             elevation: 0,
@@ -1163,13 +1231,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 Icon(Icons.call_split_rounded,
                     size: 20, color: AppTheme.primaryColor),
                 const SizedBox(width: 8),
-                const Text('时间冲突',
+                Text(S.tr('时间冲突'),
                     style: TextStyle(
                         fontSize: AppTheme.fontTitle,
                         fontWeight: FontWeight.bold)),
                 const Spacer(),
                 if (groups.length > 1)
-                  Text('${groups.length} 处',
+                  Text(S.trArgs('{n} 处', {'n': groups.length}),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           color: context.textTertiary)),
@@ -1185,15 +1253,65 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('同一时段有多门课。点一门＝保留它并移除其余，什么都不点＝全部保留。',
+                    Text(S.tr('同一时段有多门课。点一门＝保留它并移除其余，什么都不点＝全部保留。'),
                         style: TextStyle(
                             fontSize: AppTheme.fontSmall,
                             height: 1.5,
                             color: context.textTertiary)),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
+                    Text(
+                        S.trArgs('{g} 组冲突 · 共 {u} 门课程{del}', {
+                          'g': groups.length,
+                          'u': uniqueIds.length,
+                          'del': pendingDelete > 0
+                              ? S.trArgs(
+                                  ' · 将删除 {n} 门', {'n': pendingDelete})
+                              : '',
+                        }),
+                        style: TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            fontWeight: FontWeight.w600,
+                            color: context.textSecondary)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      _conflictQuickAction(
+                        icon: Icons.done_all_rounded,
+                        label: S.tr('全部保留'),
+                        onTap: () => setModal(() {
+                          for (int g = 0; g < groups.length; g++) {
+                            picked[g] = null;
+                          }
+                        }),
+                      ),
+                      _conflictQuickAction(
+                        icon: Icons.event_available_rounded,
+                        label: weekFirstGroups > 0
+                            ? S.trArgs('本周优先（{n} 组）',
+                                {'n': weekFirstGroups})
+                            : S.tr('本周优先'),
+                        onTap: weekFirstGroups == 0
+                            ? null
+                            : () => setModal(() {
+                                  for (int g = 0; g < groups.length; g++) {
+                                    final active = <int>[
+                                      for (int i = 0;
+                                          i < groups[g].length;
+                                          i++)
+                                        if (groups[g][i]
+                                            .isActiveOnWeek(_selectedWeek))
+                                          i,
+                                    ];
+                                    if (active.length == 1) {
+                                      picked[g] = active.first;
+                                    }
+                                  }
+                                }),
+                      ),
+                    ]),
+                    const SizedBox(height: 12),
                     for (int g = 0; g < groups.length; g++) ...[
                       if (g > 0) const Divider(height: 26),
-                      _conflictGroup(groups[g], picked[g],
+                      _conflictGroup(g, groups[g], picked[g],
                           (v) => setModal(() => picked[g] = v)),
                     ],
                   ],
@@ -1202,12 +1320,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text('全部保留',
-                    style: TextStyle(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? Colors.grey.shade400
-                            : const Color(0xFF6B7280))),
+                onPressed: () => Navigator.pop(ctx, null),
+                child: Text(S.tr('取消'),
+                    style: TextStyle(color: context.textSecondary)),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
@@ -1215,7 +1330,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   backgroundColor: AppTheme.primaryColor,
                   minimumSize: const Size(76, 40),
                 ),
-                child: const Text('确定'),
+                child: Text(pendingDelete > 0
+                    ? S.trArgs('确定 · 删除 {n} 门', {'n': pendingDelete})
+                    : S.tr('确定')),
               ),
             ],
           );
@@ -1234,7 +1351,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // 导致「处理完 A 组后再打开 B 组点确定」把 A 组删掉的课全部恢复
       // （用户报告：再次点击未选择的冲突课程会重置全部冲突状态）。
       // 全局恢复仍可在「设置 → 已忽略的冲突课程」里手动做。
-      _toast('已保留本次冲突的课程');
+      _toast(S.tr('已保留本次冲突的课程'));
       return;
     }
     // 应用选择：删掉每组里未被选中的；被删的教务课进忽略名单（防同步复活）
@@ -1255,7 +1372,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (toDelete.isEmpty) {
       // 本次一组都没改（都停在「都保留」）→ 不动任何历史忽略记录。
       // 这里以前也会恢复全部忽略课程，等于把之前的处理结果一起推翻。
-      _toast('已保留本次冲突的课程');
+      _toast(S.tr('已保留本次冲突的课程'));
       return;
     }
     await ref
@@ -1266,7 +1383,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       await StorageService.saveDroppedCourseKeys(<String>[...keys, ...dropped]);
     }
     if (!mounted) return;
-    _toast('已删除 ${toDelete.length} 门冲突课程');
+    _toast(S.trArgs('已删除 {n} 门冲突课程', {'n': toDelete.length}));
   }
 
   /// 记下「这些冲突组用户已经处理过」→ 进课表页不再自动重复提醒。
@@ -1350,9 +1467,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       ),
       child: Text(
         switch (source) {
-          CourseSource.server => '教务',
-          CourseSource.imported => '导入',
-          CourseSource.manual => '手动',
+          CourseSource.server => S.tr('教务'),
+          CourseSource.imported => S.tr('导入'),
+          CourseSource.manual => S.tr('手动'),
         },
         style: TextStyle(
             fontSize: AppTheme.fontCaption, height: 1.1, color: color),
@@ -1372,21 +1489,45 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        '非本周',
+        S.tr('非本周'),
         style: TextStyle(
             fontSize: AppTheme.fontCaption, height: 1.1, color: color),
       ),
     );
   }
 
+  /// 冲突弹窗顶部的快捷操作（全部保留 / 本周优先）。
+  Widget _conflictQuickAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+  }) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 15),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        visualDensity: VisualDensity.compact,
+        textStyle: const TextStyle(fontSize: AppTheme.fontSmall),
+        foregroundColor: AppTheme.primaryColor,
+        side: BorderSide(color: context.borderColor),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
+      ),
+    );
+  }
+
   Widget _conflictGroup(
-      List<Course> group, int? keep, ValueChanged<int?> onPick) {
+      int index, List<Course> group, int? keep, ValueChanged<int?> onPick) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 组内各门课的节次可能不同（1-2 / 1-4 / 3-4），组头不能只写第一门
         // 的节次，否则用户会以为整组都是同一个长度。具体节次放到每张卡上。
-        Text('时间重叠 · ${group.length} 门课',
+        Text(S.trArgs('第 {i} 组 · {n} 门课',
+            {'i': index + 1, 'n': group.length}),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 fontWeight: FontWeight.w600,
@@ -1510,7 +1651,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '都保留',
+                  S.tr('都保留'),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: keep == null
@@ -1599,12 +1740,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     await CourseTodoService.repairFutureCompletedCourses();
     // v2.4.0：课程已结束的自动划掉（与首页共用同一判定，避免两处口径不一致）。
     await CourseTodoService.autoCompleteFinishedCourses();
-    // 首次有课表时提醒确认「第 1 周」（只弹一次）
-    unawaited(_maybeAskSemesterStart());
-    // 初次使用：引导挑个背景色（只弹一次）
-    unawaited(_maybeShowWelcome());
-    // 2026-10-13：进课表也兜一次「教务课表内部冲突」提示（每组冲突只弹一次）
-    unawaited(_maybeWarnSelfConflicts());
+    _queuePrompts();
   }
 
   /// 「第 1 周从哪天开始」的首次提醒本页面生命周期内只弹一次。
@@ -1648,7 +1784,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     // 引导层开着时不插队，等它关掉再弹（不标记已弹，下次还会来）
     if (_welcomeOpen) return;
     if (await CourseStorage.loadSemesterStartConfirmed()) return;
-    if (!mounted) return;
+    if (!_canPrompt || _semesterAsked) return;
     _semesterAsked = true; // 无论用户选不选都只弹一次
     await _askSemesterStart();
   }
@@ -1715,6 +1851,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!mounted) return;
     if (page != NavPageRef.course) {
       // 离开课表页：下一次切回算新的进入。
+      if (_countedThisVisit) _visit++;
       _countedThisVisit = false;
       return;
     }
@@ -1744,7 +1881,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   Future<void> _maybeShowWelcome() async {
     if (_welcomeBusy || _welcomeOpen) return;
     _welcomeBusy = true;
-    var showed = false;
     try {
       final sp = await SharedPreferences.getInstance();
       if (sp.getBool('course_welcome_shown') == true) return;
@@ -1752,14 +1888,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // 预热阶段不弹：App 启动会预热所有 Tab（消除切页闪烁），
       // 引导若在 initState 触发就会在用户还没进课表页时误弹。
       // 真正切到课表页时会再调一次 [_maybeShowWelcome]。
-      if (!_isUserFacingPage) return;
-      await sp.setBool('course_welcome_shown', true);
-      if (!mounted) return;
+      if (!_canPrompt) return;
       _welcomeOpen = true;
-      showed = true;
       try {
         await showDialog<void>(
           context: context,
+          barrierDismissible: false,
           builder: (ctx) => Dialog(
             backgroundColor: Colors.white,
             insetPadding:
@@ -1787,16 +1921,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             ),
           ),
         );
+        await sp.setBool('course_welcome_shown', true);
       } finally {
         _welcomeOpen = false;
       }
-      // 关掉引导后补一次「第 1 周」提醒（它刚才让路了）
-      if (mounted) unawaited(_maybeAskSemesterStart());
     } finally {
       _welcomeBusy = false;
     }
-    // 首次进入被引导占住时，评价顺延到引导关闭后（同一次进入仍算第 3 次）。
-    if (showed && mounted) unawaited(_maybeShowRating());
   }
 
   void _toast(String msg) {
@@ -1809,7 +1940,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   Future<void> _syncTodayCoursesToTodos({bool manual = false}) async {
     final added = await CourseTodoService.syncCoursesForDate(DateTime.now());
     if (manual) {
-      _toast(added > 0 ? '已同步 $added 门课程到待办' : '今日课程已在待办中');
+      _toast(added > 0
+          ? S.trArgs('已同步 {n} 门课程到待办', {'n': added})
+          : S.tr('今日课程已在待办中'));
     }
   }
 
@@ -1827,14 +1960,15 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('调整上课时间'),
+        title: Text(S.tr('调整上课时间')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('修改每节课的开始 / 结束时间（如 08:00 / 09:40），将作用于整个课表。',
-                  style: TextStyle(
+              Text(
+                  S.tr('修改每节课的开始 / 结束时间（如 08:00 / 09:40），将作用于整个课表。'),
+                  style: const TextStyle(
                       fontSize: AppTheme.fontSmall, color: Colors.grey)),
               const SizedBox(height: 12),
               for (int i = 0; i < _blocks.length; i++) ...[
@@ -1844,7 +1978,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       child: TextField(
                         controller: startCtls[i],
                         decoration: InputDecoration(
-                          labelText: '第${_blocks[i].label}节 开始',
+                          labelText: S.trArgs('第{label}节 开始',
+                              {'label': _blocks[i].label}),
                           hintText: '08:00',
                           isDense: true,
                         ),
@@ -1854,8 +1989,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     Expanded(
                       child: TextField(
                         controller: endCtls[i],
-                        decoration: const InputDecoration(
-                          labelText: '结束',
+                        decoration: InputDecoration(
+                          labelText: S.tr('结束'),
                           hintText: '09:40',
                           isDense: true,
                         ),
@@ -1871,7 +2006,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
+            child: Text(S.tr('取消')),
           ),
           TextButton(
             onPressed: () async {
@@ -1888,7 +2023,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 final s = startCtls[i].text.trim();
                 final e = endCtls[i].text.trim();
                 if (!_kClockRe.hasMatch(s) || !_kClockRe.hasMatch(e)) {
-                  bad.add('第${_blocks[i].label}节');
+                  bad.add(S.trArgs(
+                      '第{label}节', {'label': _blocks[i].label}));
                   continue;
                 }
                 updated.add(CourseBlock(
@@ -1900,7 +2036,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 ));
               }
               if (bad.isNotEmpty) {
-                _toast('${bad.join('、')}的时间格式不对，请按 08:00 填写');
+                _toast(S.trArgs('{parts}的时间格式不对，请按 08:00 填写',
+                    {'parts': bad.join('、')}));
                 return;
               }
               Navigator.of(ctx).pop();
@@ -1909,9 +2046,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               await CourseStorage.saveTimeBlocks(
                 updated.map((b) => b.toJson()).toList(),
               );
-              _toast('上课时间已更新');
+              _toast(S.tr('上课时间已更新'));
             },
-            child: const Text('保存'),
+            child: Text(S.tr('保存')),
           ),
         ],
       ),
@@ -1932,30 +2069,38 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     );
     if (conflicts.isNotEmpty && mounted) {
       final other = conflicts.first.local; // local = 表内已有的那门
-      final more = conflicts.length > 1 ? '（等 ${conflicts.length} 处）' : '';
+      final more = conflicts.length > 1
+          ? S.trArgs('（等 {n} 处）', {'n': conflicts.length})
+          : '';
       final go = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
-          title: const Text('时间冲突',
+          title: Text(S.tr('时间冲突'),
               style: TextStyle(
                   fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold)),
           content: Text(
-            '「${course.name}」与「${other.name}」（${_slotLabel(other)}）时间重叠$more。\n'
-            '仍然保存吗？',
+            S.trArgs(
+                '「{a}」与「{b}」（{slot}）时间重叠{more}。\n仍然保存吗？', {
+              'a': course.name,
+              'b': other.name,
+              'slot': _slotLabel(other),
+              'more': more,
+            }),
             style: const TextStyle(fontSize: AppTheme.fontBody, height: 1.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('返回修改', style: TextStyle(color: Colors.grey)),
+              child: Text(S.tr('返回修改'),
+                  style: TextStyle(color: Colors.grey)),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
               style: FilledButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor),
-              child: const Text('仍然保存'),
+              child: Text(S.tr('仍然保存')),
             ),
           ],
         ),
@@ -1971,11 +2116,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 「周X 第a-b节」时段文案（冲突弹窗共用）。
   String _slotLabel(Course c) {
     final wd = switch (c.weekday) {
-      0 => '每天',
-      -1 => '工作日',
-      _ => '周${c.weekday}',
+      0 => S.tr('每天'),
+      -1 => S.tr('工作日'),
+      _ => S.trArgs('周{n}', {'n': c.weekday}),
     };
-    return '$wd 第${c.startSlot}-${c.endSlot}节';
+    return S.trArgs(
+        '{wd} 第{s}-{e}节', {'wd': wd, 's': c.startSlot, 'e': c.endSlot});
   }
 
   Future<void> _deleteCourse(Course course) async {
@@ -1983,6 +2129,22 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!mounted) return;
     setState(() => _courses = list);
     CourseReminderService.rescheduleAll(); // v2.2.21 课表变更→重排上课提醒
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(S.trArgs('已删除「{name}」', {'name': course.name})),
+        action: SnackBarAction(
+          label: S.tr('撤销'),
+          onPressed: () async {
+            // 同一个 Course、同一个 id 放回去，提醒与小组件都会按原样恢复。
+            final restored =
+                await ref.read(courseProvider.notifier).upsert(course);
+            if (!mounted) return;
+            setState(() => _courses = restored);
+            CourseReminderService.rescheduleAll();
+          },
+        ),
+      ));
   }
 
   /// 当前学期开始日 ISO 字符串（供单双周判断使用）。
@@ -2099,7 +2261,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                           Icon(Icons.add_rounded,
                               size: 17, color: AppTheme.primaryColor),
                           const SizedBox(width: 8),
-                          Text('导入一份新课表',
+                          Text(S.tr('导入一份新课表'),
                               style: TextStyle(
                                   fontSize: AppTheme.fontBody,
                                   fontWeight: FontWeight.w500,
@@ -2144,14 +2306,14 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 ),
               ),
             ),
-            Text('${t.courses.length} 门',
+            Text(S.trArgs('{n} 门', {'n': t.courses.length}),
                 style: TextStyle(fontSize: AppTheme.fontSmall, color: sub)),
             IconButton(
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               icon: Icon(Icons.edit_outlined, size: 16, color: sub),
-              tooltip: '重命名',
+              tooltip: S.tr('重命名'),
               onPressed: () => _renameTableRow(t),
             ),
             // 只有一份时不显示删除（存储层也不允许删最后一份）
@@ -2159,7 +2321,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               IconButton(
                 visualDensity: VisualDensity.compact,
                 icon: Icon(Icons.delete_outline_rounded, size: 18, color: sub),
-                tooltip: '删除这份课表',
+                tooltip: S.tr('删除这份课表'),
                 onPressed: () => _deleteTable(t),
               ),
           ],
@@ -2185,7 +2347,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     setState(() => _tablePanelOpen = false);
     await _load();
     if (!mounted) return;
-    _toast('已切换到「$_tableName」');
+    _toast(S.trArgs('已切换到「{name}」', {'name': _tableName}));
   }
 
   /// 重命名当前课表（顶部表名旁的小铅笔）。
@@ -2195,13 +2357,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title:
-            const Text('重命名课表', style: TextStyle(fontSize: AppTheme.fontTitle)),
+            Text(S.tr('重命名课表'), style: const TextStyle(fontSize: AppTheme.fontTitle)),
         content: TextField(
           controller: ctl,
           autofocus: true,
           maxLength: 16,
-          decoration: const InputDecoration(
-            hintText: '例如 我的课表',
+          decoration: InputDecoration(
+            hintText: S.tr('例如 我的课表'),
             counterText: '',
             isDense: true,
           ),
@@ -2209,7 +2371,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () {
@@ -2217,8 +2379,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               if (v.isEmpty) return;
               Navigator.of(ctx).pop(v);
             },
-            child:
-                const Text('确定', style: TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(S.tr('确定'),
+                style: const TextStyle(fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -2230,7 +2392,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!ok || !mounted) return;
     await _load();
     if (!mounted) return;
-    _toast('已重命名为「$name」');
+    _toast(S.trArgs('已重命名为「{name}」', {'name': name}));
   }
 
   /// 删除一份课表（展开面板每行的垃圾桶图标）。
@@ -2241,18 +2403,19 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title:
-            const Text('删除课表', style: TextStyle(fontSize: AppTheme.fontTitle)),
-        content: Text('「${t.name}」的课表将被删除，无法恢复。',
+            Text(S.tr('删除课表'), style: const TextStyle(fontSize: AppTheme.fontTitle)),
+        content: Text(S.trArgs('「{name}」的课表将被删除，无法恢复。',
+                {'name': t.name}),
             style: const TextStyle(fontSize: AppTheme.fontBody)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除',
-                style: TextStyle(
+            child: Text(S.tr('删除'),
+                style: const TextStyle(
                     fontWeight: FontWeight.w600, color: Color(0xFFE24B4A))),
           ),
         ],
@@ -2263,7 +2426,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final deleted = await CourseStorage.deleteTable(t.id);
     if (!mounted) return;
     if (!deleted) {
-      _toast('至少要保留一份课表');
+      _toast(S.tr('至少要保留一份课表'));
       return;
     }
     if (wasActive) {
@@ -2274,7 +2437,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     }
     await _load();
     if (!mounted) return;
-    _toast(wasActive ? '已删除，已切换到「$_tableName」' : '已删除「${t.name}」');
+    _toast(wasActive
+        ? S.trArgs('已删除，已切换到「{name}」', {'name': _tableName})
+        : S.trArgs('已删除「{name}」', {'name': t.name}));
   }
 
   // ---------------- 「导入一份新课表」 ----------------
@@ -2310,12 +2475,15 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     var method = _kMethodAccount;
     // 导入方式默认收起（只显示当前那一行），点一下再展开三选一。
     var methodOpen = false;
-    final nameCtl = TextEditingController(text: '课表 ${_tables.length + 1}');
+    final nameCtl = TextEditingController(
+        text: S.trArgs('课表 {n}', {'n': _tables.length + 1}));
     final fg = isDark ? Colors.white : context.textPrimary;
     final sub = isDark ? Colors.grey.shade400 : const Color(0xFF6B7280);
 
     final ok = await showDialog<bool>(
       context: context,
+      // 表单里有用户刚输入的课表名，点外面不该把它丢掉。
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           // 弹窗本体也走 App 的标准卡片风格：白底 + 1px 细边框 + 20 圆角 + 无阴影。
@@ -2330,8 +2498,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
           contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
           actionsPadding: const EdgeInsets.fromLTRB(12, 0, 16, 10),
-          title: const Text('导入一份新课表',
-              style: TextStyle(
+          title: Text(S.tr('导入一份新课表'),
+              style: const TextStyle(
                   fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
           content: SingleChildScrollView(
             child: Column(
@@ -2354,9 +2522,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     child: TextField(
                       controller: nameCtl,
                       style: TextStyle(fontSize: AppTheme.fontBody, color: fg),
-                      decoration: const InputDecoration(
-                        hintText: '课表名字，例如：张同学的课表',
-                        hintStyle: TextStyle(fontSize: AppTheme.fontSmall),
+                      decoration: InputDecoration(
+                        hintText: S.tr('课表名字，例如：张同学的课表'),
+                        hintStyle: const TextStyle(fontSize: AppTheme.fontSmall),
                         isDense: true,
                         contentPadding: EdgeInsets.zero,
                         border: InputBorder.none,
@@ -2379,7 +2547,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       context,
                       labels: _semesterOptions(yearList),
                       currentIndex: _semesterOptionIndex(yearList, xnm, xqm),
-                      title: '选择学年学期',
+                      title: S.tr('选择学年学期'),
                     );
                     if (picked == null) return;
                     final opt = _parseSemesterOption(
@@ -2414,7 +2582,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 // 否则收起状态下只是一行「输入账密快速导入」，用户不知道它是可以展开的。
                 Padding(
                   padding: const EdgeInsets.only(left: 2, bottom: 6),
-                  child: Text('导入方式',
+                  child: Text(S.tr('导入方式'),
                       style: TextStyle(
                           fontSize: AppTheme.fontCaption,
                           fontWeight: FontWeight.w600,
@@ -2431,7 +2599,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                           size: 16, color: AppTheme.primaryColor),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(_kMethods[method]!.$1,
+                        child: Text(S.tr(_kMethods[method]!.$1),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -2452,7 +2620,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     if (entry.key != method) ...[
                       _methodCard(
                         isDark,
-                        title: entry.value.$1,
+                        title: S.tr(entry.value.$1),
                         icon: entry.value.$2,
                         selected: false,
                         onTap: () => setDlg(() {
@@ -2469,7 +2637,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消', style: TextStyle(color: Colors.grey)),
+              child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
             ),
             // 主动作用「黑底白字」实心按钮：整个弹窗唯一的主按钮，
             // 黑白极简风里比灰色文字按钮更有分量。
@@ -2484,8 +2652,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
               ),
-              child: const Text('开始导入',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
+              child: Text(S.tr('开始导入'),
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
           ],
         ),
@@ -2494,7 +2662,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
     // 🔴 释放输入框控制器（否则每次新建课表泄漏一个）。
     var name = nameCtl.text.trim().isEmpty
-        ? '课表 ${_tables.length + 1}'
+        ? S.trArgs('课表 {n}', {'n': _tables.length + 1})
         : nameCtl.text.trim();
     nameCtl.dispose();
     if (ok != true || !mounted) return;
@@ -2527,7 +2695,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         if (parsed.courses.isEmpty) {
           if (mounted) {
             setState(() => _importing = false);
-            _toast('这份 PDF 里没解析出课程，可能不是教务系统导出的课表');
+            _toast(S.tr('这份 PDF 里没解析出课程，可能不是教务系统导出的课表'));
           }
           return;
         }
@@ -2573,7 +2741,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     } catch (e) {
       if (mounted) {
         debugPrint('[CourseTableHome] 导入课表方案失败: $e');
-        _toast('导入失败，请确认文件来自掌上锡院');
+        _toast(S.tr('导入失败，请确认文件来自掌上锡院'));
       }
       return;
     } finally {
@@ -2587,7 +2755,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!mounted) return;
     if (imported.isEmpty) {
       setState(() => _importing = false);
-      _toast('该班级本学期没有已发布的课表数据');
+      _toast(S.tr('该班级本学期没有已发布的课表数据'));
       return;
     }
     await CourseStorage.createTable(
@@ -2608,7 +2776,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // 桌面小组件与上课提醒不认 provider，切表后要主动通知
       unawaited(WidgetSyncService.syncTodayCourses());
       unawaited(CourseReminderService.rescheduleAll());
-      _toast('已导入到「$_tableName」');
+      _toast(S.trArgs('已导入到「{name}」', {'name': _tableName}));
     }
   }
 
@@ -2637,14 +2805,14 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   child: CircularProgressIndicator(strokeWidth: 2.5),
                 ),
                 const SizedBox(height: 14),
-                Text('正在登录教务并抓取课表…',
+                Text(S.tr('正在登录教务并抓取课表…'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
                         color:
                             isDark ? Colors.white : AppTheme.textPrimaryLight)),
                 const SizedBox(height: 4),
-                Text('首次登录会慢一些，请稍候',
+                Text(S.tr('首次登录会慢一些，请稍候'),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: context.textTertiary)),
@@ -2681,8 +2849,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('导入谁的课表',
-              style: TextStyle(fontSize: AppTheme.fontTitle)),
+          title: Text(S.tr('导入谁的课表'),
+              style: const TextStyle(fontSize: AppTheme.fontTitle)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2692,9 +2860,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   controller: userCtl,
                   keyboardType: TextInputType.number,
                   style: TextStyle(fontSize: AppTheme.fontBody, color: fg),
-                  decoration: const InputDecoration(
-                    hintText: '对方的学号',
-                    hintStyle: TextStyle(fontSize: AppTheme.fontBody),
+                  decoration: InputDecoration(
+                    hintText: S.tr('对方的学号'),
+                    hintStyle: const TextStyle(fontSize: AppTheme.fontBody),
                     isDense: true,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
@@ -2711,9 +2879,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       controller: pwdCtl,
                       obscureText: obscure,
                       style: TextStyle(fontSize: AppTheme.fontBody, color: fg),
-                      decoration: const InputDecoration(
-                        hintText: '对方统一认证密码',
-                        hintStyle: TextStyle(fontSize: AppTheme.fontBody),
+                      decoration: InputDecoration(
+                        hintText: S.tr('对方统一认证密码'),
+                        hintStyle: const TextStyle(fontSize: AppTheme.fontBody),
                         isDense: true,
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
@@ -2740,12 +2908,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消', style: TextStyle(color: Colors.grey)),
+              child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('导入',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
+              child: Text(S.tr('导入'),
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
           ],
         ),
@@ -2825,16 +2993,17 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('清空全部课程'),
-        content: const Text('将删除所有自主添加与导入的课程，确定继续？'),
+        title: Text(S.tr('清空全部课程')),
+        content: Text(S.tr('将删除所有自主添加与导入的课程，确定继续？')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
+            child: Text(S.tr('取消')),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清空', style: TextStyle(color: Colors.red)),
+            child: Text(S.tr('清空'),
+                style: const TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -2862,8 +3031,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       if (!mounted) return;
       if (identical(prev?.courses, next.courses)) return;
       setState(() => _courses = next.courses);
-      unawaited(_maybeAskSemesterStart());
-      unawaited(_maybeWarnSelfConflicts());
+      _queuePrompts();
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2948,6 +3116,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       context, isDark, surfaceColor, now, monday, todayCount),
                   // 多课表：头部下方**向下展开**的切换面板（收起时不占高度）
                   _buildTablePanel(isDark, surfaceColor),
+                  WeekExamBar(exams: WeekExam.forWeek(_examRows, _effectiveStart, _selectedWeek)),
                   CourseDayHeader(
                     selectedWeek: _selectedWeek,
                     todayWeekday: _todayWeekday,
@@ -2990,9 +3159,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               CoachTipOverlay(
                 top: MediaQuery.of(context).padding.top + 64,
                 arrowRightInset: 58,
-                title: '可以导入更多课程',
-                message: '教务系统、PDF 课表、实验课都能导进来；'
-                    '同学的课表也能从「锡院在线课表」直接导入。',
+                title: S.tr('可以导入更多课程'),
+                message: S.tr('教务系统、PDF 课表、实验课都能导进来；'
+                    '同学的课表也能从「锡院在线课表」直接导入。'),
                 onDismissed: _dismissImportTip,
               ),
           ],
@@ -3004,11 +3173,24 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 构建某一教学周的课表网格。
   /// 课程卡片作为绝对定位的 overlay，支持连续多节合并成一块。
   Widget _buildWeekGrid(int week, bool isDark, Color surfaceColor) {
+    final exams = WeekExam.forWeek(_examRows, _effectiveStart, week);
+    final byId = {for (final exam in exams) exam.id: exam};
+    final courses = [..._courses];
+    for (final exam in exams) {
+      final slot = exam.inGrid(_blocks, week);
+      if (slot == null) continue;
+      bool overlaps(Course course) =>
+          course.weekday == slot.weekday &&
+          course.startSlot <= slot.endSlot && course.endSlot >= slot.startSlot;
+      if (courses.any((course) => overlaps(course) && course.isActiveOnWeek(week))) continue;
+      courses.removeWhere(overlaps);
+      courses.add(slot);
+    }
     final grid = CourseWeekGrid(
       blocks: _blocks,
       todayWeekday: _todayWeekday,
       selectedWeek: week,
-      courses: _courses,
+      courses: courses,
       isDark: isDark,
       surfaceColor: surfaceColor,
       onOpenAdd: (weekday, startSlot, endSlot) => showCourseFormSheet(
@@ -3019,7 +3201,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         onSave: _saveCourse,
         onDelete: _deleteCourse,
       ),
-      onOpenDetail: (course) => showCourseDetailSheet(
+      onOpenDetail: (course) => byId.containsKey(course.id)
+          ? WeekExam.show(context, [byId[course.id]!])
+          : showCourseDetailSheet(
         context,
         course,
         onDelete: (c) => confirmDeleteCourse(
@@ -3108,7 +3292,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                       ),
                       child: Text(
-                        '今日 $todayCount 门',
+                        S.trArgs('今日 {n} 门', {'n': todayCount}),
                         style: TextStyle(
                           fontSize: AppTheme.fontCaption,
                           fontWeight: FontWeight.w600,
@@ -3127,7 +3311,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               IconButton(
                 key: _kAlarmBtn,
                 icon: Icon(Icons.alarm_rounded, color: AppTheme.primaryColor),
-                tooltip: '上课提醒',
+                tooltip: S.tr('上课提醒'),
                 onPressed: () {
                   Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => const NotificationReminderPage()));
@@ -3138,6 +3322,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               // 按钮，我需要把它改成导入按钮，点开有多种方式」。现在点开先选
               // 方式：教务系统 / PDF 课表 / 实验课，最下方还有清空当前课表。
               IconButton(
+                tooltip: S.tr('导入课表'),
                 icon: _syncing
                     ? SizedBox(
                         width: 20,
@@ -3152,7 +3337,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                         color: isDark
                             ? Colors.grey.shade500
                             : const Color(0xFF6B7280)),
-                tooltip: '导入课表',
                 onPressed: _syncing ? null : _showImportSheet,
               ),
               // v1.1.0：右上角「三个点」→ 齿轮（进课表设置页）。
@@ -3164,7 +3348,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     color: isDark
                         ? Colors.grey.shade500
                         : const Color(0xFF6B7280)),
-                tooltip: '课表设置',
+                tooltip: S.tr('课表设置'),
                 onPressed: _openCourseSettings,
               ),
             ],
@@ -3221,7 +3405,7 @@ class _OcrBusyDialog extends StatelessWidget {
             const SizedBox(width: 14),
             Flexible(
               child: Text(
-                '正在识别课表，请不要离开',
+                S.tr('正在识别课表，请不要离开'),
                 style: TextStyle(
                     fontSize: AppTheme.fontBody, color: context.textPrimary),
               ),

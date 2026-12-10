@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
 
@@ -43,7 +44,7 @@ class UserTitleHeader extends StatelessWidget {
           Expanded(
             child: Center(
               child: Text(
-                '掌上锡院',
+                S.tr('掌上锡院'),
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.bold,
@@ -55,7 +56,7 @@ class UserTitleHeader extends StatelessWidget {
           ),
           IconButton(
             onPressed: onOpenSettings,
-            tooltip: '设置',
+            tooltip: S.tr('设置'),
             icon: Icon(Icons.settings_rounded,
                 color: isDark ? Colors.white70 : const Color(0xFF6B7280)),
           ),
@@ -99,9 +100,9 @@ class UserInfoCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: Column(
         children: [
-          _infoRow(context, Icons.account_circle_outlined, '姓名', name),
+          _infoRow(context, Icons.account_circle_outlined, S.tr('姓名'), name),
           Divider(height: 1, color: context.borderColor),
-          _infoRow(context, Icons.badge_outlined, '学号', studentId),
+          _infoRow(context, Icons.badge_outlined, S.tr('学号'), studentId),
           Divider(height: 1, color: context.borderColor),
           _dormRow(context),
         ],
@@ -146,7 +147,8 @@ class UserInfoCard extends StatelessWidget {
 
   /// 宿舍行：值 + 淡灰 `>`，整行可点。
   Widget _dormRow(BuildContext context) {
-    final text = dormText.trim().isEmpty ? '未填写' : dormText.trim();
+    final empty = dormText.trim().isEmpty;
+    final text = empty ? S.tr('未填写') : dormText.trim();
     return InkWell(
       onTap: onDormTap,
       child: SizedBox(
@@ -157,7 +159,7 @@ class UserInfoCard extends StatelessWidget {
             children: [
               Icon(Icons.bed_outlined, size: 20, color: AppTheme.primaryColor),
               const SizedBox(width: 12),
-              Text('宿舍',
+              Text(S.tr('宿舍'),
                   style:
                       TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey.shade500)),
               const Spacer(),
@@ -170,7 +172,7 @@ class UserInfoCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     fontWeight: FontWeight.w500,
-                    color: text == '未填写'
+                    color: empty
                         ? Colors.grey.shade400
                         : context.textPrimary,
                   ),

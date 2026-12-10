@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/message.dart';
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 import 'msg_style.dart';
 
@@ -105,7 +106,9 @@ class MessageCard extends StatelessWidget {
                             const SizedBox(width: AppTheme.gapSm),
                           ],
                           Text(
-                            message.date.isNotEmpty ? message.date : '日期未知',
+                            message.date.isNotEmpty
+                                ? message.date
+                                : S.tr('日期未知'),
                             style: TextStyle(
                               // 日期：fontSmall / 次级文字色（与标题主色、
                               // 箭头弱色形成「主 - 次 - 弱」三层对比）。

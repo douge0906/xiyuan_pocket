@@ -19,29 +19,35 @@ import 'package:flutter/material.dart';
 class UiPrefs {
   UiPrefs._();
 
-  /// 字体缩放：0.85 ~ 1.30。
+  /// 字体缩放：0.85 ~ 2.00。
+  ///
+  /// 上限从 1.30 提到 2.00：1.30 对低视力用户偏小，而且这个值会与系统
+  /// 字号相乘（见 main.dart 的 builder），应用内要给足余量。
   static const double minTextScale = 0.85;
-  static const double maxTextScale = 1.30;
+  static const double maxTextScale = 2.00;
 
   /// 动画时长系数：0（关闭动效）~ 1（完整动效）。
   static const double minMotion = 0.0;
   static const double maxMotion = 1.0;
 
-  static double textScale = 1.0;
+  /// 默认 1.1：用户要求「默认字号增加 10%」。
+  static double textScale = 1.1;
   static double motion = 1.0;
 
   /// 全局字体族（空串 = 跟随系统默认）。
   ///
-  /// 2026-11-03：设置页「通用设置 · 字体设置」用。只收录 Android 系统里
-  /// **一定存在**的三个族名，避免用户选到不存在的字体后整页回退成默认、
-  /// 以为「设置没生效」。
-  static String fontFamily = '';
+  /// 只收录 Android 系统里**一定存在**的族名，避免用户选到不存在的字体后
+  /// 整页回退成默认、以为「设置没生效」。2026-12-08 起默认宋体（serif）。
+  static String fontFamily = 'serif';
 
   /// 可选字体：族名 → 显示名。空串是系统默认（各厂商 ROM 的中文字体）。
   static const List<(String, String)> fontChoices = [
-    ('', '系统默认'),
-    ('serif', '衬线（宋体）'),
+    ('serif', '宋体（衬线）'),
+    ('sans-serif', '黑体（无衬线）'),
     ('monospace', '等宽'),
+    ('sans-serif-condensed', '紧凑'),
+    ('sans-serif-light', '细体'),
+    ('', '系统默认'),
   ];
 
   /// 字号档位：以 18 号为标准锚点，`-_18_+` 每点一下就是 1 号。
@@ -105,7 +111,7 @@ class UiPrefs {
 
   /// 按字号数字设置缩放（`-_18_+` 用）。
   static void setFontSizeNumber(int size) {
-    final n = size.clamp(14, 24);
+    final n = size.clamp(12, 36);
     setTextScale(scaleForFontSize(n));
   }
 

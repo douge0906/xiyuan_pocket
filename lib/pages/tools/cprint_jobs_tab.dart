@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/cprint_client.dart';
 import '../../services/campus/cprint_models.dart';
 import '../../theme/app_theme.dart';
@@ -92,7 +93,9 @@ class _CprintJobsTabState extends State<CprintJobsTab>
         _jobs = r.jobs;
         _error = null;
       } else {
-        _error = r.message.isEmpty ? '读不到打印任务，请稍后重试。' : r.message;
+        _error = r.message.isEmpty
+            ? S.tr('读不到打印任务，请稍后重试。')
+            : r.message;
       }
     });
   }
@@ -112,7 +115,7 @@ class _CprintJobsTabState extends State<CprintJobsTab>
           children: [
             Expanded(
               child: Text(
-                '从云打印删除',
+                S.tr('从云打印删除'),
                 style: TextStyle(
                   fontSize: AppTheme.fontHeading,
                   fontWeight: FontWeight.w600,
@@ -121,14 +124,15 @@ class _CprintJobsTabState extends State<CprintJobsTab>
               ),
             ),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
               onPressed: () => Navigator.of(ctx).pop(false),
             ),
           ],
         ),
         content: Text(
-          '「${job.displayName}」会从这个账号里删掉，删了要重新上传。',
+          S.trArgs('「{name}」会从这个账号里删掉，删了要重新上传。',
+              {'name': job.displayName}),
           style: TextStyle(
             fontSize: AppTheme.fontBody,
             height: 1.55,
@@ -138,13 +142,13 @@ class _CprintJobsTabState extends State<CprintJobsTab>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('取消',
+            child: Text(S.tr('取消'),
                 style: TextStyle(color: ctx.textSecondary)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(backgroundColor: ctx.dangerColor),
-            child: const Text('删除'),
+            child: Text(S.tr('删除')),
           ),
         ],
       ),
@@ -160,9 +164,9 @@ class _CprintJobsTabState extends State<CprintJobsTab>
       }
     });
     if (!r.ok) {
-      _toast(r.message.isEmpty ? '删除失败，请稍后重试。' : r.message);
+      _toast(r.message.isEmpty ? S.tr('删除失败，请稍后重试。') : r.message);
     } else {
-      _toast('已删除');
+      _toast(S.tr('已删除'));
     }
   }
 
@@ -177,13 +181,13 @@ class _CprintJobsTabState extends State<CprintJobsTab>
       );
     } catch (_) {
       if (mounted) setState(() => _busy = false);
-      _toast('打不开预览，请稍后再试。');
+      _toast(S.tr('打不开预览，请稍后再试。'));
       return;
     }
     if (!mounted) return;
     setState(() => _busy = false);
     if (bytes == null || bytes.isEmpty) {
-      _toast('这份文件没有预览图，请直接去打印机上看。');
+      _toast(S.tr('这份文件没有预览图，请直接去打印机上看。'));
       return;
     }
     await showDialog<void>(
@@ -206,7 +210,7 @@ class _CprintJobsTabState extends State<CprintJobsTab>
               top: 4,
               right: 4,
               child: IconButton(
-                tooltip: '关闭',
+                tooltip: S.tr('关闭'),
                 icon: const Icon(Icons.close_rounded,
                     size: 22, color: Colors.white),
                 onPressed: () => Navigator.of(ctx).pop(),
@@ -234,7 +238,7 @@ class _CprintJobsTabState extends State<CprintJobsTab>
     super.build(context);
     if (!widget.authed) {
       return CprintNeedAuthView(
-        message: '登录后才能看到自己的打印任务。',
+        message: S.tr('登录后才能看到自己的打印任务。'),
         onLogin: () async => widget.onNeedAuth(),
       );
     }
@@ -254,12 +258,12 @@ class _CprintJobsTabState extends State<CprintJobsTab>
           : _jobs.isEmpty
               ? ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
+                  children: [
                     SizedBox(
                       height: 380,
                       child: EmptyState(
-                        message: '没有待打印的文件',
-                        hint: '在「云打印」里上传的文件会出现在这里，打完就自动消失。',
+                        message: S.tr('没有待打印的文件'),
+                        hint: S.tr('在「云打印」里上传的文件会出现在这里，打完就自动消失。'),
                         icon: Icons.print_outlined,
                       ),
                     ),
@@ -275,8 +279,10 @@ class _CprintJobsTabState extends State<CprintJobsTab>
                     if (i == 0) {
                       return cprintHint(
                         context,
-                        '这些文件已经传到云打印，到打印机旁的终端刷卡就能打。'
-                        '打完会自动从这里消失。',
+                        S.tr(
+                          '这些文件已经传到云打印，到打印机旁的终端刷卡就能打。'
+                          '打完会自动从这里消失。',
+                        ),
                       );
                     }
                     return _jobCard(_jobs[i - 1]);
@@ -327,7 +333,9 @@ class _CprintJobsTabState extends State<CprintJobsTab>
                     cprintPill(job.duplexLabel, context.textSecondary),
                     if (job.fee > 0)
                       cprintPill(
-                        '${(job.fee / 100).toStringAsFixed(2)} 元',
+                        S.trArgs('{fee} 元', {
+                          'fee': (job.fee / 100).toStringAsFixed(2),
+                        }),
                         context.textSecondary,
                       ),
                   ],
@@ -336,15 +344,16 @@ class _CprintJobsTabState extends State<CprintJobsTab>
             ),
           ),
           PopupMenuButton<String>(
-            tooltip: '更多',
+            tooltip: S.tr('更多'),
             icon: Icon(Icons.more_horiz_rounded, color: context.textTertiary),
             onSelected: (v) {
               if (v == 'preview') _preview(job);
               if (v == 'delete') _delete(job);
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'preview', child: Text('预览第一页')),
-              PopupMenuItem(value: 'delete', child: Text('从云打印删除')),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                  value: 'preview', child: Text(S.tr('预览第一页'))),
+              PopupMenuItem(value: 'delete', child: Text(S.tr('从云打印删除'))),
             ],
           ),
         ],

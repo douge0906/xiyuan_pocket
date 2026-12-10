@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../services/dorm_service.dart';
 import '../services/elec_unit.dart';
 import '../services/net_mode.dart';
@@ -187,7 +188,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('一卡通余额',
+        title: Text(S.tr('一卡通余额'),
             style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
       ),
       body: RefreshIndicator(
@@ -206,7 +207,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
               padding: const EdgeInsets.only(left: 2, bottom: 8),
               child: Row(
                 children: [
-                  Text('交易明细',
+                  Text(S.tr('交易明细'),
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: FontWeight.w600,
@@ -248,7 +249,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('电子钱包余额',
+                Text(S.tr('电子钱包余额'),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall, color: context.textTertiary)),
                 const SizedBox(height: 8),
@@ -383,7 +384,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
     if (_items.length >= _pageSize) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text('没有更多了',
+        child: Text(S.tr('没有更多了'),
             style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
       );
     }
@@ -453,7 +454,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
               ),
               if (t.balanceYuan != null) ...[
                 const SizedBox(height: 1),
-                Text('余额 ${t.balanceYuan!.toStringAsFixed(2)}',
+                Text(S.trArgs('余额 {n}', {'n': t.balanceYuan!.toStringAsFixed(2)}),
                     style: TextStyle(
                         fontSize: 10, color: context.textTertiary)),
               ],
@@ -569,11 +570,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
       await Navigator.of(context).push(
 
         MaterialPageRoute<void>(
-          builder: (_) => RechargeWebViewPage(
-            url: url,
-            warmupUrl: warmup,
-            title: '一卡通充值',
-          ),
+          builder: (_) => const RechargeWebViewPage.card(),
         ),
       );
     } finally {
@@ -684,7 +681,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('电费余额',
+        title: Text(S.tr('电费余额'),
             style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
       ),
       body: ListView(
@@ -821,13 +818,13 @@ class _ElectricityPageState extends State<ElectricityPage> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
             child: Row(
               children: [
-                Text('查询记录',
+                Text(S.tr('查询记录'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
                         color: context.textPrimary)),
                 const Spacer(),
-                Text('共 ${all.length} 次',
+                Text(S.trArgs('共 {n} 次', {'n': all.length}),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall, color: context.textTertiary)),
               ],
@@ -1020,7 +1017,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
               Icon(Icons.straighten_rounded,
                   size: 20, color: AppTheme.primaryColor),
               const SizedBox(width: 12),
-              Text('显示单位',
+              Text(S.tr('显示单位'),
                   style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary)),
               const Spacer(),
               Text(_showKwh ? '度' : '元',
@@ -1180,13 +1177,13 @@ extension on _ElectricityPageState {
         children: [
           Row(
             children: [
-              Text('余额趋势',
+              Text(S.tr('余额趋势'),
                   style: TextStyle(
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600,
                       color: context.textPrimary)),
               const Spacer(),
-              Text('近 ${pts.length} 次',
+              Text(S.trArgs('近 {n} 次', {'n': pts.length}),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall, color: context.textTertiary)),
             ],

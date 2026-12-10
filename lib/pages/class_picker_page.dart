@@ -5,6 +5,7 @@ import '../models/course_model.dart';
 import '../services/api_service.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import '../services/app_locale.dart';
 
 /// 跨专业自选 · 班级选择页。
 ///
@@ -161,8 +162,8 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
       }
       if (!mounted) return;
       if (courses.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('该班级本学期没有已发布的课表数据')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(S.tr('该班级本学期没有已发布的课表数据'))));
         return;
       }
       final className = (c['bj'] ?? '').toString();
@@ -173,7 +174,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('课表获取失败，请稍后重试')));
+            SnackBar(content: Text(S.tr('课表获取失败，请稍后重试'))));
       }
     } finally {
       if (mounted) setState(() => _loadingBhId = null);
@@ -192,7 +193,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        title: Text('「$className」 ${courses.length} 门课',
+        title: Text(S.trArgs('「{name}」 {n} 门课', {'name': className, 'n': courses.length}),
             style: const TextStyle(fontSize: AppTheme.fontTitle)),
         content: SizedBox(
           width: (MediaQuery.of(context).size.width - 80).clamp(0.0, 340.0).toDouble(),
@@ -250,11 +251,11 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('导入这份课表',
+            child: Text(S.tr('导入这份课表'),
                 style: TextStyle(fontWeight: FontWeight.w600)),
           ),
         ],
@@ -270,7 +271,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
     final line = _dark ? Colors.grey.shade700 : const Color(0xFFE5E7EB);
     return Scaffold(
       backgroundColor: _dark ? const Color(0xFF171717) : const Color(0xFFF7F8FA),
-      appBar: AppBar(title: const Text('选择班级', style: TextStyle(fontSize: AppTheme.fontHeading))),
+      appBar: AppBar(title: Text(S.tr('选择班级'), style: TextStyle(fontSize: AppTheme.fontHeading))),
       body: Column(
         children: [
           // 搜索框 + 过滤
@@ -283,13 +284,14 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
                 onChanged: (_) => _applyFilter(),
                 style: TextStyle(fontSize: AppTheme.fontBody, color: _dark ? Colors.white : context.textPrimary),
                 decoration: InputDecoration(
-                  hintText: '搜班名 / 专业 / 学院，例如：25安工',
+                  hintText: S.tr('搜班名 / 专业 / 学院，例如：25安工'),
                   hintStyle: TextStyle(fontSize: AppTheme.fontBody, color: subColor),
                   isDense: true,
                   prefixIcon: Icon(Icons.search_rounded, size: 20, color: subColor),
                   suffixIcon: _searchCtl.text.isEmpty
                       ? null
                       : IconButton(
+                          tooltip: S.tr('清除搜索'),
                           icon: Icon(Icons.close_rounded, size: 18, color: subColor),
                           onPressed: () {
                             _searchCtl.clear();
@@ -348,7 +350,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
       itemBuilder: (_) => [
         PopupMenuItem<String?>(
             value: null,
-            child: Text('全部',
+            child: Text(S.tr('全部'),
                 style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     color: active ? AppTheme.primaryColor : null))),
@@ -394,7 +396,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
               children: [
           const CircularProgressIndicator(strokeWidth: 2.5),
           const SizedBox(height: 14),
-          Text('正在加载班级列表…',
+          Text(S.tr('正在加载班级列表…'),
               style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor)),
         ]));
     }
@@ -406,10 +408,10 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.search_off_rounded, size: 42, color: subColor),
         const SizedBox(height: 12),
-        Text('没有匹配的班级',
+        Text(S.tr('没有匹配的班级'),
             style: TextStyle(fontSize: AppTheme.fontBody, color: subColor)),
         const SizedBox(height: 6),
-        Text('换个关键字，或清掉年级/学院过滤试试',
+        Text(S.tr('换个关键字，或清掉年级/学院过滤试试'),
             style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor.withValues(alpha: 0.8))),
       ]));
     }
@@ -425,7 +427,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
             return Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Center(
-                    child: Text('共 ${_shown.length} 个班（数据来自教务，仅供参考）',
+                    child: Text(S.trArgs('共 {n} 个班（数据来自教务，仅供参考）', {'n': _shown.length}),
                         style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor))));
           }
           final c = _shown[i];
@@ -478,7 +480,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
                       color: AppTheme.primaryColor.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                     ),
-                    child: Text('${c["xkrs"] ?? "?"} 人',
+                    child: Text(S.trArgs('{n} 人', {'n': c["xkrs"] ?? "?"}),
                         style: TextStyle(
                             fontSize: AppTheme.fontCaption,
                             fontWeight: FontWeight.w600,

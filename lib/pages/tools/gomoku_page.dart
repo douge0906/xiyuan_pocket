@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+
+import '../../services/app_locale.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_card.dart';
+import 'gomoku_game_page.dart';
+import 'gomoku_online_page.dart';
+
+/// 五子棋入口：单人（人机）与多人联机。
+class GomokuPage extends StatelessWidget {
+  const GomokuPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: context.scaffoldColor,
+      appBar: AppBar(
+        centerTitle: true,
+        title: Text(S.tr('五子棋')),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+          children: [
+            _HeroCard(),
+            const SizedBox(height: 16),
+            _ModeCard(
+              icon: Icons.smart_toy_rounded,
+              title: S.tr('单人模式'),
+              subtitle: S.tr('和电脑下一局，不需要联网'),
+              color: AppTheme.primaryColor,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const GomokuGamePage()),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _ModeCard(
+              icon: Icons.groups_rounded,
+              title: S.tr('多人联机'),
+              subtitle: S.tr('开房间或加入好友的房间，需要登录'),
+              color: context.successColor,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const GomokuOnlinePage()),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: context.iconTintBg,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            ),
+            child: const Icon(Icons.grid_4x4_rounded, size: 30),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  S.tr('五子棋'),
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: context.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  S.tr('横、竖、斜任意方向先连成五子获胜。'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: context.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeCard extends StatelessWidget {
+  const _ModeCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  ),
+                  child: Icon(icon, color: color, size: 24),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: context.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded,
+                    color: context.textTertiary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

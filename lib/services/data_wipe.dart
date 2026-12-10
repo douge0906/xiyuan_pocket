@@ -13,6 +13,10 @@ import 'dorm_service.dart';
 import 'home_prefs.dart';
 import 'nav_prefs.dart';
 import 'ui_prefs.dart';
+import 'countdown_store.dart';
+import 'notification_service.dart';
+import 'widget_sync_service.dart';
+import 'course_todo_service.dart';
 
 /// 本地数据清理 —— 「退出登录」与「恢复出厂」共用。
 ///
@@ -31,6 +35,10 @@ class DataWipe {
     int removed = 0;
 
     try {
+      await NotificationService.cancelAll();
+    } catch (_) {}
+
+    try {
       final prefs = await SharedPreferences.getInstance();
       removed = prefs.getKeys().length;
       await prefs.clear();
@@ -46,6 +54,10 @@ class DataWipe {
 
     // 内存里的静态值也要回默认，否则「清完还是老样子」——
     // 磁盘清了但导航布局、首页板块还挂在内存里，要等杀进程才生效。
+    CourseTodoService.resetSuppressedCache();
+    await CountdownStore.instance.load();
+    await WidgetSyncService.resetAfterWipe();
+
     try {
       await HomePrefs.ensureLoaded();
     } catch (_) {}
@@ -101,10 +113,12 @@ void resetAppearanceInMemory() {
   AppTheme.setBackgroundDark(null);
   handDrawnBackgroundNotifier.value = HandDrawnBackground.none;
   AppTheme.setRadiusScale(AppTheme.defaultRadiusScale);
-  UiPrefs.setTextScale(1.0);
+  // 与 UiPrefs / StorageService 的默认值保持一致（1.1 = 默认字号 +10%，
+  // serif = 默认宋体）；不一致会让「清空后」和「冷启动」看起来不一样。
+  UiPrefs.setTextScale(1.1);
   UiPrefs.setMotion(1.0);
   UiPrefs.setHapticLevel(2);
-  UiPrefs.setFontFamily('');
+  UiPrefs.setFontFamily('serif');
   AppLocale.current = AppLanguage.zh;
   AppLocale.notifier.value++;
 }

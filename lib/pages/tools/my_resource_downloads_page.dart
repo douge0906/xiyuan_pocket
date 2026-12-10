@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/resource_download_service.dart';
 import '../../theme/app_theme.dart';
 import 'resource_text_preview_page.dart';
 import 'resource_viewer_page.dart';
+
+import '../../widgets/state_views.dart';
 
 /// 我的下载：列出本机已保存的资源，支持打开/分享与删除。
 class MyResourceDownloadsPage extends StatefulWidget {
@@ -60,7 +63,7 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
           // 本地兜底：正文是服务端抽的，断网或者服务端没抽出来时，
           // 这个文件明明就在本机，得给一个直接打开的出口。
           onDownload: () => _share(item),
-          downloadLabel: '用其他应用打开本地文件',
+          downloadLabel: S.tr('用其他应用打开本地文件'),
         ),
       ));
       return;
@@ -77,7 +80,8 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
   Future<void> _redownload(DownloadedResource item) async {
     if (item.fileId <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('这条旧下载缺少文件编号，请到资源中心重新下载')),
+        SnackBar(
+            content: Text(S.tr('这条旧下载缺少文件编号，请到资源中心重新下载'))),
       );
       return;
     }
@@ -90,7 +94,7 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已重新下载')),
+          SnackBar(content: Text(S.tr('已重新下载'))),
         );
       }
     } catch (e) {
@@ -112,9 +116,9 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
         ),
         title: Row(
           children: [
-            const Expanded(child: Text('删除本地文件？')),
+            Expanded(child: Text(S.tr('删除本地文件？'))),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               onPressed: () => Navigator.pop(ctx, false),
               icon: Icon(Icons.close_rounded,
                   size: 20, color: context.textTertiary),
@@ -126,12 +130,12 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+              child: Text(S.tr('取消'))),
           FilledButton(
             style: FilledButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除'),
+            child: Text(S.tr('删除')),
           ),
         ],
       ),
@@ -145,12 +149,14 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
       // 文件被占用 / 无权限 / 清单写盘失败都会走到这里。以前这条路径没有任何
       // 出口：条目还在列表里，用户不知道自己点的那一下到底有没有生效。
       messenger.showSnackBar(SnackBar(
-          content:
-              Text('删除失败：${e.toString().replaceFirst('Exception: ', '')}')));
+          content: Text(S.trArgs('删除失败：{error}', {
+        'error': e.toString().replaceFirst('Exception: ', ''),
+      }))));
       return;
     }
     await _load();
-    messenger.showSnackBar(const SnackBar(content: Text('已删除本地文件')));
+    messenger
+        .showSnackBar(SnackBar(content: Text(S.tr('已删除本地文件'))));
   }
 
   @override
@@ -159,20 +165,20 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
     return Scaffold(
       backgroundColor: isDark ? context.scaffoldColor : Colors.white,
       appBar: AppBar(
-        title: const Text('我的下载',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('我的下载'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         elevation: 0,
         actions: [
           IconButton(
-            tooltip: '刷新',
+            tooltip: S.tr('刷新'),
             onPressed: _load,
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : _items.isEmpty
               ? Center(
                   child: Column(
@@ -181,7 +187,7 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
                       Icon(Icons.folder_open_rounded,
                           size: 44, color: context.textTertiary),
                       const SizedBox(height: 10),
-                      Text('还没有下载到本机的资源',
+                      Text(S.tr('还没有下载到本机的资源'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall,
                               color: context.textTertiary)),
@@ -244,16 +250,17 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
                                     if (value == 'redownload') _redownload(item);
                                     if (value == 'delete') _delete(item);
                                   },
-                                  itemBuilder: (_) => const [
+                                  itemBuilder: (_) => [
                                     PopupMenuItem(
                                         value: 'share',
-                                        child: Text('分享 / 用其他应用打开')),
+                                        child:
+                                            Text(S.tr('分享 / 用其他应用打开'))),
                                     PopupMenuItem(
                                         value: 'redownload',
-                                        child: Text('重新下载')),
+                                        child: Text(S.tr('重新下载'))),
                                     PopupMenuItem(
                                         value: 'delete',
-                                        child: Text('删除本地文件')),
+                                        child: Text(S.tr('删除本地文件'))),
                                   ],
                                 ),
                               ],

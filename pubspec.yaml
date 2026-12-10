@@ -1,13 +1,15 @@
 name: xiyuan_pocket
 description: "掌上锡院 —— 无锡学院校园生活助手"
 publish_to: 'none'
-version: 1.0.10+69
+version: 1.1.0+74
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^2.6.1
@@ -24,6 +26,8 @@ dependencies:
   timezone: ^0.10.0
   permission_handler: ^11.3.1
   url_launcher: ^6.3.0
+  # 应用内更新：下载完 APK 后交给系统安装器（2.6.x 用的也是它）。
+  open_filex: ^4.7.0
   dio: ^5.4.0
   # 课表方案导出/导入：分享文件 + 选择文件
   file_picker: ^8.1.0
@@ -92,6 +96,7 @@ flutter:
     - assets/map/campus3d.html
     # 法务文本（隐私政策 / 用户协议）
     - assets/legal/privacy_policy.md
+    - assets/legal/data_and_permissions.md
     - assets/legal/user_agreement.md
     # 实验室 → 标准教室对照表（来源：无锡学院实验室_机器可读.csv）
     - assets/data/lab_rooms.json

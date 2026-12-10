@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'services/control_service.dart';
@@ -313,6 +314,18 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
           darkTheme: AppTheme.darkTheme,
           themeMode: _mode,
           navigatorObservers: [routeObserver],
+          // 系统组件（日期/时间选择器、文本选择菜单、对话框按钮）也跟着语言走。
+          // 以前只翻译了我们自己写的文案，Material 的还是英文/中文默认，
+          // 英文模式下就成了「英文系统控件 + 中文页面」。
+          locale: AppLocale.current == AppLanguage.en
+              ? const Locale('en')
+              : const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           // 全局字体缩放：所有文字一起放大/缩小（系统级观感）。
           // 同时挂上「点一下就震」的指针层监听（见 TapHapticsScope）。
           //
@@ -328,8 +341,16 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
           //    这个 notifier 重建，直接读的话在设置页选完要等下次别的原因重建
           //    才生效。这里只重建这一层，Navigator（child）原样复用。
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: UiPrefs.textScaler),
+            // 应用内字号 × 系统字号：以前直接覆盖 textScaler，系统的大字体
+            // 完全失效。现在按 14 号正文换算出系统倍数，再乘应用内倍数，
+            // 最后夹一个上限，避免 2×2 之后整页溢出。
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(
+                ((MediaQuery.textScalerOf(context).scale(14) / 14) *
+                        UiPrefs.textScale)
+                    .clamp(0.8, 2.5),
+              ),
+            ),
             child: TapHapticsScope(
               child: ValueListenableBuilder<HandDrawnBackground>(
                 valueListenable: handDrawnBackgroundNotifier,
@@ -343,14 +364,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
               ),
             ),
           ),
-          // 🔴 2026-11-03（1.0.9）：语言切换后除少数几个页面外全 App 不跟着变。
-          //    根因是 `home: const MainApp()` —— const 实例，`AppLocale.notifier`
-          //    变化只能让 MaterialApp 自己重建，MainApp 子树纹丝不动。
-          //    给 MainApp 换 key 会强制丢弃整棵子树重建，语言才真正全局生效；
-          //    key 只在语言变化时才换，不影响别的重建路径。
-          //    注意 key 加在 `home` 而不是 `builder` 的 child 上：后者会把
-          //    Navigator 一起重建，用户正在子页面切语言会被弹回首页。
-          home: MainApp(key: ValueKey<String>('locale-${AppLocale.current.code}')),
+          home: const MainApp(),
         ),
         ),
         ),

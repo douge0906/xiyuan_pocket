@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../services/app_locale.dart';
 import '../../services/campus_net_service.dart';
 import '../../services/exam_storage.dart';
 import '../../theme/app_theme.dart';
@@ -21,7 +22,7 @@ class HomeTodayOverview extends StatelessWidget {
     required this.todoDone,
     required this.todoTotal,
     required this.nextExam,
-    this.courseLabel = '今天课程',
+    this.courseLabel,
   });
 
   final bool isDark;
@@ -32,7 +33,7 @@ class HomeTodayOverview extends StatelessWidget {
 
   /// 最近一场考试（无则显示「暂无考试」）。
   final ExamCountdown? nextExam;
-  final String courseLabel;
+  final String? courseLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -45,12 +46,16 @@ class HomeTodayOverview extends StatelessWidget {
     String examSub;
     if (nextExam == null) {
       examMain = '—';
-      examSub = '暂无考试';
+      examSub = S.tr('暂无考试');
     } else if (nextExam!.daysLeft == 0) {
-      examMain = '今天';
+      final exam = nextExam!;
+      final now = DateTime.now();
+      examMain = !DateUtils.isSameDay(exam.date, now)
+          ? S.tr('当天')
+          : exam.rank(now) == 0 ? S.tr('进行中') : S.tr('今天');
       examSub = nextExam!.name;
     } else {
-      examMain = '${nextExam!.daysLeft} 天';
+      examMain = S.trArgs('{n} 天', {'n': nextExam!.daysLeft});
       examSub = nextExam!.name;
     }
 
@@ -74,7 +79,7 @@ class HomeTodayOverview extends StatelessWidget {
                 icon: Icons.menu_book_rounded,
                 iconColor: const Color(0xFF3B82F6),
                 main: '$todayCourseCount',
-                sub: courseLabel,
+                sub: courseLabel ?? S.tr('今天课程'),
                 titleColor: titleColor,
                 subColor: subColor,
               ),
@@ -85,7 +90,7 @@ class HomeTodayOverview extends StatelessWidget {
                 icon: Icons.checklist_rounded,
                 iconColor: const Color(0xFF10B981),
                 main: '$todoDone/$todoTotal',
-                sub: '待办完成',
+                sub: S.tr('待办完成'),
                 titleColor: titleColor,
                 subColor: subColor,
                 // 细进度弧：和数字同一拍填满，扫一眼就知道今天做了多少。
@@ -299,19 +304,19 @@ class HomeCampusNetStatus extends StatelessWidget {
     switch (status) {
       case CampusNetStatus.online:
         dot = const Color(0xFF10B981);
-        label = '校园网已连接';
+        label = S.tr('校园网已连接');
         break;
       case CampusNetStatus.captive:
         dot = const Color(0xFFF59E0B);
-        label = '校园网未认证';
+        label = S.tr('校园网未认证');
         break;
       case CampusNetStatus.offCampus:
         dot = isDark ? Colors.grey.shade600 : Colors.grey.shade400;
-        label = '非校园网';
+        label = S.tr('非校园网');
         break;
       default:
         dot = isDark ? Colors.grey.shade600 : Colors.grey.shade400;
-        label = '校园网检测中…';
+        label = S.tr('校园网检测中…');
     }
     return GestureDetector(
       onTap: onRefresh,

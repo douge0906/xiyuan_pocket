@@ -50,6 +50,11 @@ class NetMode {
 
   /// 保证探测结果新鲜（过期就同步重探一次）。
   static Future<void> ensureFresh() async {
+    final running = _inflight;
+    if (running != null) {
+      await running;
+      return;
+    }
     final at = _probedAt;
     if (!_probed || at == null || DateTime.now().difference(at) > _ttl) {
       await probe(force: true);
@@ -83,6 +88,8 @@ class NetMode {
   /// 探测一次。`force=false` 且已探过时直接返回缓存结果；
   /// 已有探测在跑时返回同一个 Future（不做重复请求，也不会提前返回旧值）。
   static Future<CampusNetMode> probe({bool force = false}) {
+    final running = _inflight;
+    if (running != null) return running;
     if (_probed && !force) return Future<CampusNetMode>.value(current);
     if (kIsWeb) {
       // 浏览器连不上内网（10.3.100.110），但 Web 端的电费/一卡通是由
@@ -91,8 +98,6 @@ class NetMode {
       // 控制端可达就按「校外经网关」这条走（webvpn），不可达才真的不通。
       return _runWeb();
     }
-    final running = _inflight;
-    if (running != null) return running;
     final fut = _run();
     _inflight = fut;
     return fut;

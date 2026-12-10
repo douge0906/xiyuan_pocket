@@ -33,68 +33,37 @@ class ServiceEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
-    final tint = AppTheme.primaryColor;
-    final body = Material(
-      color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            border: Border.all(color: context.borderColor),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: tint.withValues(alpha: isDark ? 0.20 : 0.10),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    ),
-                    child: Icon(tool.icon, size: 17, color: tint),
-                  ),
-                  const Spacer(),
-                  if (favorite)
-                    Icon(Icons.star_rounded, size: 15, color: context.warningColor),
-                ],
-              ),
-              const SizedBox(height: 9),
-              Text(
-                tool.name,
-                style: TextStyle(
-                  fontSize: AppTheme.fontSmall,
-                  height: 1.25,
-                  fontWeight: FontWeight.w600,
-                  color: context.textPrimary,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (tool.badgeText != null && tool.badgeText!.isNotEmpty) ...[
-                const SizedBox(height: 3),
-                Text(
-                  tool.badgeText!,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontCaption,
-                    fontWeight: FontWeight.w600,
-                    color: context.warningColor,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+    final tint = context.textPrimary;
+    final body = InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 54),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(children: [
+            Icon(tool.icon, size: 22, color: tint),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(tool.name,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        fontWeight: FontWeight.w500,
+                        color: tint)),
+                if (tool.badgeText?.isNotEmpty ?? false)
+                  Text(tool.badgeText!,
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.warningColor)),
               ],
-            ],
-          ),
+            )),
+            if (favorite)
+              Icon(Icons.star_rounded, size: 14, color: context.warningColor),
+          ]),
         ),
       ),
     );

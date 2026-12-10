@@ -217,6 +217,14 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(counts)
                     }
+                    "clearWidgetBindings" -> {
+                        val data = es.antonborri.home_widget.HomeWidgetPlugin.getData(this)
+                        val editor = data.edit()
+                        data.all.keys.filter { it.startsWith("cd_binding_") }.forEach { editor.remove(it) }
+                        editor.apply()
+                        icu.wxxydouge.wxxy_pocket.widget.WidgetAlarmScheduler.cancel(this)
+                        result.success(true)
+                    }
                     "clearDiagnostics" -> {
                         icu.wxxydouge.wxxy_pocket.widget.WidgetDiagnostics
                             .clear(this)

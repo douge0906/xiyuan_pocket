@@ -125,6 +125,7 @@ class ControlService {
   /// 未登录学校统一认证时仍会做设备登记与版本检查，但不会发送学号伪名。
   /// 默认 6 小时内不重复（[force] 可绕过，登录成功后用）。
   static Future<void> warmUp({bool force = false}) async {
+    installRecoveryHooks();
     final last = _lastWarmUp;
     if (!force &&
         last != null &&
@@ -159,7 +160,104 @@ class ControlService {
   ///    现在改成共享 Future（与 `net_mode.dart` 的 `_inflight` 同一套写法）。
   static Future<String?>? _registering;
 
+  /// 手动重新登记设备身份：清掉本地令牌，再走一次签名注册。
+  ///
+  /// 只碰「这台手机是谁」，不碰登录态 —— 设备身份和学校统一认证是两套东西，
+  /// 所以重新登记**不需要重新登录**。
+  ///
+  /// 为什么还要这个按钮：401 时 `fetchResourcesResult()` 已经会自动重登一次，
+  /// 但如果那次恰好因为网络抖动失败，用户只能干等。给一个能自己按的入口，
+  /// 比让他去「设置 → 清除数据」体面得多。
+   /// 网页版下载直链。
+  ///
+  /// 浏览器做顶层导航带不了 `Authorization`，网页版也没有本地文件系统，
+  /// 所以这里只做一件事：拿一次设备令牌，换一条 10 分钟内有效的签名 URL，
+  /// 之后由浏览器自己把文件取下来（配额与计数在真正下载时消费）。
+  static Future<ResourceDownloadLink> fetchResourceDownloadLink(
+      {required int fileId}) async {
+    if (!ControlConfig.enabled) {
+      return const ResourceDownloadLink(
+        failure: ControlFailure(ControlFailureKind.unknown, '资源服务未启用'),
+      );
+    }
+    try {
+      final response =
+          await ControlApi.getRaw('/api/v1/resources/files/$fileId/link');
+      if (response == null) {
+        return const ResourceDownloadLink(
+          failure: ControlFailure(
+              ControlFailureKind.unauthorized, '设备身份未就绪，无法下载'),
+        );
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        String message = '下载链接获取失败，请稍后重试';
+        try {
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+          if (decoded is Map && decoded['error'] is Map) {
+            final m = decoded['error']['message'];
+            if (m != null && m.toString().isNotEmpty) message = m.toString();
+          }
+        } catch (_) {}
+        return ResourceDownloadLink(
+          failure: _failureForStatus(response.statusCode, message),
+        );
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      final data = decoded is Map ? decoded['data'] : null;
+      final url = data is Map ? data['url']?.toString() : null;
+      if (url == null || url.isEmpty) {
+        return const ResourceDownloadLink(
+          failure: ControlFailure(ControlFailureKind.unknown, '下载链接无效'),
+        );
+      }
+      return ResourceDownloadLink(url: url);
+    } catch (e) {
+      return ResourceDownloadLink(
+        failure: ControlFailure(ControlFailureKind.offline, '网络异常：$e'),
+      );
+    }
+  }
+
+ static Future<String?> reRegisterDevice() async {
+    final inflight = _registering;
+    if (inflight != null) return inflight;
+    await DeviceIdentity.clearToken();
+    debugPrint('[control] 手动重新登记设备身份');
+    return ensureDevice();
+  }
+
+  /// 把 401 自愈能力装进 [ControlApi]（幂等）。
+  ///
+  /// 设备令牌被撤销就重新登记；会话续期失败就用本机学号静默重新断言。
+  /// 不这样做的话，控制台合并设备/封禁之后，用户只能手动去资源页点重试。
+  static void installRecoveryHooks() {
+    ControlApi.recoverDeviceToken = reRegisterDevice;
+    ControlApi.recoverSession = _recoverSessionOnce;
+  }
+
+  static Future<bool>? _recoveringSession;
+
+  /// 静默重登单飞：并发 401 只发一次断言登录，避免一次故障建出一堆会话。
+  static Future<bool> _recoverSessionOnce() {
+    final inflight = _recoveringSession;
+    if (inflight != null) return inflight;
+    final fut = _recoverSession().whenComplete(() {
+      _recoveringSession = null;
+    });
+    _recoveringSession = fut;
+    return fut;
+  }
+
+  static Future<bool> _recoverSession() async {
+    final cfg = await StorageService.loadUserConfig();
+    final studentId = cfg.username.trim();
+    if (studentId.isEmpty) return false;
+    debugPrint('[control] 会话已失效，用本机学号静默重新登录');
+    return loginWithStudentId(studentId);
+  }
+
   static Future<String?> ensureDevice() {
+    installRecoveryHooks();
     _registering ??= _ensureDeviceOnce().whenComplete(() {
       // 失败不缓存：下次调用重新尝试（成功时 token 已落盘，会走上面的短路）。
       _registering = null;
@@ -169,18 +267,50 @@ class ControlService {
 
   static Future<String?> _ensureDeviceOnce() async {
     if (!await ControlApi.allowed()) return null;
-    // 已经有令牌就直接用；没有才登记。登记逻辑与「令牌失效后自救」
-    // 共用 ControlApi.registerDevice()，避免两处签名各写一遍。
+
     final existing = await DeviceIdentity.loadToken();
     if (existing != null && existing.isNotEmpty) return existing;
-    return ControlApi.registerDevice();
-  }
 
-  /// 网页版「快速重新登录」：丢掉旧设备令牌，重新登记换一张新的。
-  ///
-  /// 换设备 / 旧设备被归档会把令牌撤销，此时不必重新登录统一认证，
-  /// 只要设备密钥还在本机，重新登记就能恢复控制端功能（下载、反馈、版本）。
-  static Future<bool> refreshDeviceToken() => ControlApi.refreshDeviceToken();
+    try {
+      final identity = await DeviceIdentity.load();
+      final info = await PackageInfo.fromPlatform();
+      final createdAt = isoTimestamp();
+
+      final signature = identity.signLines([
+        ControlConfig.deviceSignPrefix,
+        identity.installationId,
+        identity.publicKeyEncoded,
+        'android',
+        '${info.version}+${info.buildNumber}',
+        createdAt,
+      ]);
+
+      final res = await ControlApi.postJson(
+        ControlConfig.pathDeviceRegister,
+        {
+          'installation_id': identity.installationId,
+          'public_key': identity.publicKeyEncoded,
+          'platform': 'android',
+          'app_version': '${info.version}+${info.buildNumber}',
+          'created_at': createdAt,
+          'signature': signature,
+        },
+        withDeviceToken: false,
+      );
+      final token = res?['token']?.toString();
+      if (token == null || token.isEmpty) return null;
+      await DeviceIdentity.saveToken(token);
+      final serial = res?['device_serial']?.toString();
+      if (serial != null) await DeviceIdentity.saveSerial(serial);
+      return token;
+    } catch (err) {
+      // 注册失败保持静默：这是后台预热路径，不该弹任何提示。
+      // 但要留一行日志 —— 2026-11-30 用户报「缺少设备令牌」时，
+      // 现场就是这个 catch 把真实原因吞掉了，只能从服务端 401 反推。
+      debugPrint('[control] 设备注册失败：$err');
+      return null;
+    }
+  }
 
   /// 断言登录：拿一次性挑战 → 用设备私钥签名 → 换会话令牌。
   ///
@@ -295,6 +425,32 @@ class ControlService {
     return items is List ? items : null;
   }
 
+  /// 贡献者名单（控制台可编辑的公开内容）。
+  ///
+  /// 失败返回 null，页面直接显示内置名单。
+  static Future<List<dynamic>?> fetchContributors() async {
+    if (!ControlConfig.enabled) return null;
+    final res = await ControlApi.getJson(
+      ControlConfig.pathContributors,
+      requireLogin: false,
+    );
+    final items = res?['items'];
+    return items is List ? items : null;
+  }
+
+  /// 天气（服务端代理 Open-Meteo 并缓存）。
+  ///
+  /// 失败返回 null，调用方直接回退到客户端直连 Open-Meteo。
+  static Future<Map<String, dynamic>?> fetchWeather() async {
+    if (!ControlConfig.enabled) return null;
+    await ensureDevice();
+    final res = await ControlApi.getJson(
+      ControlConfig.pathWeather,
+      requireLogin: false,
+    );
+    return res;
+  }
+
   /// 校历数据（学期日历 + 假期 + 周次）。公开接口，未登录也可读取。
   static Future<Map<String, dynamic>?> fetchSchoolCalendar() async {
     final res = await ControlApi.getJson(
@@ -321,18 +477,35 @@ class ControlService {
         failure: ControlFailure(ControlFailureKind.unknown, '资源服务未启用'),
       );
     }
+    final uri =
+        Uri.parse('${ControlConfig.baseUrl}${ControlConfig.pathResources}');
+    var token = await ensureDevice();
+    if (token == null || token.isEmpty) {
+      return const ResourceFetchResult(
+        failure: ControlFailure(
+            ControlFailureKind.unauthorized, '这台手机还没完成设备登记，点重试试试'),
+      );
+    }
     try {
-      // 走 ControlApi：设备令牌被撤销时会自动重新登记并重放本次请求。
-      final response = await ControlApi.getRaw(ControlConfig.pathResources);
-      if (response == null) {
-        return const ResourceFetchResult(
-          failure: ControlFailure(
-              ControlFailureKind.unauthorized, '设备身份未就绪，无法同步资源'),
-        );
+      Future<http.Response> send(String t) => http.get(uri, headers: {
+            'Authorization': 'Device $t',
+          }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
+
+      var response = await send(token);
+      // 🔴 401 = 本地这份令牌服务端已经不认了。三种成因见 LOG：
+      //    清过数据/换过账号后令牌残留、服务端令牌被轮换、注册请求半途失败。
+      //    只把这句「缺少设备令牌」原样摆给用户毫无意义 —— 删掉重登一次即可自愈。
+      if (response.statusCode == 401) {
+        debugPrint('[control] 资源同步拿到 401，清掉本地设备令牌重新登记');
+        await DeviceIdentity.clearToken();
+        final fresh = await ensureDevice();
+        if (fresh != null && fresh.isNotEmpty) {
+          token = fresh;
+          response = await send(token);
+        }
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        String message = '资源同步失败，请稍后重试。';
-        debugPrint('[resource] 同步失败 HTTP ${response.statusCode}');
+        String message = '资源同步失败（HTTP ${response.statusCode}）';
         try {
           final decoded = jsonDecode(utf8.decode(response.bodyBytes));
           if (decoded is Map && decoded['error'] is Map) {
@@ -340,6 +513,12 @@ class ControlService {
             if (m != null && m.toString().isNotEmpty) message = m.toString();
           }
         } catch (_) {}
+        // 服务端那两句（缺少设备令牌 / 设备令牌无效）对用户没有意义，换成能行动的。
+        if (message.contains('设备令牌')) {
+          message = response.statusCode == 403
+              ? '这台手机被限制使用资源库，有疑问可以在意见反馈里说'
+              : '设备身份重新登记后还是没通过，点「重新登记」再试一次';
+        }
         return ResourceFetchResult(
           failure: _failureForStatus(response.statusCode, message),
         );
@@ -370,9 +549,13 @@ class ControlService {
   /// 当前设备今日下载额度；失败返回 null，页面不强行挡下载。
   static Future<ResourceQuota?> fetchResourceQuota() async {
     if (!ControlConfig.enabled) return null;
+    final token = await ensureDevice();
+    if (token == null || token.isEmpty) return null;
+    final uri = Uri.parse('${ControlConfig.baseUrl}/api/v1/resources/quota');
     try {
-      final response = await ControlApi.getRaw('/api/v1/resources/quota');
-      if (response == null) return null;
+      final response = await http.get(uri, headers: {
+        'Authorization': 'Device $token',
+      }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
       if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is! Map) return null;
@@ -395,66 +578,6 @@ class ControlService {
     }
   }
 
-  /// 网页版下载直链。
-  ///
-  /// 浏览器做顶层导航带不了 `Authorization`，网页版也没有本地文件系统，
-  /// 所以这里只做一件事：拿一次设备令牌，换一条 10 分钟内有效的签名 URL，
-  /// 之后由浏览器自己把文件取下来（配额与计数在真正下载时消费）。
-  static Future<ResourceDownloadLink> fetchResourceDownloadLink(
-      {required int fileId}) async {
-    if (!ControlConfig.enabled) {
-      return const ResourceDownloadLink(
-        failure: ControlFailure(ControlFailureKind.unknown, '资源服务未启用'),
-      );
-    }
-    try {
-      final response =
-          await ControlApi.getRaw('/api/v1/resources/files/$fileId/link');
-      if (response == null) {
-        return const ResourceDownloadLink(
-          failure: ControlFailure(
-              ControlFailureKind.unauthorized, '设备身份未就绪，无法下载'),
-        );
-      }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        String message = '下载链接获取失败，请稍后重试';
-        try {
-          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-          if (decoded is Map && decoded['error'] is Map) {
-            final m = decoded['error']['message'];
-            if (m != null && m.toString().isNotEmpty) message = m.toString();
-          }
-        } catch (_) {}
-        return ResourceDownloadLink(
-          failure: _failureForStatus(response.statusCode, message),
-        );
-      }
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      final path = decoded is Map ? (decoded['path'] ?? '').toString() : '';
-      if (path.isEmpty) {
-        return const ResourceDownloadLink(
-          failure: ControlFailure(ControlFailureKind.unknown, '下载地址无效，请重试'),
-        );
-      }
-      final url =
-          path.startsWith('http') ? path : '${ControlConfig.baseUrl}$path';
-      return ResourceDownloadLink(url: url);
-    } on TimeoutException {
-      return const ResourceDownloadLink(
-        failure: ControlFailure(ControlFailureKind.timeout, '下载链接获取超时，请重试'),
-      );
-    } on SocketException {
-      return const ResourceDownloadLink(
-        failure: ControlFailure(ControlFailureKind.offline, '当前无网络，无法下载'),
-      );
-    } catch (e) {
-      if (kDebugMode) debugPrint('[control] 下载直链失败：$e');
-      return const ResourceDownloadLink(
-        failure: ControlFailure(ControlFailureKind.unknown, '下载失败，请稍后重试'),
-      );
-    }
-  }
-
   /// DOCX 文本预览。服务端只接受 .docx；.doc 返回 415，页面提示下载。
   static Future<ResourceTextPreview> fetchResourceTextPreview({
     required int fileId,
@@ -464,15 +587,19 @@ class ControlService {
         failure: ControlFailure(ControlFailureKind.unknown, '资源服务未启用'),
       );
     }
+    final token = await ensureDevice();
+    if (token == null || token.isEmpty) {
+      return const ResourceTextPreview(
+        failure:
+            ControlFailure(ControlFailureKind.unauthorized, '设备身份未就绪，无法预览'),
+      );
+    }
+    final uri = Uri.parse(
+        '${ControlConfig.baseUrl}/api/v1/resources/files/$fileId/text');
     try {
-      final response =
-          await ControlApi.getRaw('/api/v1/resources/files/$fileId/text');
-      if (response == null) {
-        return const ResourceTextPreview(
-          failure: ControlFailure(
-              ControlFailureKind.unauthorized, '设备身份未就绪，无法预览'),
-        );
-      }
+      final response = await http.get(uri, headers: {
+        'Authorization': 'Device $token',
+      }).timeout(Duration(seconds: ControlConfig.timeoutSeconds));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         String message = '该格式暂不支持在线预览，请下载后打开';
         try {

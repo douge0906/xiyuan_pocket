@@ -33,7 +33,7 @@ class CourseState {
   /// 今天要上的课（按节次排序）
   List<Course> get todayCourses {
     final now = DateTime.now();
-    final week = CourseStorage.teachingWeek(now, semesterStart);
+    final week = CourseStorage.scheduledWeek(now, semesterStart);
     final list = courses.where((c) => c.occursOn(now.weekday, week)).toList();
     list.sort((a, b) => a.startSlot.compareTo(b.startSlot));
     return list;

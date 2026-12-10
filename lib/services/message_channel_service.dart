@@ -81,6 +81,7 @@ class MessageChannelService {
       name: col.name,
       desc: e.value,
       badge: col.name,
+      defaultSubscribed: const {'xgc', 'library', 'nic'}.contains(col.id),
     );
   }
 
@@ -93,8 +94,6 @@ class MessageChannelService {
 
   /// 默认订阅集合 = 所有 [MessageChannel.defaultSubscribed] 的栏目。
   ///
-  /// 目前只有教务处 —— 用户口径是「所有栏目都是可选项，只不过默认把教务处
-  /// 那个放到台面上来」。其余栏目在订阅面板里一勾即出现。
   static Set<String> get defaultSubscribedIds => {
         for (final c in allChannels)
           if (c.defaultSubscribed) c.id,

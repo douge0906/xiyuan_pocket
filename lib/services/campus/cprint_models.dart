@@ -281,6 +281,24 @@ class CprintError {
 // ignore_for_file: prefer_single_quotes
 // （本文件由 D:/tmp/append_models.py 追加到 lib/services/campus/cprint_models.dart 末尾）
 
+enum CprintDuplex {
+  single('单面', '1'),
+  shortEdge('双面短边', '3'),
+  longEdge('双面长边', '2');
+
+  const CprintDuplex(this.label, this.uploadValue);
+
+  final String label;
+  final String uploadValue;
+
+  factory CprintDuplex.fromAttribute(String attribute) {
+    final flags = attribute.toLowerCase().split(',').map((flag) => flag.trim());
+    if (flags.contains('vdup')) return CprintDuplex.longEdge;
+    if (flags.contains('single')) return CprintDuplex.single;
+    return CprintDuplex.shortEdge;
+  }
+}
+
 /// 一份待打印的文档（网页版「打印文档」列表的一行）。
 class CprintPrintJob {
   final String jobId;
@@ -329,11 +347,7 @@ class CprintPrintJob {
 
   String get colorLabel => isColor ? '彩色' : '黑白';
 
-  String get duplexLabel {
-    if (attribute.contains('vdup')) return '双面长边';
-    if (attribute.contains('single')) return '单面';
-    return '双面短边';
-  }
+  String get duplexLabel => CprintDuplex.fromAttribute(attribute).label;
 
   /// 页数：优先用站点算好的 `dwPages`，为 0 时按纸张明细累加。
   int get totalPages {
@@ -735,8 +749,8 @@ class CprintUploadResult {
     final q = Uri.tryParse(location)?.queryParameters ?? const {};
     // 🔴 没有 `code` 就不是云打印的结果页。网关/门户会把 302 改写成别的地址，
     //    那种 Location 里同样没有 code —— 不能把「被改写」当成「上传成功」。
-    if (!q.containsKey('code')) return failed;
-    final code = _i(q['code']);
+    final code = int.tryParse(q['code'] ?? '');
+    if (code == null) return failed;
     final fee = _i(q['fee']);
     final raw = (q['message'] ?? '').trim();
     var msg = raw;

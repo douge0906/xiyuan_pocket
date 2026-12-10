@@ -2,7 +2,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../models/todo.dart';
+import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
+import '../widgets/entry_dialog.dart';
 import 'date_pick_dialog.dart';
 
 /// 新增待办弹窗（2026-10-17 第二版）。
@@ -59,7 +61,8 @@ class AddTodoDialog extends StatefulWidget {
   }) {
     return showDialog<Todo>(
       context: context,
-      barrierDismissible: true,
+      // UI_GUIDE：表单弹窗不能点外面关掉，否则输入到一半的待办会丢。
+      barrierDismissible: false,
       builder: (_) => AddTodoDialog(
         initialDate: initialDate,
         editTodo: editTodo,
@@ -254,16 +257,16 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final diff = _day.difference(today).inDays;
-    if (diff == 0) return '今天';
-    if (diff == 1) return '明天';
-    if (diff == -1) return '昨天';
-    return '${_day.month}月${_day.day}日';
+    if (diff == 0) return S.tr('今天');
+    if (diff == 1) return S.tr('明天');
+    if (diff == -1) return S.tr('昨天');
+    return S.trArgs('{m}月{d}日', {'m': _day.month, 'd': _day.day});
   }
 
   /// 「11月2日」旁边的「周一」—— 只报日期时用户还要自己算今天星期几。
   String get _weekdayLabel {
     const names = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    return names[_day.weekday - 1];
+    return S.tr(names[_day.weekday - 1]);
   }
 
   /// 把两个滚轮对齐到当前的 [_hour] / [_minute]（不重建 controller）。
@@ -286,13 +289,13 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
     // 打什么就存什么：时刻请用日历与滚轮显式选择，不对标题做隐式解析。
     final title = _titleCtrl.value.text.trim();
     if (title.isEmpty) {
-      setState(() => _err = '请填写待办名称');
+      setState(() => _err = S.tr('请填写待办名称'));
       _syncWheels();
       return;
     }
     // 选了「每周」但一天都没勾 → 拦一下，否则规则等于不生效。
     if (_repeatType == 'weekly' && _weekdays.isEmpty) {
-      setState(() => _err = '请至少选择一个星期');
+      setState(() => _err = S.tr('请至少选择一个星期'));
       _syncWheels();
       return;
     }
@@ -316,7 +319,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
       now: DateTime.now(),
     );
     if (blocked) {
-      setState(() => _err = '提醒时间已过，请调整日期或时间');
+      setState(() => _err = S.tr('提醒时间已过，请调整日期或时间'));
       _syncWheels();
       return;
     }
@@ -372,59 +375,38 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
 
   Widget _priorityChip(String label, int value, Color color) {
     final active = _priority == value;
-    return GestureDetector(
+    return Expanded(
+        child: InkWell(
+      borderRadius: AppTheme.radiusMdAll,
       onTap: () => setState(() => _priority = value),
-      behavior: HitTestBehavior.opaque,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
         decoration: BoxDecoration(
-          color: active ? color.withValues(alpha: .12) : Colors.transparent,
-          border: Border.all(color: active ? color : const Color(0xFFE5E7EB)),
-          borderRadius: BorderRadius.circular(16),
+          color: active
+              ? color.withValues(alpha: .13)
+              : context.textPrimary.withValues(alpha: .04),
+          border: Border.all(color: active ? color : Colors.transparent),
+          borderRadius: AppTheme.radiusMdAll,
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
             fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-            color: active ? color : const Color(0xFF6B7280),
+            color: active ? color : context.textTertiary,
           ),
         ),
       ),
-    );
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = context.surfaceColor;
-    final border = isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE5E7EB);
-    final hint = isDark ? const Color(0xFF8B8B8B) : const Color(0xFF9CA3AF);
-    final labelColor = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF6B7280);
+    final border = context.borderColor;
+    final labelColor = context.textSecondary;
 
-    InputDecoration deco(String hintText) => InputDecoration(
-          hintText: hintText,
-          hintStyle: TextStyle(fontSize: AppTheme.fontBody, color: hint),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            borderSide: BorderSide(color: border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            borderSide: BorderSide(color: border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            borderSide: BorderSide(color: AppTheme.primaryColor),
-          ),
-          isDense: true,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        );
-
-    // 小节标题：12px 灰字 + 下方 7px 间距。
-    // 作用不是「装饰」，而是把六个区块从「一堆长得一样的方框」
-    // 变成「有层级的一组设置」—— 没有标签时用户无法一眼扫到某个字段。
     Widget sectionLabel(String text) => Padding(
           padding: const EdgeInsets.only(left: 2, bottom: 7),
           child: Text(
@@ -479,7 +461,8 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
                   child: Text(
                     i.toString().padLeft(2, '0'),
                     style: const TextStyle(
-                        fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w500),
+                        fontSize: AppTheme.fontHeading,
+                        fontWeight: FontWeight.w500),
                   ),
                 ),
             ],
@@ -488,32 +471,31 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
       );
     }
 
-  /// 重复方式的小胶囊（不重复 / 每天 / 每周）。
-  Widget repeatChip(String label, bool active, VoidCallback onTap) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final lineColor =
-        isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE5E7EB);
-    final txtColor =
-        isDark ? const Color(0xFFEDEDED) : const Color(0xFF374151);
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? AppTheme.primaryColor : Colors.transparent,
-          border: Border.all(color: active ? AppTheme.primaryColor : lineColor),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: AppTheme.fontSmall,
-            color: active ? Colors.white : txtColor,
+    /// 重复方式的小胶囊（不重复 / 每天 / 每周）。
+    Widget repeatChip(String label, bool active, VoidCallback onTap) {
+      final txtColor = context.textSecondary;
+      return Expanded(
+          child: InkWell(
+        borderRadius: AppTheme.radiusMdAll,
+        onTap: onTap,
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          decoration: BoxDecoration(
+            color: active
+                ? context.textPrimary
+                : context.textPrimary.withValues(alpha: .05),
+            borderRadius: AppTheme.radiusMdAll,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              color: active ? context.cardColor : txtColor,
+            ),
           ),
         ),
-      ),
-    );
+      ));
   }
 
   /// 弹窗内容宽度（2026-11-03 自适应）。
@@ -529,11 +511,8 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
 
   /// 「每周几」的横向圆点（周一到周日，可多选）。
   Widget weekdayDot(int weekday) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final lineColor =
-        isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE5E7EB);
-    final txtColor =
-        isDark ? const Color(0xFFEDEDED) : const Color(0xFF6B7280);
+    final lineColor = context.borderColor;
+    final txtColor = context.textTertiary;
     final active = _weekdays.contains(weekday);
     return GestureDetector(
       onTap: () => setState(() {
@@ -550,7 +529,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
           border: Border.all(color: active ? AppTheme.primaryColor : lineColor),
         ),
         child: Text(
-          const ['一', '二', '三', '四', '五', '六', '日'][weekday - 1],
+          S.tr(const ['一', '二', '三', '四', '五', '六', '日'][weekday - 1]),
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
             color: active ? Colors.white : txtColor,
@@ -567,6 +546,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: BorderSide(color: border),
         ),
         contentPadding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
         content: SizedBox(
@@ -587,229 +567,146 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
       );
     }
 
-    return AlertDialog(
-      backgroundColor: surface,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-      ),
-      titlePadding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
-      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-      title: Row(
-        children: [
-          Text(_isEdit ? '编辑待办' : '新增待办',
-              style: const TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold)),
-          const Spacer(),
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded, size: 20),
-            tooltip: '关闭',
+    return EntryDialog(
+      title: _isEdit ? S.tr('编辑待办') : S.tr('新增待办'),
+      action: _isEdit ? S.tr('保存修改') : S.tr('保存'),
+      onSave: _submit,
+      error: _err,
+      children: [
+        TextField(
+          controller: _titleCtrl,
+          style: const TextStyle(
+              fontSize: AppTheme.fontTitle,
+              fontWeight: FontWeight.w500,
+              height: 1.3),
+          decoration: EntryDialog.field(context, S.tr('要做什么？'),
+              icon: Icons.task_alt_rounded),
+        ),
+        const SizedBox(height: 16),
+
+        // ② 时间 —— 日期与时刻**合成一张卡**。
+        //    原来「选择日期」和「两个滚轮」是两个独立方框，
+        //    中间还隔了 10px，看起来像两件不相干的事：
+        //    用户经常只改了日期、忘了改时间，或者反过来。
+        sectionLabel(S.tr('时间')),
+        Container(
+          decoration: BoxDecoration(
+            color: context.textPrimary.withValues(alpha: .04),
+            borderRadius: AppTheme.radiusMdAll,
           ),
-        ],
-      ),
-      content: SizedBox(
-        width: dialogWidth(),
-        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ① 名称 —— 视觉焦点。
-              //    原先是带边框的普通输入框，和下面五个同样带边框的方框
-              //    长得一模一样，用户进来看不出「先写这里」。
-              TextField(
-                controller: _titleCtrl,
-                style: const TextStyle(
-                    fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w500, height: 1.3),
-                decoration: InputDecoration(
-                  hintText: '要做什么？',
-                  hintStyle: TextStyle(fontSize: AppTheme.fontTitle, color: hint),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    borderSide: BorderSide(color: border),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    borderSide: BorderSide(color: border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    borderSide:
-                        BorderSide(color: AppTheme.primaryColor, width: 1.5),
-                  ),
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ② 时间 —— 日期与时刻**合成一张卡**。
-              //    原来「选择日期」和「两个滚轮」是两个独立方框，
-              //    中间还隔了 10px，看起来像两件不相干的事：
-              //    用户经常只改了日期、忘了改时间，或者反过来。
-              sectionLabel('时间'),
-              Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: border),
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkWell(
-                      onTap: _pickDay,
-                      borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(11)),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-                        child: Row(
-                          children: [
-                            Text(_dayLabel,
-                                style: const TextStyle(
-                                    fontSize: AppTheme.fontBody,
-                                    fontWeight: FontWeight.w600)),
-                            const SizedBox(width: 7),
-                            Text(_weekdayLabel,
-                                style: TextStyle(fontSize: AppTheme.fontSmall, color: hint)),
-                            const Spacer(),
-                            Text('改日期',
-                                style: TextStyle(
-                                    fontSize: AppTheme.fontSmall,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.primaryColor)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Divider(height: 1, thickness: 1, color: border),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          wheelColumn(
-                            ctrl: _hourCtrl,
-                            count: 24,
-                            onChanged: (v) => setState(() => _hour = v),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Text(':',
-                                style: TextStyle(
-                                    fontSize: AppTheme.fontHeading,
-                                    fontWeight: FontWeight.w600,
-                                    color: labelColor)),
-                          ),
-                          wheelColumn(
-                            ctrl: _minuteCtrl,
-                            count: 60,
-                            onChanged: (v) => setState(() => _minute = v),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ③ 优先级
-              sectionLabel('优先级'),
-              Row(
-                children: [
-                  _priorityChip('普通', 0, const Color(0xFF6B7280)),
-                  const SizedBox(width: 6),
-                  _priorityChip('重要', 1, const Color(0xFFF59E0B)),
-                  const SizedBox(width: 6),
-                  _priorityChip('紧急', 2, const Color(0xFFDC2626)),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // ④ 重复（2026-10-18 用户要求：三种情况由点击决定展开）
-              //   不重复 / 每天 / 每周 → 点「每周」才展开周一到周日的横向选择。
-              sectionLabel('重复'),
-              Row(
-                children: [
-                  repeatChip('不重复', _repeatType == null,
-                      () => setState(() => _repeatType = null)),
-                  const SizedBox(width: 8),
-                  repeatChip('每天', _repeatType == 'daily',
-                      () => setState(() => _repeatType = 'daily')),
-                  const SizedBox(width: 8),
-                  repeatChip('每周', _repeatType == 'weekly', () {
-                    setState(() {
-                      _repeatType = 'weekly';
-                      // 首次点「每周」默认勾上当前这一天，避免空选。
-                      if (_weekdays.isEmpty) {
-                        _weekdays.add(_day.weekday);
-                      }
-                    });
-                  }),
-                ],
-              ),
-              if (_repeatType == 'weekly') ...[
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (var i = 1; i <= 7; i++) weekdayDot(i),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 16),
-
-              // ⑤ 备注
-              sectionLabel('备注'),
-              TextField(
-                controller: _descCtrl,
-                maxLines: 2,
-                style: const TextStyle(fontSize: AppTheme.fontBody, height: 1.4),
-                decoration: deco('可省略，填了可以直接点任务查看'),
-              ),
-              if (_err != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
+              InkWell(
+                onTap: _pickDay,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(11)),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.error_outline_rounded,
-                          size: 15, color: Color(0xFFB91C1C)),
-                      const SizedBox(width: 6),
+                      Icon(Icons.calendar_today_outlined,
+                          size: 18, color: labelColor),
+                      const SizedBox(width: 10),
                       Expanded(
-                        child: Text(_err!,
-                            style: const TextStyle(
-                                fontSize: AppTheme.fontSmall,
-                                height: 1.4,
-                                color: Color(0xFFB91C1C))),
-                      ),
+                          child: Text('$_dayLabel  $_weekdayLabel',
+                              style: const TextStyle(
+                                  fontSize: AppTheme.fontBody,
+                                  fontWeight: FontWeight.w600))),
+                      Icon(Icons.chevron_right_rounded,
+                          color: labelColor, size: 20),
                     ],
                   ),
                 ),
+              ),
+              Divider(height: 1, thickness: 1, color: border),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    wheelColumn(
+                      ctrl: _hourCtrl,
+                      count: 24,
+                      onChanged: (v) => setState(() => _hour = v),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(':',
+                          style: TextStyle(
+                              fontSize: AppTheme.fontHeading,
+                              fontWeight: FontWeight.w600,
+                              color: labelColor)),
+                    ),
+                    wheelColumn(
+                      ctrl: _minuteCtrl,
+                      count: 60,
+                      onChanged: (v) => setState(() => _minute = v),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text('取消', style: TextStyle(fontSize: AppTheme.fontBody, color: labelColor)),
+        const SizedBox(height: 16),
+
+        // ③ 优先级
+        sectionLabel(S.tr('优先级')),
+        Row(
+          children: [
+            _priorityChip(S.tr('普通'), 0, context.textPrimary),
+            const SizedBox(width: 6),
+            _priorityChip(S.tr('重要'), 1, AppTheme.warning),
+            const SizedBox(width: 6),
+            _priorityChip(S.tr('紧急'), 2, AppTheme.danger),
+          ],
         ),
-        ElevatedButton(
-          onPressed: _submit,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryColor,
-            foregroundColor: Colors.white,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        const SizedBox(height: 16),
+
+        // ④ 重复（2026-10-18 用户要求：三种情况由点击决定展开）
+        //   不重复 / 每天 / 每周 → 点「每周」才展开周一到周日的横向选择。
+        sectionLabel(S.tr('重复')),
+        Row(
+          children: [
+            repeatChip(S.tr('不重复'), _repeatType == null,
+                () => setState(() => _repeatType = null)),
+            const SizedBox(width: 8),
+            repeatChip(S.tr('每天'), _repeatType == 'daily',
+                () => setState(() => _repeatType = 'daily')),
+            const SizedBox(width: 8),
+            repeatChip(S.tr('每周'), _repeatType == 'weekly', () {
+              setState(() {
+                _repeatType = 'weekly';
+                // 首次点「每周」默认勾上当前这一天，避免空选。
+                if (_weekdays.isEmpty) {
+                  _weekdays.add(_day.weekday);
+                }
+              });
+            }),
+          ],
+        ),
+        if (_repeatType == 'weekly') ...[
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            runSpacing: 6,
+            children: [
+              for (var i = 1; i <= 7; i++) weekdayDot(i),
+            ],
           ),
-          child: Text(_isEdit ? '保存修改' : '保存',
-              style: const TextStyle(fontSize: AppTheme.fontBody, fontWeight: FontWeight.w600)),
+        ],
+        const SizedBox(height: 16),
+
+        // ⑤ 备注
+        sectionLabel(S.tr('备注')),
+        TextField(
+          controller: _descCtrl,
+          minLines: 1,
+          maxLines: 4,
+          style: const TextStyle(fontSize: AppTheme.fontBody, height: 1.4),
+          decoration: EntryDialog.field(context, S.tr('补充说明（可选）'),
+              icon: Icons.notes_rounded),
         ),
       ],
     );

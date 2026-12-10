@@ -4,6 +4,9 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetPlugin
@@ -14,16 +17,6 @@ import java.util.Locale
 
 /**
  * 倒数日小组件（2026-11-04 新增，需求 #6「桌面倒数日」）。
- *
- * 与考试/校园卡组件的关键差异：**这里的天数由原生现算，不从 Dart 拿**。
- *
- * 为什么这样设计：
- *  · 考试组件存的是 `daysLeft`（Dart 写入时算好的数字）。跨零点后这个数字
- *    就是错的，而小组件不保证当天会被刷新 —— 于是「还有 5 天」会一直挂到
- *    用户打开 App 为止。这是同一类「隔天失效」问题的根源。
- *  · 倒数日只需要「绝对日期」，`还有几天` 是个纯函数。把它放到原生，
- *    任何时候渲染都不会过期，跨零点、关机重启、放几天再看都自动正确。
- *    连闹钟都不需要排（这一点和课表组件不同）。
  *
  * 数据由 Dart 侧 `WidgetSyncService.syncCountdownWidget()` 写入
  * home_widget 共享存储的 `widget_countdown_data`，结构：
@@ -37,14 +30,6 @@ import java.util.Locale
 object CountdownWidgetRenderer {
 
     const val KEY = "widget_countdown_data"
-
-    /** 单条渲染所需的全部信息，日期在构造时就截到当地零点。 */
-    private data class Entry(
-        val title: String,
-        val emoji: String,
-        val dateText: String,
-        val daysLeft: Int,
-    )
 
     fun updateAll(context: Context, slot: Int = 0) {
         val manager = AppWidgetManager.getInstance(context)
@@ -169,7 +154,8 @@ object CountdownWidgetRenderer {
         val titleColor = ink(dark)
         val subColor = subText(dark)
 
-        views.setTextColor(R.id.cd_title, subColor)
+        views.setInt(R.id.date_icon, "setColorFilter", accent)
+        views.setTextColor(R.id.cd_title, titleColor)
         views.setTextColor(R.id.cd_item_title, titleColor)
         views.setTextColor(R.id.cd_item_value, accent)
         views.setTextColor(R.id.cd_item_sub, subColor)
@@ -179,8 +165,8 @@ object CountdownWidgetRenderer {
                 .toFloat().coerceIn(0.8f, 1.2f)
         } catch (_: Exception) { 1.0f }
         views.setTextViewTextSize(R.id.cd_title, TypedValue.COMPLEX_UNIT_SP, 11.5f * scale)
-        views.setTextViewTextSize(R.id.cd_item_title, TypedValue.COMPLEX_UNIT_SP, 14f * scale)
-        views.setTextViewTextSize(R.id.cd_item_value, TypedValue.COMPLEX_UNIT_SP, 30f * scale)
+        views.setTextViewTextSize(R.id.cd_item_title, TypedValue.COMPLEX_UNIT_SP, 13f * scale)
+        views.setTextViewTextSize(R.id.cd_item_value, TypedValue.COMPLEX_UNIT_SP, 34f * scale)
         views.setTextViewTextSize(R.id.cd_item_sub, TypedValue.COMPLEX_UNIT_SP, 10f * scale)
 
         // 点击 → 倒数日组件页（widget_hub → WidgetInfoPage）。
@@ -202,7 +188,6 @@ object CountdownWidgetRenderer {
         val item = arr?.optJSONObject(0)
         if (item == null) {
             views.setTextViewText(R.id.cd_title, "倒数日 ${slot + 1}")
-            views.setTextViewText(R.id.cd_more, "")
             views.setTextViewText(R.id.cd_item_title, "还没有倒数日")
             views.setTextViewText(R.id.cd_item_value, "--")
             views.setTextViewText(R.id.cd_item_sub, "点这里添加")
@@ -215,49 +200,22 @@ object CountdownWidgetRenderer {
         val dateLabel = beautify(rawDate).ifEmpty { rawDate }
 
         views.setTextViewText(R.id.cd_title, "倒数日 ${slot + 1}")
-        views.setTextViewText(R.id.cd_more, "")
         views.setTextViewText(R.id.cd_item_title, title.ifEmpty { "倒数日" })
-        views.setTextViewText(R.id.cd_item_value, if (daysLeft <= 0) "今天" else "$daysLeft")
-        views.setTextViewText(
-            R.id.cd_item_sub,
-            if (daysLeft <= 0) dateLabel else "$dateLabel · 还有 $daysLeft 天"
-        )
+        views.setTextViewText(R.id.cd_item_value, dayLabel(daysLeft))
+        views.setTextViewText(R.id.cd_item_sub, dateLabel)
         return views
     }
 
-    /** 日期在原生侧现算，键 `date` 是 `yyyy-MM-dd`。 */
-    private fun Entry.daysLeftText(): String = when {
+    internal fun dayLabel(daysLeft: Int): CharSequence = when {
+        daysLeft < 0 -> "已过"
         daysLeft == 0 -> "今天"
-        daysLeft == 1 -> "明天"
-        daysLeft > 0 -> "还有 $daysLeft 天"
-        else -> "已过 ${-daysLeft} 天"
-    }
-
-    private fun parseEntries(root: JSONObject?): List<Entry> {
-        val arr = root?.optJSONArray("items") ?: return emptyList()
-        val out = mutableListOf<Entry>()
-        for (i in 0 until minOf(arr.length(), 1)) {
-            val o = arr.optJSONObject(i) ?: continue
-            val title = o.optString("title", "").trim()
-            if (title.isEmpty()) continue
-            val dateText = o.optString("date", "").trim()
-            val computed = daysFromToday(dateText)
-            out.add(
-                Entry(
-                    title = title,
-                    emoji = o.optString("emoji", ""),
-                    dateText = beautify(dateText),
-                    // date 解析不出来时退回 Dart 下发的数字（宁可显示一个可能过期的
-                    // 数字，也不要显示「还有 0 天」这种凭空的错误值）。
-                    daysLeft = computed ?: o.optInt("daysLeft", 0),
-                )
-            )
+        else -> SpannableString("$daysLeft 天").apply {
+            setSpan(RelativeSizeSpan(0.43f), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        return out
     }
 
     /** `yyyy-MM-dd` → 距今天的天数（今天 = 0）。解析失败返回 null。 */
-    private fun daysFromToday(text: String): Int? {
+    internal fun daysFromToday(text: String): Int? {
         if (text.length < 8) return null
         val parts = text.split('-')
         if (parts.size != 3) return null

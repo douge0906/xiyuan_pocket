@@ -5,9 +5,13 @@ import '../services/countdown_store.dart';
 import '../services/exam_storage.dart';
 import '../services/storage_service.dart';
 import '../services/widget_sync_service.dart';
+import '../services/widget_prefs.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widget_appearance_editor.dart';
 import 'countdown_page.dart';
+
+import '../widgets/state_views.dart';
+import '../services/app_locale.dart';
 
 enum WidgetInfoKind { exam, card, countdown }
 
@@ -27,6 +31,10 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
   bool _loading = true;
   String _headline = '';
   String _detail = '';
+  String _theme = 'system';
+  double _scale = 1;
+  Color _accent = AppTheme.primaryColor;
+  int _generation = 0;
 
   bool get _isExam => widget.kind == WidgetInfoKind.exam;
   bool get _isCountdown => widget.kind == WidgetInfoKind.countdown;
@@ -44,6 +52,10 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
   }
 
   Future<void> _load() async {
+    final request = ++_generation;
+    final theme = await WidgetPrefs.themeFor(_widgetKindName);
+    final accent = await WidgetPrefs.accentFor(_widgetKindName);
+    final scale = await WidgetPrefs.fontScaleFor(_widgetKindName);
     String headline = '';
     String detail = '';
     if (_isExam) {
@@ -62,55 +74,72 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
       final now = DateTime.now();
       final shown = CountdownStore.instance.forWidget(now);
       final total = CountdownStore.instance.items.length;
-      headline = shown.isEmpty
-          ? '还没有倒数日'
-          : '${shown.length} 条倒数日';
+      headline = shown.isEmpty ? '还没有倒数日' : '${shown.length} 条倒数日';
       detail = shown.isEmpty
           ? '去倒数日页添加，或点下方「添加」'
           : [
-              for (final e in shown)
-                '${e.title} · ${e.label(now)}',
+              for (final e in shown) '${e.title} · ${e.label(now)}',
             ].join('\n');
       if (total > shown.length) {
         detail = '$detail\n（库里共 $total 条）';
       }
     } else {
       final cache = await StorageService.loadCardBalanceCache();
-      headline = cache == null
-          ? '¥ --'
-          : '¥ ${cache.balance.toStringAsFixed(2)}';
+      headline =
+          cache == null ? '¥ --' : '¥ ${cache.balance.toStringAsFixed(2)}';
       detail = cache == null
           ? '登录后会自动刷新余额'
           : '更新于 ${cache.savedAt.month}-${cache.savedAt.day} '
               '${cache.savedAt.hour.toString().padLeft(2, '0')}:'
               '${cache.savedAt.minute.toString().padLeft(2, '0')}';
     }
-    if (!mounted) return;
+    if (!mounted || request != _generation) return;
     setState(() {
+      _theme = theme;
+      _scale = scale;
+      final rgb = int.tryParse(accent.replaceFirst('#', ''), radix: 16);
+      _accent = rgb == null ? AppTheme.primaryColor : Color(0xff000000 | rgb);
       _headline = headline;
       _detail = detail;
       _loading = false;
     });
   }
 
+  bool _refreshing = false;
+
   Future<void> _refresh() async {
-    if (_isExam) {
-      await WidgetSyncService.syncExamWidget();
-    } else if (_isCountdown) {
-      await WidgetSyncService.syncCountdownWidget();
-    } else {
-      try {
-        await ApiService.fetchCardBalance();
-      } catch (_) {
-        // 未登录或网络异常：继续把已有缓存推给小组件
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    var cached = false;
+    try {
+      if (_isExam) {
+        await WidgetSyncService.syncExamWidget();
+      } else if (_isCountdown) {
+        await WidgetSyncService.syncCountdownWidget();
+      } else {
+        try {
+          await ApiService.fetchCardBalance();
+        } catch (_) {
+          cached = true;
+        }
+        await WidgetSyncService.syncCardWidget();
       }
-      await WidgetSyncService.syncCardWidget();
+      final counts = await WidgetSyncService.renderNow();
+      await _load();
+      if (!mounted) return;
+      final count = counts[_widgetKindName] ?? 0;
+      final message = cached
+          ? S.tr('余额查询失败，保留上次数据')
+          : counts.isEmpty
+              ? S.tr('已请求刷新，请在桌面查看')
+              : count == 0
+                  ? S.tr('尚未添加此组件')
+                  : S.tr('小组件数据已刷新');
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
     }
-    await _load();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('小组件数据已刷新')),
-    );
   }
 
   @override
@@ -122,112 +151,119 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
         : _isCountdown
             ? '倒数日组件'
             : '校园卡余额组件';
+    final dark = _theme == 'dark' ||
+        (_theme == 'system' && Theme.of(context).brightness == Brightness.dark);
+    final foreground = dark ? Colors.white : const Color(0xFF1F2937);
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: Text(title,
+        title: Text(S.tr(title),
             style: const TextStyle(fontWeight: FontWeight.w600)),
+        actions: [
+          IconButton(
+            tooltip: S.tr('立即刷新小组件数据'),
+            onPressed: _refreshing ? null : _refresh,
+            icon: _refreshing
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.refresh_rounded),
+          ),
+        ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
                 Container(
-                  padding: const EdgeInsets.all(18),
+                  alignment: Alignment.center,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
                   decoration: BoxDecoration(
-                    color: context.surfaceColor,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                    border: Border.all(color: context.borderColor),
+                    color: _accent.withValues(alpha: .09),
+                    borderRadius: AppTheme.radiusLgAll,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            _isExam
-                                ? Icons.event_note_rounded
-                                : _isCountdown
-                                    ? Icons.hourglass_bottom_rounded
-                                    : Icons.credit_card_rounded,
-                            size: 20,
-                            color: AppTheme.primaryColor,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(title,
-                              style: TextStyle(
-                                  fontSize: AppTheme.fontSmall,
-                                  fontWeight: FontWeight.w600,
-                                  color: context.textSecondary)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(_headline,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: context.textPrimary)),
-                      const SizedBox(height: 4),
-                      Text(_detail,
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall, color: context.textTertiary)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: _refresh,
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppTheme.radiusSm)),
-                    side: BorderSide(color: context.borderColor),
-                  ),
-                  child: Text('立即刷新小组件数据',
-                      style: TextStyle(
-                          fontSize: AppTheme.fontBody, color: context.textPrimary)),
-                ),
-                const SizedBox(height: 12),
-                // 2026-11-05（用户 m24837）：倒数日组件的添加/管理入口。
-                // 「添加」跳倒数日页；「管理」同页。用户在组件页就能完成
-                // 「新建 → 绑定 → 调整外观」的完整闭环，不用来回切页面。
-                if (_isCountdown) ...[
-                  OutlinedButton(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const CountdownPage()),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppTheme.radiusSm)),
-                      side: BorderSide(color: context.borderColor),
+                  child: Container(
+                    constraints: BoxConstraints(
+                        maxWidth: _isCountdown ? 310 : 240,
+                        minHeight: _isExam ? 150 : 90),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: dark ? const Color(0xff1e1e1e) : Colors.white,
+                      borderRadius: AppTheme.radiusLgAll,
+                      border:
+                          Border.all(color: foreground.withValues(alpha: .1)),
                     ),
-                    child: Text('添加 / 管理倒数日',
-                        style: TextStyle(
-                            fontSize: AppTheme.fontBody, color: context.textPrimary)),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Icon(
+                                _isExam
+                                    ? Icons.event_note_rounded
+                                    : _isCountdown
+                                        ? Icons.hourglass_bottom_rounded
+                                        : Icons.credit_card_rounded,
+                                size: 18,
+                                color: dark && _accent.computeLuminance() < .18
+                                    ? foreground
+                                    : _accent),
+                            const SizedBox(width: 8),
+                            Expanded(
+                                child: Text(
+                                    S.tr(_isExam
+                                        ? '考试倒计时'
+                                        : _isCountdown
+                                            ? '倒数日'
+                                            : '校园卡余额'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontSmall * _scale,
+                                        color: foreground.withValues(
+                                            alpha: .75)))),
+                          ]),
+                          const SizedBox(height: 12),
+                          Text(_headline,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: AppTheme.fontTitle * _scale,
+                                  color: foreground)),
+                          const SizedBox(height: 4),
+                          Text(_detail,
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall * _scale,
+                                  color: foreground.withValues(alpha: .7))),
+                        ]),
                   ),
-                  const SizedBox(height: 12),
-                ],
-                // 外观设置：放在这个组件自己的页面里（用户明确要求）。
+                ),
+                if (_isCountdown)
+                  TextButton.icon(
+                    icon: const Icon(Icons.edit_calendar_outlined),
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(MaterialPageRoute(
+                          builder: (_) => const CountdownPage()));
+                      if (mounted) await _load();
+                    },
+                    label: Text(S.tr('添加 / 管理倒数日')),
+                  ),
+                const SizedBox(height: 12),
                 WidgetAppearanceEditor(
                   kind: _widgetKindName,
                   title: '组件外观',
-                  onSync: () => _isExam
-                      ? WidgetSyncService.syncExamWidget()
-                      : _isCountdown
-                          ? WidgetSyncService.syncCountdownWidget()
-                          : WidgetSyncService.syncCardWidget(),
+                  onSync: () async {
+                    await _load();
+                    if (_isExam) {
+                      await WidgetSyncService.syncExamWidget();
+                    } else if (_isCountdown) {
+                      await WidgetSyncService.syncCountdownWidget();
+                    } else {
+                      await WidgetSyncService.syncCardWidget();
+                    }
+                  },
                 ),
               ],
             ),
     );
   }
-
 }

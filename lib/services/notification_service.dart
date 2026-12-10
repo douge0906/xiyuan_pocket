@@ -179,7 +179,10 @@ class NotificationService {
   /// v2.2.21：权限已回归 Manifest，此处正常弹系统授权；异常仍安全降级返回 false。
   ///
   /// 2026-11-02：申请过就记一笔，供 [ensureFirstRunPermission] 判断要不要再问。
-  static Future<bool> requestPermission() async {
+  ///
+  /// `exactAlarms: false` 时只申请通知：精确闹钟在部分系统上不是弹窗而是
+  /// 直接跳到设置页，引导流程里用它会打断用户，留到「通知提醒」页再要。
+  static Future<bool> requestPermission({bool exactAlarms = true}) async {
     if (!await _ensureReady()) return false;
     if (Platform.isAndroid) {
       try {
@@ -187,10 +190,12 @@ class NotificationService {
             AndroidFlutterLocalNotificationsPlugin>();
         final granted =
             await androidPlugin?.requestNotificationsPermission() ?? false;
-        try {
-          await androidPlugin?.requestExactAlarmsPermission();
-        } catch (_) {
-          // 部分系统无此权限概念，忽略。
+        if (exactAlarms) {
+          try {
+            await androidPlugin?.requestExactAlarmsPermission();
+          } catch (_) {
+            // 部分系统无此权限概念，忽略。
+          }
         }
         await _markAskedPermission();
         return granted;

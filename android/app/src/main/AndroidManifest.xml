@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 应用内更新：下载完 APK 后要能拉起系统安装器。
+         没有这条，open_filex 打开 APK 会被系统直接拒掉。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- v2.2.21：恢复本地提醒（上课/待办通知栏提醒，WakeUp 式本地精确闹钟） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

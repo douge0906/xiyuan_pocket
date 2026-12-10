@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:package_info_plus/package_info_plus.dart';
 
 import '../constants/control_config.dart';
 import 'auth_gate.dart';
@@ -20,9 +19,13 @@ import 'device_identity.dart';
 class ControlApi {
   ControlApi._();
 
-  /// 单测注入点：给了就所有请求走它，不给走 `package:http` 的顶层函数。
-  @visibleForTesting
-  static http.Client? debugClient;
+  /// 401 自愈钩子：设备令牌被撤销（控制台合并设备、封禁、密钥轮换）时
+  /// 重新登记设备；会话失效时用本机学号静默重新断言登录。
+  ///
+  /// 用可注入的钩子而不是反向 import ControlService，保持「唯一网络出口」
+  /// 这一层不产生循环依赖。ControlService 启动时会安装它们。
+  static Future<String?> Function()? recoverDeviceToken;
+  static Future<bool> Function()? recoverSession;
 
   /// 门禁：控制端启用 + 本机已登录统一认证。
   static Future<bool> allowed() async {
@@ -36,12 +39,14 @@ class ControlApi {
     bool withDeviceToken = true,
     bool requireLogin = true,
     bool useSessionToken = false,
+    ControlReply? reply,
   }) {
     return _send('GET', path,
         query: query,
         withDeviceToken: withDeviceToken,
         requireLogin: requireLogin,
-        useSessionToken: useSessionToken);
+        useSessionToken: useSessionToken,
+        reply: reply);
   }
 
   static Future<Map<String, dynamic>?> postJson(
@@ -50,12 +55,14 @@ class ControlApi {
     bool withDeviceToken = true,
     bool requireLogin = true,
     bool useSessionToken = false,
+    ControlReply? reply,
   }) {
     return _send('POST', path,
         body: body,
         withDeviceToken: withDeviceToken,
         requireLogin: requireLogin,
-        useSessionToken: useSessionToken);
+        useSessionToken: useSessionToken,
+        reply: reply);
   }
 
   static Future<Map<String, dynamic>?> _send(
@@ -67,66 +74,26 @@ class ControlApi {
     bool requireLogin = true,
     bool useSessionToken = false,
     bool allowRefresh = true,
-    bool allowDeviceRefresh = true,
+    bool allowRecovery = true,
+    ControlReply? reply,
   }) async {
-    final response = await _sendRaw(
-      method,
-      path,
-      body: body,
-      query: query,
-      withDeviceToken: withDeviceToken,
-      requireLogin: requireLogin,
-      useSessionToken: useSessionToken,
-      allowRefresh: allowRefresh,
-      allowDeviceRefresh: allowDeviceRefresh,
-    );
-    if (response == null) return null;
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      _debugLog('$method $path → HTTP ${response.statusCode}');
+    reply
+      ?..status = null
+      ..data = null
+      ..code = null
+      ..message = null;
+    if (!ControlConfig.enabled) {
+      reply
+        ?..code = 'control_disabled'
+        ..message = '联机服务未配置';
       return null;
     }
-    try {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is Map<String, dynamic>) return decoded;
-      if (decoded is List) return {'items': decoded};
-    } catch (e) {
-      _debugLog('$method $path 解析失败：$e');
+    if (requireLogin && !await AuthGate.isLoggedIn()) {
+      reply
+        ?..code = 'not_logged_in'
+        ..message = '请先登录掌上锡院账号';
+      return null;
     }
-    return null;
-  }
-
-  /// 需要自己读错误体（400/404/429 的 message）的调用方用这个：
-  /// 与 [_send] 共用同一套「会话续期 + 设备令牌重新登记」逻辑，
-  /// 非 2xx 也原样返回，由调用方决定文案。
-  static Future<http.Response?> getRaw(
-    String path, {
-    Map<String, String>? query,
-    bool withDeviceToken = true,
-    bool requireLogin = true,
-    bool useSessionToken = false,
-  }) =>
-      _sendRaw(
-        'GET',
-        path,
-        query: query,
-        withDeviceToken: withDeviceToken,
-        requireLogin: requireLogin,
-        useSessionToken: useSessionToken,
-      );
-
-  static Future<http.Response?> _sendRaw(
-    String method,
-    String path, {
-    Map<String, dynamic>? body,
-    Map<String, String>? query,
-    bool withDeviceToken = true,
-    bool requireLogin = true,
-    bool useSessionToken = false,
-    bool allowRefresh = true,
-    bool allowDeviceRefresh = true,
-  }) async {
-    if (!ControlConfig.enabled) return null;
-    if (requireLogin && !await AuthGate.isLoggedIn()) return null;
 
     try {
       final base = Uri.parse('${ControlConfig.baseUrl}$path');
@@ -154,63 +121,89 @@ class ControlApi {
       }
 
       final timeout = Duration(seconds: ControlConfig.timeoutSeconds);
-      final client = debugClient;
-      final Future<http.Response> pending;
-      if (method == 'POST') {
-        final payload = jsonEncode(body);
-        pending = client == null
-            ? http.post(uri, headers: headers, body: payload)
-            : client.post(uri, headers: headers, body: payload);
-      } else {
-        pending = client == null
-            ? http.get(uri, headers: headers)
-            : client.get(uri, headers: headers);
-      }
-      final response = await pending.timeout(timeout);
+      final response = switch (method) {
+        'POST' => await http
+            .post(uri, headers: headers, body: jsonEncode(body))
+            .timeout(timeout),
+        _ => await http.get(uri, headers: headers).timeout(timeout),
+      };
 
       // access 只有 15 分钟：过期 / 被撤销时静默续期，再把本次请求重放一次。
       if (response.statusCode == 401 && useSessionToken && allowRefresh) {
         _debugLog('$method $path → HTTP 401，尝试续期');
         if (await refreshTokens()) {
-          return _sendRaw(method, path,
+          return _send(method, path,
               body: body,
               query: query,
               withDeviceToken: withDeviceToken,
               requireLogin: requireLogin,
               useSessionToken: true,
               allowRefresh: false,
-              allowDeviceRefresh: allowDeviceRefresh);
+              allowRecovery: allowRecovery);
+        }
+        // refresh 也被撤销（例如后台合并设备、封禁、用户主动退出其他设备）：
+        // 本机还存着统一认证学号，直接重新断言一次，用户无需手动登录。
+        if (allowRecovery && await _recoverSession()) {
+          _debugLog('$method $path → 续期失败，已静默重新登录');
+          return _send(method, path,
+              body: body,
+              query: query,
+              withDeviceToken: withDeviceToken,
+              requireLogin: requireLogin,
+              useSessionToken: true,
+              allowRefresh: false,
+              allowRecovery: false);
         }
         _debugLog('$method $path → HTTP 401，续期失败');
         return null;
       }
 
-      // 设备令牌失效（换设备后被归档会撤销令牌 / 服务端清过令牌）：
-      // 用同一把设备密钥重新登记一次换新令牌，再把本次请求重放一遍。
-      // 只重放一次，register 自身不带设备令牌，不会递归。
-      if (response.statusCode == 401 &&
-          withDeviceToken &&
-          !useSessionToken &&
-          allowDeviceRefresh) {
-        _debugLog('$method $path → HTTP 401，重新登记设备令牌');
-        if (await refreshDeviceToken()) {
-          return _sendRaw(method, path,
+      // 设备令牌被服务端撤销（合并设备 / 封禁 / 密钥轮换）：重新登记再试一次。
+      // 之前只有资源页那条路会自愈，其它接口会一直静默失败。
+      if (response.statusCode == 401 && !useSessionToken && withDeviceToken && allowRecovery) {
+        _debugLog('$method $path → HTTP 401，重新登记设备后重试');
+        final fresh = await _recoverDevice();
+        if (fresh != null && fresh.isNotEmpty) {
+          return _send(method, path,
               body: body,
               query: query,
               withDeviceToken: true,
               requireLogin: requireLogin,
               useSessionToken: false,
               allowRefresh: allowRefresh,
-              allowDeviceRefresh: false);
+              allowRecovery: false,
+              reply: reply);
         }
-        _debugLog('$method $path → HTTP 401，重新登记失败');
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        _debugLog('$method $path → HTTP ${response.statusCode}');
+        reply?._readError(response.statusCode, response.bodyBytes);
         return null;
       }
 
-      return response;
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) {
+        reply
+          ?..status = response.statusCode
+          ..data = decoded;
+        return decoded;
+      }
+      if (decoded is List) {
+        final wrapped = {'items': decoded};
+        reply
+          ?..status = response.statusCode
+          ..data = wrapped;
+        return wrapped;
+      }
+      reply?.status = response.statusCode;
+      return null;
     } catch (e) {
       // 静默：控制端只是"锦上添花"，任何失败都不该影响主流程。
       _debugLog('$method $path 失败：$e');
+      reply
+        ?..code = 'network_error'
+        ..message = '网络连接失败，请稍后重试';
       return null;
     }
   }
@@ -256,114 +249,107 @@ class ControlApi {
     }
   }
 
-  /// 设备登记单飞：并发调用共享同一次注册请求。
-  static Future<String?>? _registering;
+  /// 清掉服务端已不认的设备令牌，再让 ControlService 重新签名登记。
+  /// 原始响应（网页版下载直链：只关心状态码与响应体，不需要解析成业务对象）。
+  static Future<http.Response?> getRaw(
+    String path, {
+    Map<String, String>? query,
+    bool withDeviceToken = true,
+    bool requireLogin = true,
+    bool useSessionToken = false,
+  }) async {
+    if (!ControlConfig.enabled) return null;
+    if (requireLogin && !await AuthGate.isLoggedIn()) return null;
 
-  /// 用本机设备身份登记，返回设备令牌（成功后落盘）。
-  ///
-  /// 幂等：服务端按 installation_id 认设备；归档过的设备会被复活，
-  /// 密钥对换了则撤销旧令牌，所以「重新登记」同时充当换设备后的自救。
-  static Future<String?> registerDevice() {
-    final inflight = _registering;
-    if (inflight != null) return inflight;
-    final fut = _registerOnce().whenComplete(() {
-      _registering = null;
-    });
-    _registering = fut;
-    return fut;
+    final base = Uri.parse('${ControlConfig.baseUrl}$path');
+    final uri = (query == null || query.isEmpty)
+        ? base
+        : base.replace(queryParameters: query);
+
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (useSessionToken) {
+      final access = await DeviceIdentity.loadAccessToken();
+      if (access == null || access.isEmpty) return null;
+      headers['Authorization'] = 'Bearer $access';
+    } else if (withDeviceToken) {
+      final token = await DeviceIdentity.loadToken();
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Device $token';
+      }
+    }
+
+    final timeout = Duration(seconds: ControlConfig.timeoutSeconds);
+    final response = await http.get(uri, headers: headers).timeout(timeout);
+    if (response.statusCode == 401 && !useSessionToken && withDeviceToken) {
+      final fresh = await _recoverDevice();
+      if (fresh != null && fresh.isNotEmpty) {
+        final retry = Map<String, String>.from(headers)
+          ..['Authorization'] = 'Device $fresh';
+        return http.get(uri, headers: retry).timeout(timeout);
+      }
+    }
+    return response;
   }
 
-  static Future<String?> _registerOnce() async {
-    if (!ControlConfig.enabled) return null;
+  static Future<String?> _recoverDevice() async {
+    final recover = recoverDeviceToken;
+    if (recover == null) {
+      await DeviceIdentity.clearToken();
+      return null;
+    }
     try {
-      final identity = await DeviceIdentity.load();
-      final info = await PackageInfo.fromPlatform();
-      final createdAt = _isoTimestamp();
-      final appVersion = '${info.version}+${info.buildNumber}';
-      // 平台标识同时进签名与请求体，两者必须一致（服务端按签名校验）。
-      final platformId = ControlConfig.currentPlatform;
-
-      final signature = identity.signLines([
-        ControlConfig.deviceSignPrefix,
-        identity.installationId,
-        identity.publicKeyEncoded,
-        platformId,
-        appVersion,
-        createdAt,
-      ]);
-
-      final res = await _send(
-        'POST',
-        ControlConfig.pathDeviceRegister,
-        body: {
-          'installation_id': identity.installationId,
-          'public_key': identity.publicKeyEncoded,
-          'platform': platformId,
-          'app_version': appVersion,
-          'created_at': createdAt,
-          'signature': signature,
-        },
-        withDeviceToken: false,
-        requireLogin: false,
-        allowDeviceRefresh: false,
-      );
-      final token = res?['token']?.toString();
-      if (token == null || token.isEmpty) return null;
-      await DeviceIdentity.saveToken(token);
-      final serial = res?['device_serial']?.toString();
-      if (serial != null && serial.isNotEmpty) {
-        await DeviceIdentity.saveSerial(serial);
-      }
-      return token;
+      return await recover();
     } catch (_) {
-      // 登记失败保持静默：这是后台路径，不该弹任何提示。
       return null;
     }
   }
 
-  /// 刷新设备令牌单飞：并发失效只重新登记一次。
-  static Future<bool>? _refreshingDevice;
-
-  /// 丢掉旧设备令牌，重新登记换一张新的（网页版「快速重新登录」）。
-  ///
-  /// 换设备 / 被归档 / 服务端清过令牌时，旧令牌一律 401；设备密钥还在本机，
-  /// 所以不用重新登录统一认证，重新登记就能继续用控制端功能。
-  static Future<bool> refreshDeviceToken() {
-    final inflight = _refreshingDevice;
-    if (inflight != null) return inflight;
-    final fut = _refreshDeviceOnce().whenComplete(() {
-      _refreshingDevice = null;
-    });
-    _refreshingDevice = fut;
-    return fut;
-  }
-
-  static Future<bool> _refreshDeviceOnce() async {
+  static Future<bool> _recoverSession() async {
+    final recover = recoverSession;
+    if (recover == null) return false;
     try {
-      await DeviceIdentity.clearToken();
-      final token = await registerDevice();
-      return token != null && token.isNotEmpty;
+      return await recover();
     } catch (_) {
       return false;
     }
   }
 
-  /// 带时区偏移的 ISO 时间串（服务端要求签名时间在 ±5 分钟内）。
-  ///
-  /// 与 `ControlService.isoTimestamp()` 同格式；这里单独实现是为了不让
-  /// `control_api` 反向依赖 `control_service`（会形成 import 环）。
-  static String _isoTimestamp() {
-    final now = DateTime.now();
-    final offset = now.timeZoneOffset;
-    final sign = offset.isNegative ? '-' : '+';
-    final abs = offset.abs();
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${now.year.toString().padLeft(4, '0')}-${two(now.month)}-${two(now.day)}'
-        'T${two(now.hour)}:${two(now.minute)}:${two(now.second)}'
-        '$sign${two(abs.inHours)}:${two(abs.inMinutes % 60)}';
-  }
-
   static void _debugLog(String message) {
     if (kDebugMode) debugPrint('[control] $message');
+  }
+}
+
+/// 一次控制端请求的详细结果（可选）。
+///
+/// 默认的 [ControlApi.getJson] / [ControlApi.postJson] 只返回解析后的 JSON，
+/// 失败一律 null；需要区分「密码错误 / 房间已满 / 断网」的调用方
+/// （如五子棋联机）传一个实例进来，就能读到状态码与服务端错误码。
+class ControlReply {
+  int? status;
+  Map<String, dynamic>? data;
+
+  /// 服务端错误码（`error.code`）或本地错误码（`not_logged_in` 等）。
+  String? code;
+
+  /// 可直接展示的中文说明。
+  String? message;
+
+  bool get ok => status != null && status! >= 200 && status! < 300;
+
+  void _readError(int statusCode, List<int> bytes) {
+    status = statusCode;
+    try {
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is Map<String, dynamic>) {
+        data = decoded;
+        final error = decoded['error'];
+        if (error is Map) {
+          code = error['code']?.toString();
+          message = error['message']?.toString();
+        }
+      }
+    } catch (_) {
+      // 非 JSON 错误页（网关 502 之类）：保留状态码，文案由调用方兜底。
+    }
   }
 }

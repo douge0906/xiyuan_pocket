@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/course_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/app_locale.dart';
 import '../../services/campus/empty_classroom_fetcher.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
@@ -126,7 +127,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   Future<void> _retryOptions() async {
     await _ensureOptions(forceRefresh: true);
     if (mounted && _options != null) {
-      _toast('楼号与节次已更新');
+      _toast(S.tr('楼号与节次已更新'));
     }
   }
 
@@ -160,10 +161,10 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   }
 
   String? _validateMissing() {
-    if (_weeks.isEmpty) return '请选择周次';
-    if (_weekdays.isEmpty) return '请选择星期';
-    if (_slots.isEmpty) return '请选择节次';
-    if (_buildingValue == null) return '请选择楼号';
+    if (_weeks.isEmpty) return S.tr('请选择周次');
+    if (_weekdays.isEmpty) return S.tr('请选择星期');
+    if (_slots.isEmpty) return S.tr('请选择节次');
+    if (_buildingValue == null) return S.tr('请选择楼号');
     return null;
   }
 
@@ -236,38 +237,46 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
 
   String _friendlyError(Object e) =>
       e.toString().replaceFirst('Exception: ', '').trim().isEmpty
-          ? '查询失败，请稍后重试'
+          ? S.tr('查询失败，请稍后重试')
           : e.toString().replaceFirst('Exception: ', '').trim();
 
   List<int> _sorted(Set<int> values) => values.toList()..sort();
 
   String _weekSummary() {
-    if (_weeks.isEmpty) return '请选择周次';
+    if (_weeks.isEmpty) return S.tr('请选择周次');
     final list = _sorted(_weeks);
     final consecutive =
         list.length > 1 && list.last - list.first == list.length - 1;
-    return consecutive ? '第${list.first}-${list.last}周' : '第${list.join('、')}周';
+    return consecutive
+        ? S.trArgs('第 {a}-{b} 周', {'a': list.first, 'b': list.last})
+        : S.trArgs('第 {w} 周', {'w': list.join(S.tr('、'))});
   }
 
   String _weekdaySummary() {
-    if (_weekdays.isEmpty) return '请选择星期';
-    return _sorted(_weekdays).map((d) => _weekdayLabels[d - 1]).join('、');
+    if (_weekdays.isEmpty) return S.tr('请选择星期');
+    return _sorted(_weekdays)
+        .map((d) => S.tr(_weekdayLabels[d - 1]))
+        .join(S.tr('、'));
   }
 
   String _slotSummary() {
-    if (_slots.isEmpty) return '请选择节次';
+    if (_slots.isEmpty) return S.tr('请选择节次');
     final list = _sorted(_slots);
     final consecutive =
         list.length > 1 && list.last - list.first == list.length - 1;
-    return consecutive ? '第${list.first}-${list.last}节' : '第${list.join('、')}节';
+    return consecutive
+        ? S.trArgs('第 {a}-{b} 节', {'a': list.first, 'b': list.last})
+        : S.trArgs('第 {w} 节', {'w': list.join(S.tr('、'))});
   }
 
   String _buildingLabel(String? value) {
     if (_options == null) {
-      return _optionsLoading ? '正在读取楼号…' : '全部（首次查询后可筛选）';
+      return _optionsLoading
+          ? S.tr('正在读取楼号…')
+          : S.tr('全部（首次查询后可筛选）');
     }
-    if (value == null) return '请选择楼号';
-    if (value.isEmpty) return '全部';
+    if (value == null) return S.tr('请选择楼号');
+    if (value.isEmpty) return S.tr('全部');
     for (final b in _options?.buildings ?? const <EmptyClassroomBuilding>[]) {
       if (b.value == value) return b.label;
     }
@@ -277,12 +286,12 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   Future<void> _pickWeeks() async {
     final weekMax = _options?.weekMax ?? 19;
     final picked = await _openMultiPicker(
-      title: '选择周次',
+      title: S.tr('选择周次'),
       initial: _weeks,
       items: [
-        for (var i = 1; i <= weekMax; i++) (value: i, label: '第$i周', sub: null),
+        for (var i = 1; i <= weekMax; i++) (value: i, label: S.trArgs('第 {n} 周', {'n': i}), sub: null),
       ],
-      quickLabel: '仅本周',
+      quickLabel: S.tr('仅本周'),
       onQuick: () => {ref.read(courseProvider).currentWeek},
     );
     if (picked == null || !mounted) return;
@@ -297,13 +306,13 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
 
   Future<void> _pickWeekdays() async {
     final picked = await _openMultiPicker(
-      title: '选择星期',
+      title: S.tr('选择星期'),
       initial: _weekdays,
       items: [
         for (var i = 1; i <= 7; i++)
-          (value: i, label: _weekdayLabels[i - 1], sub: null),
+          (value: i, label: S.tr(_weekdayLabels[i - 1]), sub: null),
       ],
-      quickLabel: '今天',
+      quickLabel: S.tr('今天'),
       onQuick: () => {DateTime.now().weekday},
     );
     if (picked == null || !mounted) return;
@@ -341,7 +350,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   Future<void> _pickBuilding() async {
     final options = _options;
     if (options == null) {
-      _toast(_optionsLoading ? '正在读取楼号清单，请稍候' : '楼号清单尚未加载，当前按全部楼号查询');
+      _toast(_optionsLoading
+          ? S.tr('正在读取楼号清单，请稍候')
+          : S.tr('楼号清单尚未加载，当前按全部楼号查询'));
       return;
     }
     final picked = await showDialog<String>(
@@ -395,12 +406,12 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
-      appBar: AppBar(title: const Text('空教室查询')),
+      appBar: AppBar(title: Text(S.tr('空教室查询'))),
       body: Stack(
         children: [
           _buildBody(),
           if (_querying)
-            LoadingOverlay(seconds: _seconds, message: '正在查询空闲教室…'),
+            LoadingOverlay(seconds: _seconds, message: S.tr('正在查询空闲教室…')),
         ],
       ),
     );
@@ -444,7 +455,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '正在读取楼号与节次…',
+                          S.tr('正在读取楼号与节次…'),
                           style: TextStyle(
                             fontSize: AppTheme.fontSmall,
                             color: context.textTertiary,
@@ -466,7 +477,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            '楼号/节次读取失败：$_optionsError；仍可按全部楼号查询',
+                            S.trArgs('楼号/节次读取失败：{e}；仍可按全部楼号查询', {'e': _optionsError}),
                             style: TextStyle(
                               fontSize: AppTheme.fontSmall,
                               color: AppTheme.danger,
@@ -475,7 +486,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                         ),
                         TextButton(
                           onPressed: _optionsLoading ? null : _retryOptions,
-                          child: const Text('重试'),
+                          child: Text(S.tr('重试')),
                         ),
                       ],
                     ),
@@ -483,22 +494,22 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                   const SizedBox(height: 8),
                 ],
                 _filterRow(
-                  title: '周次',
+                  title: S.tr('周次'),
                   summary: _weekSummary(),
                   onTap: _pickWeeks,
                 ),
                 _filterRow(
-                  title: '星期',
+                  title: S.tr('星期'),
                   summary: _weekdaySummary(),
                   onTap: _pickWeekdays,
                 ),
                 _filterRow(
-                  title: '节次',
+                  title: S.tr('节次'),
                   summary: _slotSummary(),
                   onTap: _pickSlots,
                 ),
                 _filterRow(
-                  title: '楼号',
+                  title: S.tr('楼号'),
                   summary: _buildingLabel(_buildingValue),
                   onTap: _pickBuilding,
                   enabled: _options != null && !_optionsLoading,
@@ -516,9 +527,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                         borderRadius: AppTheme.radiusMdAll,
                       ),
                     ),
-                    child: const Text(
-                      '查询空教室',
-                      style: TextStyle(
+                    child: Text(
+                      S.tr('查询空教室'),
+                      style: const TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
                       ),
@@ -540,7 +551,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
           ],
           const SizedBox(height: 12),
           Text(
-            '数据来自教务，临时调课或占用请以实际情况为准。',
+            S.tr('数据来自教务，临时调课或占用请以实际情况为准。'),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTheme.fontCaption,
@@ -555,7 +566,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   Widget _buildPlaceholder() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final artColor = isDark ? const Color(0xFF7A7A7A) : const Color(0xFFB4BAC4);
-    final title = _hasQueried ? '这个时段没有空闲教室' : '选择条件后查询空闲教室';
+    final title = _hasQueried
+        ? S.tr('这个时段没有空闲教室')
+        : S.tr('选择条件后查询空闲教室');
 
     return Center(
       child: Padding(
@@ -657,7 +670,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
         Row(
           children: [
             Text(
-              '共 $_total 间',
+              S.trArgs('共 {n} 间', {'n': _total}),
               style: TextStyle(
                 fontSize: AppTheme.fontTitle,
                 fontWeight: FontWeight.w600,
@@ -667,7 +680,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
             const Spacer(),
             if (time.isNotEmpty)
               Text(
-                '更新于 $time',
+                S.trArgs('更新于 {t}', {'t': time}),
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   color: context.textTertiary,
@@ -678,7 +691,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
         if (limited) ...[
           const SizedBox(height: 4),
           Text(
-            '当前显示 ${_rooms.length} 间，还有 ${_total - _rooms.length} 间未展示；请缩小周次/节次/楼号条件后重试。',
+            S.trArgs(
+                '当前显示 {shown} 间，还有 {rest} 间未展示；请缩小周次/节次/楼号条件后重试。',
+                {'shown': _rooms.length, 'rest': _total - _rooms.length}),
             style: TextStyle(
               fontSize: AppTheme.fontSmall,
               color: context.textTertiary,
@@ -692,7 +707,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   List<Widget> _buildGroupedResults() {
     final grouped = <String, List<Map<String, dynamic>>>{};
     for (final room in _rooms) {
-      final building = '${room['building'] ?? room['buildingCode'] ?? '其他'}';
+      final building = '${room['building'] ?? room['buildingCode'] ?? S.tr('其他')}';
       grouped.putIfAbsent(building, () => []).add(room);
     }
 
@@ -707,7 +722,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${entry.key}（${entry.value.length}）',
+                  S.trArgs('{b}（{n}）', {'b': entry.key, 'n': entry.value.length}),
                   style: TextStyle(
                     fontSize: AppTheme.fontTitle,
                     fontWeight: FontWeight.w600,
@@ -736,10 +751,10 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
     final examSeats = room['examSeats'];
     final meta = <String>[
       if (code.isNotEmpty) code,
-      if (floor.isNotEmpty) '$floor层',
+      if (floor.isNotEmpty) S.trArgs('{f} 层', {'f': floor}),
       if (category.isNotEmpty) category,
-      if (seats is int) '$seats座',
-      if (examSeats is int) '考试座 $examSeats',
+      if (seats is int) S.trArgs('{n} 座', {'n': seats}),
+      if (examSeats is int) S.trArgs('考试座 {n}', {'n': examSeats}),
     ];
 
     return Padding(
@@ -821,6 +836,7 @@ class _MultiPickerDialogState extends State<_MultiPickerDialog> {
                     ),
                   ),
                   IconButton(
+                    tooltip: S.tr('关闭'),
                     onPressed: () => Navigator.of(context).pop(),
                     icon: Icon(Icons.close_rounded,
                         size: 20, color: context.textTertiary),
@@ -864,7 +880,7 @@ class _MultiPickerDialogState extends State<_MultiPickerDialog> {
                     ),
                   TextButton(
                     onPressed: () => setState(_draft.clear),
-                    child: const Text('清空'),
+                    child: Text(S.tr('清空')),
                   ),
                   const Spacer(),
                   FilledButton(
@@ -876,7 +892,7 @@ class _MultiPickerDialogState extends State<_MultiPickerDialog> {
                         borderRadius: AppTheme.radiusMdAll,
                       ),
                     ),
-                    child: const Text('确定'),
+                    child: Text(S.tr('确定')),
                   ),
                 ],
               ),
@@ -908,7 +924,7 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
   Widget build(BuildContext context) {
     final groups = <String, List<EmptyClassroomSection>>{};
     for (final s in widget.sections) {
-      groups.putIfAbsent(s.period.isEmpty ? '节次' : s.period, () => []).add(s);
+      groups.putIfAbsent(S.tr(s.period.isEmpty ? '节次' : s.period), () => []).add(s);
     }
 
     return Dialog(
@@ -928,7 +944,7 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      '选择节次',
+                      S.tr('选择节次'),
                       style: TextStyle(
                         fontSize: AppTheme.fontTitle,
                         fontWeight: FontWeight.w600,
@@ -937,6 +953,7 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
                     ),
                   ),
                   IconButton(
+                    tooltip: S.tr('关闭'),
                     onPressed: () => Navigator.of(context).pop(),
                     icon: Icon(Icons.close_rounded,
                         size: 20, color: context.textTertiary),
@@ -953,7 +970,7 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
                     TextButton(
                       onPressed: () => setState(
                           () => _draft.addAll(entry.value.map((e) => e.index))),
-                      child: Text('全选${entry.key}'),
+                      child: Text(S.trArgs('全选{k}', {'k': entry.key})),
                     ),
                 ],
               ),
@@ -1003,7 +1020,7 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
                 children: [
                   TextButton(
                     onPressed: () => setState(_draft.clear),
-                    child: const Text('清空'),
+                    child: Text(S.tr('清空')),
                   ),
                   const Spacer(),
                   FilledButton(
@@ -1015,7 +1032,7 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
                         borderRadius: AppTheme.radiusMdAll,
                       ),
                     ),
-                    child: const Text('确定'),
+                    child: Text(S.tr('确定')),
                   ),
                 ],
               ),
@@ -1076,7 +1093,7 @@ class _BuildingPickerDialogState extends State<_BuildingPickerDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      '选择楼号',
+                      S.tr('选择楼号'),
                       style: TextStyle(
                         fontSize: AppTheme.fontTitle,
                         fontWeight: FontWeight.w600,
@@ -1085,6 +1102,7 @@ class _BuildingPickerDialogState extends State<_BuildingPickerDialog> {
                     ),
                   ),
                   IconButton(
+                    tooltip: S.tr('关闭'),
                     onPressed: () => Navigator.of(context).pop(),
                     icon: Icon(Icons.close_rounded,
                         size: 20, color: context.textTertiary),
@@ -1098,7 +1116,7 @@ class _BuildingPickerDialogState extends State<_BuildingPickerDialog> {
                 controller: _search,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: '按名称或编码搜索',
+                  hintText: S.tr('按名称或编码搜索'),
                   prefixIcon: const Icon(Icons.search_rounded, size: 18),
                   isDense: true,
                   border: OutlineInputBorder(

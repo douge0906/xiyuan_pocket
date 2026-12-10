@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/academic_term.dart';
+import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 
 /// 统一的学期选择器。
@@ -95,7 +96,7 @@ class _SemesterWheelDialogState extends State<_SemesterWheelDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.title,
+                      S.tr(widget.title),
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: FontWeight.w600,
@@ -106,7 +107,7 @@ class _SemesterWheelDialogState extends State<_SemesterWheelDialog> {
                     onPressed: () => Navigator.of(context).pop(),
                     icon: Icon(Icons.close_rounded,
                         size: 20, color: widget.sub),
-                    tooltip: '关闭',
+                    tooltip: S.tr('关闭'),
                     visualDensity: VisualDensity.compact,
                   ),
                 ],
@@ -159,7 +160,7 @@ class _SemesterWheelDialogState extends State<_SemesterWheelDialog> {
                   Expanded(
                     child: TextButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      child: Text('取消',
+                      child: Text(S.tr('取消'),
                           style: TextStyle(
                               fontSize: AppTheme.fontBody,
                               color: Colors.grey.shade600)),
@@ -177,8 +178,8 @@ class _SemesterWheelDialogState extends State<_SemesterWheelDialog> {
                               BorderRadius.circular(AppTheme.radiusMd),
                         ),
                       ),
-                      child: const Text('确定',
-                          style: TextStyle(
+                      child: Text(S.tr('确定'),
+                          style: const TextStyle(
                               fontSize: AppTheme.fontBody,
                               fontWeight: FontWeight.w600)),
                     ),

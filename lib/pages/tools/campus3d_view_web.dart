@@ -10,6 +10,7 @@
 // 所以 file:// 与 assets/ 两种来源都跑得起来。
 
 import 'dart:async';
+import 'dart:js_util' as js_util;
 import 'dart:html' as html;
 import 'dart:ui_web' as ui_web;
 
@@ -21,14 +22,17 @@ import '../../widgets/empty_state_art.dart';
 /// 每实例一个 viewType，避免复用时 Flutter 报「viewType 已注册」。
 int _viewSeq = 0;
 
-Widget buildCampus3DWebView({required String assetKey}) {
-  return _Campus3DIframe(assetKey: assetKey);
+Widget buildCampus3DWebView({required String assetKey, String? initialBuilding}) {
+  return _Campus3DIframe(assetKey: assetKey, initialBuilding: initialBuilding);
 }
 
 class _Campus3DIframe extends StatefulWidget {
-  const _Campus3DIframe({required this.assetKey});
+  const _Campus3DIframe({required this.assetKey, this.initialBuilding});
 
   final String assetKey;
+
+  /// 进入地图时直接聚焦到某栋楼（从课程表 / 教室号跳转过来）。
+  final String? initialBuilding;
 
   @override
   State<_Campus3DIframe> createState() => _Campus3DIframeState();
@@ -94,8 +98,21 @@ class _Campus3DIframeState extends State<_Campus3DIframe> {
   void _handleLoad() {
     _loadTimer?.cancel();
     _loadTimer = null;
+    _focusInitialBuilding();
     if (!mounted || !_failed) return;
     setState(() => _failed = false);
+  }
+
+  /// HTML 里暴露了 focusBuilding(name)：同源 iframe 直接调。
+  void _focusInitialBuilding() {
+    final name = widget.initialBuilding;
+    final win = _iframe?.contentWindow;
+    if (name == null || win == null) return;
+    try {
+      js_util.callMethod(win, 'focusBuilding', [name]);
+    } catch (_) {
+      // 楼名对不上或 HTML 版本较旧时静默忽略，不影响地图本身。
+    }
   }
 
   void _handleError() {

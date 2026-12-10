@@ -292,9 +292,7 @@ class CprintClient {
       if (chk.code != 0) {
         return CprintAuthResult(
           CprintAuthStage.failed,
-          chk.message.isEmpty
-              ? '云打印还没连上，请稍后重试。'
-              : chk.message,
+          chk.message.isEmpty ? '云打印授权失败（代码 ${chk.code}）' : chk.message,
         );
       }
 
@@ -547,7 +545,7 @@ class CprintClient {
           ? '已删除'
           : code == CprintError.deleteFailed
               ? '删除失败，请稍后重试'
-              : '删除没成功，请稍后再试。';
+              : '删除失败（代码 $code）';
       return CprintScanResult(errorCode: code, message: msg, items: const []);
     } on CampusException catch (e) {
       return CprintScanResult(errorCode: -1, message: e.message, items: const []);
@@ -568,14 +566,13 @@ class CprintClient {
   ///    `fee` 单位是分。接口从头到尾不返回 JSON。
   ///
   /// [color] true=彩色；[paperId] -1=不指定 / 9=A4 / 8=A3；
-  /// [duplex] 1=单面 / 2=双面短边 / 3=双面长边。
   static Future<CprintUploadResult> upload({
     required String fileName,
     required List<int> bytes,
     String? contentType,
     bool color = false,
     int paperId = -1,
-    int duplex = 1,
+    CprintDuplex duplex = CprintDuplex.single,
     int copies = 1,
   }) async {
     final first = await _uploadOnce(
@@ -601,13 +598,30 @@ class CprintClient {
     );
   }
 
+  @visibleForTesting
+  static Map<String, String> uploadFields({
+    required bool color,
+    required int paperId,
+    required CprintDuplex duplex,
+    required int copies,
+  }) =>
+      {
+        'dwColor': color ? '2' : '1',
+        'dwPaperId': '$paperId',
+        'dwDuplex': duplex.uploadValue,
+        'dwFrom': '0',
+        'dwTo': '0',
+        'dwCopies': '${copies < 1 ? 1 : copies}',
+        'BackURL': uploadBackUrl,
+      };
+
   static Future<CprintUploadResult> _uploadOnce({
     required String fileName,
     required List<int> bytes,
     String? contentType,
     required bool color,
     required int paperId,
-    required int duplex,
+    required CprintDuplex duplex,
     required int copies,
   }) async {
     final s = _session;
@@ -618,15 +632,12 @@ class CprintClient {
     try {
       // 字段顺序照抄网页版 FormData 的追加顺序，服务端对顺序没要求，
       // 但真机出问题时能少一个变量。
-      final fields = <String, String>{
-        'dwColor': color ? '2' : '1',
-        'dwPaperId': '$paperId',
-        'dwDuplex': '$duplex',
-        'dwFrom': '0',
-        'dwTo': '0',
-        'dwCopies': '${copies < 1 ? 1 : copies}',
-        'BackURL': uploadBackUrl,
-      };
+      final fields = uploadFields(
+        color: color,
+        paperId: paperId,
+        duplex: duplex,
+        copies: copies,
+      );
       final r = await s.postMultipart(
         '$_api/CloudPrint/Upload',
         fields: fields,
@@ -637,45 +648,54 @@ class CprintClient {
         // 🔴 不能跟随：结果就在 302 的 Location 里，跟过去只剩一个空 HTML。
         followRedirects: false,
       );
-      if (r.statusCode == 413) {
-        return const CprintUploadResult(
-            code: -1, feeFen: 0, message: '文件太大，图书馆云打印不收，请压缩后再试。');
-      }
-      final loc = r.location ?? '';
-      if (loc.isEmpty) {
-        // 有的部署回 `200 + JSON`（`{"code":0,"result":{"dwJobId":…}}`）而不是
-        // 302。实测同一个站点两种形态都出现过，认一下不亏 —— 认不出来就只会
-        // 把「已经进队列的任务」报成失败，用户重传得多打一份。
-        final j = CampusSession.tryJson(
-            const Utf8Decoder(allowMalformed: true).convert(r.bytes));
-        if (j != null && _asInt(j['code']) == 0) {
-          final res = j['result'];
-          return CprintUploadResult(
-            code: 0,
-            feeFen: res is Map ? _asInt(res['dwFee'] ?? res['fee']) : 0,
-            message: '',
-          );
-        }
-        debugPrint('[cprint] upload HTTP ${r.statusCode} 无 Location');
-        return const CprintUploadResult(
-            code: -1, feeFen: 0, message: '上传没有成功，请稍后再试。');
-      }
-      final parsed = CprintUploadResult.parseLocation(loc);
-      if (!parsed.ok) {
-        debugPrint('[cprint] upload 失败 code=${parsed.code} msg=${parsed.message}');
-        return CprintUploadResult(
-          code: parsed.code,
-          feeFen: parsed.feeFen,
-          // 技术编号只进日志：用户看到「代码 33558534」既不懂也做不了什么。
-          message: parsed.message.isEmpty
-              ? '上传没有成功，请稍后再试。'
-              : parsed.message,
-        );
-      }
-      return parsed;
+      return uploadResponse(r);
     } on CampusException catch (ex) {
       return CprintUploadResult(code: -1, feeFen: 0, message: ex.message);
     }
+  }
+
+  @visibleForTesting
+  static CprintUploadResult uploadResponse(CampusBytesResponse response) {
+    final status = response.statusCode;
+    CprintUploadResult failure(String message, {int code = -1}) =>
+        CprintUploadResult(code: code, feeFen: 0, message: message);
+    if (status == 413) return failure('文件过大，请压缩后再上传。');
+    if (status == 415) return failure('云打印不支持该格式，图片请另存为 JPG 或 PNG。');
+    if (status == 401) {
+      return failure('请重新连接云打印。', code: CprintError.notLoggedIn);
+    }
+    if (status >= 500) {
+      return failure('云打印服务暂时异常（HTTP $status）。请先检查「打印文档」，避免重复提交。');
+    }
+    if (status >= 400) return failure('云打印未接受文件（HTTP $status），请检查文件或稍后再试。');
+    final location = response.location ?? '';
+    if (location.isNotEmpty) {
+      final result = CprintUploadResult.parseLocation(location);
+      if (result != CprintUploadResult.failed) {
+        if (result.ok || result.message.isNotEmpty) return result;
+        return failure('云打印未接受文件（${result.code}），请核对文件格式。', code: result.code);
+      }
+    } else if (status >= 200 && status < 300) {
+      final json = CampusSession.tryJson(
+          const Utf8Decoder(allowMalformed: true).convert(response.bytes));
+      final code = int.tryParse('${json?['code']}');
+      if (code == 0) {
+        final job = json?['result'];
+        return CprintUploadResult(
+            code: 0,
+            message: '',
+            feeFen: job is Map ? _asInt(job['dwFee'] ?? job['fee']) : 0);
+      }
+      if (code != null) {
+        final message = json?['message'] ?? json?['msg'];
+        return failure(
+            message is String && message.trim().isNotEmpty
+                ? message.trim()
+                : '云打印未接受文件（$code）。',
+            code: code);
+      }
+    }
+    return failure('未收到有效上传结果。请先查看「打印文档」，若没有记录再重新连接云打印。');
   }
 
   /// 打印任务列表（网页版「打印文档」页）。会话失效自动重授权一次。
@@ -750,7 +770,7 @@ class CprintClient {
           ? '已删除'
           : raw.isNotEmpty
               ? raw
-              : '删除没成功，请稍后再试。';
+              : '删除失败（代码 $code）';
       return CprintScanResult(errorCode: code, message: msg, items: const []);
     } on CampusException catch (ex) {
       return CprintScanResult(errorCode: -1, message: ex.message, items: const []);

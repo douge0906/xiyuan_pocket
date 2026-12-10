@@ -559,6 +559,22 @@ class MessageRepository extends ChangeNotifier {
     await MessageReadStorage.markRead(m.key);
   }
 
+  /// 全部已读：把当前所有已加载消息一次性标为已读。
+  ///
+  /// 只处理内存里已有的条目（用户看得见的那批），不额外联网拉全量；
+  /// 落盘用 [MessageReadStorage.markAllRead] 一次写完，避免 N 次 IO。
+  Future<void> markAllRead() async {
+    final keys = <String>{
+      for (final state in _states.values)
+        for (final m in state.items)
+          if (!_readKeys.contains(m.key)) m.key,
+    };
+    if (keys.isEmpty) return;
+    _readKeys = {..._readKeys, ...keys};
+    _notify();
+    await MessageReadStorage.markAllRead(keys.toList(growable: false));
+  }
+
   Future<void> markUnread(Message m) async {
     if (!_readKeys.contains(m.key)) return;
     _readKeys = {..._readKeys}..remove(m.key);

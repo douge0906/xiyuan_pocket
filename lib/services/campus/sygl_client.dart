@@ -274,8 +274,8 @@ class SyglClient {
     return SyglLabFetchResult(
       labs: labs,
       note: labs.isEmpty
-          ? '读到了 ${allRows.length} 条实验安排，但看不出星期和节次，请手动导入。'
-          : '已从实验课系统读到 ${labs.length} 门实验课。',
+          ? '实验课表有 ${allRows.length} 条记录，但没有一条能解析出星期与节次'
+          : '从实验课表接口取到 ${allRows.length} 条排课，合并成 ${labs.length} 条课表记录',
       menuDump: 'Syjx.asmx/getRuleManage · ${endpoint.path}',
     );
   }

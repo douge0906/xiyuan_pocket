@@ -20,6 +20,7 @@ import 'services/course_sync_service.dart';
 import 'services/onboarding_prefs.dart';
 import 'services/legal_consent.dart';
 import 'services/storage_service.dart';
+import 'services/ui_prefs.dart';
 import 'theme/app_theme.dart';
 import 'widgets/pressable.dart';
 
@@ -145,7 +146,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   late final AnimationController _pageFadeCtrl;
 
   /// 淡入动画时长。短一点更有「利落」感，长一点更「柔和」。
-  static const Duration _pageFadeDuration = Duration(milliseconds: 180);
+  static const Duration _pageFadeDuration = AppTheme.durBase;
 
   /// 当前页（**页面身份**，不是下标 —— 见 [AppTabs] 的说明）。
   NavPage _current = NavPage.home;
@@ -611,7 +612,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
         children: <Widget>[
           for (final p in visible)
             KeyedSubtree(
-              key: ValueKey<NavPage>(p),
+              key: ValueKey((p, AppLocale.current)),
               child: _visited.contains(p)
                   // 🔴 2026-11-04 审查 P2：IndexedStack 会把**所有**已访问页
                   //    保留在树里（只是不绘制），它们的 `Timer.periodic`、
@@ -710,11 +711,10 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
                   child: Stack(
                     children: [
                     AnimatedPositioned(
-                      duration: const Duration(milliseconds: 320),
-                      // 轻微回弹：指示条到位时有一点「冲过头再回落」，
-                      // 这是「有质感」的关键。回弹幅度很小（easeOutBack 默认
-                      // 约 10%），不会显得廉价。
-                      curve: Curves.easeOutBack,
+                      // 与页面淡入共用同一套动效令牌：以前这里是 320ms
+                      // easeOutBack，切页是 180ms，两个节奏各走各的。
+                      duration: UiPrefs.dur(AppTheme.durSlow),
+                      curve: AppTheme.curveStandard,
                       left: itemW * index + 6,
                       top: 5,
                       bottom: 5,
@@ -795,14 +795,22 @@ class _NavButton extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  S.t('nav_${page.id}'),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontCaption,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected
-                        ? AppTheme.primaryColor
-                        : (isDark ? Colors.grey.shade600 : const Color(0xFF9CA3AF)),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      S.t('nav_${page.id}'),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontCaption,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500,
+                        color: selected
+                            ? AppTheme.primaryColor
+                            : (isDark
+                                ? Colors.grey.shade600
+                                : const Color(0xFF9CA3AF)),
+                      ),
+                    ),
                   ),
                 ),
               ],

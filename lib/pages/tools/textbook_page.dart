@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/academic_term.dart';
 import '../../providers/user_config_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/app_locale.dart';
 import '../../services/textbook_storage.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/semester_picker.dart';
@@ -76,7 +77,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     for (final o in _semesterOptions()) {
       if (o.xnm == _xnm && o.xqm == _xqm) return o.label;
     }
-    return '$_xnm 学年';
+    return S.trArgs('{xnm} 学年', {'xnm': _xnm});
   }
 
   Future<void> _bootstrap() async {
@@ -150,7 +151,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
         _fromCache = false;
         _cacheUpdatedAt = null;
       });
-      if (parsed.isEmpty) _toast('本学期暂无教材信息');
+      if (parsed.isEmpty) _toast(S.tr('本学期暂无教材信息'));
     } catch (e) {
       final msg = e.toString().replaceFirst('Exception: ', '').trim();
       // 查询失败但本地有缓存 → 继续展示缓存（不把已有内容清空）
@@ -167,7 +168,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
           _cacheUpdatedAt = updatedAt;
         });
       } else if (mounted) {
-        final text = msg.isEmpty ? '查询失败，请稍后重试' : msg;
+        final text = msg.isEmpty ? S.tr('查询失败，请稍后重试') : msg;
         setState(() => _errorText = text);
         // 失败必须有明确反馈（否则用户会觉得「点了没反应」）
         _toast(text);
@@ -177,7 +178,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
       if (mounted) setState(() => _loading = false);
     }
     if (fallbackApplied) {
-      _toast('教务系统暂时无法访问，已显示上次缓存的教材信息');
+      _toast(S.tr('教务系统暂时无法访问，已显示上次缓存的教材信息'));
     }
   }
 
@@ -219,15 +220,15 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('我的教材',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('我的教材'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
         actions: [
           IconButton(
             onPressed: _loading ? null : _query,
-            tooltip: '刷新教材',
+            tooltip: S.tr('刷新教材'),
             // 2026-10-13：加载中不再在 AppBar 里也转一圈 —— 正文已有
             // 「正在获取教材信息，已等待 N 秒」的整块加载提示，同屏两个指示很吵。
             icon: const Icon(Icons.refresh_rounded),
@@ -235,7 +236,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
         ],
       ),
       body: _checking
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                   children: [
@@ -298,7 +299,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
             children: [
               const CircularProgressIndicator(strokeWidth: 2.5),
               const SizedBox(height: 14),
-              Text('正在获取教材信息，已等待 $_seconds 秒',
+              Text(S.trArgs('正在获取教材信息，已等待 {n} 秒', {'n': _seconds}),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: isDark
@@ -346,6 +347,15 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                height: 42,
+                child: OutlinedButton(
+                  onPressed: _loading ? null : _query,
+                  child: Text(S.tr('重新获取')),
+                ),
+              ),
             ],
           ),
         ),
@@ -381,8 +391,11 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
                   ),
                   child: Text(
                     _cacheUpdatedAt == null
-                        ? '缓存'
-                        : '缓存 ${_cacheUpdatedAt!.month}/${_cacheUpdatedAt!.day}',
+                        ? S.tr('缓存')
+                        : S.trArgs('缓存 {m}/{d}', {
+                            'm': _cacheUpdatedAt!.month,
+                            'd': _cacheUpdatedAt!.day,
+                          }),
                     style: const TextStyle(
                         fontSize: AppTheme.fontSmall,
                         fontWeight: FontWeight.w600,
@@ -486,7 +499,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
             children: [
               Expanded(
                 child: Text(
-                  name.isEmpty ? '未知课程' : name,
+                  name.isEmpty ? S.tr('未知课程') : name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -564,10 +577,10 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
       icon: Icons.menu_book_rounded,
       // 教材 → 一本翻开的书。
       artVariant: EmptyArtVariant.book,
-      message: '暂无教材',
+      message: S.tr('暂无教材'),
       hint: _semester == null
-          ? '点右上角刷新获取本学期教材'
-          : '$_semester 暂无教材预订信息',
+          ? S.tr('点右上角刷新获取本学期教材')
+          : S.trArgs('{semester} 暂无教材预订信息', {'semester': _semester}),
     );
   }
 

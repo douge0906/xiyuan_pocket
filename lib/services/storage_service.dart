@@ -113,6 +113,24 @@ class StorageService {
     );
   }
 
+  /// 只清「账号与会话」：用户名、记住密码、安全存储里的密码、待回填邀请码、
+  /// 学生姓名缓存。
+  ///
+  /// 与 [DataWipe.wipeAll] 的区别：课表、待办、成绩、消息已读、订阅、
+  /// 教程标记和外观设置都保留。用户只是想换个账号，不该连带丢掉本机资料。
+  static Future<void> clearCredentials() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kUsername);
+    await prefs.remove(_kOldUsername);
+    await prefs.remove(_kRemember);
+    await prefs.remove(_kOldRemember);
+    await prefs.remove(_kPassword);
+    await prefs.remove(_kOldPassword);
+    await prefs.remove(_kInvitePendingCode);
+    await prefs.remove(_kStudentName);
+    await _secure.delete(key: _kSecurePassword);
+  }
+
   static Future<void> saveUserConfig(UserConfig config) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kShowdoc, config.showdocUrl);
@@ -327,6 +345,19 @@ class StorageService {
     await prefs.setBool(_kServicesGrouped, value);
   }
 
+  /// 是否已经在首次进入服务页时选过展示样式。
+  static const String _kServiceLayoutChosen = 'service_layout_chosen_v1';
+
+  static Future<bool> loadServiceLayoutChosen() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kServiceLayoutChosen) ?? false;
+  }
+
+  static Future<void> saveServiceLayoutChosen() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kServiceLayoutChosen, true);
+  }
+
   // ---- 我的成绩（本地缓存，仅在推送时更新） ----
 
   static const String _kGradeCache = 'grade_cache_v1';
@@ -445,12 +476,12 @@ class StorageService {
   static const String _kUiTextScale = 'ui_text_scale';
   static const String _kUiMotion = 'ui_motion';
 
-  /// 字体缩放（0.85~1.30）；没调过 → 1.0。
+  /// 字体缩放（0.85~2.00）；没调过 → 1.1（比标准字号大 10%）。
   static Future<double> loadUiTextScale() async {
     final prefs = await SharedPreferences.getInstance();
     final v = prefs.getDouble(_kUiTextScale);
-    if (v == null || v <= 0) return 1.0;
-    return v.clamp(0.85, 1.30);
+    if (v == null || v <= 0) return 1.1;
+    return v.clamp(0.85, 2.00);
   }
 
   static Future<void> saveUiTextScale(double v) async {
@@ -510,10 +541,10 @@ class StorageService {
   // ---------------- 字体族（2026-11-03，设置页「字体设置」） ----------------
   static const String _kUiFontFamily = 'ui_font_family';
 
-  /// 全局字体族；空串 = 跟随系统默认。
+  /// 全局字体族；没调过 → 宋体（serif）。
   static Future<String> loadUiFontFamily() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kUiFontFamily) ?? '';
+    return prefs.getString(_kUiFontFamily) ?? 'serif';
   }
 
   static Future<void> saveUiFontFamily(String v) async {

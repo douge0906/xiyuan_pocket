@@ -1,14 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
+import '../../services/ui_prefs.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_card.dart';
 
 /// 无锡学院校历（独立页面，2026-2027 学年）。
 ///
 /// 数据取自学校官方《2026～2027学年校历》，两学期各 25 行（周次行 + 假期行）。
-/// 配色沿用官方校历的习惯并映射到 App 已有色板：
+/// 配色沿用官方校历的习惯并映射到 App 语义色：
 ///   - 周一~周五：正文色；周六/周日：红色；假期期间的 7 天全部红色
-///   - 周次 / 寒假 / 暑假：蓝色（与官方一致，App 里用于一卡通卡片的同款蓝）
+///   - 周次 / 寒假 / 暑假：蓝色（info），与官方一致
 ///   - 今天：蓝色实心圆（沿用 App 日期选择器的圆形高亮语言）
+///
+/// 2026-12-11：视觉层重做。数据、学期判定、当前周判定全部不变，只做三件事：
+///   1) 把写死的颜色/字号/间距换成 `AppTheme` 与 `context` 语义令牌；
+///   2) 顶部概览卡改成「学年 + 学期 + 当前周 + 进度」的一行信息；
+///   3) 学期切换换成带滑块的 segmented，表格当前周加左侧竖条，图例换真色块。
 class XylCalendarPage extends StatefulWidget {
   const XylCalendarPage({super.key});
 
@@ -36,9 +44,6 @@ class _CalRow {
 }
 
 class _XylCalendarPageState extends State<XylCalendarPage> {
-  static const Color _accent = Color(0xFF3B82F6); // 周次 / 假期标签 / 今天高亮
-  static const Color _weekendColor = Color(0xFFEF4444); // 周末、假期、节日
-
   /// 第一学期第一行（含开学前那一周）的周一。
   static final DateTime _term1Start = DateTime(2026, 8, 31);
   static final DateTime _term2Start = DateTime(2027, 2, 22);
@@ -48,6 +53,9 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     '2026 级本科新生 9 月 3 日报到；其他年级 9 月 5、6 日报到，9 月 7 日开始上课。',
     '2027 年 2 月 20、21 日报到，2 月 22 日开始上课。',
   ];
+
+  /// 教学周总数：两学期各 19 周（寒假/暑假行不计）。
+  static const int _teachingWeeks = 19;
 
   /// 第一学期：九月 ~ 次年二月（含寒假）
   static const List<_CalRow> _term1 = [
@@ -114,9 +122,10 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     _CalRow('八月', '暑假', [9, 10, 11, 12, 13, 14, 15], vacation: true),
   ];
 
-  // 列宽（日内列宽由剩余空间均分，320dp 小屏下仍 ≥ 31dp，不溢出）
-  static const double _monthW = 36;
-  static const double _weekW = 30;
+  // 列宽：月份列要放下「十一月」三字（fontCaption ≈ 11），40 够用；
+  // 周次列要放下「寒假」两字，32 够用。剩下列宽由空间均分。
+  static const double _monthW = 40;
+  static const double _weekW = 32;
   static const double _rowH = 36;
 
   late int _term;
@@ -162,94 +171,217 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final titleColor = context.textPrimary;
-    final subColor = isDark ? Colors.grey.shade500 : const Color(0xFF9CA3AF);
-    final borderColor = context.borderColor;
-    final bgColor = isDark ? const Color(0xFF1A1A1A) : Colors.white;
-
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('无锡学院校历',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('无锡学院校历'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
-        foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
+        foregroundColor: context.isDark ? Colors.white : AppTheme.primaryColor,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: const EdgeInsets.fromLTRB(
+          AppTheme.gapLg,
+          AppTheme.gapLg,
+          AppTheme.gapLg,
+          32,
+        ),
         children: [
-          _buildSummaryCard(isDark, titleColor, subColor),
-          const SizedBox(height: 12),
-          _buildTermSwitch(isDark, subColor),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(color: borderColor),
-            ),
-            child: Column(
-              children: [
-                _buildWeekdayHeader(subColor),
-                Divider(height: 1, thickness: 1, color: borderColor),
-                for (var i = 0; i < _rows.length; i++)
-                  _buildWeekRow(_rows[i], i, titleColor, isDark,
-                      showDivider: i < _rows.length - 1),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildLegend(isDark, subColor),
-          const SizedBox(height: 12),
-          _buildNote(subColor, isDark),
+          _buildSummaryCard(context),
+          const SizedBox(height: AppTheme.gapMd),
+          _buildTermSwitch(context),
+          const SizedBox(height: AppTheme.gapMd),
+          _buildCalendarTable(context),
+          const SizedBox(height: AppTheme.gapMd),
+          _buildLegend(context),
+          const SizedBox(height: AppTheme.gapMd),
+          _buildNote(context),
         ],
       ),
     );
   }
 
-  /// 顶部概览：学年 + 当前所处周次
-  Widget _buildSummaryCard(bool isDark, Color titleColor, Color subColor) {
+  /// 顶部概览：学年 + 学期 + 当前周，右侧是本周在教学周里的位置。
+  Widget _buildSummaryCard(BuildContext context) {
     final week = _currentWeekIndex();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        border: Border.all(
-            color: context.borderColor),
-      ),
+    final accent = context.infoColor;
+
+    return AppCard(
+      radius: AppTheme.radiusMd,
+      padding: const EdgeInsets.all(AppTheme.gapLg),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: _accent.withValues(alpha: 0.12),
+              color: context.iconTintBg,
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
-            child: const Icon(Icons.calendar_month_rounded,
-                size: 22, color: _accent),
+            child: Icon(Icons.calendar_month_rounded,
+                size: 22, color: AppTheme.primaryColor),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppTheme.gapMd),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('2026 - 2027 学年',
-                    style: TextStyle(
-                        fontSize: AppTheme.fontBody,
-                        fontWeight: FontWeight.w600,
-                        color: titleColor)),
-                const SizedBox(height: 3),
+                Text(
+                  S.tr('2026 - 2027 学年'),
+                  style: TextStyle(
+                    fontSize: AppTheme.fontTitle,
+                    fontWeight: FontWeight.w600,
+                    color: context.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AppTheme.gapXs),
                 Text(
                   week != null
-                      ? '${_termNames[_term]} · 第 $week 周'
-                      : '${_termNames[_term]} · 假期中',
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor),
+                      ? '${S.tr(_termNames[_term])} · ${S.trArgs('第 {n} 周', {'n': week})}'
+                      : '${S.tr(_termNames[_term])} · ${S.tr('假期中')}',
+                  style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textSecondary,
+                  ),
                 ),
+                if (week != null) ...[
+                  const SizedBox(height: AppTheme.gapSm),
+                  // 教学周进度：本周在 19 周里的位置，一眼看出学期过了多少。
+                  Container(
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: context.subtleFill,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                    child: FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: (week / _teachingWeeks).clamp(0.0, 1.0),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (week != null) ...[
+            const SizedBox(width: AppTheme.gapMd),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '$week',
+                  style: TextStyle(
+                    fontSize: AppTheme.fontDisplay,
+                    height: 1.0,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '/ $_teachingWeeks',
+                  style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    color: context.textTertiary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 学期切换：滑块式 segmented，滑块跟手移动，避免原来的「突然变色」。
+  Widget _buildTermSwitch(BuildContext context) {
+    final duration = UiPrefs.dur(const Duration(milliseconds: 200));
+
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: context.subtleFill,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: duration,
+            curve: AppTheme.curveStandard,
+            alignment:
+                _term == 0 ? Alignment.centerLeft : Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: 0.5,
+              heightFactor: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: context.cardColor,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  border: Border.all(color: context.borderColor),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              for (var i = 0; i < 2; i++)
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _term = i),
+                    child: Center(
+                      child: AnimatedDefaultTextStyle(
+                        duration: duration,
+                        style: TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          fontWeight:
+                              _term == i ? FontWeight.w600 : FontWeight.w400,
+                          color: _term == i
+                              ? context.textPrimary
+                              : context.textSecondary,
+                        ),
+                        child: Text(S.tr(_termNames[i])),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCalendarTable(BuildContext context) {
+    return AppCard(
+      radius: AppTheme.radiusMd,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTheme.gapSm,
+        vertical: AppTheme.gapMd,
+      ),
+      child: Column(
+        children: [
+          _buildWeekdayHeader(context),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppTheme.gapXs),
+            child: Divider(height: 1, thickness: 1, color: context.borderColor),
+          ),
+          // 大字体模式下用户把系统字号拉到最大时，表格行高固定 36，会溢出。
+          // 这里对表格做上限 1.15 的缩放钳制：不影响正文页，只保住表格可读。
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.15,
+            child: Column(
+              children: [
+                for (var i = 0; i < _rows.length; i++)
+                  _buildWeekRow(context, _rows[i], i),
               ],
             ),
           ),
@@ -258,61 +390,25 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     );
   }
 
-  Widget _buildTermSwitch(bool isDark, Color subColor) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF3F4F6),
-        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < 2; i++)
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _term = i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  decoration: BoxDecoration(
-                    color: _term == i ? _accent : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  ),
-                  child: Center(
-                    child: Text(
-                      _termNames[i],
-                      style: TextStyle(
-                        fontSize: AppTheme.fontBody,
-                        fontWeight:
-                            _term == i ? FontWeight.w600 : FontWeight.normal,
-                        color: _term == i ? Colors.white : subColor,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWeekdayHeader(Color subColor) {
+  Widget _buildWeekdayHeader(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: AppTheme.gapXs),
       child: Row(
         children: [
+          const SizedBox(width: 4),
           const SizedBox(width: _monthW),
           const SizedBox(width: _weekW),
           for (final w in const ['一', '二', '三', '四', '五', '六', '日'])
             Expanded(
               child: Center(
-                child: Text(w,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        fontWeight: FontWeight.w500,
-                        color: subColor)),
+                child: Text(
+                  S.tr(w),
+                  style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    fontWeight: FontWeight.w500,
+                    color: context.textTertiary,
+                  ),
+                ),
               ),
             ),
         ],
@@ -320,16 +416,12 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     );
   }
 
-  Widget _buildWeekRow(
-    _CalRow row,
-    int rowIndex,
-    Color titleColor,
-    bool isDark, {
-    required bool showDivider,
-  }) {
+  Widget _buildWeekRow(BuildContext context, _CalRow row, int rowIndex) {
+    final accent = context.infoColor;
     final monday = _termStart.add(Duration(days: rowIndex * 7));
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+
     var isCurrentWeek = false;
     for (var i = 0; i < 7; i++) {
       if (_sameDay(monday.add(Duration(days: i)), today)) {
@@ -338,26 +430,42 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
       }
     }
 
-    final rowWidget = Container(
+    return Container(
       height: _rowH,
-      decoration: isCurrentWeek
-          ? BoxDecoration(
-              color: _accent.withValues(alpha: isDark ? 0.16 : 0.07),
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            )
-          : null,
+      decoration: BoxDecoration(
+        color: isCurrentWeek
+            ? accent.withValues(alpha: context.isDark ? 0.18 : 0.08)
+            : null,
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+      ),
       child: Row(
         children: [
+          // 当前周左侧竖条：整行底色之外再给一个明确的「就是这行」锚点。
+          SizedBox(
+            width: 4,
+            child: isCurrentWeek
+                ? Center(
+                    child: Container(
+                      width: 3,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(1.5),
+                      ),
+                    ),
+                  )
+                : null,
+          ),
           SizedBox(
             width: _monthW,
             child: Center(
               child: Text(
-                row.month,
+                S.tr(row.month),
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: AppTheme.fontCaption,
                   fontWeight: FontWeight.w500,
-                  color: isDark ? Colors.grey.shade400 : const Color(0xFF6B7280),
+                  color: context.textTertiary,
                 ),
               ),
             ),
@@ -366,12 +474,13 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
             width: _weekW,
             child: Center(
               child: Text(
-                row.week,
+                S.tr(row.week),
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: row.vacation ? 10.5 : 12,
+                  fontSize:
+                      row.vacation ? AppTheme.fontCaption : AppTheme.fontSmall,
                   fontWeight: FontWeight.w600,
-                  color: _accent,
+                  color: accent,
                 ),
               ),
             ),
@@ -379,49 +488,35 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
           for (var i = 0; i < 7; i++)
             Expanded(
               child: _buildDayCell(
+                context,
                 row: row,
                 colIndex: i,
                 date: monday.add(Duration(days: i)),
                 today: today,
-                titleColor: titleColor,
               ),
             ),
         ],
       ),
     );
-
-    if (!showDivider) return rowWidget;
-    return Column(
-      children: [
-        rowWidget,
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: isDark ? const Color(0xFF232323) : const Color(0xFFF1F2F4),
-        ),
-      ],
-    );
   }
 
-  Widget _buildDayCell({
+  Widget _buildDayCell(
+    BuildContext context, {
     required _CalRow row,
     required int colIndex,
     required DateTime date,
     required DateTime today,
-    required Color titleColor,
   }) {
+    final accent = context.infoColor;
+    final red = context.dangerColor;
+
     final isToday = _sameDay(date, today);
     final isRed = row.vacation || colIndex >= 5; // 假期期间 7 天全红（官方同款）
     final isHoliday = row.holidayCol == colIndex;
 
-    final Color numColor;
-    if (isToday) {
-      numColor = Colors.white;
-    } else if (isRed) {
-      numColor = _weekendColor;
-    } else {
-      numColor = titleColor;
-    }
+    final Color numColor = isToday
+        ? Colors.white
+        : (isRed ? red : context.textPrimary);
 
     return Center(
       child: Column(
@@ -432,7 +527,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
             height: 24,
             alignment: Alignment.center,
             decoration: isToday
-                ? const BoxDecoration(color: _accent, shape: BoxShape.circle)
+                ? BoxDecoration(color: accent, shape: BoxShape.circle)
                 : null,
             child: Text(
               '${row.days[colIndex]}',
@@ -445,13 +540,13 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
           ),
           if (isHoliday)
             Text(
-              row.holidayName!,
+              S.tr(row.holidayName!),
               maxLines: 1,
-              style: const TextStyle(
-                fontSize: AppTheme.fontCaption, // 2026-10-13：8.5px 几乎读不了，按最小可读字号提上来
-                height: 1.1,
+              style: TextStyle(
+                fontSize: AppTheme.fontCaption - 1, // 10，压进 36 行高且仍可读
+                height: 1.0,
                 fontWeight: FontWeight.w600,
-                color: _weekendColor,
+                color: red,
               ),
             ),
         ],
@@ -459,15 +554,18 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     );
   }
 
-  /// 颜色图例：说明红色 / 蓝色 / 圆点各代表什么
-  Widget _buildLegend(bool isDark, Color subColor) {
-    Widget dot(Color c, bool filled) => Container(
-          width: 14,
-          height: 14,
+  /// 颜色图例：说明红色 / 蓝色 / 圆点各代表什么。
+  Widget _buildLegend(BuildContext context) {
+    final accent = context.infoColor;
+    final red = context.dangerColor;
+
+    Widget block(Color color, {bool circle = false}) => Container(
+          width: 10,
+          height: 10,
           decoration: BoxDecoration(
-            color: filled ? c : null,
-            border: filled ? null : Border.all(color: c, width: 1.2),
-            shape: BoxShape.circle,
+            color: color,
+            shape: circle ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius: circle ? null : BorderRadius.circular(3),
           ),
         );
 
@@ -475,62 +573,75 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             mark,
-            const SizedBox(width: 5),
-            Text(label, style: TextStyle(fontSize: AppTheme.fontCaption, color: subColor)),
+            const SizedBox(width: AppTheme.gapSm),
+            Text(
+              S.tr(label),
+              style: TextStyle(
+                fontSize: AppTheme.fontCaption,
+                color: context.textSecondary,
+              ),
+            ),
           ],
         );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.gapXs),
       child: Wrap(
-        spacing: 16,
-        runSpacing: 8,
+        spacing: AppTheme.gapLg,
+        runSpacing: AppTheme.gapSm,
         children: [
-          item(const Text('红',
+          item(block(accent), '周次'),
+          item(block(red), '周末 / 假期'),
+          item(block(accent, circle: true), '今天'),
+          item(
+            Text(
+              S.tr('节'),
               style: TextStyle(
-                  fontSize: AppTheme.fontSmall,
-                  fontWeight: FontWeight.w700,
-                  color: _weekendColor)),
-              '周末 / 假期'),
-          item(const Text('蓝',
-              style: TextStyle(
-                  fontSize: AppTheme.fontSmall, fontWeight: FontWeight.w700, color: _accent)),
-              '周次'),
-          item(dot(_accent, true), '今天'),
-          item(const Text('小字',
-              style: TextStyle(
-                  fontSize: 9, fontWeight: FontWeight.w600, color: _weekendColor)),
-              '节假日'),
+                fontSize: AppTheme.fontCaption - 1,
+                fontWeight: FontWeight.w600,
+                color: red,
+              ),
+            ),
+            '节假日',
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildNote(Color subColor, bool isDark) {
+  Widget _buildNote(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.all(AppTheme.gapMd),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A1A1A) : const Color(0xFFF9FAFB),
-        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-        border: Border.all(
-            color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF1F2F4)),
+        color: context.subtleFill,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('报到与开课',
-              style: TextStyle(
-                  fontSize: AppTheme.fontSmall,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.grey.shade300 : const Color(0xFF6B7280))),
-          const SizedBox(height: 4),
+          Text(
+            S.tr('报到与开课'),
+            style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: FontWeight.w600,
+              color: context.textSecondary,
+            ),
+          ),
+          const SizedBox(height: AppTheme.gapXs),
           for (var i = 0; i < 2; i++)
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.only(bottom: AppTheme.gapXs),
               child: Text(
-                '${_termNames[i]}：${_termNotes[i]}',
-                style: TextStyle(fontSize: AppTheme.fontCaption, height: 1.55, color: subColor),
+                S.trArgs('{term}：{note}', {
+                  'term': S.tr(_termNames[i]),
+                  'note': S.tr(_termNotes[i]),
+                }),
+                style: TextStyle(
+                  fontSize: AppTheme.fontCaption,
+                  height: 1.55,
+                  color: context.textTertiary,
+                ),
               ),
             ),
         ],

@@ -130,7 +130,8 @@ class AppTheme {
   static const Color borderLight = Color(0xFFE5E7EB);
 
   /// 暗色下描边 / 次级背景。原 0xFF2A2A2A。
-  static const Color borderDark = Color(0xFF2A2A2A);
+  /// 2026-12-08：在 #1E1E1E 卡片上几乎看不见，提到 0xFF3A3A3E。
+  static const Color borderDark = Color(0xFF3A3A3E);
 
   /// 亮色下轻填充（输入框底 / 未选中态）。原 0xFFF3F4F6。
   static const Color fillLight = Color(0xFFF3F4F6);
@@ -391,10 +392,14 @@ class AppTheme {
       dialogTheme: DialogTheme(
         backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         shape: RoundedRectangleBorder(
           // v1.0.9：原来是写死的 20（= radiusLgRaw 的初始值，被抄成了常量）。
           // 圆角调到最小时弹窗仍是大圆角，与全 App 的风格对着干，而且重启也不变。
           borderRadius: BorderRadius.circular(radiusLg),
+          // UI_GUIDE：弹窗与卡片同族，必须有 1px 描边，不能只靠阴影浮起来。
+          side: BorderSide(color: cardStrokeColor(isDark)),
         ),
       ),
       // 🔴 2026-11-03 新增：全局 SnackBar 规范。
@@ -551,10 +556,11 @@ class AppTheme {
   ///
   /// `Border.all` 画在盒子**内侧**，无论父级怎么裁剪都不会丢。
   /// 所以：**轮廓回退到 `Border.all`，阴影只负责纵深**。
-  /// 颜色不用 `borderColor`（那道硬线太脏），改用 6% 黑 / 深色 55% 黑，
+  /// 颜色不用 `borderColor`（那道硬线太脏），改用 6% 黑 / 深色 10% 白，
   /// 观感与上一版想要的「隐形描边」一致，但永远不丢边。
+  /// 2026-12-08：深色原来是 55% 黑，比底色还暗，等于没边；改成 10% 白。
   static Color cardStrokeColor(bool isDark) => isDark
-      ? Colors.black.withValues(alpha: 0.55)
+      ? Colors.white.withValues(alpha: 0.10)
       : Colors.black.withValues(alpha: 0.06);
 
   /// 按明暗返回卡片阴影（**只做纵深，不做描边**，描边见 [cardStrokeColor]）。

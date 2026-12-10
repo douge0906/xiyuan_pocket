@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/timetable/timetable_api.dart';
 import '../../services/timetable/timetable_import_service.dart';
 import '../../services/timetable/timetable_models.dart';
@@ -72,7 +73,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
     final detail = _detail;
     final title = detail?.bj.isNotEmpty == true
         ? detail!.bj
-        : (widget.summary?.bj.isNotEmpty == true ? widget.summary!.bj : '班级课表');
+        : (widget.summary?.bj.isNotEmpty == true ? widget.summary!.bj : S.tr('班级课表'));
 
     return Scaffold(
       backgroundColor: context.scaffoldColor,
@@ -82,7 +83,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
         actions: [
           IconButton(
-            tooltip: '刷新',
+            tooltip: S.tr('刷新'),
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _loading ? null : _load,
           ),
@@ -93,7 +94,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
   }
 
   Widget _body() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const LoadingState();
     if (_error.isNotEmpty) {
       return ListView(children: [
         const SizedBox(height: 80),
@@ -105,8 +106,8 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
       return ListView(children: [
         const SizedBox(height: 70),
         EmptyState(
-          message: '这个班还没有已发布的课表',
-          hint: '审核通过的课表会出现在这里',
+          message: S.tr('这个班还没有已发布的课表'),
+          hint: S.tr('审核通过的课表会出现在这里'),
           icon: Icons.event_busy_rounded,
           artVariant: EmptyArtVariant.calendar,
         ),
@@ -121,11 +122,11 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
         children: [
           _infoCard(detail),
           const SizedBox(height: 16),
-          _sectionTitle('班级课表', trailing: '${detail.timetables.length} 个版本'),
+          _sectionTitle(S.tr('班级课表'), trailing: S.trArgs('{n} 个版本', {'n': detail.timetables.length})),
           const SizedBox(height: 8),
           _versionGrid(detail),
           const SizedBox(height: 18),
-          _sectionTitle('课程预览', trailing: 'v${version.version} · ${version.courses.length} 门'),
+          _sectionTitle(S.tr('课程预览'), trailing: 'v${version.version} · ${S.trArgs('{n} 门', {'n': version.courses.length})}'),
           const SizedBox(height: 8),
           if (version.note.trim().isNotEmpty) _noteCard(version),
           _coursePreview(version),
@@ -134,7 +135,8 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
           const SizedBox(height: 8),
           Center(
             child: Text(
-              '导入会覆盖本机「${detail.bj}」的课表；其他班级和其他学期的课表不受影响。',
+              S.trArgs('导入会覆盖本机「{bj}」的课表；其他班级和其他学期的课表不受影响。',
+                  {'bj': detail.bj}),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary),
             ),
@@ -164,13 +166,13 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
       radius: AppTheme.radiusMd,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       child: Column(children: [
-        _infoRow('学年学期', term.label),
+        _infoRow(S.tr('学年学期'), term.label),
         _divider(),
-        _infoRow('学院', d.jgmc.isEmpty ? '未填' : d.jgmc),
+        _infoRow(S.tr('学院'), d.jgmc.isEmpty ? S.tr('未填') : d.jgmc),
         _divider(),
-        _infoRow('专业', d.zymc.isEmpty ? '未填' : d.zymc),
+        _infoRow(S.tr('专业'), d.zymc.isEmpty ? S.tr('未填') : d.zymc),
         _divider(),
-        _infoRow('班级', d.bj, last: true),
+        _infoRow(S.tr('班级'), d.bj, last: true),
       ]),
     );
   }
@@ -255,7 +257,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
                       color: on ? AppTheme.primaryColor : context.textPrimary)),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(on ? '预览中' : '已发布',
+                child: Text(on ? S.tr('预览中') : S.tr('已发布'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -264,13 +266,13 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
               ),
             ]),
             const SizedBox(height: 6),
-            Text('${v.courses.length} 门课',
+            Text(S.trArgs('{n} 门课', {'n': v.courses.length}),
                 style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
             const SizedBox(height: 2),
             Text(timetableRelativeTime(v.publishedAt.isNotEmpty ? v.publishedAt : v.createdAt),
                 style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
             const SizedBox(height: 2),
-            Text(v.uploaderName.isEmpty ? '匿名同学' : v.uploaderName,
+            Text(v.uploaderName.isEmpty ? S.tr('匿名同学') : v.uploaderName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
@@ -314,7 +316,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 20),
         child: Center(
-          child: Text('这一版没有课程明细',
+          child: Text(S.tr('这一版没有课程明细'),
               style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
         ),
       );
@@ -326,7 +328,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
       final list = byDay[day]!..sort((a, b) => a.startSlot.compareTo(b.startSlot));
       blocks.add(Padding(
         padding: EdgeInsets.only(top: blocks.isEmpty ? 0 : 12, bottom: 4),
-        child: Text(dayNames[day],
+        child: Text(S.tr(dayNames[day]),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 fontWeight: FontWeight.w600,
@@ -427,7 +429,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
                 height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
               )
-            : Text('导入这份课表（v${v.version}）',
+            : Text(S.trArgs('导入这份课表（v{v}）', {'v': v.version}),
                 style: const TextStyle(fontWeight: FontWeight.w600)),
       ),
     );
@@ -471,7 +473,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
-          content: Text('已导入「${detail.bj}」的课表'),
+          content: Text(S.trArgs('已导入「{bj}」的课表', {'bj': detail.bj})),
           behavior: SnackBarBehavior.floating,
         ));
     } catch (e) {
@@ -479,7 +481,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
-          content: Text('导入失败：$e'),
+          content: Text(S.trArgs('导入失败：{e}', {'e': '$e'})),
           behavior: SnackBarBehavior.floating,
         ));
     } finally {
@@ -520,12 +522,12 @@ class _ImportConfirmDialog extends StatelessWidget {
       actionsPadding: const EdgeInsets.fromLTRB(12, 0, 16, 10),
       title: Row(children: [
         Expanded(
-          child: Text(hasExisting ? '覆盖本机课表？' : '导入这份课表？',
+          child: Text(hasExisting ? S.tr('覆盖本机课表？') : S.tr('导入这份课表？'),
               style: const TextStyle(
                   fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         ),
         IconButton(
-          tooltip: '关闭',
+          tooltip: S.tr('关闭'),
           icon: const Icon(Icons.close_rounded, size: 20),
           onPressed: () => Navigator.of(context).pop(false),
         ),
@@ -537,9 +539,10 @@ class _ImportConfirmDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              _kv(context, '课表名称', className),
-              _kv(context, '学年学期', term.label),
-              _kv(context, '课程数', '$courseCount 门（v$version）'),
+              _kv(context, S.tr('课表名称'), className),
+              _kv(context, S.tr('学年学期'), term.label),
+              _kv(context, S.tr('课程数'),
+                  S.trArgs('{n} 门（v{v}）', {'n': courseCount, 'v': version})),
               if (hasExisting) ...[
                 const SizedBox(height: 10),
                 Container(
@@ -553,7 +556,7 @@ class _ImportConfirmDialog extends StatelessWidget {
                     Icon(Icons.warning_amber_rounded, size: 16, color: context.warningColor),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text('将覆盖你已有的「$className」课表。',
+                      child: Text(S.trArgs('将覆盖你已有的「{bj}」课表。', {'bj': className}),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall,
                               height: 1.4,
@@ -573,7 +576,7 @@ class _ImportConfirmDialog extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text('取消',
+          child: Text(S.tr('取消'),
                     style: TextStyle(fontSize: AppTheme.fontBody, color: context.textSecondary)),
         ),
         FilledButton(
@@ -586,7 +589,7 @@ class _ImportConfirmDialog extends StatelessWidget {
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
           ),
-          child: Text(hasExisting ? '覆盖并导入' : '导入',
+          child: Text(hasExisting ? S.tr('覆盖并导入') : S.tr('导入'),
               style: const TextStyle(fontWeight: FontWeight.w600)),
         ),
       ],
@@ -619,24 +622,27 @@ class _ImportConfirmDialog extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('和本机这份的差别',
+        Text(S.tr('和本机这份的差别'),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 fontWeight: FontWeight.w600,
                 color: context.textSecondary)),
         const SizedBox(height: 6),
         if (diff.added > 0)
-          _diffLine(context, '+ 新增 ${diff.added} 门', context.successColor),
+          _diffLine(context, S.trArgs('+ 新增 {n} 门', {'n': diff.added}),
+              context.successColor),
         if (diff.changed > 0)
-          _diffLine(context, '~ 变更 ${diff.changed} 门', context.warningColor),
+          _diffLine(context, S.trArgs('~ 变更 {n} 门', {'n': diff.changed}),
+              context.warningColor),
         if (diff.removed > 0)
-          _diffLine(context, '− 移除 ${diff.removed} 门', context.dangerColor),
+          _diffLine(context, S.trArgs('− 移除 {n} 门', {'n': diff.removed}),
+              context.dangerColor),
         const SizedBox(height: 4),
         for (final d in details)
           Padding(
             padding: const EdgeInsets.only(bottom: 3, left: 2),
             child: Text(
-              '· ${d.name}${d.detail.isEmpty ? '' : '（${d.detail}）'}',
+              '· ${d.name}${d.detail.isEmpty ? '' : S.trArgs('（{d}）', {'d': d.detail})}',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary),
@@ -645,7 +651,7 @@ class _ImportConfirmDialog extends StatelessWidget {
         if (diff.details.length > details.length)
           Padding(
             padding: const EdgeInsets.only(left: 2),
-            child: Text('…还有 ${diff.details.length - details.length} 条',
+            child: Text(S.trArgs('…还有 {n} 条', {'n': diff.details.length - details.length}),
                 style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
           ),
       ],

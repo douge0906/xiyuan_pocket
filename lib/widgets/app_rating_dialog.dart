@@ -8,6 +8,7 @@ import '../services/invite_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import 'pressable.dart';
+import '../services/app_locale.dart';
 
 /// 累计进入课表页 3 次后弹出的一次性弹窗：
 /// 五星体验评价（点星即提交，本地留档 + 服务端静默上报）+ 推荐给新同学。
@@ -16,12 +17,21 @@ import 'pressable.dart';
 class AppRatingDialog extends StatefulWidget {
   const AppRatingDialog({super.key});
 
+  static final _active = Expando<Future<bool?>>('rating');
+
   static Future<bool?> show(BuildContext context) {
-    return showDialog<bool>(
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final active = _active[navigator];
+    if (active != null) return active;
+    final route = DialogRoute<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => const AppRatingDialog(),
+      builder: (_) => const AppRatingDialog(),
     );
+    final result = navigator.push(route);
+    _active[navigator] = result;
+    route.completed.whenComplete(() => _active[navigator] = null);
+    return result;
   }
 
   @override
@@ -42,6 +52,13 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
 
   /// 「推荐给新同学」进行中，防连点重复 pop。
   bool _going = false;
+
+  void _close() {
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop(_submitted);
+    }
+  }
+
 
   Future<void> _rate(int score) async {
     // 点星后可改分：同一版本服务端按用户幂等覆盖，本地也覆盖最近一次。
@@ -87,7 +104,7 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -107,17 +124,15 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('掌上锡院用得还顺手吗？',
+                    child: Text(S.tr('掌上锡院用得还顺手吗？'),
                         style: TextStyle(
                             fontSize: AppTheme.fontTitle,
                             fontWeight: FontWeight.w600,
                             color: context.textPrimary)),
                   ),
                   IconButton(
-                    tooltip: '关闭',
-                    onPressed: _going
-                        ? null
-                        : () => Navigator.of(context).pop(_submitted),
+                    tooltip: S.tr('关闭'),
+                    onPressed: _going ? null : _close,
                     icon: Icon(Icons.close_rounded,
                         size: 20, color: context.textTertiary),
                   ),
@@ -160,7 +175,6 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
               ),
               const SizedBox(height: 6),
               SizedBox(
-                height: 20,
                 child: Center(
                   child: Text(
                     _submitted
@@ -177,18 +191,18 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
-                height: 46,
                 child: FilledButton.icon(
                   onPressed: _going ? null : _openInvite,
                   style: FilledButton.styleFrom(
                     backgroundColor: AppTheme.primaryColor,
+                    minimumSize: const Size(0, 46),
                     shape: RoundedRectangleBorder(
                       borderRadius: AppTheme.radiusMdAll,
                     ),
                   ),
                   icon: const Icon(Icons.people_alt_rounded,
                       size: 18, color: Colors.white),
-                  label: const Text('推荐给新同学',
+                  label: Text(S.tr('推荐给新同学'),
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: FontWeight.w600)),
@@ -197,10 +211,8 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
               const SizedBox(height: 4),
               Center(
                 child: TextButton(
-                  onPressed: _going
-                      ? null
-                      : () => Navigator.of(context).pop(_submitted),
-                  child: Text('以后再说',
+                  onPressed: _going ? null : _close,
+                  child: Text(S.tr('以后再说'),
                       style: TextStyle(color: context.textTertiary)),
                 ),
               ),

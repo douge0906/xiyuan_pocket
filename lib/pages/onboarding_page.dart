@@ -1,22 +1,22 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
-import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
+import '../services/haptics.dart';
 import '../services/legal_consent.dart';
 import '../services/nav_prefs.dart';
+import '../services/notification_service.dart';
 import '../services/onboarding_prefs.dart';
+import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import 'legal_doc_page.dart';
 
 /// 首次启动的「快速开始」。
 ///
-/// 安卓四步：欢迎 → 五个 Tab 是干什么的 → 默认 / 极简二选一 → 隐私同意并去登录。
-///
-/// 网页版（iPhone 上看到的就是这一套）多一步「关于网页版」：iOS 由网页模拟、
-/// 部分能力做不到、登录必须经我们自建的中转服务器。这段话要在用户点同意之前
-/// 读到，所以放在第一页之后。
+/// 六步：欢迎 → 五个 Tab 是干什么的 → 默认 / 极简二选一 →
+/// 语言 → 通知权限 → 隐私同意并去登录。
 ///
 /// 设计上刻意和 App 内一致：墨黑主色、白卡、1px 淡描边、20 圆角；
 /// 每屏只做一件事，正文不超过一行 —— 首屏引导最怕小字堆成说明书。
@@ -34,18 +34,25 @@ class OnboardingPage extends StatefulWidget {
 
 class _OnboardingPageState extends State<OnboardingPage>
     with TickerProviderStateMixin {
-  /// 网页版才有「关于网页版」那一页；安卓仍是四步。
+  /// 网页版才有「关于网页版」那一页；安卓仍是六步。
   /// 测试里用 [OnboardingPage.debugForceWebNotice] 强制打开。
-  bool get _showWebNotice =>
-      OnboardingPage.debugForceWebNotice ?? kIsWeb;
+  bool get _showWebNotice => OnboardingPage.debugForceWebNotice ?? kIsWeb;
 
-  int get _stepCount => _showWebNotice ? 5 : 4;
+  int get _stepCount => _showWebNotice ? 7 : 6;
 
   final PageController _pager = PageController();
   int _step = 0;
   OnboardingMode _mode = OnboardingMode.full;
+  AppLanguage _language = AppLocale.current;
+  AppLanguage? _langSwitching;
   bool _agreed = false;
   bool _finishing = false;
+
+  // 权限页的状态：只在用户主动点「允许通知」后才变化，
+  // 没点过就不显示任何成败判断（避免一进来就假装未授权）。
+  bool _notifAsked = false;
+  bool _notifGranted = false;
+  bool _notifBusy = false;
 
   late final AnimationController _enter = AnimationController(
     vsync: this,
@@ -56,6 +63,19 @@ class _OnboardingPageState extends State<OnboardingPage>
     vsync: this,
     duration: const Duration(milliseconds: 380),
   );
+
+  @override
+  void initState() {
+    super.initState();
+    // 已经给过通知权限的用户，开关直接显示为开。
+    unawaited(NotificationService.notificationsEnabled().then((on) {
+      if (!mounted || !on) return;
+      setState(() {
+        _notifGranted = true;
+        _notifAsked = true;
+      });
+    }));
+  }
 
   @override
   void dispose() {
@@ -71,7 +91,12 @@ class _OnboardingPageState extends State<OnboardingPage>
   }
 
   void _go(int index) {
-    if (_finishing || index < 0 || index >= _stepCount) return;
+    if (_finishing ||
+        _langSwitching != null ||
+        index < 0 ||
+        index >= _stepCount) {
+      return;
+    }
     _pager.animateToPage(
       index,
       duration: const Duration(milliseconds: 420),
@@ -86,7 +111,7 @@ class _OnboardingPageState extends State<OnboardingPage>
       return;
     }
     if (!_agreed) {
-      HapticFeedback.mediumImpact();
+      Haptics.tap();
       _shake.forward(from: 0);
       return;
     }
@@ -94,27 +119,23 @@ class _OnboardingPageState extends State<OnboardingPage>
   }
 
   Future<void> _finish() async {
+    if (_finishing || _langSwitching != null) return;
     setState(() => _finishing = true);
     // 同意就落在这里 —— 原来那个启动弹窗把它合进了这一步。
     await LegalConsentService.accept();
     await OnboardingPrefs.markDone(_mode);
-    if (_mode == OnboardingMode.minimal) {
-      // 极简模式 = 首页 / 消息 / 服务三页都隐藏，只留课表 + 我的。
-      await NavPrefs.setVisiblePages({NavPage.course});
-    } else {
-      await NavPrefs.setVisiblePages({
-        NavPage.home,
-        NavPage.message,
-        NavPage.course,
-        NavPage.service,
-      });
-    }
+    // 极简模式 = 首页 / 消息 / 服务三页都隐藏，只留课表 + 我的。
+    // 走预设而不是直接改隐藏项：预设会记录当前模式，之后在设置里
+    // 关掉极简时才能正确恢复，而不是硬写回默认四页。
+    await NavPrefs.applyPreset(_mode == OnboardingMode.minimal
+        ? NavPreset.minimal
+        : NavPreset.full);
     if (!mounted) return;
     // 收尾：让「同意并去登录」有一个落地的瞬间，而不是一点就黑屏切走。
     final overlay = Overlay.of(context);
     final entry = OverlayEntry(builder: (_) => const _DoneFlash());
     overlay.insert(entry);
-    await Future<void>.delayed(const Duration(milliseconds: 980));
+    await Future<void>.delayed(const Duration(milliseconds: 1250));
     entry.remove();
     if (!mounted) return;
     Navigator.of(context).pop(true);
@@ -122,7 +143,9 @@ class _OnboardingPageState extends State<OnboardingPage>
 
   void _skip() {
     if (_finishing) return;
-    _go(_stepCount - 1);
+    // 只跳过介绍，不跳过模式选择：它决定底部导航的初始布局。
+    // 已经在模式页时再点跳过，才直接去同意那一步。
+    _go(_step < 2 ? 2 : _stepCount - 1);
   }
 
   @override
@@ -143,6 +166,8 @@ class _OnboardingPageState extends State<OnboardingPage>
                   if (_showWebNotice) _buildWebNotice(context),
                   _buildTabs(context),
                   _buildMode(context),
+                  _buildLanguage(context),
+                  _buildPermission(context),
                   _buildConsent(context),
                 ],
               ),
@@ -187,7 +212,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              child: const Text('跳过'),
+              child: Text(S.tr('跳过')),
             )
           else
             const SizedBox(height: 34),
@@ -237,7 +262,7 @@ class _OnboardingPageState extends State<OnboardingPage>
           const SizedBox(height: 26),
           Center(
             child: _Typewriter(
-              text: '欢迎使用掌上锡院',
+              text: S.tr('欢迎使用掌上锡院'),
               style: TextStyle(
                 fontSize: AppTheme.fontHero - 3,
                 fontWeight: FontWeight.w700,
@@ -254,7 +279,7 @@ class _OnboardingPageState extends State<OnboardingPage>
               to: 0.85,
               offset: const Offset(0, 10),
               child: Text(
-                '课表、消息、服务，一处搞定',
+                S.tr('课表、消息、服务，一处搞定'),
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   color: context.textSecondary,
@@ -267,22 +292,22 @@ class _OnboardingPageState extends State<OnboardingPage>
             context,
             index: 0,
             icon: Icons.calendar_month_rounded,
-            title: '课程表',
-            desc: '今天上什么，一眼看到',
+            title: S.tr('课程表'),
+            desc: S.tr('今天上什么，一眼看到'),
           ),
           _featureRow(
             context,
             index: 1,
             icon: Icons.inbox_rounded,
-            title: '消息',
-            desc: '教务通知、校园要闻，不用一个个翻网站',
+            title: S.tr('消息'),
+            desc: S.tr('教务通知、校园要闻，不用一个个翻网站'),
           ),
           _featureRow(
             context,
             index: 2,
             icon: Icons.apps_rounded,
-            title: '服务',
-            desc: '成绩、空教室、云打印、校车',
+            title: S.tr('服务'),
+            desc: S.tr('成绩、空教室、云打印、校车'),
           ),
         ],
       ),
@@ -346,7 +371,682 @@ class _OnboardingPageState extends State<OnboardingPage>
     );
   }
 
-  // ------------------------------------------------------------ 网页版说明
+  // ---------------------------------------------------------------- 第二步
+
+  Widget _buildTabs(BuildContext context) {
+    return _TabsStep(animation: _enter);
+  }
+
+  // ---------------------------------------------------------------- 第三步
+
+  Widget _buildMode(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Reveal(
+            animation: _enter,
+            from: 0.00,
+            to: 0.45,
+            child: Text(
+              S.tr('你习惯哪种？'),
+              style: TextStyle(
+                fontSize: AppTheme.fontDisplay,
+                fontWeight: FontWeight.w700,
+                color: context.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _Reveal(
+            animation: _enter,
+            from: 0.10,
+            to: 0.55,
+            child: Text(
+              S.tr('以后在「我的 → 极简模式」里随时能改'),
+              style: TextStyle(
+                fontSize: AppTheme.fontSmall,
+                color: context.textTertiary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 26),
+          // 两张卡要一样高：stretch 必须套在 IntrinsicHeight 里，
+          // 直接放在可滚动区域里会拿到无限高度约束（RenderFlex 断言）。
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _Reveal(
+                  animation: _enter,
+                  from: 0.12,
+                  to: 0.65,
+                  offset: const Offset(-34, 0),
+                  child: _ModeCard(
+                    title: S.tr('默认模式'),
+                    desc: S.tr('五个入口都在 · 推荐'),
+                    icons: const [
+                      Icons.home_rounded,
+                      Icons.inbox_rounded,
+                      Icons.calendar_month_rounded,
+                      Icons.apps_rounded,
+                      Icons.person_rounded,
+                    ],
+                    selected: _mode == OnboardingMode.full,
+                    onTap: () {
+                      Haptics.tap();
+                      setState(() => _mode = OnboardingMode.full);
+                    },
+                  ),
+                ),
+              ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: _Reveal(
+                    animation: _enter,
+                    from: 0.24,
+                    to: 0.77,
+                    offset: const Offset(34, 0),
+                    child: _ModeCard(
+                      title: S.tr('极简模式'),
+                      desc: S.tr('只留课表和我的'),
+                      icons: const [
+                        Icons.calendar_month_rounded,
+                        Icons.person_rounded,
+                      ],
+                      selected: _mode == OnboardingMode.minimal,
+                      onTap: () {
+                        Haptics.tap();
+                        setState(() => _mode = OnboardingMode.minimal);
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- 第四步
+
+  /// 语言：选中即生效（写进 AppLocale），但这一步不阻塞继续。
+  Widget _buildLanguage(BuildContext context) {
+    Widget option(AppLanguage lang, String desc, IconData icon) {
+      final on = _language == lang;
+      return _Reveal(
+        animation: _enter,
+        from: lang == AppLanguage.zh ? 0.12 : 0.24,
+        to: lang == AppLanguage.zh ? 0.65 : 0.77,
+        offset: Offset(lang == AppLanguage.zh ? -24 : 24, 0),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            onTap: () async {
+              if (lang == _language || _langSwitching != null) return;
+              Haptics.tap();
+              // 2026-12-09 用户更正：立即切换、留在本页预览，点「下一步」才翻页；
+              // 切换时的加载动画保留，但只是短暂遮罩，不再自动翻页。
+              setState(() {
+                _language = lang;
+                _langSwitching = lang;
+              });
+              try {
+                await Future.wait([
+                  AppLocale.setLanguage(lang),
+                  Future<void>.delayed(const Duration(milliseconds: 420)),
+                ]);
+              } finally {
+                if (mounted) setState(() => _langSwitching = null);
+              }
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+              decoration: BoxDecoration(
+                color: on
+                    ? AppTheme.primaryColor.withValues(alpha: 0.06)
+                    : context.surfaceColor,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                border: Border.all(
+                  color: on ? AppTheme.primaryColor : context.borderColor,
+                  width: on ? 1.5 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(icon,
+                      size: 22,
+                      color: on
+                          ? AppTheme.primaryColor
+                          : context.textSecondary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          lang.label,
+                          style: TextStyle(
+                            fontSize: AppTheme.fontTitle,
+                            fontWeight: FontWeight.w600,
+                            color: context.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          desc,
+                          style: TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            color: context.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    on ? Icons.check_circle_rounded : Icons.circle_outlined,
+                    size: 20,
+                    color: on ? AppTheme.primaryColor : context.textTertiary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      children: [
+        SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Reveal(
+                animation: _enter,
+                from: 0.00,
+                to: 0.45,
+                child: Text(
+                  S.tr('用什么语言？'),
+              style: TextStyle(
+                fontSize: AppTheme.fontDisplay,
+                fontWeight: FontWeight.w700,
+                color: context.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _Reveal(
+            animation: _enter,
+            from: 0.10,
+            to: 0.55,
+            child: Text(
+              S.tr('之后可以在「设置 → 外观与个性化」里改'),
+              style: TextStyle(
+                fontSize: AppTheme.fontSmall,
+                color: context.textTertiary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 26),
+          option(AppLanguage.zh, '简体中文', Icons.translate_rounded),
+          option(AppLanguage.en, 'English', Icons.language_rounded),
+        ],
+      ),
+    ),
+        if (_langSwitching != null)
+          Positioned.fill(child: _langOverlay(context)),
+      ],
+    );
+  }
+
+  /// 切换语言时的短暂遮罩：保留原来的加载观感，但不拦截页面结构。
+  Widget _langOverlay(BuildContext context) {
+    return IgnorePointer(
+      child: ColoredBox(
+        color: context.scaffoldColor.withValues(alpha: .72),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                S.tr('正在切换语言…'),
+                style: TextStyle(
+                  fontSize: AppTheme.fontSmall,
+                  color: context.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- 第五步
+
+  /// 通知权限：只申请通知，不在这里拉「精确闹钟」设置页。
+  /// 用户可以什么都不点直接继续，真正的提醒权限在设置页里还能补。
+  Widget _buildPermission(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Reveal(
+            animation: _enter,
+            from: 0.00,
+            to: 0.45,
+            child: Text(
+              S.tr('把提醒打开'),
+              style: TextStyle(
+                fontSize: AppTheme.fontDisplay,
+                fontWeight: FontWeight.w700,
+                color: context.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _Reveal(
+            animation: _enter,
+            from: 0.10,
+            to: 0.55,
+            child: Text(
+              S.tr('不给权限也能用，只是上课和待办提醒不会响'),
+              style: TextStyle(
+                fontSize: AppTheme.fontSmall,
+                color: context.textTertiary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 26),
+          _Reveal(
+            animation: _enter,
+            from: 0.16,
+            to: 0.65,
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: context.surfaceColor,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                border: Border.all(color: context.borderColor),
+              ),
+              child: Column(
+                children: [
+                  _permissionTile(
+                    icon: Icons.notifications_active_rounded,
+                    title: S.tr('通知提醒'),
+                    desc: S.tr('上课提醒、待办和成绩变动'),
+                    value: _notifGranted,
+                    status: _notifBusy
+                        ? S.tr('正在申请…')
+                        : _notifGranted
+                            ? S.tr('已开启')
+                            : _notifAsked
+                                ? S.tr('未开启，可稍后在设置里打开')
+                                : null,
+                    onChanged: _notifBusy || _notifGranted
+                        ? null
+                        : (_) => _askNotification(),
+                  ),
+                  Divider(
+                      height: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: context.borderColor),
+                  _permissionTile(
+                    icon: Icons.vibration_rounded,
+                    title: S.tr('触感反馈'),
+                    desc: S.tr('点按和操作时的轻微震动'),
+                    value: UiPrefs.haptics,
+                    onChanged: (v) {
+                      UiPrefs.setHaptics(v);
+                      if (v) Haptics.fire(UiPrefs.hapticLevel);
+                      setState(() {});
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          Text(
+            S.tr('现在不想开也可以直接点「继续」。'),
+            style: TextStyle(
+              fontSize: AppTheme.fontCaption,
+              color: context.textTertiary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _askNotification() async {
+    if (_notifBusy) return;
+    setState(() => _notifBusy = true);
+    // 只申请通知；精确闹钟权限会让系统跳到设置页，留到提醒设置里再要。
+    final granted = await NotificationService.requestPermission(
+        exactAlarms: false);
+    if (!mounted) return;
+    setState(() {
+      _notifBusy = false;
+      _notifAsked = true;
+      _notifGranted = granted;
+    });
+  }
+
+  /// 通用权限行：图标 + 标题 + 说明 + 右侧开关。
+  Widget _permissionTile({
+    required IconData icon,
+    required String title,
+    required String desc,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+    String? status,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppTheme.primaryColor
+                  .withValues(alpha: context.isDark ? 0.20 : 0.10),
+              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+            ),
+            child: Icon(icon, size: 20, color: AppTheme.primaryColor),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontTitle,
+                      fontWeight: FontWeight.w600,
+                      color: context.textPrimary,
+                    )),
+                const SizedBox(height: 2),
+                Text(desc,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textTertiary,
+                    )),
+                if (status != null) ...[
+                  const SizedBox(height: 2),
+                  Text(status,
+                      style: TextStyle(
+                        fontSize: AppTheme.fontCaption,
+                        color: context.textSecondary,
+                      )),
+                ],
+              ],
+            ),
+          ),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- 第六步
+
+  Widget _buildConsent(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Reveal(
+            animation: _enter,
+            from: 0.00,
+            to: 0.45,
+            child: Text(
+              S.tr('最后一步'),
+              style: TextStyle(
+                fontSize: AppTheme.fontDisplay,
+                fontWeight: FontWeight.w700,
+                color: context.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _Reveal(
+            animation: _enter,
+            from: 0.10,
+            to: 0.55,
+            child: Text(
+              S.tr('看清这三件事就可以用了'),
+              style: TextStyle(
+                fontSize: AppTheme.fontSmall,
+                color: context.textTertiary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          _pointRow(context, 0, S.tr('账号密码只发给学校，不经过开发者')),
+          _pointRow(context, 1, S.tr('课表、成绩这些数据都存在你的手机上')),
+          _pointRow(context, 2, S.tr('图片识别课表会上传一次图片，用完即删')),
+          const SizedBox(height: 18),
+          AnimatedBuilder(
+            animation: _shake,
+            builder: (context, child) {
+              final p = _shake.value;
+              final dx = (p == 0 || p == 1)
+                  ? 0.0
+                  : (p * 18 - 9) * (1 - p) * 1.6;
+              return Transform.translate(offset: Offset(dx, 0), child: child);
+            },
+            child: _buildAgreeRow(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pointRow(BuildContext context, int index, String text) {
+    return _Reveal(
+      animation: _enter,
+      from: 0.15 + index * 0.12,
+      to: 0.65 + index * 0.08,
+      offset: const Offset(0, 12),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(Icons.check_circle_rounded,
+                  size: 17, color: AppTheme.primaryColor),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: AppTheme.fontBody,
+                  height: 1.45,
+                  color: context.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAgreeRow(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: () {
+            Haptics.tap();
+            setState(() => _agreed = !_agreed);
+          },
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 21,
+                  height: 21,
+                  decoration: BoxDecoration(
+                    color: _agreed ? AppTheme.primaryColor : Colors.transparent,
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(
+                      color: _agreed
+                          ? AppTheme.primaryColor
+                          : context.borderColor,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: _agreed
+                      ? const Icon(Icons.check_rounded,
+                          size: 15, color: Colors.white)
+                      : null,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    S.tr('我已阅读并同意'),
+                    style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: context.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Wrap(
+          spacing: 2,
+          children: [
+            _docLink(context, S.tr('《隐私政策》'), S.tr('隐私政策'),
+                'assets/legal/privacy_policy.md'),
+            _docLink(context, S.tr('《用户协议》'), S.tr('用户协议'),
+                'assets/legal/user_agreement.md'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _docLink(
+      BuildContext context, String label, String title, String assetPath) {
+    return TextButton(
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => LegalDocPage(title: title, assetPath: assetPath),
+        ),
+      ),
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        minimumSize: const Size(0, 30),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: AppTheme.primaryColor,
+        textStyle: const TextStyle(fontSize: AppTheme.fontBody),
+      ),
+      child: Text(label),
+    );
+  }
+
+  // ---------------------------------------------------------------- 底栏
+
+  Widget _buildBottom(BuildContext context) {
+    final label = switch (_step) {
+      0 => S.tr('开始设置'),
+      1 => S.tr('继续'),
+      2 => S.tr('就这个'),
+      3 => S.tr('继续'),
+      4 => S.tr('继续'),
+      _ => S.tr('同意并去登录'),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 24, 16),
+      child: Row(
+        children: [
+          // 回退：一步一屏的流程，没有退路是不讲理的。
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: _step == 0 ? 0 : 1,
+            child: IgnorePointer(
+              ignoring: _step == 0,
+              child: TextButton.icon(
+                onPressed: _finishing ? null : () => _go(_step - 1),
+                icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                label: Text(S.tr('上一步')),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.textSecondary,
+                  textStyle: const TextStyle(fontSize: AppTheme.fontSmall),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: SizedBox(
+              height: 52,
+              child: _PressScale(
+                child: FilledButton(
+                  onPressed: _finishing ? null : _next,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: AppTheme.fontTitle,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                          child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(label),
+                      )),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.arrow_forward_rounded, size: 18),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
 
   /// 网页版专属说明页（只在 Web 上出现）。
   ///
@@ -526,336 +1226,6 @@ class _OnboardingPageState extends State<OnboardingPage>
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- 第二步
-
-  Widget _buildTabs(BuildContext context) {
-    return _TabsStep(animation: _enter);
-  }
-
-  // ---------------------------------------------------------------- 第三步
-
-  Widget _buildMode(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Reveal(
-            animation: _enter,
-            from: 0.00,
-            to: 0.45,
-            child: Text(
-              '你习惯哪种？',
-              style: TextStyle(
-                fontSize: AppTheme.fontDisplay,
-                fontWeight: FontWeight.w700,
-                color: context.textPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _Reveal(
-            animation: _enter,
-            from: 0.10,
-            to: 0.55,
-            child: Text(
-              '以后在「我的 → 极简模式」里随时能改',
-              style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                color: context.textTertiary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 26),
-          // 两张卡要一样高：stretch 必须套在 IntrinsicHeight 里，
-          // 直接放在可滚动区域里会拿到无限高度约束（RenderFlex 断言）。
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _Reveal(
-                  animation: _enter,
-                  from: 0.12,
-                  to: 0.65,
-                  offset: const Offset(-34, 0),
-                  child: _ModeCard(
-                    title: '默认模式',
-                    desc: '首页、消息、服务都在 · 推荐',
-                    icons: const [
-                      Icons.home_rounded,
-                      Icons.inbox_rounded,
-                      Icons.apps_rounded,
-                    ],
-                    selected: _mode == OnboardingMode.full,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => _mode = OnboardingMode.full);
-                    },
-                  ),
-                ),
-              ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: _Reveal(
-                    animation: _enter,
-                    from: 0.24,
-                    to: 0.77,
-                    offset: const Offset(34, 0),
-                    child: _ModeCard(
-                      title: '极简模式',
-                      desc: '只留课表和我的',
-                      icons: const [
-                        Icons.calendar_month_rounded,
-                        Icons.person_rounded,
-                      ],
-                      selected: _mode == OnboardingMode.minimal,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _mode = OnboardingMode.minimal);
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------- 第四步
-
-  Widget _buildConsent(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Reveal(
-            animation: _enter,
-            from: 0.00,
-            to: 0.45,
-            child: Text(
-              '最后一步',
-              style: TextStyle(
-                fontSize: AppTheme.fontDisplay,
-                fontWeight: FontWeight.w700,
-                color: context.textPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _Reveal(
-            animation: _enter,
-            from: 0.10,
-            to: 0.55,
-            child: Text(
-              '看清这三件事就可以用了',
-              style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                color: context.textTertiary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 22),
-          _pointRow(context, 0, '账号密码只发给学校，不经过开发者'),
-          _pointRow(context, 1, '课表、成绩这些数据都存在你的手机上'),
-          _pointRow(context, 2, '图片识别课表会上传一次图片，用完即删'),
-          const SizedBox(height: 18),
-          AnimatedBuilder(
-            animation: _shake,
-            builder: (context, child) {
-              final p = _shake.value;
-              final dx = (p == 0 || p == 1)
-                  ? 0.0
-                  : (p * 18 - 9) * (1 - p) * 1.6;
-              return Transform.translate(offset: Offset(dx, 0), child: child);
-            },
-            child: _buildAgreeRow(context),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _pointRow(BuildContext context, int index, String text) {
-    return _Reveal(
-      animation: _enter,
-      from: 0.15 + index * 0.12,
-      to: 0.65 + index * 0.08,
-      offset: const Offset(0, 12),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(Icons.check_circle_rounded,
-                  size: 17, color: AppTheme.primaryColor),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  height: 1.45,
-                  color: context.textPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAgreeRow(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() => _agreed = !_agreed);
-          },
-          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 21,
-                  height: 21,
-                  decoration: BoxDecoration(
-                    color: _agreed ? AppTheme.primaryColor : Colors.transparent,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
-                      color: _agreed
-                          ? AppTheme.primaryColor
-                          : context.borderColor,
-                      width: 1.5,
-                    ),
-                  ),
-                  child: _agreed
-                      ? const Icon(Icons.check_rounded,
-                          size: 15, color: Colors.white)
-                      : null,
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  '我已阅读并同意',
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    color: context.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Wrap(
-          spacing: 2,
-          children: [
-            _docLink(context, '《隐私政策》', '隐私政策',
-                'assets/legal/privacy_policy.md'),
-            _docLink(context, '《用户协议》', '用户协议',
-                'assets/legal/user_agreement.md'),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _docLink(
-      BuildContext context, String label, String title, String assetPath) {
-    return TextButton(
-      onPressed: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => LegalDocPage(title: title, assetPath: assetPath),
-        ),
-      ),
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        minimumSize: const Size(0, 30),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        foregroundColor: AppTheme.primaryColor,
-        textStyle: const TextStyle(fontSize: AppTheme.fontBody),
-      ),
-      child: Text(label),
-    );
-  }
-
-  // ---------------------------------------------------------------- 底栏
-
-  Widget _buildBottom(BuildContext context) {
-    final label = switch (_step) {
-      0 => '开始设置',
-      1 => '继续',
-      2 => '就这个',
-      _ => '同意并去登录',
-    };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 4, 24, 16),
-      child: Row(
-        children: [
-          // 回退：一步一屏的流程，没有退路是不讲理的。
-          AnimatedOpacity(
-            duration: const Duration(milliseconds: 200),
-            opacity: _step == 0 ? 0 : 1,
-            child: IgnorePointer(
-              ignoring: _step == 0,
-              child: TextButton.icon(
-                onPressed: _finishing ? null : () => _go(_step - 1),
-                icon: const Icon(Icons.chevron_left_rounded, size: 20),
-                label: const Text('上一步'),
-                style: TextButton.styleFrom(
-                  foregroundColor: context.textSecondary,
-                  textStyle: const TextStyle(fontSize: AppTheme.fontSmall),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: SizedBox(
-              height: 52,
-              child: _PressScale(
-                child: FilledButton(
-                  onPressed: _finishing ? null : _next,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(label),
-                      const SizedBox(width: 6),
-                      const Icon(Icons.arrow_forward_rounded, size: 18),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1062,7 +1432,7 @@ class _DoneFlashState extends State<_DoneFlash>
 
   late final AnimationController _ring = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1250),
   )..forward();
 
   @override
@@ -1075,7 +1445,7 @@ class _DoneFlashState extends State<_DoneFlash>
   @override
   Widget build(BuildContext context) {
     return Positioned.fill(
-      child: ColoredBox(
+      child: Material(
         color: context.scaffoldColor,
         child: Center(
           child: Column(
@@ -1135,34 +1505,37 @@ class _DoneFlashState extends State<_DoneFlash>
                 ),
               ),
               const SizedBox(height: 20),
-              AnimatedBuilder(
-                animation: _pop,
-                builder: (context, child) => Opacity(
-                  opacity: (_pop.value * 1.6).clamp(0.0, 1.0),
-                  child: child,
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      '都准备好了',
-                      style: TextStyle(
-                        fontSize: AppTheme.fontTitle,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '马上带你去登录',
-                      style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        color: context.textTertiary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _WelcomeText(progress: _ring),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WelcomeText extends StatelessWidget {
+  const _WelcomeText({required this.progress});
+
+  final Animation<double> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final reveal = progress.drive(CurveTween(
+      curve: const Interval(.15, .68, curve: Curves.easeOutCubic),
+    ));
+    return FadeTransition(
+      opacity: reveal,
+      child: SlideTransition(
+        position: Tween(begin: const Offset(0, .15), end: Offset.zero)
+            .animate(reveal),
+        child: Text(
+          S.tr('掌上锡院'),
+          style: TextStyle(
+            fontSize: AppTheme.fontTitle,
+            fontWeight: FontWeight.w600,
+            color: context.textPrimary,
+            decoration: TextDecoration.none,
           ),
         ),
       ),
@@ -1355,13 +1728,13 @@ class _TabsStepState extends State<_TabsStep>
 
   void _select(NavPage page, {bool haptic = true}) {
     if (page == _active) return;
-    if (haptic) HapticFeedback.selectionClick();
+    if (haptic) Haptics.tap();
     setState(() => _active = page);
     _stage.forward(from: 0);
   }
 
   void _toggleEditing() {
-    HapticFeedback.selectionClick();
+    Haptics.tap();
     setState(() => _editing = !_editing);
     if (_editing) {
       _cycle?.cancel();
@@ -1377,7 +1750,7 @@ class _TabsStepState extends State<_TabsStep>
 
   void _onTapTab(NavPage page) {
     if (page == kPinnedNavPage) {
-      if (_editing) HapticFeedback.heavyImpact();
+      if (_editing) Haptics.tap();
       _select(page);
       return;
     }
@@ -1388,7 +1761,7 @@ class _TabsStepState extends State<_TabsStep>
     final shown = _shown.length;
     if (!_hidden.contains(page) && shown <= 1) {
       // 再收就一页都不剩了 —— 重震一下表示「不行」，比弹一句提示轻。
-      HapticFeedback.heavyImpact();
+      Haptics.tap();
       return;
     }
     final willHide = !_hidden.contains(page);
@@ -1400,7 +1773,7 @@ class _TabsStepState extends State<_TabsStep>
       }
       _active = page;
     });
-    HapticFeedback.selectionClick();
+    Haptics.tap();
     NavPrefs.setHidden(page, willHide);
   }
 
@@ -1418,7 +1791,7 @@ class _TabsStepState extends State<_TabsStep>
             to: 0.45,
             offset: const Offset(0, 14),
             child: Text(
-              '五大功能，统一锡院',
+              S.tr('五大功能，统一锡院'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: AppTheme.fontHero - 8,
@@ -1434,7 +1807,7 @@ class _TabsStepState extends State<_TabsStep>
             to: 0.6,
             offset: const Offset(0, 10),
             child: Text(
-              '掌上锡院功能速览与个性化调整',
+              S.tr('掌上锡院功能速览与个性化调整'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: AppTheme.fontBody,
@@ -1455,7 +1828,7 @@ class _TabsStepState extends State<_TabsStep>
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 240),
                 child: Text(
-                  _editing ? '拖动换位置，点标签收起' : info.desc,
+                  S.tr(_editing ? '拖动换位置，点标签收起' : info.desc),
                   key: ValueKey<String>('hint-${_editing ? 1 : 0}-${_active.id}'),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
@@ -1490,7 +1863,7 @@ class _TabsStepState extends State<_TabsStep>
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        _editing ? '完成' : '调整',
+                        S.tr(_editing ? '完成' : '调整'),
                         style: TextStyle(
                           fontSize: AppTheme.fontCaption,
                           fontWeight: FontWeight.w600,
@@ -1515,7 +1888,7 @@ class _TabsStepState extends State<_TabsStep>
           ),
           const SizedBox(height: 8),
           Text(
-            '以后在「设置 → 外观 → 底部导航」里还能改',
+            S.tr('以后在「设置 → 外观 → 底部导航」里还能改'),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTheme.fontCaption,
@@ -1547,7 +1920,7 @@ class _PreviewStage extends StatelessWidget {
             .transform(animation.value.clamp(0.0, 1.0).toDouble());
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF161616) : const Color(0xFFF7F7F8),
+            color: context.scaffoldColor,
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
             border: Border.all(color: context.borderColor),
           ),
@@ -1618,7 +1991,7 @@ class _PreviewStage extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: context.isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        color: context.surfaceColor,
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         border: Border.all(color: context.borderColor),
       ),
@@ -1639,13 +2012,13 @@ class _PreviewStage extends StatelessWidget {
           0,
           Row(
             children: [
-              Text('第 12 周 · 周二',
+              Text(S.tr('第 12 周 · 周二'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       fontWeight: FontWeight.w600,
                       color: context.textTertiary)),
               const Spacer(),
-              Text('今天 4 节',
+              Text(S.tr('今天 4 节'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       color: context.textTertiary)),
@@ -1675,13 +2048,13 @@ class _PreviewStage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('高等数学（下）',
+                      Text(S.tr('高等数学（下）'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall,
                               fontWeight: FontWeight.w600,
                               color: context.textPrimary)),
                       const SizedBox(height: 3),
-                      Text('思贤楼 A203 · 王老师',
+                      Text(S.tr('思贤楼 A203 · 王老师'),
                           style: TextStyle(
                               fontSize: AppTheme.fontCaption,
                               color: context.textTertiary)),
@@ -1715,13 +2088,13 @@ class _PreviewStage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('大学物理实验',
+                      Text(S.tr('大学物理实验'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall,
                               fontWeight: FontWeight.w600,
                               color: context.textPrimary)),
                       const SizedBox(height: 3),
-                      Text('实验楼 305 · 李老师',
+                      Text(S.tr('实验楼 305 · 李老师'),
                           style: TextStyle(
                               fontSize: AppTheme.fontCaption,
                               color: context.textTertiary)),
@@ -1755,13 +2128,13 @@ class _PreviewStage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('数字电路',
+                      Text(S.tr('数字电路'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall,
                               fontWeight: FontWeight.w600,
                               color: context.textPrimary)),
                       const SizedBox(height: 3),
-                      Text('思贤楼 B108 · 周老师',
+                      Text(S.tr('思贤楼 B108 · 周老师'),
                           style: TextStyle(
                               fontSize: AppTheme.fontCaption,
                               color: context.textTertiary)),
@@ -1781,7 +2154,7 @@ class _PreviewStage extends StatelessWidget {
               Icon(Icons.notifications_none_rounded,
                   size: 13, color: context.textTertiary),
               const SizedBox(width: 6),
-              Text('还有 1 节：19:00 自习',
+              Text(S.tr('还有 1 节：19:00 自习'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       color: context.textTertiary)),
@@ -1813,9 +2186,12 @@ class _PreviewStage extends StatelessWidget {
 
   Widget _message(BuildContext context, double t, bool isDark) {
     final rows = <List<String>>[
-      <String>['教务处', '关于 2026-2027 第一学期期末考试安排的通知'],
-      <String>['校园要闻', '图书馆延长开放时间，考试周通宵自习室开放'],
-      <String>['图书馆', '你借的三本书将在 3 天后到期'],
+      <String>[S.tr('教务处'), S.tr('关于 2026-2027 第一学期期末考试安排的通知')],
+      <String>[
+        S.tr('校园要闻'),
+        S.tr('图书馆延长开放时间，考试周通宵自习室开放')
+      ],
+      <String>[S.tr('图书馆'), S.tr('你借的三本书将在 3 天后到期')],
     ];
     final colors = <Color>[
       const Color(0xFF4C6FFF),
@@ -1832,13 +2208,13 @@ class _PreviewStage extends StatelessWidget {
           0,
           Row(
             children: [
-              Text('今天收到 3 条',
+              Text(S.tr('今天收到 3 条'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       fontWeight: FontWeight.w600,
                       color: context.textTertiary)),
               const Spacer(),
-              Text('来自 11 个栏目',
+              Text(S.tr('来自 11 个栏目'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       color: context.textTertiary)),
@@ -1912,12 +2288,12 @@ class _PreviewStage extends StatelessWidget {
     const days = ['一', '二', '三', '四', '五'];
     const slots = ['1-2 节', '3-4 节', '5-6 节', '7-8 节'];
     // [列, 行, 跨行, 颜色, 课名, 教室]
-    const blocks = <List<Object>>[
-      [0, 0, 2, 0xFF4C6FFF, '高数', 'A203'],
-      [2, 0, 1, 0xFF16A34A, '电路', 'B108'],
-      [3, 1, 2, 0xFFF59E0B, '英语', 'C305'],
-      [0, 2, 1, 0xFF9333EA, '大物', '实验楼'],
-      [1, 3, 1, 0xFF0EA5E9, '体育', '田径场'],
+    final blocks = <List<Object>>[
+      [0, 0, 2, 0xFF4C6FFF, S.tr('高数'), 'A203'],
+      [2, 0, 1, 0xFF16A34A, S.tr('电路'), 'B108'],
+      [3, 1, 2, 0xFFF59E0B, S.tr('英语'), 'C305'],
+      [0, 2, 1, 0xFF9333EA, S.tr('大物'), S.tr('实验楼')],
+      [1, 3, 1, 0xFF0EA5E9, S.tr('体育'), S.tr('田径场')],
     ];
     const today = 1; // 周二
 
@@ -1940,13 +2316,13 @@ class _PreviewStage extends StatelessWidget {
           0,
           Row(
             children: [
-              Text('第 12 周',
+              Text(S.tr('第 12 周'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       fontWeight: FontWeight.w600,
                       color: context.textSecondary)),
               const Spacer(),
-              Text('周二 · 今天 4 节',
+              Text(S.tr('周二 · 今天 4 节'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       color: context.textTertiary)),
@@ -1981,7 +2357,7 @@ class _PreviewStage extends StatelessWidget {
                       width: cellW,
                       height: headH,
                       child: Center(
-                        child: Text('周${days[c]}',
+                        child: Text(S.tr('周${days[c]}'),
                             style: TextStyle(
                                 fontSize: AppTheme.fontCaption - 1,
                                 fontWeight: c == today
@@ -2083,7 +2459,7 @@ class _PreviewStage extends StatelessWidget {
         _in(
           t,
           0.58,
-          Text('点格子看这周的课；考试和成绩也在这页下面',
+          Text(S.tr('点格子看这周的课；考试和成绩也在这页下面'),
               style: TextStyle(
                   fontSize: AppTheme.fontCaption, color: context.textTertiary)),
         ),
@@ -2092,16 +2468,16 @@ class _PreviewStage extends StatelessWidget {
   }
 
   Widget _service(BuildContext context, double t, bool isDark) {
-    const tiles = <List<Object>>[
-      [Icons.grid_view_rounded, '空教室', 0xFF4C6FFF],
-      [Icons.print_rounded, '云打印', 0xFF16A34A],
-      [Icons.school_rounded, '成绩', 0xFFF59E0B],
-      [Icons.menu_book_rounded, '教材', 0xFF9333EA],
-      [Icons.credit_card_rounded, '一卡通', 0xFF0EA5E9],
-      [Icons.local_library_rounded, '资源', 0xFFEF4444],
-      [Icons.event_note_rounded, '考试', 0xFF14B8A6],
-      [Icons.bolt_rounded, '电费', 0xFFF97316],
-      [Icons.more_horiz_rounded, '更多', 0xFF6B7280],
+    final tiles = <List<Object>>[
+      [Icons.grid_view_rounded, S.tr('空教室'), 0xFF4C6FFF],
+      [Icons.print_rounded, S.tr('云打印'), 0xFF16A34A],
+      [Icons.school_rounded, S.tr('成绩'), 0xFFF59E0B],
+      [Icons.menu_book_rounded, S.tr('教材'), 0xFF9333EA],
+      [Icons.credit_card_rounded, S.tr('一卡通'), 0xFF0EA5E9],
+      [Icons.local_library_rounded, S.tr('资源'), 0xFFEF4444],
+      [Icons.event_note_rounded, S.tr('考试'), 0xFF14B8A6],
+      [Icons.bolt_rounded, S.tr('电费'), 0xFFF97316],
+      [Icons.more_horiz_rounded, S.tr('更多'), 0xFF6B7280],
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2109,7 +2485,7 @@ class _PreviewStage extends StatelessWidget {
         _in(
           t,
           0,
-          Text('常用的可以收藏，就会一直排在最前面',
+          Text(S.tr('常用的可以收藏，就会一直排在最前面'),
               style: TextStyle(
                   fontSize: AppTheme.fontCaption, color: context.textTertiary)),
         ),
@@ -2187,13 +2563,13 @@ class _PreviewStage extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('2023 级 · 电气工程',
+                  Text(S.tr('2023 级 · 电气工程'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
                           color: context.textPrimary)),
                   const SizedBox(height: 3),
-                  Text('登录后显示你的名字',
+                  Text(S.tr('登录后显示你的名字'),
                       style: TextStyle(
                           fontSize: AppTheme.fontCaption,
                           color: context.textTertiary)),
@@ -2204,11 +2580,11 @@ class _PreviewStage extends StatelessWidget {
           scaleFrom: 0.86,
         ),
         const SizedBox(height: 16),
-        for (final row in const <List<Object>>[
-          [Icons.person_outline_rounded, '账号与登录'],
-          [Icons.palette_outlined, '外观：配色、背景、圆角'],
-          [Icons.widgets_outlined, '桌面小组件'],
-          [Icons.tune_rounded, '页面设置：显隐与顺序'],
+        for (final row in <List<Object>>[
+          [Icons.person_outline_rounded, S.tr('账号与登录')],
+          [Icons.palette_outlined, S.tr('外观：配色、背景、圆角')],
+          [Icons.widgets_outlined, S.tr('桌面小组件')],
+          [Icons.tune_rounded, S.tr('页面设置：显隐与顺序')],
         ])
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -2271,7 +2647,7 @@ class _EditableTabBarState extends State<_EditableTabBar> {
     final next = List<NavPage>.from(widget.order);
     final moved = next.removeAt(oldIndex);
     next.insert(newIndex, moved);
-    HapticFeedback.mediumImpact();
+    Haptics.tap();
     widget.onReorder(next);
   }
 
@@ -2283,7 +2659,7 @@ class _EditableTabBarState extends State<_EditableTabBar> {
       height: widget.editing ? 92 : 86,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
       decoration: BoxDecoration(
-        color: context.isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        color: context.surfaceColor,
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         border: Border.all(
           color: widget.editing ? AppTheme.primaryColor : context.borderColor,
@@ -2376,9 +2752,10 @@ class _EditableTabBarState extends State<_EditableTabBar> {
                         decoration: BoxDecoration(
                           color: hidden
                               ? AppTheme.primaryColor
-                              : const Color(0xFF9CA3AF),
+                              : context.textTertiary,
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 1.4),
+                          border: Border.all(
+                              color: context.surfaceColor, width: 1.4),
                         ),
                         child: Icon(
                           hidden ? Icons.add_rounded : Icons.remove_rounded,
@@ -2388,20 +2765,20 @@ class _EditableTabBarState extends State<_EditableTabBar> {
                       ),
                     ),
                   if (isPinned)
-                    const Positioned(
+                    Positioned(
                       right: -6,
                       top: -5,
                       child: Icon(
                         Icons.lock_rounded,
                         size: 10,
-                        color: Color(0xFF9CA3AF),
+                        color: context.textTertiary,
                       ),
                     ),
                 ],
               ),
               const SizedBox(height: 4),
               Text(
-                info.name,
+                S.tr(info.name),
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: AppTheme.fontCaption,
@@ -2479,7 +2856,7 @@ class _ModeCard extends StatelessWidget {
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
           decoration: BoxDecoration(
-            color: context.isDark ? const Color(0xFF1E1E1E) : Colors.white,
+            color: context.surfaceColor,
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
             border: Border.all(
               color: selected ? AppTheme.primaryColor : context.borderColor,
@@ -2494,9 +2871,7 @@ class _ModeCard extends StatelessWidget {
                 height: 74,
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: context.isDark
-                      ? const Color(0xFF141414)
-                      : const Color(0xFFF6F7F8),
+                  color: context.scaffoldColor,
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
                 child: Column(
@@ -2509,9 +2884,7 @@ class _ModeCard extends StatelessWidget {
                               child: Container(
                                 margin: const EdgeInsets.only(right: 4),
                                 decoration: BoxDecoration(
-                                  color: context.isDark
-                                      ? const Color(0xFF2A2A2A)
-                                      : Colors.white,
+                                  color: context.surfaceColor,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                               ),
@@ -2520,16 +2893,26 @@ class _ModeCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (final icon in icons)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 5),
-                            child: Icon(icon,
-                                size: 12, color: context.textTertiary),
-                          ),
-                      ],
+                    // 底部导航示意：第一项是当前页（主题色），其余灰。
+                    // 两种模式各自一行，直观看出入口数量差别。
+                    Container(
+                      padding: const EdgeInsets.only(top: 5),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: context.borderColor),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          for (var i = 0; i < icons.length; i++)
+                            Icon(icons[i],
+                                size: 13,
+                                color: i == 0
+                                    ? AppTheme.primaryColor
+                                    : context.textTertiary),
+                        ],
+                      ),
                     ),
                   ],
                 ),

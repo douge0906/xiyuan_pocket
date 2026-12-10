@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../services/app_locale.dart';
 
 /// 课表背景色选择器：8 个预设 + 色相 / 饱和度 / 透明度三条滑杆。
 ///
@@ -158,7 +159,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
         // 渐变：同一色相，上沿发白、往下逐渐饱和
         Row(
           children: [
-            Text('渐变（上浅下深）',
+            Text(S.tr('渐变（上浅下深）'),
                 style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
             const Spacer(),
             Switch.adaptive(
@@ -171,7 +172,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
         if (widget.gradient) ...[
           Row(
             children: [
-              Text('渐变强度',
+              Text(S.tr('渐变强度'),
                   style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
               const Spacer(),
               Text('${(widget.gradientStrength * 100).round()}%',

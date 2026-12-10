@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:xiyuan_pocket/models/service_group.dart';
 import 'package:xiyuan_pocket/pages/toolbox_page.dart';
+import 'package:xiyuan_pocket/services/current_tab.dart';
 import 'package:xiyuan_pocket/services/service_catalog.dart';
 import 'package:xiyuan_pocket/services/storage_service.dart';
 import 'package:xiyuan_pocket/widgets/service_entry.dart';
@@ -41,6 +43,49 @@ void main() {
   Future<void> enableGrouped() async {
     await StorageService.saveServicesGrouped(true);
   }
+
+  testWidgets('首次进入：服务默认全隐藏，选一个才启用一个', (tester) async {
+    // 进服务页会让余额卡读安全存储，测试环境没有原生实现，返回 null 即可。
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      CurrentTab.set(NavPageRef.home);
+    });
+    CurrentTab.set(NavPageRef.service);
+
+    await pumpPage(tester);
+    CurrentTab.notifyEntered(NavPageRef.service);
+    await tester.pumpAndSettle();
+    expect(find.text('服务页怎么排？'), findsOneWidget);
+    expect(find.textContaining('一键加入全部', skipOffstage: false), findsNothing);
+    expect(await StorageService.loadServiceDecidedSeeded(), isFalse);
+    // 2026-12-08：首次进入先选展示样式，选完才会播种「全部隐藏」并弹卡片。
+    await tester.tap(find.text('竖向列表'));
+    await tester.pumpAndSettle();
+    // 播种是异步落盘、不触发新帧，pumpAndSettle 等不到。
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    expect(await StorageService.loadServiceDecided(), isEmpty);
+    expect(
+      await StorageService.loadHiddenServices(),
+      containsAll(mainServices.map((t) => t.id)),
+    );
+    expect(find.text('一键加入全部（${mainServices.length}）'), findsOneWidget);
+
+    await tester.tap(find.text('启用'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+
+    final hidden = await StorageService.loadHiddenServices();
+    expect(hidden, isNot(contains(mainServices.first.id)));
+    expect(hidden.length, mainServices.length - 1);
+  });
 
   testWidgets('默认是单列平铺：12 个服务全部可见，且没有分组标题', (tester) async {
     await pumpPage(tester);
@@ -179,5 +224,31 @@ void main() {
       reason: '使用 20 次的「${boosted.name}」应该排在最前面',
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('样式选择器在 320dp 下不溢出，两种形态都有示意', (tester) async {
+    // 首次进入的样式选择器是左右两张卡，320dp 是最窄真机。
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      CurrentTab.set(NavPageRef.home);
+    });
+    CurrentTab.set(NavPageRef.service);
+
+    tester.view.physicalSize = const Size(320, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MaterialApp(home: ToolboxPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('服务页怎么排？'), findsOneWidget);
+    expect(find.text('竖向列表'), findsOneWidget);
+    expect(find.text('功能分类'), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: '320dp 下样式选择器出现了布局溢出');
   });
 }

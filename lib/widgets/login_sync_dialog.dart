@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../services/login_sync_progress.dart';
 import '../theme/app_theme.dart';
 
@@ -131,15 +132,15 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
                                     BorderRadius.circular(AppTheme.radiusMd),
                               ),
                             ),
-                            child: const Text('完成',
-                                style: TextStyle(
+                            child: Text(S.tr('完成'),
+                                style: const TextStyle(
                                     fontSize: AppTheme.fontBody,
                                     fontWeight: FontWeight.w600)),
                           )
                         : TextButton(
                             onPressed: _closeIfOnTop,
                             child: Text(
-                              '让它在后台继续',
+                              S.tr('让它在后台继续'),
                               style: TextStyle(
                                 fontSize: AppTheme.fontSmall,
                                 color: context.textTertiary,
@@ -188,7 +189,7 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
             children: [
               const SizedBox(height: 1),
               Text(
-                '登录成功',
+                S.tr('登录成功'),
                 style: TextStyle(
                   fontSize: AppTheme.fontTitle,
                   fontWeight: FontWeight.w700,
@@ -200,7 +201,7 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 260),
                 child: Text(
-                  finished ? '都放好了，可以开始用了' : '正在把课表、成绩、一卡通放到手机上',
+                  finished ? S.tr('都放好了，可以开始用了') : S.tr('正在把课表、成绩、一卡通放到手机上'),
                   key: ValueKey(finished),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
@@ -253,7 +254,7 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
         leading = Icon(Icons.circle_outlined,
             size: 15, color: context.textTertiary.withValues(alpha: 0.55));
         tint = context.textTertiary;
-        status = '等待中';
+        status = S.tr('等待中');
       case LoginSyncStatus.running:
         leading = SizedBox(
           width: 15,
@@ -264,7 +265,7 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
           ),
         );
         tint = AppTheme.primaryColor;
-        status = '${item.step.action}中…';
+        status = S.trArgs('{action}中…', {'action': item.step.action});
       case LoginSyncStatus.done:
         // 勾「长出来」：TweenAnimationBuilder 只在状态变化时重放。
         leading = TweenAnimationBuilder<double>(
@@ -278,12 +279,12 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
               size: 15, color: context.successColor),
         );
         tint = context.successColor;
-        status = '好了';
+        status = S.tr('好了');
       case LoginSyncStatus.failed:
         leading = Icon(Icons.remove_circle_outline_rounded,
             size: 15, color: context.textTertiary);
         tint = context.textTertiary;
-        status = item.note ?? '跳过';
+        status = item.note ?? S.tr('跳过');
     }
     final active = item.status == LoginSyncStatus.running ||
         item.status == LoginSyncStatus.done;

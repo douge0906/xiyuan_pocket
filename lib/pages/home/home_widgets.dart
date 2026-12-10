@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/todo.dart';
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/pressable.dart';
 
@@ -40,7 +41,6 @@ class TodoTimelineItem extends StatelessWidget {
 
   Widget _compactCard(
       BuildContext context, String time, Color priorityColor) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final title = todo.title.startsWith('【课程】')
         ? todo.title.substring('【课程】'.length)
         : todo.title;
@@ -81,15 +81,13 @@ class TodoTimelineItem extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
-                  color: isDark
-                      ? const Color(0xFFD4D4D8)
-                      : const Color(0xFF3F3F46),
+                  color: context.textPrimary,
                 ),
               ),
             ),
             const SizedBox(width: 8),
             const Icon(Icons.check_rounded,
-                color: Color(0xFF10B981), size: 18),
+                color: AppTheme.success, size: 18),
           ],
         ),
       ),
@@ -105,10 +103,12 @@ class TodoTimelineItem extends StatelessWidget {
     //    一律显示成「全天」，用户会以为「设了几点都没生效」。
     //    dueAt 是「这天的什么时候」，reminderTime 是「提醒时刻」，
     //    展示上用哪个都该显示同一个时刻，所以取「有提醒优先」。
-    final shownTime = todo.reminderTime ?? todo.dueAt;
+    final shownTime = todo.isLearningWork && !DateUtils.isSameDay(date, todo.dueAt)
+        ? null
+        : todo.reminderTime ?? todo.dueAt;
     final time = shownTime != null
         ? '${shownTime.hour.toString().padLeft(2, '0')}:${shownTime.minute.toString().padLeft(2, '0')}'
-        : '全天';
+        : S.tr('全天');
 
     // 2026-11-30：删掉「即将到期」高亮。
     // 它原本把「今天还没到点」的那条整卡刷成墨黑实底（0xFF1F2937），
@@ -116,9 +116,9 @@ class TodoTimelineItem extends StatelessWidget {
     // 视觉重量也压过了标题。现在卡片一律 surfaceColor，
     // 时间远近只靠排序表达（`date` 参数仍保留：完成态是按天判定的）。
     final priorityColor = switch (todo.priority) {
-      2 => const Color(0xFFDC2626),
-      1 => const Color(0xFFF59E0B),
-      _ => isDark ? const Color(0xFF4B5563) : const Color(0xFFD1D5DB),
+      2 => AppTheme.danger,
+      1 => AppTheme.warning,
+      _ => context.borderColor,
     };
 
     final card = compact
@@ -222,14 +222,12 @@ class TodoTimelineItem extends StatelessWidget {
                 width: 26,
                 height: 26,
                 decoration: BoxDecoration(
-                  color: _done ? const Color(0xFF10B981) : Colors.transparent,
+                  color: _done ? AppTheme.success : Colors.transparent,
                   shape: BoxShape.circle,
                   border: _done
                       ? null
                       : Border.all(
-                          color: isDark
-                              ? Colors.grey.shade600
-                              : const Color(0xFFD1D5DB),
+                          color: context.borderColor,
                           width: 1.6,
                         ),
                 ),
@@ -265,12 +263,10 @@ class TodoTimelineItem extends StatelessWidget {
                   height: 12,
                   decoration: BoxDecoration(
                     color: _done
-                        ? const Color(0xFF10B981)
-                        : (isDark
-                            ? Colors.grey.shade600
-                            : Colors.grey.shade400),
+                        ? AppTheme.success
+                        : context.textTertiary,
                     shape: BoxShape.circle,
-                    border: Border.all(color: isDark ? const Color(0xFF121212) : Colors.white, width: 2),
+                    border: Border.all(color: context.surfaceColor, width: 2),
                   ),
                 ),
                 if (!isLast)
@@ -302,24 +298,28 @@ class TodoTimelineItem extends StatelessWidget {
           onToggle();
           return false;
         }
+        if (todo.isLearningWork) {
+          onDelete();
+          return false;
+        }
         return true;
       },
       background: Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF10B981),
+            color: AppTheme.success,
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           ),
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.only(left: 24),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.check_rounded, color: Colors.white, size: 24),
-              SizedBox(width: 6),
-              Text('完成',
-                  style: TextStyle(
+              const Icon(Icons.check_rounded, color: Colors.white, size: 24),
+              const SizedBox(width: 6),
+              Text(S.tr('完成'),
+                  style: const TextStyle(
                       color: Colors.white,
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600)),
@@ -331,19 +331,19 @@ class TodoTimelineItem extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 10),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFFEF4444),
+            color: AppTheme.danger,
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           ),
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 24),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.delete_outline_rounded,
+              const Icon(Icons.delete_outline_rounded,
                   color: Colors.white, size: 24),
-              SizedBox(width: 6),
-              Text('删除',
-                  style: TextStyle(
+              const SizedBox(width: 6),
+              Text(S.tr('删除'),
+                  style: const TextStyle(
                       color: Colors.white,
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600)),

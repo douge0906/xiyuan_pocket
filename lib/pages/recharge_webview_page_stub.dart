@@ -20,6 +20,12 @@ class RechargeWebViewPage extends StatelessWidget {
     this.title = '充值',
   });
 
+  /// 与真实现的 `.card` 构造器同签名（一卡通充值卡片入口）。
+  const RechargeWebViewPage.card({super.key})
+      : url = '',
+        warmupUrl = null,
+        title = '一卡通充值';
+
   /// 最终要展示的页面。
   final String url;
 

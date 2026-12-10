@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 // 3D 地图的双端实现：
 //   安卓 / iOS → WebView 加载 assets 里的单文件 HTML（campus3d_view_io.dart）
@@ -12,25 +13,22 @@ import 'campus3d_view_stub.dart'
     if (dart.library.js_util) 'campus3d_view_web.dart'
     if (dart.library.io) 'campus3d_view_io.dart';
 
-/// 校园地图（3D 白模，内置离线单文件）。
-///
-/// 页面内容是 `assets/map/campus3d.html` —— 1.8 MB 的完全自包含单文件，
-/// 内联了 45 栋建筑轮廓（量自学校官方总平面图，与地面贴图逐像素对齐）、
-/// 4 个校门与明湖／田径场等地物名。双指缩放、拖动、点楼看详情、按分类筛选
-/// 都在 HTML 内部实现；不联网、不需要定位权限、不调用任何地图 SDK。
-///
-/// 移动端做过这些取舍（源码在 `D:/workdsh/campus3d`，改完 `vite build`
-/// 再把 `dist/index.html` 拷过来即可）：
-/// * 关闭 MSAA（`antialias:false`）、`powerPreference:'high-performance'`；
-/// * 像素总量封顶 ~1.1 M，按设备 DPR 自适应；
-/// * 阴影贴图 1024²，且 `shadowMap.autoUpdate=false` —— 场景完全静态，
-///   每帧重算深度图是纯浪费；只在装配完成后标脏一次；
-/// * 完全静止时跳过 `renderer.render`，标签仅在相机移动时每 2 帧排一次；
-/// * 射线拾取 hover 60ms / 点击 120ms 节流。
-///
-/// 「切换方向」在竖屏 / 横屏之间切换，默认竖屏。
 class CampusMapPage extends StatefulWidget {
-  const CampusMapPage({super.key});
+  const CampusMapPage({super.key, this.initialBuilding});
+
+  final String? initialBuilding;
+
+  static final _teaching = RegExp(
+    r'(勤学|笃学|敏学|思源|思泉|思贤|思齐|尚美|尚诚|尚真|尚善)(?:楼|(?=[-－]?\d))',
+  );
+
+  static String? teachingBuilding(String room) {
+    final names = _teaching
+        .allMatches(room.replaceAll(RegExp(r'\s+'), ''))
+        .map((match) => '${match[1]}楼')
+        .toSet();
+    return names.length == 1 ? names.single : null;
+  }
 
   @override
   State<CampusMapPage> createState() => _CampusMapPageState();
@@ -88,20 +86,23 @@ class _CampusMapPageState extends State<CampusMapPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('校园地图',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('校园地图'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         actions: [
           IconButton(
             onPressed: _toggleOrientation,
-            tooltip: '切换方向',
+            tooltip: S.tr('切换方向'),
             icon: Icon(_landscape
                 ? Icons.stay_current_portrait_rounded
                 : Icons.stay_current_landscape_rounded),
           ),
         ],
       ),
-      body: buildCampus3DWebView(assetKey: _map3dAsset),
+      body: buildCampus3DWebView(
+        assetKey: _map3dAsset,
+        initialBuilding: widget.initialBuilding,
+      ),
     );
   }
 }

@@ -8,6 +8,7 @@ import '../../models/course_model.dart';
 import '../../models/study_models.dart';
 import '../../providers/user_config_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/app_locale.dart';
 import '../../services/campus/jwgl_client.dart';
 import '../../services/course_storage.dart';
 import '../../services/study_store.dart';
@@ -221,14 +222,15 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
         title:
-            const Text('我的学业', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(S.tr('我的学业'),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
         elevation: 0,
         actions: [
           IconButton(
             onPressed: _loading || !_credentialBound ? null : _refresh,
-            tooltip: '重新获取学业数据',
+            tooltip: S.tr('重新获取学业数据'),
             icon: _loading
                 ? const SizedBox(
                     width: 18,
@@ -240,7 +242,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
         ],
       ),
       body: _checking
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : !_credentialBound
               ? _buildNeedLogin()
               : Stack(
@@ -250,7 +252,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                       Positioned.fill(
                         child: LoadingOverlay(
                           seconds: _seconds,
-                          message: '正在从教务系统读取学业数据，请稍候…',
+                          message: S.tr('正在从教务系统读取学业数据，请稍候…'),
                         ),
                       ),
                   ],
@@ -275,11 +277,12 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       if (c.pattern == CoursePattern.fixed &&
           c.weekday >= 1 &&
           c.weekday <= 7) {
-        parts.add(_weekLabels[c.weekday - 1]);
+        parts.add(S.tr(_weekLabels[c.weekday - 1]));
       } else {
         parts.add(c.pattern.label);
       }
-      parts.add('第${c.startSlot}-${c.endSlot}节');
+      parts.add(
+          S.trArgs('第 {a}-{b} 节', {'a': c.startSlot, 'b': c.endSlot}));
       if (c.weeks.trim().isNotEmpty) parts.add(c.weeks.trim());
       return parts.join(' · ');
     }
@@ -297,14 +300,14 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('教务暂未配置培养方案',
+              Text(S.tr('教务暂未配置培养方案'),
                   style: TextStyle(
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w700,
                       color: context.textPrimary)),
               const SizedBox(height: 6),
               Text(
-                '以下为本机课表里的在读课程，仅供参考。',
+                S.tr('以下为本机课表里的在读课程，仅供参考。'),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall, color: context.textTertiary),
               ),
@@ -312,7 +315,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
               OutlinedButton.icon(
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('重新读取教务'),
+                label: Text(S.tr('重新读取教务')),
               ),
             ],
           ),
@@ -372,8 +375,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
         return _buildLocalFallback(isDark);
       }
       return EmptyState(
-        message: '还没有学业数据',
-        hint: '点下面的「立即查询」按钮，从教务系统读取一次',
+        message: S.tr('还没有学业数据'),
+        hint: S.tr('点右上角刷新，从教务系统读取一次'),
         artVariant: EmptyArtVariant.report,
         action: OutlinedButton.icon(
           onPressed: _refresh,
@@ -391,15 +394,16 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
         return _buildLocalFallback(isDark);
       }
       return EmptyState(
-        message: '教务暂未配置培养方案',
-        hint: '${archive.notice}\n'
-            '这是教务系统对你这届学生的状态，不是 App 的问题。\n'
+        message: S.tr('教务暂未配置培养方案'),
+        hint: S.trArgs(
+            '{notice}\n这是教务系统对你这届学生的状态，不是 App 的问题。\n'
             '学校配置完成后，点下面的按钮重新读取。',
+            {'notice': archive.notice}),
         artVariant: EmptyArtVariant.report,
         action: OutlinedButton.icon(
           onPressed: _refresh,
           icon: const Icon(Icons.refresh_rounded, size: 18),
-          label: const Text('重新读取'),
+          label: Text(S.tr('重新读取')),
         ),
       );
     }
@@ -418,11 +422,11 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
         _buildFilters(archive, isDark),
         const SizedBox(height: 12),
         if (blocks.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 40),
+          Padding(
+            padding: const EdgeInsets.only(top: 40),
             child: EmptyState(
-              message: '当前筛选下没有课程',
-              hint: '换一个状态看看，或点「全部」',
+              message: S.tr('当前筛选下没有课程'),
+              hint: S.tr('换一个状态看看，或点「全部」'),
               artVariant: EmptyArtVariant.search,
             ),
           )
@@ -485,11 +489,11 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                   runSpacing: 6,
                   children: [
                     if (a.totalCourses != null)
-                      _metric('计划', '${a.totalCourses}门'),
+                      _metric(S.tr('计划'), '${a.totalCourses}${S.tr('门')}'),
                     if (a.passedCourses != null)
-                      _metric('通过', '${a.passedCourses}门'),
+                      _metric(S.tr('通过'), '${a.passedCourses}${S.tr('门')}'),
                     if (a.studyingCourses != null)
-                      _metric('在读', '${a.studyingCourses}门'),
+                      _metric(S.tr('在读'), '${a.studyingCourses}${S.tr('门')}'),
                   ],
                 ),
               ),
@@ -516,8 +520,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                       color: AppTheme.warning.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: const Text('仅课表',
-                        style: TextStyle(
+                    child: Text(S.tr('仅课表'),
+                        style: const TextStyle(
                             fontSize: 10, color: Color(0xFFB45309))),
                   ),
               ],
@@ -568,7 +572,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     final got = a.earnedCredits;
     final need = a.requiredCredits;
     if (got == null || need == null || need <= 0) return null;
-    return '已获 ${_trim(got)} / 要求 ${_trim(need)} 学分';
+    return S.trArgs('已获 {got} / 要求 {need} 学分',
+        {'got': _trim(got), 'need': _trim(need)});
   }
 
   double _creditProgress(StudyArchive a) {
@@ -607,7 +612,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
           final selected = _setEquals(_filter, states);
           return ChoiceChip(
             label: Text(
-              count > 0 ? '$label $count' : label,
+              count > 0 ? '${S.tr(label)} $count' : S.tr(label),
               style: const TextStyle(fontSize: AppTheme.fontSmall),
             ),
             selected: selected,
@@ -678,7 +683,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                         ),
                       ),
                       Text(
-                        '${b.courseCount}门 · 通过 ${b.passedCount}',
+                        '${b.courseCount}${S.tr('门')} · ${S.tr('通过')} ${b.passedCount}',
                         style: TextStyle(
                             fontSize: AppTheme.fontSmall, color: context.textTertiary),
                       ),
@@ -744,17 +749,19 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
   /// 那个数字不该动 —— 它不是筛选结果的统计，是这板块本身的进度。
   Widget _buildBlockStats(StudyBlock b, bool isDark,
       {double? originalProgress}) {
-    final parts = <String>['学分合计 ${_trim(b.courseCredits)}'];
+    final parts = <String>[
+      S.trArgs('学分合计 {c}', {'c': _trim(b.courseCredits)})
+    ];
     if (b.earnedCredits != null && b.earnedCredits! > 0) {
-      parts.add('已获 ${_trim(b.earnedCredits!)}');
+      parts.add(S.trArgs('已获 {c}', {'c': _trim(b.earnedCredits!)}));
     }
     if (b.courses.any((c) => c.state == StudyState.studying)) {
       final n = b.courses.where((c) => c.state == StudyState.studying).length;
-      parts.add('在读 $n');
+      parts.add(S.trArgs('在读 {n}', {'n': n}));
     }
     if (b.courses.any((c) => c.state == StudyState.failed)) {
       final n = b.courses.where((c) => c.state == StudyState.failed).length;
-      parts.add('未过 $n');
+      parts.add(S.trArgs('未过 {n}', {'n': n}));
     }
     // 2026-11-30：百分比改成向下取整，并且只有真的 100% 才写 100。
     // `round()` 有两处会说谎：2/3 = 66.7% 被写成 67%（多算了），
@@ -770,7 +777,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
             style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary),
           ),
         ),
-        Text('完成 $pct%',
+        Text(S.trArgs('完成 {p}%', {'p': pct}),
             style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
       ],
     );
@@ -895,6 +902,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                     ),
                   ),
                   IconButton(
+                    tooltip: S.tr('关闭'),
                     onPressed: () => Navigator.of(ctx).pop(),
                     icon: Icon(Icons.close_rounded,
                         size: 20, color: context.textTertiary),
@@ -903,22 +911,22 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                 ],
               ),
               const SizedBox(height: 2),
-              _detailRow('修读状态',
-                  c.state.label + (c.stateFromServer ? '' : '（客户端推导）')),
-              if (c.courseNo.isNotEmpty) _detailRow('课程号', c.courseNo),
-              _detailRow('课程性质', c.nature.isEmpty ? '—' : c.nature),
-              _detailRow('课程类别', c.category.isEmpty ? '—' : c.category),
-              _detailRow('学分', _trim(c.credits)),
-              if (c.hours.isNotEmpty) _detailRow('学时', c.hours),
+              _detailRow(S.tr('修读状态'),
+                  c.state.label + (c.stateFromServer ? '' : S.tr('（客户端推导）'))),
+              if (c.courseNo.isNotEmpty) _detailRow(S.tr('课程号'), c.courseNo),
+              _detailRow(S.tr('课程性质'), c.nature.isEmpty ? '—' : c.nature),
+              _detailRow(S.tr('课程类别'), c.category.isEmpty ? '—' : c.category),
+              _detailRow(S.tr('学分'), _trim(c.credits)),
+              if (c.hours.isNotEmpty) _detailRow(S.tr('学时'), c.hours),
               if (c.studyYear.isNotEmpty || c.studyTerm.isNotEmpty)
                 _detailRow(
-                    '修读学期',
+                    S.tr('修读学期'),
                     [c.studyYear, c.studyTerm]
                         .where((e) => e.isNotEmpty)
                         .join(' ')),
               if (c.suggestYear.isNotEmpty || c.suggestTerm.isNotEmpty)
                 _detailRow(
-                    '建议学期',
+                    S.tr('建议学期'),
                     [c.suggestYear, c.suggestTerm]
                         .where((e) => e.isNotEmpty)
                         .join(' ')),
@@ -926,10 +934,10 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                 const SizedBox(height: 4),
                 Container(height: 0.6, color: context.borderColor),
                 const SizedBox(height: 4),
-                if (c.score.isNotEmpty) _detailRow('成绩', c.score),
+                if (c.score.isNotEmpty) _detailRow(S.tr('成绩'), c.score),
                 if (c.maxScore.isNotEmpty && c.maxScore != c.score)
-                  _detailRow('最高成绩', c.maxScore),
-                if (c.gpa.isNotEmpty) _detailRow('绩点', c.gpa),
+                  _detailRow(S.tr('最高成绩'), c.maxScore),
+                if (c.gpa.isNotEmpty) _detailRow(S.tr('绩点'), c.gpa),
               ],
             ],
           ),
@@ -979,7 +987,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '$msg\n下面是上次成功获取的数据。',
+              S.trArgs('{msg}\n下面是上次成功获取的数据。', {'msg': msg}),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall, height: 1.5, color: context.textPrimary),
             ),
@@ -991,13 +999,15 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
 
   Widget _buildFooter(StudyArchive a) {
     final at = a.fetchedAt ?? _cacheUpdatedAt;
-    final parts = <String>['数据来自正方教务系统'];
-    if (a.mode == StudyMode.degraded) parts.add('教务暂未配置培养方案，按课程类别分组');
+    final parts = <String>[S.tr('数据来自正方教务系统')];
+    if (a.mode == StudyMode.degraded) {
+      parts.add(S.tr('教务暂未配置培养方案，按课程类别分组'));
+    }
     if (a.notice.isNotEmpty && a.mode != StudyMode.degraded) {
       parts.add(a.notice);
     }
-    if (at != null) parts.add('更新于 ${_fmtTime(at)}');
-    if (_fromCache) parts.add('本地缓存');
+    if (at != null) parts.add(S.trArgs('更新于 {t}', {'t': _fmtTime(at)}));
+    if (_fromCache) parts.add(S.tr('本地缓存'));
 
     return Padding(
       padding: const EdgeInsets.only(top: 4),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../services/dorm_service.dart';
 import '../theme/app_theme.dart';
 
@@ -13,6 +14,7 @@ Future<DormInfo?> showDormDialog(
 }) {
   return showDialog<DormInfo>(
     context: context,
+    barrierDismissible: false,
     builder: (_) => _DormDialog(current: current),
   );
 }
@@ -107,9 +109,9 @@ class _DormDialogState extends State<_DormDialog> {
               padding: const EdgeInsets.fromLTRB(18, 10, 8, 4),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Text('宿舍',
-                        style: TextStyle(
+                  Expanded(
+                    child: Text(S.tr('宿舍'),
+                        style: const TextStyle(
                             fontSize: AppTheme.fontTitle,
                             fontWeight: FontWeight.w600,
                             color: _ink)),
@@ -118,7 +120,7 @@ class _DormDialogState extends State<_DormDialog> {
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded,
                         size: 20, color: _sub),
-                    tooltip: '关闭',
+                    tooltip: S.tr('关闭'),
                     visualDensity: VisualDensity.compact,
                   ),
                 ],
@@ -130,14 +132,14 @@ class _DormDialogState extends State<_DormDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('宿舍楼',
-                      style: TextStyle(fontSize: AppTheme.fontSmall, color: _ink)),
+                  Text(S.tr('宿舍楼'),
+                      style: const TextStyle(fontSize: AppTheme.fontSmall, color: _ink)),
                   const SizedBox(height: 6),
                   if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Text('加载中…',
-                          style: TextStyle(fontSize: AppTheme.fontSmall, color: _sub)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(S.tr('加载中…'),
+                          style: const TextStyle(fontSize: AppTheme.fontSmall, color: _sub)),
                     )
                   else
                     LayoutBuilder(
@@ -164,7 +166,7 @@ class _DormDialogState extends State<_DormDialog> {
                                 fontSize: AppTheme.fontBody, color: _ink),
                             decoration: InputDecoration(
                               isDense: true,
-                              hintText: '搜索或选择宿舍楼',
+                              hintText: S.tr('搜索或选择宿舍楼'),
                               hintStyle: const TextStyle(
                                   fontSize: AppTheme.fontSmall, color: _sub),
                               suffixIcon: const Icon(
@@ -235,7 +237,7 @@ class _DormDialogState extends State<_DormDialog> {
                                               child: Text(
                                                 b.available
                                                     ? b.name
-                                                    : '${b.name}（暂未开通）',
+                                                    : S.trArgs('{name}（暂未开通）', {'name': b.name}),
                                                 maxLines: 1,
                                                 overflow:
                                                     TextOverflow.ellipsis,
@@ -268,8 +270,8 @@ class _DormDialogState extends State<_DormDialog> {
                       ),
                     ),
                   const SizedBox(height: 14),
-                  const Text('宿舍号',
-                      style: TextStyle(fontSize: AppTheme.fontSmall, color: _ink)),
+                  Text(S.tr('宿舍号'),
+                      style: const TextStyle(fontSize: AppTheme.fontSmall, color: _ink)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: _room,
@@ -278,7 +280,7 @@ class _DormDialogState extends State<_DormDialog> {
                     style: const TextStyle(fontSize: AppTheme.fontBody, color: _ink),
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: '例如 408',
+                      hintText: S.tr('例如 408'),
                       hintStyle: const TextStyle(fontSize: AppTheme.fontSmall, color: _sub),
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 13),
@@ -315,7 +317,7 @@ class _DormDialogState extends State<_DormDialog> {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                   ),
-                  child: const Text('确定', style: TextStyle(fontSize: AppTheme.fontBody)),
+                  child: Text(S.tr('确定'), style: const TextStyle(fontSize: AppTheme.fontBody)),
                 ),
               ),
             ),

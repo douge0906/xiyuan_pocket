@@ -13,9 +13,12 @@ import '../pages/tools/textbook_page.dart';
 import '../pages/tools/campus_map_page.dart';
 import '../pages/tools/handbook_page.dart';
 import '../pages/tools/chaoxing_sync_page.dart';
+import '../pages/tools/notebook_page.dart';
 import '../pages/tools/cprint_page.dart';
+import '../pages/tools/gomoku_page.dart';
 import '../pages/tools/timetable_search_page.dart';
 import '../pages/countdown_page.dart';
+import 'app_locale.dart';
 
 /// 全 App 共用的工具跳转逻辑（服务页复用）。
 class ToolNavigator {
@@ -107,6 +110,15 @@ class ToolNavigator {
       // 桌面倒数日组件点击会落到 default 弹「该工具正在开发中」——
       // 用户从来没从组件真正进过倒数日页（用户 m24495 #3 报的
       // 「载入窗口小组件时出现问题」就是这个）。
+      case 'notebook':
+        await Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const NotebookPage()));
+        break;
+      // 五子棋：单人模式不需要登录；多人模式在页内自己过登录闸门。
+      case 'gomoku':
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const GomokuPage()));
+        break;
       // 学习通同步：独立的服务项页面（绑定 / 同步 / 解绑都在页内）。
       case 'chaoxing_sync':
         Navigator.of(context)
@@ -132,7 +144,7 @@ class ToolNavigator {
         break;
       default:
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('该工具正在开发中')),
+          SnackBar(content: Text(S.tr('该工具正在开发中'))),
         );
     }
   }

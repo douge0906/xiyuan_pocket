@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../repositories/todo_repository.dart';
+import '../services/app_locale.dart';
 import '../services/course_reminder_service.dart';
 import '../services/live_update_service.dart';
 import '../services/notification_health.dart';
@@ -13,6 +14,8 @@ import '../services/power_status.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_card.dart';
+
+import '../widgets/state_views.dart';
 
 /// 通知与提醒（合并页，v1.0.9 用户需求 #9）。
 ///
@@ -167,7 +170,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
       await CourseReminderService.setEnabled(false);
       await _refresh();
       if (!mounted) return;
-      _toast('课程提醒已关闭，已清除全部已排提醒');
+      _toast(S.tr('课程提醒已关闭，已清除全部已排提醒'));
       return;
     }
     // 权限没拿到就不落盘：否则开关显示开着、提醒排进一个永远发不出的
@@ -180,7 +183,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
       if (!notifOk) {
         await _refresh();
         if (!mounted) return;
-        _toast('未获得通知权限，课程提醒没有开启。请在系统「通知管理」里允许本应用通知后重试');
+        _toast(S.tr('未获得通知权限，课程提醒没有开启。请在系统「通知管理」里允许本应用通知后重试'));
         return;
       }
     }
@@ -188,7 +191,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     await CourseReminderService.setEnabled(true);
     await _refresh();
     if (!mounted) return;
-    _toast('课程提醒已开启：提前 $_lead 分钟');
+    _toast(S.trArgs('课程提醒已开启：提前 {n} 分钟', {'n': _lead}));
   }
 
   Future<void> _toggleTodoReminder(bool value) async {
@@ -197,7 +200,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     await TodoRepository.instance.rescheduleAll();
     await _refresh();
     if (!mounted) return;
-    _toast(value ? '待办提醒已开启' : '待办提醒已关闭，已清除待办提醒');
+    _toast(value ? S.tr('待办提醒已开启') : S.tr('待办提醒已关闭，已清除待办提醒'));
   }
 
   Future<void> _pickLead() async {
@@ -227,13 +230,13 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     await _refresh();
     if (!mounted) return;
     final now = await NotificationService.notificationsEnabled();
-    _toast(now ? '通知权限已开启' : '未获得通知权限，请在系统「通知管理」里手动开启');
+    _toast(now ? S.tr('通知权限已开启') : S.tr('未获得通知权限，请在系统「通知管理」里手动开启'));
   }
 
   Future<void> _requestExact() async {
     final ok = await NotificationService.ensureExactAlarmPermission();
     if (!ok && mounted) {
-      _toast('请在打开的页面里允许「闹钟和提醒」；部分手机在 应用信息 → 权限 里');
+      _toast(S.tr('请在打开的页面里允许「闹钟和提醒」；部分手机在 应用信息 → 权限 里'));
     }
     await _refresh();
   }
@@ -247,13 +250,13 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
       await openAppSettings();
       return;
     }
-    _toast('在「上课提醒」分类里打开「振动」；不同系统位置略有差异');
+    _toast(S.tr('在「上课提醒」分类里打开「振动」；不同系统位置略有差异'));
   }
 
   Future<void> _openAutoStart() async {
     await openAppSettings();
     if (!mounted) return;
-    _toast('在应用信息里允许「自启动」并允许后台运行；再把省电策略设为「无限制」');
+    _toast(S.tr('在应用信息里允许「自启动」并允许后台运行；再把省电策略设为「无限制」'));
     await _refresh();
   }
 
@@ -264,7 +267,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
       await openAppSettings();
       return;
     }
-    _toast('在系统页面里选择「不受限制」后返回，状态会自动刷新');
+    _toast(S.tr('在系统页面里选择「不受限制」后返回，状态会自动刷新'));
   }
 
   Future<void> _toggleChecked(String id, bool on) async {
@@ -317,8 +320,11 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
       NotificationHealth.instance
           .report(scheduled: course + todo.scheduled, failed: todo.failed);
       if (!mounted) return;
-      _toast('已重排：课程 $course 条 · 待办 ${todo.scheduled} 条'
-          '${todo.failed > 0 ? '，失败 ${todo.failed} 条' : ''}');
+      _toast(todo.failed > 0
+          ? S.trArgs('已重排：课程 {c} 条 · 待办 {t} 条，失败 {f} 条',
+              {'c': course, 't': todo.scheduled, 'f': todo.failed})
+          : S.trArgs('已重排：课程 {c} 条 · 待办 {t} 条',
+              {'c': course, 't': todo.scheduled}));
       await _refresh();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -338,7 +344,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('通知与提醒',
+        title: Text(S.tr('通知与提醒'),
             style: TextStyle(
                 fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         backgroundColor: Colors.transparent,
@@ -346,24 +352,24 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
         scrolledUnderElevation: 0,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+          ? const LoadingState()
           : ListView(
               padding: EdgeInsets.fromLTRB(
                   16, 12, 16, MediaQuery.of(context).padding.bottom + 24),
               children: [
-                _group('提醒', _courseRows()),
+                _group(S.tr('提醒'), _courseRows()),
                 const SizedBox(height: 14),
-                _group('后台与权限', _permissionRows()),
+                _group(S.tr('后台与权限'), _permissionRows()),
                 const SizedBox(height: 16),
                 _primaryButton(
                   icon: Icons.alarm_rounded,
-                  label: '发送测试提醒',
+                  label: S.tr('发送测试提醒'),
                   onTap: _sendTest,
                 ),
                 const SizedBox(height: 10),
                 _secondaryButton(
                   icon: Icons.refresh_rounded,
-                  label: '重新排程全部提醒',
+                  label: S.tr('重新排程全部提醒'),
                   busy: _busy,
                   onTap: _rescheduleAll,
                 ),
@@ -386,13 +392,14 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
 
   String _summaryLine() {
     if (!_todoReminder) {
-      return '待办提醒已关闭，新建待办不会响铃；重新开启后会自动补排。';
+      return S.tr('待办提醒已关闭，新建待办不会响铃；重新开启后会自动补排。');
     }
     final count = (_stats['count'] as num?)?.toInt() ?? 0;
-    if (!_enabled) return '课程提醒已关闭，打开后按课表自动预排未来 7 天。';
+    if (!_enabled) return S.tr('课程提醒已关闭，打开后按课表自动预排未来 7 天。');
     final next = _nextText();
-    if (count == 0) return '未来 7 天没有待提醒的课（都已过提醒时间）。';
-    return '未来 7 天已排 $count 条 · 下一条 $next';
+    if (count == 0) return S.tr('未来 7 天没有待提醒的课（都已过提醒时间）。');
+    return S.trArgs('未来 7 天已排 {n} 条 · 下一条 {next}',
+        {'n': count, 'next': next});
   }
 
   String _nextText() {
@@ -403,7 +410,9 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     final mm = at.minute.toString().padLeft(2, '0');
     final now = DateTime.now();
     final sameDay = at.year == now.year && at.month == now.month && at.day == now.day;
-    final day = sameDay ? '今天' : '${at.month}月${at.day}日';
+    final day = sameDay
+        ? S.tr('今天')
+        : S.trArgs('{m}月{d}日', {'m': at.month, 'd': at.day});
     return '$day $hh:$mm';
   }
 
@@ -451,31 +460,31 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     return [
       _switchRow(
         icon: Icons.notifications_active_rounded,
-        title: '开启课程提醒',
+        title: S.tr('开启课程提醒'),
         value: _enabled,
         onChanged: _toggleEnabled,
       ),
       _switchRow(
         icon: Icons.check_circle_outline_rounded,
-        title: '开启待办提醒',
+        title: S.tr('开启待办提醒'),
         value: _todoReminder,
         onChanged: _toggleTodoReminder,
       ),
       _row(
         icon: Icons.schedule_rounded,
-        title: '提前提醒时间',
-        value: '$_lead 分钟',
+        title: S.tr('提前提醒时间'),
+        value: S.trArgs('{n} 分钟', {'n': _lead}),
         onTap: _enabled ? _pickLead : null,
       ),
       _switchRow(
         icon: Icons.bolt_rounded,
-        title: '安卓通知岛',
+        title: S.tr('安卓通知岛'),
         value: _liveUpdate && liveOn,
         enabled: _enabled && Platform.isAndroid,
         onChanged: _enabled && liveOn ? _toggleLiveUpdate : null,
         trailingText: !Platform.isAndroid
-            ? '仅安卓'
-            : (liveOn ? null : '需 Android 16'),
+            ? S.tr('仅安卓')
+            : (liveOn ? null : S.tr('需 Android 16')),
       ),
     ];
   }
@@ -492,31 +501,31 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     return [
       _row(
         icon: Icons.notifications_outlined,
-        title: '通知权限',
-        value: _notifOk ? '已授权' : '未授权',
+        title: S.tr('通知权限'),
+        value: _notifOk ? S.tr('已授权') : S.tr('未授权'),
         ok: _notifOk,
         onTap: _requestNotifications,
       ),
       _row(
         icon: Icons.alarm_on_outlined,
-        title: '精确闹钟',
-        value: _exactOk ? '已授权' : '未授权',
+        title: S.tr('精确闹钟'),
+        value: _exactOk ? S.tr('已授权') : S.tr('未授权'),
         ok: _exactOk,
         onTap: _requestExact,
       ),
       _row(
         icon: Icons.vibration_rounded,
-        title: '通知振动',
+        title: S.tr('通知振动'),
         value: _vibrate == null
-            ? '去开启'
-            : (_vibrate! ? '已开启' : '已关闭'),
+            ? S.tr('去开启')
+            : (_vibrate! ? S.tr('已开启') : S.tr('已关闭')),
         ok: _vibrate,
         onTap: _openNotificationSettings,
       ),
       _row(
         icon: Icons.settings_suggest_outlined,
-        title: '后台运行与自启动',
-        value: autoStartOn ? '已设置' : '去设置',
+        title: S.tr('后台运行与自启动'),
+        value: autoStartOn ? S.tr('已设置') : S.tr('去设置'),
         ok: autoStartOn ? true : null,
         onTap: _openAutoStart,
         trailing: _manualTick(
@@ -526,24 +535,26 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
       ),
       _row(
         icon: Icons.battery_saver_outlined,
-        title: '忽略电池优化',
+        title: S.tr('忽略电池优化'),
         value: batteryDesc != null
-            ? (_batteryOk ? '已忽略' : '受限')
-            : (_batteryOk ? '已确认' : '待确认'),
+            ? (_batteryOk ? S.tr('已忽略') : S.tr('受限'))
+            : (_batteryOk ? S.tr('已确认') : S.tr('待确认')),
         ok: batteryDesc != null ? _batteryOk : null,
         onTap: _openBattery,
       ),
       _row(
         icon: Icons.monitor_heart_outlined,
-        title: '提醒自检',
-        value: _pending > 0 ? '队列 $_pending 条' : (_pending < 0 ? '读不到' : '未排入'),
+        title: S.tr('提醒自检'),
+        value: _pending > 0
+            ? S.trArgs('队列 {n} 条', {'n': _pending})
+            : (_pending < 0 ? S.tr('读不到') : S.tr('未排入')),
         ok: _pending > 0 ? true : null,
         onTap: () async {
           if (!mounted) return;
           _toast(_diagnosis.isEmpty
               ? (_pending > 0
-                  ? '系统队列里已排入 $_pending 条定时提醒'
-                  : '队列里没有定时提醒，点下方「重新排程全部提醒」')
+                  ? S.trArgs('系统队列里已排入 {n} 条定时提醒', {'n': _pending})
+                  : S.tr('队列里没有定时提醒，点下方「重新排程全部提醒」'))
               : '$_diagnosis\n${NotificationHealth.instance.summary}');
           await _refresh();
         },
@@ -765,7 +776,7 @@ class _LeadDialogState extends State<_LeadDialog> {
     final v = typed ?? _value;
     if (v < 1 || v > 180) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请输入 1 ~ 180 之间的分钟数')));
+          SnackBar(content: Text(S.tr('请输入 1 ~ 180 之间的分钟数'))));
       return;
     }
     Navigator.of(context).pop(v);
@@ -780,7 +791,7 @@ class _LeadDialogState extends State<_LeadDialog> {
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         side: BorderSide(color: AppTheme.cardStrokeColor(context.isDark)),
       ),
-      title: const Text('提前多久提醒',
+      title: Text(S.tr('提前多久提醒'),
           style: TextStyle(
               fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold)),
       content: Column(
@@ -792,7 +803,7 @@ class _LeadDialogState extends State<_LeadDialog> {
             runSpacing: 8,
             children: [
               for (final m in _presets)
-                _chip('$m 分钟', _value == m && _ctl.text.isEmpty, () {
+                _chip(S.trArgs('{n} 分钟', {'n': m}), _value == m && _ctl.text.isEmpty, () {
                   setState(() {
                     _value = m;
                     _ctl.clear();
@@ -808,8 +819,8 @@ class _LeadDialogState extends State<_LeadDialog> {
             onChanged: (v) => setState(() {}),
             decoration: InputDecoration(
               isDense: true,
-              suffixText: '分钟',
-              hintText: '自定义（1 ~ 180）',
+              suffixText: S.tr('分钟'),
+              hintText: S.tr('自定义（1 ~ 180）'),
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
             ),
@@ -819,14 +830,14 @@ class _LeadDialogState extends State<_LeadDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text('取消',
+          child: Text(S.tr('取消'),
               style: TextStyle(
                   fontSize: AppTheme.fontBody, color: context.textTertiary)),
         ),
         FilledButton(
           onPressed: _submit,
           style: FilledButton.styleFrom(minimumSize: const Size(72, 40)),
-          child: const Text('确定'),
+          child: Text(S.tr('确定')),
         ),
       ],
     );

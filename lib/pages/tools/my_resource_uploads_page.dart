@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/auth_gate.dart';
 import '../../services/control_service.dart';
 import '../../theme/app_theme.dart';
+
+import '../../widgets/state_views.dart';
 
 class MyResourceUploadsPage extends StatefulWidget {
   const MyResourceUploadsPage({super.key});
@@ -63,7 +66,7 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
       if (silent) return;
       setState(() {
         _loading = false;
-        _error = '无法连接资源服务，请检查网络后重试';
+        _error = S.tr('无法连接资源服务：可能无网络或尚未登录');
       });
       return;
     }
@@ -102,11 +105,16 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
     });
     if (changed.isNotEmpty) {
       final messages = changed
-          .map((item) =>
-              '${item['courseName'] ?? '资源'}：${_statusLabel((item['status'] ?? '').toString())}')
+          .map((item) => S.trArgs('{course}：{status}', {
+                'course': item['courseName'] ?? S.tr('资源'),
+                'status':
+                    _statusLabel((item['status'] ?? '').toString()),
+              }))
           .join('\n');
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('审核结果更新\n$messages')),
+        SnackBar(
+            content:
+                Text(S.trArgs('审核结果更新\n{messages}', {'messages': messages}))),
       );
     }
   }
@@ -117,13 +125,13 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
     return Scaffold(
       backgroundColor: isDark ? context.scaffoldColor : Colors.white,
       appBar: AppBar(
-        title: const Text('我的上传',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('我的上传'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         elevation: 0,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : _error != null
               ? Center(
                   child: Column(
@@ -135,7 +143,7 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
                       const SizedBox(height: 10),
                       TextButton(
                         onPressed: _load,
-                        child: const Text('重试'),
+                        child: Text(S.tr('重试')),
                       ),
                     ],
                   ),
@@ -157,7 +165,7 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
                         Padding(
                           padding: const EdgeInsets.only(top: 60),
                           child: Center(
-                            child: Text('还没有上传记录',
+                            child: Text(S.tr('还没有上传记录'),
                                 style: TextStyle(
                                     fontSize: AppTheme.fontSmall,
                                     color: context.textTertiary)),
@@ -189,7 +197,7 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
                 style: const TextStyle(
                     fontSize: 21, fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
-            Text(label,
+            Text(S.tr(label),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall, color: context.textTertiary)),
           ],
@@ -265,14 +273,20 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
           ],
           if (note.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text('备注：$note',
+            Text(S.trArgs('备注：{note}', {'note': note}),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall, color: context.textSecondary)),
           ],
           if ((status == 'rejected' || status == 'removed') &&
               reviewNote.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text('${status == 'removed' ? '下架原因' : '拒绝原因'}：$reviewNote',
+            Text(
+                S.trArgs('{reason}：{note}', {
+                  'reason': status == 'removed'
+                      ? S.tr('下架原因')
+                      : S.tr('拒绝原因'),
+                  'note': reviewNote,
+                }),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: Theme.of(context).colorScheme.error)),
@@ -284,10 +298,10 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
 
   Widget _statusPill(String status) {
     final (text, color) = switch (status) {
-      'approved' => ('已通过', Colors.green),
-      'rejected' => ('已拒绝', Theme.of(context).colorScheme.error),
-      'removed' => ('已下架', Theme.of(context).colorScheme.error),
-      _ => ('待审核', Colors.orange),
+      'approved' => (S.tr('已通过'), Colors.green),
+      'rejected' => (S.tr('已拒绝'), Theme.of(context).colorScheme.error),
+      'removed' => (S.tr('已下架'), Theme.of(context).colorScheme.error),
+      _ => (S.tr('待审核'), Colors.orange),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -301,24 +315,24 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
   }
 
   String _statusLabel(String status) => switch (status) {
-        'approved' => '已通过',
-        'rejected' => '已拒绝',
-        'removed' => '已下架',
-        _ => '待审核',
+        'approved' => S.tr('已通过'),
+        'rejected' => S.tr('已拒绝'),
+        'removed' => S.tr('已下架'),
+        _ => S.tr('待审核'),
       };
 
   String _areaLabel(String area) => switch (area) {
-        'textbook' => '教材 PDF',
-        'exam' => '试卷 + 答案',
-        'exam_paper' => '试卷',
-        'answer' => '答案',
+        'textbook' => S.tr('教材 PDF'),
+        'exam' => S.tr('试卷 + 答案'),
+        'exam_paper' => S.tr('试卷'),
+        'answer' => S.tr('答案'),
         _ => area,
       };
 
   String _kindLabel(String kind) => switch (kind) {
-        'textbook' => '教材',
-        'exam_paper' => '试卷',
-        'answer' => '答案',
+        'textbook' => S.tr('教材'),
+        'exam_paper' => S.tr('试卷'),
+        'answer' => S.tr('答案'),
         _ => kind,
       };
 
