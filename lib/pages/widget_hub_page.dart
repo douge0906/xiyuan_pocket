@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import 'widget_info_page.dart';
 import 'widget_settings_page.dart';
 import 'countdown_page.dart';
+import '../services/app_locale.dart';
 
 /// 桌面小组件总入口：怎么添加 + 当前组件列表。
 class WidgetHubPage extends StatefulWidget {
@@ -37,7 +38,7 @@ class _WidgetHubPageState extends State<WidgetHubPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('桌面小组件',
+        title: Text(S.tr('桌面小组件'),
             style: TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: RefreshIndicator(

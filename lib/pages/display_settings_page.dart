@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../services/app_locale.dart';
 import '../services/storage_service.dart';
+import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import '../widgets/color_wheel_picker.dart';
+import '../widgets/settings_rows.dart';
 import 'home_layout_settings_page.dart';
 import 'nav_bar_settings_page.dart';
 import 'service_settings_page.dart';
@@ -28,7 +30,12 @@ class DisplaySettingsPage extends StatefulWidget {
   State<DisplaySettingsPage> createState() => _DisplaySettingsPageState();
 }
 
+enum _Selector { font, language }
+
 class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
+  /// 当前展开的下拉（null = 全收起）：同时只允许一个展开。
+  _Selector? _open;
+
   ThemeMode _mode = ThemeMode.light;
   Color? _bgColor;
   Color? _bgDark;
@@ -86,6 +93,144 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     await StorageService.saveUiBackgroundColor(c);
   }
 
+  String get _fontLabel {
+    for (final f in UiPrefs.fontChoices) {
+      if (f.$1 == UiPrefs.fontFamily) return f.$2;
+    }
+    return S.tr('系统默认');
+  }
+
+  Future<void> _setFontFamily(String family) async {
+    setState(() {
+      UiPrefs.setFontFamily(family);
+      _open = null;
+    });
+    await StorageService.saveUiFontFamily(family);
+  }
+
+  Future<void> _setLanguage(AppLanguage lang) async {
+    setState(() => _open = null);
+    await AppLocale.setLanguage(lang);
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// 字号：连续滑杆 + 真实的三层文字预览。
+  ///
+  /// 以前是 `-_18_+` 步进器，用户看不出 18 和 24 的差别；滑杆 + 预览
+  /// 才能当场判断「这个大小我读起来累不累」。
+  Widget _fontSizeRow() {
+    final scale = UiPrefs.textScale;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.format_size_rounded,
+                  size: 20, color: AppTheme.primaryColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  S.t('set_font_size'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: context.textPrimary),
+                ),
+              ),
+              Text(
+                '${(scale * 100).round()}%',
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textTertiary),
+              ),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 2.5,
+              activeTrackColor: AppTheme.primaryColor,
+              inactiveTrackColor: context.borderColor,
+              thumbColor: AppTheme.primaryColor,
+              overlayColor: AppTheme.primaryColor.withValues(alpha: 0.12),
+              thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 7, elevation: 0),
+              overlayShape:
+                  const RoundSliderOverlayShape(overlayRadius: 13),
+            ),
+            child: Slider(
+              value: scale.clamp(
+                  UiPrefs.minTextScale, UiPrefs.maxTextScale),
+              min: UiPrefs.minTextScale,
+              max: UiPrefs.maxTextScale,
+              divisions: 23,
+              label: '${(scale * 100).round()}%',
+              onChanged: (v) => setState(() => UiPrefs.setTextScale(v)),
+              onChangeEnd: (v) async {
+                await StorageService.saveUiTextScale(v);
+              },
+            ),
+          ),
+          Row(
+            children: [
+              Text(S.t('small'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontCaption,
+                      color: context.textTertiary)),
+              const Spacer(),
+              Text(S.t('standard'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontCaption,
+                      color: context.textTertiary)),
+              const Spacer(),
+              Text(S.t('large'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontCaption,
+                      color: context.textTertiary)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: context.surfaceColor,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              border: Border.all(color: context.borderColor),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  S.tr('高等数学'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontTitle,
+                      fontWeight: FontWeight.w600,
+                      color: context.textPrimary),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  S.tr('周一 08:00 · 教 3-201'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: context.textSecondary),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  S.tr('辅助文字：考试还有 5 天'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textTertiary),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// 手绘纸纹背景选择（2026-11-04，实验性）。
   ///
   /// 🔴 用 `showDialog` + `AlertDialog`，**不是** `showModalBottomSheet`：
@@ -106,7 +251,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
         // 原本的 24），所以要显式写出来：7 个预览格比普通弹窗高，留白不够的
         // 话矮屏上会直接顶到状态栏 / 贴住底部手势条。
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        title: const Text('手绘背景'),
+        title: Text(S.tr('手绘背景')),
         contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
         content: SingleChildScrollView(
           child: Column(
@@ -114,7 +259,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '给整个 App 铺一层淡淡的纸纹。选定后一直生效，直到你换别的背景色。',
+                S.tr('给整个 App 铺一层淡淡的纸纹。选定后一直生效，直到你换别的背景色。'),
                 style: TextStyle(
                     fontSize: AppTheme.fontCaption, color: ctx.textTertiary),
               ),
@@ -211,7 +356,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                             ? AppTheme.surfaceDark
                             : AppTheme.backgroundColor,
                         child: Center(
-                          child: Text('无',
+                          child: Text(S.tr('无'),
                               style: TextStyle(
                                   fontSize: AppTheme.fontCaption,
                                   color: ctx.textTertiary)),
@@ -259,9 +404,9 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('恢复默认外观'),
-        content: const Text(
-            '明暗模式、主题色、背景色、手绘背景与圆角都会回到默认值。课表、待办等数据不受影响。'),
+        title: Text(S.tr('恢复默认外观')),
+        content: Text(
+            S.tr('明暗模式、主题色、背景色、手绘背景与圆角都会回到默认值。课表、待办等数据不受影响。')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -270,7 +415,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: TextButton.styleFrom(foregroundColor: AppTheme.danger),
-            child: const Text('恢复'),
+            child: Text(S.tr('恢复')),
           ),
         ],
       ),
@@ -306,7 +451,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已恢复默认外观')));
+      ..showSnackBar(SnackBar(content: Text(S.tr('已恢复默认外观'))));
   }
 
   /// 打开服务管理（v1.0.9 从设置首屏搬进来）。
@@ -420,6 +565,52 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
           MediaQuery.of(context).padding.bottom + 32,
         ),
         children: [
+          // ---------------- 文字 ----------------
+          // 2026-12-08：字体 / 字号 / 语言从「通用设置」并回这里。
+          // 它们改的都是看得见的外观，和主题色、圆角放在一起才找得到。
+          SettingsSectionLabel(S.tr('文字')),
+          _card([
+            InlineSelect(
+              icon: Icons.font_download_outlined,
+              title: S.t('set_font'),
+              currentLabel: _fontLabel,
+              open: _open == _Selector.font,
+              onToggle: () => setState(() {
+                _open = _open == _Selector.font ? null : _Selector.font;
+              }),
+              options: [
+                for (final f in UiPrefs.fontChoices)
+                  InlineSelectOption(
+                    label: f.$2,
+                    selected: UiPrefs.fontFamily == f.$1,
+                    onTap: () => _setFontFamily(f.$1),
+                  ),
+              ],
+            ),
+            Divider(height: 1, color: context.borderColor),
+            _fontSizeRow(),
+            Divider(height: 1, color: context.borderColor),
+            InlineSelect(
+              icon: Icons.language_rounded,
+              title: S.t('set_language'),
+              currentLabel: AppLocale.current.label,
+              open: _open == _Selector.language,
+              onToggle: () => setState(() {
+                _open =
+                    _open == _Selector.language ? null : _Selector.language;
+              }),
+              options: [
+                for (final l in AppLanguage.values)
+                  InlineSelectOption(
+                    label: l.label,
+                    selected: AppLocale.current == l,
+                    onTap: () => _setLanguage(l),
+                  ),
+              ],
+            ),
+          ]),
+          const SizedBox(height: 12),
+
           // ---------------- 外观 ----------------
           _card([
             // ⚠️ 三个胶囊用 Expanded 等分 → 在无界宽度容器里会抛
@@ -449,7 +640,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
             ValueListenableBuilder<Color>(
               valueListenable: AppTheme.primaryNotifier,
               builder: (ctx, current, __) => row(
-                '主题色',
+                S.tr('主题色'),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -501,20 +692,24 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
               valueListenable: handDrawnBackgroundNotifier,
               builder: (ctx, kind, __) => entry(
                 Icons.auto_awesome_outlined,
-                '手绘背景',
+                S.tr('手绘背景'),
                 _openHandDrawnPicker,
                 trailing: kind.label,
               ),
             ),
             Divider(height: 1, color: context.borderColor),
-            row(S.t('display_radius'), _slider(
-              value: _radiusScale,
-              min: AppTheme.minRadiusScale,
-              max: AppTheme.maxRadiusScale,
-              divisions: 28,
-              labels: const ['直角', '圆润'],
-              onChanged: (v) => setState(() => _radiusScale = v),
-              onChangeEnd: _applyRadius,
+            row(S.t('display_radius'), Column(
+              children: [
+                _slider(
+                  value: _radiusScale,
+                  min: AppTheme.minRadiusScale,
+                  max: AppTheme.maxRadiusScale,
+                  divisions: 28,
+                  labels: [S.tr('直角'), S.tr('圆润')],
+                  onChanged: (v) => setState(() => _radiusScale = v),
+                  onChangeEnd: _applyRadius,
+                ),
+              ],
             )),
           ]),
           const SizedBox(height: 12),
@@ -565,7 +760,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                 width: double.infinity,
                 child: Center(
                   child: Text(
-                    '恢复默认外观',
+                    S.tr('恢复默认外观'),
                     style: TextStyle(
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600,
@@ -700,7 +895,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
           final picked = await showColorWheelPicker(
             context,
             initial: current,
-            title: '自定义主题色',
+            title: S.tr('自定义主题色'),
           );
           if (picked != null) await _applyPrimary(picked);
         },
@@ -730,7 +925,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
         final picked = await showColorWheelPicker(
           context,
           initial: current ?? (dark ? AppTheme.scaffoldDark : AppTheme.backgroundColor),
-          title: '自定义背景色',
+          title: S.tr('自定义背景色'),
         );
         if (picked != null) await _applyBackground(picked, dark: dark);
       },

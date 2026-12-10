@@ -11,10 +11,11 @@ import 'package:xiyuan_pocket/pages/display_settings_page.dart';
 ///    ParentDataWidget 契约 → 运行时抛「Incorrect use of ParentDataWidget」
 ///    → **整页灰屏**（文字、字号、语言等选项全都显示不出来）。
 ///
-/// v1.0.9（2026-11-03）这页被收窄：字体大小 / 语言 / 动效强度 / 振动反馈四行
-/// 移到「通用设置」容器页。这里同时锁两件事：
-///   1. 剩下四组（明暗 / 主题色 / 背景 / 圆角 + 布局入口）都在，页面不崩；
-///   2. **体感四项必须不在这里** —— 否则又变成两个真源。
+/// v1.0.9（2026-11-03）这页被收窄，2026-12-08 又把「文字」三项并回：
+/// 字体 / 字号 / 语言属于看得见的外观，和主题色、圆角放在一起才找得到；
+/// 动效强度 / 振动反馈仍留在「通用设置」。这里同时锁两件事：
+///   1. 明暗 / 主题色 / 背景 / 圆角 + 布局入口都在，页面不崩；
+///   2. 文字三项在本页，体感两项不在 —— 否则又变成两个真源。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -36,14 +37,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('体感四项已移出本页（字体大小 / 语言 / 动效强度 / 振动反馈）',
-      (tester) async {
+  testWidgets('文字三项在本页，体感两项不在这里', (tester) async {
     await pump(tester);
 
-    expect(find.text('字体大小'), findsNothing, reason: '已移到「通用设置」');
-    expect(find.text('语言'), findsNothing, reason: '已移到设置首屏，就地展开');
-    expect(find.text('动效强度'), findsNothing, reason: '已改名为「振动强度」');
-    expect(find.text('振动反馈'), findsNothing, reason: '已移到「通用设置」');
+    expect(find.text('字体'), findsOneWidget);
+    expect(find.text('字号'), findsOneWidget);
+    expect(find.text('语言'), findsOneWidget);
+    expect(find.text('动效强度'), findsNothing, reason: '仍在「通用设置」');
+    expect(find.text('振动反馈'), findsNothing, reason: '仍在「通用设置」，现名「振动强度」');
   });
 
   testWidgets('布局入口仍在：底部导航 / 首页板块 / 课表个性化', (tester) async {

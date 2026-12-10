@@ -117,6 +117,7 @@ class ControlService {
   /// 未登录学校统一认证时仍会做设备登记与版本检查，但不会发送学号伪名。
   /// 默认 6 小时内不重复（[force] 可绕过，登录成功后用）。
   static Future<void> warmUp({bool force = false}) async {
+    installRecoveryHooks();
     final last = _lastWarmUp;
     if (!force &&
         last != null &&
@@ -167,7 +168,38 @@ class ControlService {
     return ensureDevice();
   }
 
+  /// 把 401 自愈能力装进 [ControlApi]（幂等）。
+  ///
+  /// 设备令牌被撤销就重新登记；会话续期失败就用本机学号静默重新断言。
+  /// 不这样做的话，控制台合并设备/封禁之后，用户只能手动去资源页点重试。
+  static void installRecoveryHooks() {
+    ControlApi.recoverDeviceToken = reRegisterDevice;
+    ControlApi.recoverSession = _recoverSessionOnce;
+  }
+
+  static Future<bool>? _recoveringSession;
+
+  /// 静默重登单飞：并发 401 只发一次断言登录，避免一次故障建出一堆会话。
+  static Future<bool> _recoverSessionOnce() {
+    final inflight = _recoveringSession;
+    if (inflight != null) return inflight;
+    final fut = _recoverSession().whenComplete(() {
+      _recoveringSession = null;
+    });
+    _recoveringSession = fut;
+    return fut;
+  }
+
+  static Future<bool> _recoverSession() async {
+    final cfg = await StorageService.loadUserConfig();
+    final studentId = cfg.username.trim();
+    if (studentId.isEmpty) return false;
+    debugPrint('[control] 会话已失效，用本机学号静默重新登录');
+    return loginWithStudentId(studentId);
+  }
+
   static Future<String?> ensureDevice() {
+    installRecoveryHooks();
     _registering ??= _ensureDeviceOnce().whenComplete(() {
       // 失败不缓存：下次调用重新尝试（成功时 token 已落盘，会走上面的短路）。
       _registering = null;
@@ -333,6 +365,32 @@ class ControlService {
     final res = await ControlApi.getJson(ControlConfig.pathMessages);
     final items = res?['items'];
     return items is List ? items : null;
+  }
+
+  /// 贡献者名单（控制台可编辑的公开内容）。
+  ///
+  /// 失败返回 null，页面直接显示内置名单。
+  static Future<List<dynamic>?> fetchContributors() async {
+    if (!ControlConfig.enabled) return null;
+    final res = await ControlApi.getJson(
+      ControlConfig.pathContributors,
+      requireLogin: false,
+    );
+    final items = res?['items'];
+    return items is List ? items : null;
+  }
+
+  /// 天气（服务端代理 Open-Meteo 并缓存）。
+  ///
+  /// 失败返回 null，调用方直接回退到客户端直连 Open-Meteo。
+  static Future<Map<String, dynamic>?> fetchWeather() async {
+    if (!ControlConfig.enabled) return null;
+    await ensureDevice();
+    final res = await ControlApi.getJson(
+      ControlConfig.pathWeather,
+      requireLogin: false,
+    );
+    return res;
   }
 
   /// 校历数据（学期日历 + 假期 + 周次）。公开接口，未登录也可读取。

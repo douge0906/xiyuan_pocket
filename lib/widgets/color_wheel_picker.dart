@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../services/app_locale.dart';
 
 /// 色盘选择器（v1.6.3，仿掌上徐工）：色相环绕圈 + 饱和度径向渐变 + 明度滑杆。
 ///
@@ -87,7 +88,7 @@ class _ColorWheelDialogState extends State<_ColorWheelDialog> {
             children: [
               SizedBox(
                 width: 44,
-                child: Text('不透明度',
+                child: Text(S.tr('不透明度'),
                     style:
                         TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
               ),
@@ -152,14 +153,14 @@ class _ColorWheelDialogState extends State<_ColorWheelDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
         ),
         FilledButton(
           // 带上不透明度（App 背景色可调淡）
           onPressed: () =>
               Navigator.pop(context, _hsv.withAlpha(_alpha).toColor()),
           style: FilledButton.styleFrom(backgroundColor: AppTheme.primaryColor),
-          child: const Text('确定'),
+          child: Text(S.tr('确定')),
         ),
       ],
     );

@@ -1,0 +1,40 @@
+import 'weather_service.dart';
+
+/// 当天最值得说的一两句建议。
+///
+/// 刻意保持简单、可解释：只看当前天气、今日高低温、降水概率、风速和湿度，
+/// 不假装成气象台。返回中文原文，UI 层负责 `S.tr`。
+List<String> weatherAdvice(WeatherSnapshot w) {
+  final tips = <String>[];
+  final today = w.today;
+  final rain = today?.rainChance ?? _rainSoon(w);
+  final rainy = (rain != null && rain >= 40) || _isRainCode(w.code);
+  if (rainy) tips.add('出门带伞');
+
+  if (today != null) {
+    if (today.low <= 8) {
+      tips.add('早晚偏冷，加件外套');
+    } else if (today.low <= 14) {
+      tips.add('早晚偏凉，注意添衣');
+    }
+    if (today.high >= 32) tips.add('午间炎热，补水防晒');
+    if (today.high - today.low >= 10) tips.add('昼夜温差大，别急着减衣');
+  }
+
+  if (w.wind >= 25) tips.add('风大，骑行注意');
+  if (w.humidity >= 85 && w.temp >= 24) tips.add('闷热，注意通风');
+
+  if (tips.isEmpty) tips.add('天气平稳，适合出门');
+  return tips.take(2).toList(growable: false);
+}
+
+/// 未来 12 小时里最高的降水概率（日级数据缺失时兜底）。
+int? _rainSoon(WeatherSnapshot w) {
+  final values =
+      w.hours.take(12).map((h) => h.rainChance).whereType<int>().toList();
+  if (values.isEmpty) return null;
+  return values.reduce((a, b) => a > b ? a : b);
+}
+
+bool _isRainCode(int code) =>
+    (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;

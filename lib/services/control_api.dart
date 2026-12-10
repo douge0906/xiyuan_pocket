@@ -19,6 +19,14 @@ import 'device_identity.dart';
 class ControlApi {
   ControlApi._();
 
+  /// 401 自愈钩子：设备令牌被撤销（控制台合并设备、封禁、密钥轮换）时
+  /// 重新登记设备；会话失效时用本机学号静默重新断言登录。
+  ///
+  /// 用可注入的钩子而不是反向 import ControlService，保持「唯一网络出口」
+  /// 这一层不产生循环依赖。ControlService 启动时会安装它们。
+  static Future<String?> Function()? recoverDeviceToken;
+  static Future<bool> Function()? recoverSession;
+
   /// 门禁：控制端启用 + 本机已登录统一认证。
   static Future<bool> allowed() async {
     if (!ControlConfig.enabled) return false;
@@ -62,6 +70,7 @@ class ControlApi {
     bool requireLogin = true,
     bool useSessionToken = false,
     bool allowRefresh = true,
+    bool allowRecovery = true,
   }) async {
     if (!ControlConfig.enabled) return null;
     if (requireLogin && !await AuthGate.isLoggedIn()) return null;
@@ -109,10 +118,41 @@ class ControlApi {
               withDeviceToken: withDeviceToken,
               requireLogin: requireLogin,
               useSessionToken: true,
-              allowRefresh: false);
+              allowRefresh: false,
+              allowRecovery: allowRecovery);
+        }
+        // refresh 也被撤销（例如后台合并设备、封禁、用户主动退出其他设备）：
+        // 本机还存着统一认证学号，直接重新断言一次，用户无需手动登录。
+        if (allowRecovery && await _recoverSession()) {
+          _debugLog('$method $path → 续期失败，已静默重新登录');
+          return _send(method, path,
+              body: body,
+              query: query,
+              withDeviceToken: withDeviceToken,
+              requireLogin: requireLogin,
+              useSessionToken: true,
+              allowRefresh: false,
+              allowRecovery: false);
         }
         _debugLog('$method $path → HTTP 401，续期失败');
         return null;
+      }
+
+      // 设备令牌被服务端撤销（合并设备 / 封禁 / 密钥轮换）：重新登记再试一次。
+      // 之前只有资源页那条路会自愈，其它接口会一直静默失败。
+      if (response.statusCode == 401 && !useSessionToken && withDeviceToken && allowRecovery) {
+        _debugLog('$method $path → HTTP 401，重新登记设备后重试');
+        final fresh = await _recoverDevice();
+        if (fresh != null && fresh.isNotEmpty) {
+          return _send(method, path,
+              body: body,
+              query: query,
+              withDeviceToken: true,
+              requireLogin: requireLogin,
+              useSessionToken: false,
+              allowRefresh: allowRefresh,
+              allowRecovery: false);
+        }
       }
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -167,6 +207,30 @@ class ControlApi {
       }
       await DeviceIdentity.saveSession(access, next);
       return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 清掉服务端已不认的设备令牌，再让 ControlService 重新签名登记。
+  static Future<String?> _recoverDevice() async {
+    final recover = recoverDeviceToken;
+    if (recover == null) {
+      await DeviceIdentity.clearToken();
+      return null;
+    }
+    try {
+      return await recover();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> _recoverSession() async {
+    final recover = recoverSession;
+    if (recover == null) return false;
+    try {
+      return await recover();
     } catch (_) {
       return false;
     }

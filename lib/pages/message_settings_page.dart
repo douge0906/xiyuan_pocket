@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/app_locale.dart';
 import '../services/message_repository.dart';
 import '../services/message_source.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_card.dart';
+
+import '../widgets/state_views.dart';
 
 /// 消息设置的**跨页信号**。
 ///
@@ -147,35 +150,36 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('消息设置',
-            style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
+        title: Text(S.tr('消息设置'),
+            style: const TextStyle(
+                fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
                 _card([
                   _switchRow(
                     icon: Icons.sync_rounded,
-                    title: '每次进入自动更新',
+                    title: S.tr('每次进入自动更新'),
                     value: _autoRefresh,
                     onChanged: _toggleAutoRefresh,
                   ),
                   Divider(height: 1, color: context.borderColor),
                   _row(
                     icon: Icons.view_agenda_outlined,
-                    title: '栏目样式',
+                    title: S.tr('栏目样式'),
                     value: _style == StorageService.kMessageStyleCard
-                        ? '圆角卡片'
-                        : '纯白列表',
+                        ? S.tr('圆角卡片')
+                        : S.tr('纯白列表'),
                     onTap: _pickStyle,
                   ),
                   Divider(height: 1, color: context.borderColor),
                   _row(
                     icon: Icons.download_rounded,
-                    title: '最多同步条数',
-                    value: '$_count 条',
+                    title: S.tr('最多同步条数'),
+                    value: S.trArgs('{n} 条', {'n': _count}),
                     onTap: _pickSyncCount,
                   ),
                 ]),
@@ -329,21 +333,21 @@ class _StyleDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _DialogShell(
-      title: '栏目样式',
+      title: S.tr('栏目样式'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           _option(
             context,
             icon: Icons.view_agenda_outlined,
-            title: '纯白列表',
+            title: S.tr('纯白列表'),
             value: StorageService.kMessageStylePlain,
           ),
           const SizedBox(height: 6),
           _option(
             context,
             icon: Icons.crop_square_rounded,
-            title: '圆角卡片',
+            title: S.tr('圆角卡片'),
             value: StorageService.kMessageStyleCard,
           ),
         ],
@@ -423,15 +427,17 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
   void _submit() {
     final n = int.tryParse(_ctl.text.trim());
     if (n == null) {
-      setState(() => _error = '请输入数字');
+      setState(() => _error = S.tr('请输入数字'));
       return;
     }
     // 越界就夹到范围内（不是悄悄回默认值 —— 那样用户会以为没生效）。
     final v = StorageService.normalizeMessageSyncCount(n);
     if (v != n) {
       setState(() {
-        _error =
-            '已调整到 ${StorageService.kMessageSyncCountMin}–${StorageService.kMessageSyncCountMax} 之间';
+        _error = S.trArgs('已调整到 {min}–{max} 之间', {
+          'min': StorageService.kMessageSyncCountMin,
+          'max': StorageService.kMessageSyncCountMax,
+        });
         _ctl.text = '$v';
       });
       return;
@@ -442,7 +448,7 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
   @override
   Widget build(BuildContext context) {
     return _DialogShell(
-      title: '最多同步条数',
+      title: S.tr('最多同步条数'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -466,7 +472,7 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
             style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
             decoration: InputDecoration(
               isDense: true,
-              labelText: '自定义条数',
+              labelText: S.tr('自定义条数'),
               errorText: _error,
               helperText:
                   '${StorageService.kMessageSyncCountMin} – ${StorageService.kMessageSyncCountMax}',
@@ -488,7 +494,7 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
                   borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                 ),
               ),
-              child: const Text('确定'),
+              child: Text(S.tr('确定')),
             ),
           ),
         ],
@@ -514,7 +520,7 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
           ),
         ),
         child: Text(
-          '$n 条',
+          S.trArgs('{n} 条', {'n': n}),
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
             fontWeight: on ? FontWeight.w600 : FontWeight.w500,

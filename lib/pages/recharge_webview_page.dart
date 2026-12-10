@@ -4,6 +4,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../services/dorm_service.dart';
 import '../services/net_mode.dart';
 import '../theme/app_theme.dart';
+import '../services/app_locale.dart';
 
 /// 充值页（官方 H5，**App 内置**）。
 ///
@@ -153,7 +154,7 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
                   color: context.textPrimary)),
           actions: [
             IconButton(
-              tooltip: '重新加载',
+              tooltip: S.tr('重新加载'),
               visualDensity: VisualDensity.compact,
               icon: Icon(Icons.refresh_rounded,
                   size: 20, color: context.textSecondary),
@@ -184,7 +185,7 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      Text('正在打开充值页…',
+                      Text(S.tr('正在打开充值页…'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall, color: context.textTertiary)),
                     ],
@@ -210,7 +211,7 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('页面加载失败',
+                        Text(S.tr('页面加载失败'),
                             style: TextStyle(
                                 fontSize: AppTheme.fontTitle,
                                 fontWeight: FontWeight.w600,
@@ -227,7 +228,7 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
                             setState(() => _error = null);
                             _prepare();
                           },
-                          child: const Text('重试'),
+                          child: Text(S.tr('重试')),
                         ),
                       ],
                     ),

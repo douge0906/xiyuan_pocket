@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/chaoxing/chaoxing_sync_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
+
+import '../../widgets/state_views.dart';
 
 /// 学习通同步。
 ///
@@ -80,7 +83,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     final account = _accountCtl.text.trim();
     final password = _pwdCtl.text;
     if (account.isEmpty || password.isEmpty) {
-      setState(() => _error = '账号和密码都要填');
+      setState(() => _error = S.tr('账号和密码都要填'));
       return;
     }
     setState(() {
@@ -113,7 +116,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
       if (!mounted) return;
       if (r.error != null) {
         setState(() => _error = r.error);
-        _toast('同步失败：${r.error}');
+        _toast(S.trArgs('同步失败：{err}', {'err': r.error}));
         return;
       }
       await _load();
@@ -126,9 +129,9 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
 
   Future<void> _unbind() async {
     final ok = await _confirm(
-      title: '解除绑定',
-      body: '只清除本机的学习通登录凭证。已经同步到待办和考试里的内容会保留。',
-      confirmText: '解除',
+      title: S.tr('解除绑定'),
+      body: S.tr('只清除本机的学习通登录凭证。已经同步到待办和考试里的内容会保留。'),
+      confirmText: S.tr('解除'),
       danger: true,
     );
     if (ok != true) return;
@@ -138,7 +141,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     _pwdCtl.clear();
     await _load();
     if (!mounted) return;
-    _toast('已解除绑定');
+    _toast(S.tr('已解除绑定'));
   }
 
   Future<void> _toggleEnabled(bool v) async {
@@ -185,7 +188,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
               ),
             ),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
               onPressed: () => Navigator.of(ctx).pop(false),
             ),
@@ -204,7 +207,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('取消',
+            child: Text(S.tr('取消'),
                 style: TextStyle(
                     fontSize: AppTheme.fontBody, color: ctx.textSecondary)),
           ),
@@ -233,9 +236,9 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text(
-          '学习通同步',
-          style: TextStyle(
+        title: Text(
+          S.tr('学习通同步'),
+          style: const TextStyle(
             fontSize: AppTheme.fontHeading,
             fontWeight: FontWeight.w600,
           ),
@@ -243,7 +246,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
         actions: [
           if (_bound)
             IconButton(
-              tooltip: '立即同步',
+              tooltip: S.tr('立即同步'),
               onPressed: _busy ? null : _syncNow,
               icon: _busy
                   ? const SizedBox(
@@ -255,7 +258,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
             ),
           if (_bound)
             PopupMenuButton<int>(
-              tooltip: '更多',
+              tooltip: S.tr('更多'),
               icon: const Icon(Icons.more_vert_rounded, size: 20),
               onSelected: (v) {
                 if (v == 0) _toggleEnabled(!_enabled);
@@ -274,7 +277,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                         color: context.textSecondary,
                       ),
                       const SizedBox(width: 8),
-                      const Text('自动同步', style: TextStyle(fontSize: 14)),
+                      Text(S.tr('自动同步'), style: const TextStyle(fontSize: 14)),
                     ],
                   ),
                 ),
@@ -285,7 +288,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                       Icon(Icons.link_off_rounded,
                           size: 18, color: context.dangerColor),
                       const SizedBox(width: 8),
-                      Text('解除绑定',
+                      Text(S.tr('解除绑定'),
                           style: TextStyle(
                               fontSize: 14, color: context.dangerColor)),
                     ],
@@ -296,7 +299,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingState()
           : (_bound ? _buildBound() : _buildBind()),
     );
   }
@@ -319,7 +322,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                       size: 18, color: AppTheme.primaryColor),
                   const SizedBox(width: 8),
                   Text(
-                    '绑定学习通账号',
+                    S.tr('绑定学习通账号'),
                     style: TextStyle(
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w600,
@@ -335,7 +338,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: Text(
-                      _showHints ? '收起' : '登录不上？',
+                      _showHints ? S.tr('收起') : S.tr('登录不上？'),
                       style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: context.textTertiary,
@@ -346,9 +349,9 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
               ),
               if (_showHints) ...[
                 const SizedBox(height: 8),
-                _hint('要人机验证或短信验证时，先用手机 App 登录一次学习通再回来。'),
-                _hint('连着输错密码会被临时锁定，等一会儿再试。'),
-                _hint('依赖学习通私有接口，它改版后可能同步不到。'),
+                _hint(S.tr('要人机验证或短信验证时，先用手机 App 登录一次学习通再回来。')),
+                _hint(S.tr('连着输错密码会被临时锁定，等一会儿再试。')),
+                _hint(S.tr('依赖学习通私有接口，它改版后可能同步不到。')),
               ],
               const SizedBox(height: 14),
               TextField(
@@ -356,7 +359,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
-                  hintText: '学习通账号（手机号）',
+                  hintText: S.tr('学习通账号（手机号）'),
                   isDense: true,
                   prefixIcon:
                       const Icon(Icons.person_outline_rounded, size: 18),
@@ -373,11 +376,11 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _bind(),
                 decoration: InputDecoration(
-                  hintText: '学习通密码',
+                  hintText: S.tr('学习通密码'),
                   isDense: true,
                   prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
                   suffixIcon: IconButton(
-                    tooltip: _obscure ? '显示密码' : '隐藏密码',
+                    tooltip: _obscure ? S.tr('显示密码') : S.tr('隐藏密码'),
                     icon: Icon(
                       _obscure
                           ? Icons.visibility_off_outlined
@@ -417,9 +420,9 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                             valueColor: AlwaysStoppedAnimation(Colors.white),
                           ),
                         )
-                      : const Text(
-                          '登录并同步',
-                          style: TextStyle(
+                      : Text(
+                          S.tr('登录并同步'),
+                          style: const TextStyle(
                             fontSize: AppTheme.fontBody,
                             fontWeight: FontWeight.w600,
                           ),
@@ -457,7 +460,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              _account.isEmpty ? '已绑定学习通' : _account,
+              _account.isEmpty ? S.tr('已绑定学习通') : _account,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -517,15 +520,15 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
             unselectedLabelStyle:
                 const TextStyle(fontSize: AppTheme.fontBody),
             tabs: [
-              Tab(text: '作业 ${_works.length}'),
-              Tab(text: '考试 ${_exams.length}'),
+              Tab(text: S.trArgs('作业 {n}', {'n': _works.length})),
+              Tab(text: S.trArgs('考试 {n}', {'n': _exams.length})),
             ],
           ),
           Expanded(
             child: TabBarView(
               children: [
-                _taskList(_works, empty: '没有待处理的作业'),
-                _taskList(_exams, empty: '没有考试'),
+                _taskList(_works, empty: S.tr('没有待处理的作业')),
+                _taskList(_exams, empty: S.tr('没有考试')),
               ],
             ),
           ),
@@ -667,10 +670,12 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     final today = DateTime(now.year, now.month, now.day);
     final that = DateTime(d.year, d.month, d.day);
     final diff = that.difference(today).inDays;
-    if (diff == 0) return '今天截止';
-    if (diff == 1) return '明天截止';
-    if (diff < 0) return '${d.month}-${two(d.day)} 已截止';
-    return '${d.month}-${two(d.day)} 截止';
+    if (diff == 0) return S.tr('今天截止');
+    if (diff == 1) return S.tr('明天截止');
+    if (diff < 0) {
+      return S.trArgs('{d} 已截止', {'d': '${d.month}-${two(d.day)}'});
+    }
+    return S.trArgs('{d} 截止', {'d': '${d.month}-${two(d.day)}'});
   }
 
   String _fmtDateTime(DateTime d) {
@@ -678,7 +683,9 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     final now = DateTime.now();
     final sameDay =
         d.year == now.year && d.month == now.month && d.day == now.day;
-    if (sameDay) return '今天 ${two(d.hour)}:${two(d.minute)}';
+    if (sameDay) {
+      return S.trArgs('今天 {t}', {'t': '${two(d.hour)}:${two(d.minute)}'});
+    }
     return '${d.month}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 }

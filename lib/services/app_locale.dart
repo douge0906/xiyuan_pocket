@@ -2,10 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'l10n/l10n_course.dart';
+import 'l10n/l10n_course_ui.dart';
+import 'l10n/l10n_home.dart';
+import 'l10n/l10n_messages.dart';
+import 'l10n/l10n_misc.dart';
+import 'l10n/l10n_onboarding.dart';
+import 'l10n/l10n_settings.dart';
+import 'l10n/l10n_tools.dart';
+import 'l10n/l10n_tools_b.dart';
+import 'l10n/l10n_user.dart';
+
 /// 应用语言（中文 / 英文）。
 ///
-/// 刻意**不依赖 flutter_localizations**：只翻译我们自己写的文案，
-/// Material 自带文案保持系统默认，避免「半中半英」的割裂感。
+/// 我们自己的文案走这张表；Material 自带组件（日期选择器、文本菜单等）
+/// 由 MaterialApp 的 localizationsDelegates 跟随同一语言。
 enum AppLanguage {
   zh('zh', '中文'),
   en('en', 'English');
@@ -44,6 +55,32 @@ class AppLocale {
   /// 取当前语言的文案（key 缺失时返回 key 本身，便于排查）。
   static String t(String key) => strings[current]?[key] ?? key;
 
+  /// 以中文原文为 key 的补充翻译表（按页面分文件维护）。
+  /// 非 const：各页面表允许有重复 key，后展开的覆盖先展开的。
+  static final Map<String, String> _extraEn = {
+    ...enOnboarding,
+    ...enHome,
+    ...enMessages,
+    ...enCourse,
+    ...enCourseUi,
+    ...enSettings,
+    ...enUser,
+    ...enTools,
+    ...enToolsB,
+    ...enMisc,
+  };
+
+  /// 把界面上的中文原文翻成当前语言；中文模式原样返回。
+  static String tr(String zh) =>
+      current == AppLanguage.zh ? zh : (_extraEn[zh] ?? zh);
+
+  /// 带占位符的版本：模板里的 `{name}` 用 [args] 替换。
+  static String trArgs(String zhTemplate, Map<String, Object?> args) {
+    var out = tr(zhTemplate);
+    args.forEach((k, v) => out = out.replaceAll('{$k}', '$v'));
+    return out;
+  }
+
   /// 应用文案表（仅收录**我们自己写**的界面文案）。
   ///
   /// 中英两份**键必须完全一致**（自检脚本会校验），缺一个键就会回退成 key 本身。
@@ -53,7 +90,7 @@ class AppLocale {
       'nav_message': '消息',
       'nav_course': '课表',
       'nav_service': '服务',
-      'nav_user': '用户',
+      'nav_user': '我的',
       'app_name': '掌上锡院',
       'sec_general': '通用',
       'sec_function': '功能',
@@ -141,11 +178,11 @@ class AppLocale {
     },
     AppLanguage.en: {
       'nav_home': 'Home',
-      'nav_message': 'Inbox',
+      'nav_message': 'Messages',
       'nav_course': 'Timetable',
-      'nav_service': 'Tools',
+      'nav_service': 'Services',
       'nav_user': 'Me',
-      'app_name': 'Wuxi Toolbox',
+      'app_name': 'XiYuan Pocket',
       'sec_general': 'General',
       'sec_function': 'Features',
       'sec_help': 'Help & Feedback',
@@ -241,4 +278,11 @@ class AppLocale {
 class S {
   S._();
   static String t(String key) => AppLocale.t(key);
+
+  /// 中文原文就地翻译：`Text(S.tr('保存'))`。
+  static String tr(String zh) => AppLocale.tr(zh);
+
+  /// 带占位符：`S.trArgs('共 {n} 门课', {'n': n})`。
+  static String trArgs(String zhTemplate, Map<String, Object?> args) =>
+      AppLocale.trArgs(zhTemplate, args);
 }

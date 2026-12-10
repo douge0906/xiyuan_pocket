@@ -14,7 +14,7 @@ enum NavPage {
   course('course', '课表', Icons.calendar_month_outlined,
       Icons.calendar_month_rounded),
   service('service', '服务', Icons.apps_rounded, Icons.apps_rounded),
-  user('user', '用户', Icons.person_outline_rounded, Icons.person_rounded);
+  user('user', '我的', Icons.person_outline_rounded, Icons.person_rounded);
 
   const NavPage(this.id, this.label, this.icon, this.activeIcon);
 
@@ -46,6 +46,20 @@ const List<NavPage> kCustomizableNavPages = <NavPage>[
   NavPage.course,
   NavPage.service,
 ];
+
+/// 导航预设（2026-12-08）：默认 / 极简 / 自定义。
+///
+/// 以前「极简模式」只是一个隐藏项的组合，关掉时会被硬写回默认四页；
+/// 用户之前手动排过序、藏过页面的布局就丢了。现在把预设显式记下来，
+/// 进入极简前先备份当前布局，退出时恢复；任何手动改动都会变成「自定义」。
+enum NavPreset {
+  full('默认'),
+  minimal('极简'),
+  custom('自定义');
+
+  const NavPreset(this.label);
+  final String label;
+}
 
 /// 底部导航布局（v1.7.0）：顺序 + 隐藏项。
 @immutable
@@ -113,11 +127,17 @@ class NavPrefs {
   NavPrefs._();
 
   static const String _key = 'nav_layout_v1';
+  static const String _presetKey = 'nav_preset_v1';
+  static const String _backupKey = 'nav_layout_before_minimal_v1';
 
   static final ValueNotifier<NavLayout> notifier =
       ValueNotifier<NavLayout>(NavLayout.initial);
 
   static NavLayout get layout => notifier.value;
+
+  /// 当前预设。手动改排序/显隐后自动变成 [NavPreset.custom]。
+  static NavPreset _preset = NavPreset.full;
+  static NavPreset get preset => _preset;
 
   /// 当前实际显示的导航项（含固定页，已按用户顺序排好）。
   static List<NavPage> get visible => notifier.value.visible;
@@ -134,16 +154,90 @@ class NavPrefs {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_key);
-      if (raw == null || raw.isEmpty) return;
-      final j = jsonDecode(raw);
-      if (j is Map<String, dynamic>) notifier.value = NavLayout.fromJson(j);
+      if (raw != null && raw.isNotEmpty) {
+        final j = jsonDecode(raw);
+        if (j is Map<String, dynamic>) notifier.value = NavLayout.fromJson(j);
+      }
+      final presetRaw = prefs.getString(_presetKey);
+      if (presetRaw == null) {
+        // 老用户没有预设字段：按当前布局推断，不改变他已有的导航。
+        _preset = _inferPreset();
+      } else {
+        _preset = NavPreset.values.firstWhere(
+          (e) => e.name == presetRaw,
+          orElse: () => NavPreset.custom,
+        );
+      }
     } catch (_) {
       // 数据损坏 → 保持出厂布局，导航永远可用（绝不因为读配置失败而空白）
     }
   }
 
+  static NavPreset _inferPreset() {
+    final hidden = layout.hidden;
+    if (hidden.isEmpty) {
+      var sameOrder = layout.order.length == kCustomizableNavPages.length;
+      if (sameOrder) {
+        for (var i = 0; i < layout.order.length; i++) {
+          if (layout.order[i] != kCustomizableNavPages[i]) {
+            sameOrder = false;
+            break;
+          }
+        }
+      }
+      if (sameOrder) return NavPreset.full;
+    }
+    if (hidden.length == 3 &&
+        hidden.contains(NavPage.home) &&
+        hidden.contains(NavPage.message) &&
+        hidden.contains(NavPage.service)) {
+      return NavPreset.minimal;
+    }
+    return NavPreset.custom;
+  }
+
+  /// 应用一个预设。极简会先备份当前布局，默认会清掉备份。
+  static Future<void> applyPreset(NavPreset p) async {
+    if (p == NavPreset.minimal) {
+      if (_preset != NavPreset.minimal) await _saveBackup(layout);
+      _preset = NavPreset.minimal;
+      notifier.value = NavLayout(
+        order: layout.order,
+        hidden: const <NavPage>{
+          NavPage.home,
+          NavPage.message,
+          NavPage.service,
+        },
+      );
+    } else if (p == NavPreset.full) {
+      _preset = NavPreset.full;
+      notifier.value = NavLayout.initial;
+      await _clearBackup();
+    } else {
+      _preset = NavPreset.custom;
+    }
+    await _persist();
+  }
+
+  /// 关掉「极简模式」：恢复进入前的布局；没有备份才回默认。
+  static Future<NavPreset> leaveMinimal() async {
+    final backup = await _readBackup();
+    await _clearBackup();
+    if (backup != null) {
+      notifier.value = backup;
+      _preset = _inferPreset();
+    } else {
+      notifier.value = NavLayout.initial;
+      _preset = NavPreset.full;
+    }
+    await _persist();
+    return _preset;
+  }
+
   /// 拖动排序：传入可自定义页面的**完整新顺序**。
   static Future<void> setOrder(List<NavPage> order) async {
+    _preset = NavPreset.custom;
+    await _clearBackup();
     notifier.value = NavLayout(
       order: List<NavPage>.unmodifiable(order),
       hidden: layout.hidden,
@@ -154,6 +248,8 @@ class NavPrefs {
   /// 显示 / 隐藏某一页。固定页直接忽略（不可隐藏）。
   static Future<void> setHidden(NavPage page, bool hidden) async {
     if (page == kPinnedNavPage) return;
+    _preset = NavPreset.custom;
+    await _clearBackup();
     final next = Set<NavPage>.from(layout.hidden);
     if (hidden) {
       next.add(page);
@@ -172,6 +268,8 @@ class NavPrefs {
   ///
   /// 逐个 [setHidden] 会连续发 4 次通知、重排 4 次导航；这里合并成一次。
   static Future<void> setVisiblePages(Set<NavPage> visible) async {
+    _preset = NavPreset.custom;
+    await _clearBackup();
     final hidden = kCustomizableNavPages
         .where((p) => !visible.contains(p))
         .toSet();
@@ -184,7 +282,9 @@ class NavPrefs {
 
   /// 恢复出厂布局（全部显示 + 默认顺序）。
   static Future<void> reset() async {
+    _preset = NavPreset.full;
     notifier.value = NavLayout.initial;
+    await _clearBackup();
     await _persist();
   }
 
@@ -192,8 +292,34 @@ class NavPrefs {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_key, jsonEncode(layout.toJson()));
+      await prefs.setString(_presetKey, _preset.name);
     } catch (_) {
       // 写失败 → 内存里已生效，只是下次启动回落默认布局，不影响本次使用
     }
+  }
+
+  static Future<void> _saveBackup(NavLayout value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_backupKey, jsonEncode(value.toJson()));
+    } catch (_) {}
+  }
+
+  static Future<NavLayout?> _readBackup() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_backupKey);
+      if (raw == null || raw.isEmpty) return null;
+      final j = jsonDecode(raw);
+      if (j is Map<String, dynamic>) return NavLayout.fromJson(j);
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> _clearBackup() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_backupKey);
+    } catch (_) {}
   }
 }

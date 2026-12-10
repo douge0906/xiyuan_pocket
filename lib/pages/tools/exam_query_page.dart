@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/academic_term.dart';
 import '../../services/api_service.dart';
+import '../../services/app_locale.dart';
 import '../../services/exam_storage.dart';
 import '../../services/widget_sync_service.dart';
 import '../../providers/user_config_provider.dart';
@@ -109,7 +110,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     for (final o in _semesterOptions()) {
       if (o.xnm == _xnm && o.xqm == _xqm) return o.label;
     }
-    return '$_xnm 学年';
+    return S.trArgs('{y} 学年', {'y': _xnm});
   }
 
   Future<void> _pickSemester() async {
@@ -206,7 +207,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
         _fromCache = false;
         _cacheUpdatedAt = null;
       });
-      if (parsed.isEmpty) _toast('本学期暂无考试安排');
+      if (parsed.isEmpty) _toast(S.tr('本学期暂无考试安排'));
     } catch (e) {
       final msg = e.toString().replaceFirst('Exception: ', '').trim();
       // 查询失败但本地有缓存 → 继续展示缓存（不把已有内容清空）
@@ -223,7 +224,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
           _cacheUpdatedAt = updatedAt;
         });
       } else if (mounted) {
-        final text = msg.isEmpty ? '查询失败，请稍后重试' : msg;
+        final text = msg.isEmpty ? S.tr('查询失败，请稍后重试') : msg;
         setState(() => _errorText = text);
         // 失败必须**明确弹横条**：此前只把错误写进页面主体，
         // 用户容易当成「点了没反应 / 获取失败也没反馈」。
@@ -234,7 +235,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
       if (mounted) setState(() => _querying = false);
     }
     if (fallbackApplied) {
-      _toast('教务系统暂时无法访问，已显示上次缓存的考试安排');
+      _toast(S.tr('教务系统暂时无法访问，已显示上次缓存的考试安排'));
     }
   }
 
@@ -275,7 +276,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
             initialDate: now,
             firstDate: DateTime(2000),
             lastDate: DateTime(2100),
-            helpText: '选择考试日期',
+            helpText: S.tr('选择考试日期'),
           );
           if (d != null) ctl.text = _fmtDate(d);
         },
@@ -345,9 +346,9 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
           ),
           title: Row(
             children: [
-              const Expanded(child: Text('手动添加考试')),
+              Expanded(child: Text(S.tr('手动添加考试'))),
               IconButton(
-                tooltip: '关闭',
+                tooltip: S.tr('关闭'),
                 onPressed: () => Navigator.of(ctx).pop(false),
                 icon: Icon(Icons.close_rounded,
                     size: 20, color: context.textTertiary),
@@ -363,12 +364,12 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _textField(nameCtl, '科目名称'),
-                  _dateField(dateCtl, '选择考试日期', ctx),
-                  _timeField(timeCtl, '开始时间', ctx),
-                  _timeField(endTimeCtl, '结束时间（可选）', ctx),
-                  _textField(roomCtl, '地点'),
-                  _textField(teacherCtl, '教师'),
+                  _textField(nameCtl, S.tr('科目名称')),
+                  _dateField(dateCtl, S.tr('选择考试日期'), ctx),
+                  _timeField(timeCtl, S.tr('开始时间'), ctx),
+                  _timeField(endTimeCtl, S.tr('结束时间（可选）'), ctx),
+                  _textField(roomCtl, S.tr('地点')),
+                  _textField(teacherCtl, S.tr('教师')),
                   if (error != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -384,22 +385,22 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('取消')),
+                child: Text(S.tr('取消'))),
             TextButton(
               onPressed: () {
                 final name = nameCtl.text.trim();
                 final date = dateCtl.text.trim();
                 if (name.isEmpty) {
-                  setDialog(() => error = '请填写科目名称');
+                  setDialog(() => error = S.tr('请填写科目名称'));
                   return;
                 }
                 if (DateTime.tryParse(date) == null) {
-                  setDialog(() => error = '日期格式应为 2026-06-15');
+                  setDialog(() => error = S.tr('日期格式应为 2026-06-15'));
                   return;
                 }
                 Navigator.of(ctx).pop(true);
               },
-              child: const Text('添加'),
+              child: Text(S.tr('添加')),
             ),
           ],
         ),
@@ -430,50 +431,36 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     if (!mounted) return;
     setState(() => _exams = list);
     unawaited(WidgetSyncService.syncExamWidget());
-    _toast('已添加手动考试');
+    _toast(S.tr('已添加手动考试'));
   }
 
-  /// 删除一场考试（仅手动项在界面上提供入口；删除前二次确认）。
+  /// 删除一场考试（仅手动项在界面上提供入口）。
+  ///
+  /// 删除可撤销，所以不再先弹确认框：直接删掉，在 SnackBar 里给「撤销」。
+  /// 误点一次的成本从「两个弹窗」降到「一次撤销」。
   Future<void> _deleteExam(Map<String, dynamic> exam) async {
     final id = (exam['id'] ?? '').toString();
     if (id.isEmpty) return;
-    final name = (exam['name'] ?? '未命名考试').toString();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          side: BorderSide(color: context.borderColor),
-        ),
-        title: Row(
-          children: [
-            const Expanded(child: Text('删除考试')),
-            IconButton(
-              tooltip: '关闭',
-              onPressed: () => Navigator.of(ctx).pop(false),
-              icon: Icon(Icons.close_rounded,
-                  size: 20, color: context.textTertiary),
-            ),
-          ],
-        ),
-        content: Text('确定要删除「$name」吗？'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final name = (exam['name'] ?? S.tr('未命名考试')).toString();
+    final index = _exams.indexWhere((e) => (e['id'] ?? '').toString() == id);
     final list = await ExamStorage.removeExam(id);
     if (!mounted) return;
     setState(() => _exams = list);
     unawaited(WidgetSyncService.syncExamWidget());
-    _toast('已删除');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(S.trArgs('已删除「{name}」', {'name': name})),
+        action: SnackBarAction(
+          label: S.tr('撤销'),
+          onPressed: () async {
+            final restored = await ExamStorage.restoreExam(exam, index: index);
+            if (!mounted) return;
+            setState(() => _exams = restored);
+            unawaited(WidgetSyncService.syncExamWidget());
+          },
+        ),
+      ));
   }
 
   Future<void> _openExternal(String url) async {
@@ -481,7 +468,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
       // 跳系统浏览器：内嵌 WebView 打开官网会错位、遮挡，体验差。
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (e) {
-      if (mounted) _toast('打开失败：$e');
+      if (mounted) _toast(S.trArgs('打开失败：{e}', {'e': '$e'}));
     }
   }
 
@@ -498,8 +485,8 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('考试安排',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('考试安排'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
@@ -507,12 +494,12 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
         actions: [
           IconButton(
             onPressed: _querying ? null : _openAddDialog,
-            tooltip: '手动添加考试',
+            tooltip: S.tr('手动添加考试'),
             icon: const Icon(Icons.add_rounded),
           ),
           IconButton(
             onPressed: _querying ? null : _query,
-            tooltip: '刷新考试安排',
+            tooltip: S.tr('刷新考试安排'),
             icon: _querying
                 ? const SizedBox(
                     width: 18,
@@ -524,18 +511,18 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
         ],
       ),
       body: _checking
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : Stack(
                   children: [
                     Positioned.fill(
                       child: ListView(
                         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), // v1.7.1 统一页面边距：原 16
                         children: [
-                          _buildSemesterRow(isDark),
+                          _buildSemesterRow(),
                           const SizedBox(height: 16),
                           ..._buildBody(isDark),
                           const SizedBox(height: 20),
-                          _buildJwglEntry(isDark),
+                          _buildJwglEntry(),
                           const SizedBox(height: 8),
                           SiteLinksRow(onOpen: _openExternal),
                         ],
@@ -549,7 +536,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
   }
 
   /// 学期选择（点击弹出选择面板）
-  Widget _buildSemesterRow(bool isDark) {
+  Widget _buildSemesterRow() {
     return Material(
       color: context.cardColor,
       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
@@ -566,8 +553,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
           child: Row(
             children: [
               Icon(Icons.date_range_rounded,
-                  size: 20,
-                  color: isDark ? Colors.grey.shade400 : const Color(0xFF9CA3AF)),
+                  size: 20, color: context.textTertiary),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -580,8 +566,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
                 ),
               ),
               Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 22,
-                  color: isDark ? Colors.grey.shade400 : const Color(0xFF9CA3AF)),
+                  size: 22, color: context.textTertiary),
             ],
           ),
         ),
@@ -625,7 +610,9 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     if (_exams.isEmpty) {
       return [
         _emptyState(isDark, Icons.event_busy_outlined,
-            _semester == null ? '还没有查询结果，点右上角刷新开始查询' : '该学期暂无考试安排'),
+            _semester == null
+                ? S.tr('还没有查询结果，点右上角刷新开始查询')
+                : S.tr('该学期暂无考试安排')),
       ];
     }
 
@@ -636,11 +623,11 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
         child: SizedBox(
           width: double.infinity,
           child: Text(
-            '还剩 $_upcomingExamCount 门考试',
+            S.trArgs('还剩 {n} 门考试', {'n': _upcomingExamCount}),
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
-                color: isDark ? Colors.grey.shade400 : const Color(0xFF6B7280)),
+                color: context.textTertiary),
           ),
         ),
       ),
@@ -654,7 +641,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.grey.shade300 : const Color(0xFF4B5563),
+                  color: context.textSecondary,
                 ),
               ),
               if (_fromCache) ...[
@@ -662,17 +649,20 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                    color: AppTheme.warning.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
                   child: Text(
                     _cacheUpdatedAt == null
-                        ? '缓存'
-                        : '缓存 ${_cacheUpdatedAt!.month}/${_cacheUpdatedAt!.day}',
+                        ? S.tr('缓存')
+                        : S.trArgs('缓存 {m}/{d}', {
+                            'm': _cacheUpdatedAt!.month,
+                            'd': _cacheUpdatedAt!.day,
+                          }),
                     style: const TextStyle(
                         fontSize: AppTheme.fontSmall,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFFB45309)),
+                        color: AppTheme.warning),
                   ),
                 ),
               ],
@@ -684,19 +674,19 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     ];
   }
 
-  Widget _buildJwglEntry(bool isDark) {
+  Widget _buildJwglEntry() {
     return SizedBox(
       width: double.infinity,
       height: 48,
       child: OutlinedButton.icon(
         onPressed: () => _openExternal(kJwglLoginUrl),
         icon: const Icon(Icons.open_in_new_rounded, size: 19),
-        label: const Text('在教务系统查询',
-            style: TextStyle(fontSize: AppTheme.fontBody, fontWeight: FontWeight.w600)),
+        label: Text(S.tr('在教务系统查询'),
+            style: const TextStyle(
+                fontSize: AppTheme.fontBody, fontWeight: FontWeight.w600)),
         style: OutlinedButton.styleFrom(
-          foregroundColor: isDark ? Colors.grey.shade300 : const Color(0xFF4B5563),
-          side: BorderSide(
-              color: isDark ? const Color(0xFF3A3A3A) : const Color(0xFFD1D5DB)),
+          foregroundColor: context.textSecondary,
+          side: BorderSide(color: context.borderColor),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
         ),
       ),
@@ -723,9 +713,8 @@ class _ExamTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final muted = isDark ? Colors.grey.shade400 : const Color(0xFF6B7280);
-    final name = (exam['name'] ?? '未知科目').toString();
+    final muted = context.textTertiary;
+    final name = (exam['name'] ?? S.tr('未知科目')).toString();
     final startT = (exam['start_time'] ?? '').toString();
     final endT = (exam['end_time'] ?? '').toString();
     final rangeT = endT.isNotEmpty ? '$startT-$endT' : startT;
@@ -779,8 +768,8 @@ class _ExamTile extends StatelessWidget {
                     color: const Color(0xFFEF4444).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
-                  child: const Text('补考',
-                      style: TextStyle(
+                  child: Text(S.tr('补考'),
+                      style: const TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFFEF4444))),
@@ -795,8 +784,8 @@ class _ExamTile extends StatelessWidget {
                     color: const Color(0xFF10B981).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
-                  child: const Text('已完成',
-                      style: TextStyle(
+                  child: Text(S.tr('已完成'),
+                      style: const TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFF059669))),
@@ -811,8 +800,8 @@ class _ExamTile extends StatelessWidget {
                     color: const Color(0xFF3B82F6).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
-                  child: const Text('手动',
-                      style: TextStyle(
+                  child: Text(S.tr('手动'),
+                      style: const TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFF2563EB))),
@@ -822,7 +811,7 @@ class _ExamTile extends StatelessWidget {
                 IconButton(
                   onPressed: onDelete,
                   icon: const Icon(Icons.delete_outline_rounded, size: 19),
-                  tooltip: '删除此考试',
+                  tooltip: S.tr('删除此考试'),
                   constraints: const BoxConstraints(),
                   padding: const EdgeInsets.all(6),
                   color: muted,
@@ -839,7 +828,7 @@ class _ExamTile extends StatelessWidget {
                     style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
               ),
               if (days != null && days >= 0)
-                Text('$days 天',
+                Text(S.trArgs('{n} 天', {'n': days}),
                     style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
             ],
           ),

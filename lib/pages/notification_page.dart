@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/daily_weather_brief.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/state_views.dart';
 
 import '../models/message.dart';
+import '../services/app_locale.dart';
 import '../services/message_channel_service.dart';
 import '../services/current_tab.dart';
 import '../services/message_repository.dart';
@@ -182,7 +184,10 @@ class _NotificationPageState extends State<NotificationPage>
         .map((e) => '${e.name} ${e.count}')
         .toList(growable: false);
     if (parts.isEmpty) return null;
-    return (headline: '共 $total 条', detail: parts.join(' · '));
+    return (
+      headline: S.trArgs('共 {n} 条', {'n': total}),
+      detail: parts.join(' · '),
+    );
   }
 
   /// 首屏：读设置 → 读已读状态 → 读订阅集合 → 注册源 → **一次性更新全部源**。
@@ -238,7 +243,7 @@ class _NotificationPageState extends State<NotificationPage>
   /// 进页面这一趟属于「后台补一次网」：本机档案先原样显示，数字悄悄变新。
   /// 之前传的是非静默，于是每进一次页面就亮更新条、每个源都置 loading，
   /// 列表先被清成骨架再填回来 —— 用户看到的就是「白闪一下 + 重排」。
-  /// 用户主动下拉刷新走 [_buildChannelContent] 的 RefreshIndicator，
+  /// 用户主动下拉刷新走 [_buildChannelBody] 的 RefreshIndicator，
   /// 那里才是非静默（要看到进度、要拿到「共 N 条」的提示）。
   /// [silent] 默认 true（后台补一次网，不动界面）。
   ///
@@ -353,6 +358,23 @@ class _NotificationPageState extends State<NotificationPage>
     _repo.clearQuery();
   }
 
+  /// 是否有任何栏目还有未读（决定「全部已读」按钮是否可用）。
+  bool get _hasUnread {
+    for (final t in _tabs) {
+      final state = _repo.stateOf(t.id);
+      if (state.items.any((m) => _repo.isUnread(m))) return true;
+    }
+    return false;
+  }
+
+  Future<void> _markAllRead() async {
+    await _repo.markAllRead();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(S.tr('已把当前消息标为已读'))),
+    );
+  }
+
   // ---------------- 详情 ----------------
 
   Future<void> _openDetail(MessageChannel ch, Message m) async {
@@ -381,9 +403,9 @@ class _NotificationPageState extends State<NotificationPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '消息通知',
-                  style: TextStyle(
+                Text(
+                  S.tr('消息通知'),
+                  style: const TextStyle(
                     fontSize: AppTheme.fontDisplay,
                     fontWeight: FontWeight.bold,
                     letterSpacing: -0.5,
@@ -392,9 +414,10 @@ class _NotificationPageState extends State<NotificationPage>
                 const SizedBox(height: 4),
                 Text(
                   _booting
-                      ? '加载中…'
+                      ? S.tr('加载中…')
                       // 「每日消息」是汇总视图、不是可订阅栏目，不计入栏目数。
-                      : '共 ${_tabs.where((t) => t.id != kDailyChannelId).length} 个栏目',
+                      : S.trArgs('共 {n} 个栏目',
+                          {'n': _tabs.where((t) => t.id != kDailyChannelId).length}),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textTertiary,
@@ -403,20 +426,59 @@ class _NotificationPageState extends State<NotificationPage>
               ],
             ),
           ),
-          GestureDetector(
-            onTap: _openSettings,
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                border: Border.all(color: context.borderColor),
+          // 「全部已读」：没有未读时置灰。热区 48，视觉仍是 40。
+          Tooltip(
+            message: S.tr('全部标为已读'),
+            child: GestureDetector(
+              onTap: _hasUnread ? _markAllRead : null,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      border: Border.all(color: context.borderColor),
+                    ),
+                    child: Icon(
+                      Icons.done_all_rounded,
+                      size: 20,
+                      color: _hasUnread
+                          ? context.textSecondary
+                          : context.textTertiary.withValues(alpha: 0.4),
+                    ),
+                  ),
+                ),
               ),
-              child: Icon(
-                Icons.settings_outlined,
-                size: 20,
-                color: context.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Tooltip(
+            message: S.tr('消息设置'),
+            child: GestureDetector(
+              onTap: _openSettings,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      border: Border.all(color: context.borderColor),
+                    ),
+                    child: Icon(
+                      Icons.settings_outlined,
+                      size: 20,
+                      color: context.textSecondary,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -527,13 +589,14 @@ class _NotificationPageState extends State<NotificationPage>
           style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
           decoration: InputDecoration(
             isDense: true,
-            hintText: '搜索标题',
+            hintText: S.tr('搜索标题'),
             hintStyle: TextStyle(
                 fontSize: AppTheme.fontBody, color: context.textTertiary),
             prefixIcon:
                 Icon(Icons.search_rounded, size: 20, color: context.textTertiary),
             suffixIcon: _searchQuery.isNotEmpty
                 ? IconButton(
+                    tooltip: S.tr('清除搜索'),
                     icon: Icon(Icons.close_rounded,
                         size: 18, color: context.textTertiary),
                     onPressed: _clearSearch,
@@ -547,16 +610,28 @@ class _NotificationPageState extends State<NotificationPage>
     );
   }
 
-  /// 单个页签的内容区。
+  /// 单个页签的内容区：「每日消息」顶部多一张天气简报，其余就是列表。
+  Widget _buildChannelContent(MessageChannel ch) {
+    final body = _buildChannelBody(ch);
+    if (ch.id != kDailyChannelId) return body;
+    return Column(
+      children: [
+        const DailyWeatherBrief(),
+        Expanded(child: body),
+      ],
+    );
+  }
+
+  /// 单个页签的列表内容。
   ///
   /// 三态严格区分：加载中 / 失败（[ChannelState.error] 非空）/ 空。
   /// 🔴 **绝不能用 `items.isEmpty` 判断失败** —— 那是本项目发作次数最多的 bug。
-  Widget _buildChannelContent(MessageChannel ch) {
+  Widget _buildChannelBody(MessageChannel ch) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final state = _repo.stateOf(ch.id);
 
     if (state.loading && state.items.isEmpty) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2.5));
+      return const LoadingState();
     }
     if (state.error != null && state.items.isEmpty) {
       return _channelError(ch, state.error!, isDark);
@@ -656,7 +731,7 @@ class _NotificationPageState extends State<NotificationPage>
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Center(
           child: Text(
-            '已加载 $n 条',
+            S.trArgs('已加载 {n} 条', {'n': n}),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall, color: context.textTertiary),
           ),
@@ -670,14 +745,16 @@ class _NotificationPageState extends State<NotificationPage>
         // 搜索无结果 → 放大镜；栏目无内容 → 信封（消息本身的属性）。
         artVariant:
             searching ? EmptyArtVariant.search : EmptyArtVariant.inbox,
-        message: searching ? '未找到相关标题' : '暂无${ch.name}内容',
-        hint: searching ? '换个关键词试试' : '下拉可刷新',
+        message: searching
+            ? S.tr('未找到相关标题')
+            : S.trArgs('暂无{name}内容', {'name': ch.name}),
+        hint: searching ? S.tr('换个关键词试试') : S.tr('下拉可刷新'),
       );
 
   Widget _channelError(MessageChannel ch, String msg, bool isDark) =>
       ErrorState(
         message: msg,
-        retryLabel: '重新加载',
+        retryLabel: S.tr('重新加载'),
         onRetry: () => _repo.load(ch.id, mode: FetchMode.incremental),
       );
 
@@ -686,12 +763,12 @@ class _NotificationPageState extends State<NotificationPage>
         icon: Icons.inbox_outlined,
         // 未订阅任何栏目 → 一张「待添加的订阅卡片」。
         artVariant: EmptyArtVariant.subscribe,
-        message: '还没有订阅任何栏目',
-        hint: '点右上角「＋」挑选想看的栏目',
+        message: S.tr('还没有订阅任何栏目'),
+        hint: S.tr('点右上角「＋」挑选想看的栏目'),
         action: ElevatedButton.icon(
           onPressed: _showChannelPicker,
           icon: const Icon(Icons.add_rounded, size: 18),
-          label: const Text('订阅栏目'),
+          label: Text(S.tr('订阅栏目')),
         ),
       );
 
@@ -737,7 +814,9 @@ class _NotificationPageState extends State<NotificationPage>
     // 没有批量进度（单源加载）→ 不确定进度。total<=0 按跑完画，免得除零。
     final double? value =
         p == null ? null : (p.total <= 0 ? 1.0 : (p.done / p.total).clamp(0, 1));
-    final label = p == null ? '更新中' : '更新中 ${p.done}/${p.total}';
+    final label = p == null
+        ? S.tr('更新中')
+        : S.trArgs('更新中 {done}/{total}', {'done': p.done, 'total': p.total});
 
     return Container(
       width: 214,
@@ -747,7 +826,9 @@ class _NotificationPageState extends State<NotificationPage>
         color: isDark ? const Color(0xD91E1E1E) : const Color(0xD9FFFFFF),
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         border: Border.all(
-            color: context.borderColor.withValues(alpha: isDark ? 0.9 : 0.7)),
+            color: isDark
+                ? context.borderColor
+                : context.borderColor.withValues(alpha: 0.7)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.035),
@@ -942,9 +1023,9 @@ class _NotificationPageState extends State<NotificationPage>
               CoachTipOverlay(
                 top: MediaQuery.of(context).padding.top + 138,
                 arrowRightInset: 22,
-                title: '栏目可以自己加',
-                message: '点这个 ＋ 能订阅更多栏目：教务处、校园要闻、图书馆、'
-                    '讲座与资助……已订阅的也能在这里取消。',
+                title: S.tr('栏目可以自己加'),
+                message: S.tr('点这个 ＋ 能订阅更多栏目：教务处、校园要闻、图书馆、'
+                    '讲座与资助……已订阅的也能在这里取消。'),
                 onDismissed: _dismissAddTip,
               ),
           ],

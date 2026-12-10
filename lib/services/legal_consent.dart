@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../pages/legal_doc_page.dart';
 import '../theme/app_theme.dart';
+import 'app_locale.dart';
 
 /// 法务文本中的项目联系邮箱。这里是项目邮箱，不包含个人身份信息。
 // … 2026-11-04（m19335 #7）：正式条款未定稿，邮箱先改占位空串，避免用户看到不存在的联系渠道。
@@ -44,7 +45,7 @@ class LegalConsentService {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('隐私政策与用户协议'),
+        title: Text(S.tr('隐私政策与用户协议')),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -68,7 +69,7 @@ class LegalConsentService {
                         ),
                       ),
                     ),
-                    child: const Text('查看隐私政策'),
+                    child: Text(S.tr('查看隐私政策')),
                   ),
                   TextButton(
                     onPressed: () => Navigator.of(ctx).push(
@@ -79,7 +80,7 @@ class LegalConsentService {
                         ),
                       ),
                     ),
-                    child: const Text('查看用户协议'),
+                    child: Text(S.tr('查看用户协议')),
                   ),
                 ],
               ),
@@ -89,11 +90,11 @@ class LegalConsentService {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('不同意并退出'),
+            child: Text(S.tr('不同意并退出')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('同意并进入'),
+            child: Text(S.tr('同意并进入')),
           ),
         ],
       ),

@@ -88,6 +88,31 @@ class ExamStorage {
     return list;
   }
 
+  /// 撤销删除：把原来那条考试按原位置放回去（id 不变）。
+  ///
+  /// [index] 是删除前它在列表里的位置；越界或为空时追加到末尾。
+  /// 同 id 已存在则不做任何事，避免连点「撤销」插入两份。
+  static Future<List<Map<String, dynamic>>> restoreExam(
+    Map<String, dynamic> exam, {
+    int? index,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = await loadExams();
+    final entry = _normalize(Map<String, dynamic>.from(exam));
+    final id = (entry['id'] ?? '').toString();
+    if (id.isNotEmpty &&
+        list.any((e) => (e['id'] ?? '').toString() == id)) {
+      return list;
+    }
+    final at = index != null && index >= 0 && index <= list.length
+        ? index
+        : list.length;
+    list.insert(at, entry);
+    await prefs.setString(_kExams, jsonEncode(list));
+    await prefs.setString(_kUpdatedAt, DateTime.now().toIso8601String());
+    return list;
+  }
+
   /// 读取缓存的考试列表（旧数据规范化补齐来源与 id）。
   static Future<List<Map<String, dynamic>>> loadExams() async {
     final prefs = await SharedPreferences.getInstance();

@@ -10,6 +10,7 @@ import '../constants/control_config.dart';
 import '../theme/app_theme.dart';
 import 'control_service.dart';
 import 'update_installer.dart';
+import 'app_locale.dart';
 
 /// 控制台版本更新提示。
 ///
@@ -50,7 +51,7 @@ class AppUpdateService {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('发现新版本 v$latest'),
+        title: Text(S.trArgs('发现新版本 v{v}', {'v': latest})),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,22 +67,30 @@ class AppUpdateService {
             ),
           ],
         ),
-        // 只有两个出口：更新，或者明确表示「这一版别再问我」。
-        // 点外面 / 按返回关掉不记录 —— 那不等于不想更新，下次启动还该问一次。
+        // 三个出口，语义分开：
+        //   更新     —— 立即走应用内下载；
+        //   稍后     —— 只关掉这一次，下次启动还问；
+        //   跳过此版本 —— 明确不想装这一版，才记下来不再提示。
+        // 以前「稍后」和「跳过」是同一个按钮，用户想晚点更新，点完却
+        // 再也收不到这个版本的提示。
         actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(S.tr('稍后')),
+          ),
           TextButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               unawaited(prefs.setString(_kPromptedVersion, latest));
             },
-            child: const Text('稍后，不再提醒'),
+            child: Text(S.tr('跳过此版本')),
           ),
           FilledButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               unawaited(_installInApp(context, uri, latest));
             },
-            child: const Text('更新'),
+            child: Text(S.tr('更新')),
           ),
         ],
       ),
@@ -141,7 +150,7 @@ class AppUpdateService {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('发现新版本 v$latest'),
+        title: Text(S.trArgs('发现新版本 v{v}', {'v': latest})),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -160,14 +169,14 @@ class AppUpdateService {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('稍后，不再提醒'),
+            child: Text(S.tr('稍后，不再提醒')),
           ),
           FilledButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               unawaited(_installInApp(context, uri, latest));
             },
-            child: const Text('更新'),
+            child: Text(S.tr('更新')),
           ),
         ],
       ),
@@ -228,9 +237,9 @@ class AppUpdateService {
               side: BorderSide(color: ctx.borderColor),
             ),
             title: Row(children: [
-              const Expanded(child: Text('系统拦下了安装')),
+              Expanded(child: Text(S.tr('系统拦下了安装'))),
               IconButton(
-                tooltip: '关闭',
+                tooltip: S.tr('关闭'),
                 icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
                 onPressed: () => Navigator.of(ctx).pop(),
               ),
@@ -244,7 +253,7 @@ class AppUpdateService {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('知道了'),
+                child: Text(S.tr('知道了')),
               ),
             ],
           ),
@@ -265,9 +274,9 @@ class AppUpdateService {
           side: BorderSide(color: ctx.borderColor),
         ),
         title: Row(children: [
-          const Expanded(child: Text('下载没成功')),
+          Expanded(child: Text(S.tr('下载没成功'))),
           IconButton(
-            tooltip: '关闭',
+            tooltip: S.tr('关闭'),
             icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
             onPressed: () => Navigator.of(ctx).pop(),
           ),
@@ -283,14 +292,14 @@ class AppUpdateService {
               Navigator.of(ctx).pop();
               await launchUrl(uri, mode: LaunchMode.externalApplication);
             },
-            child: const Text('用浏览器下载'),
+            child: Text(S.tr('用浏览器下载')),
           ),
           FilledButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               unawaited(_installInApp(context, uri, latest));
             },
-            child: const Text('再试一次'),
+            child: Text(S.tr('再试一次')),
           ),
         ],
       ),
@@ -356,9 +365,9 @@ class _InstallProgressDialog extends StatelessWidget {
           side: BorderSide(color: context.borderColor),
         ),
         title: Row(children: [
-          Expanded(child: Text('正在下载 v$version')),
+          Expanded(child: Text(S.trArgs('正在下载 v{v}', {'v': version}))),
           IconButton(
-            tooltip: '取消',
+            tooltip: S.tr('取消'),
             icon: Icon(Icons.close_rounded, size: 20, color: context.textTertiary),
             onPressed: onCancel,
           ),
@@ -398,7 +407,7 @@ class _InstallProgressDialog extends StatelessWidget {
           },
         ),
         actions: [
-          TextButton(onPressed: onCancel, child: const Text('取消')),
+          TextButton(onPressed: onCancel, child: Text(S.tr('取消'))),
         ],
       ),
     );

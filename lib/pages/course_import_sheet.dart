@@ -1,4 +1,4 @@
-part of 'course_table_home_page.dart';
+﻿part of 'course_table_home_page.dart';
 
 /// 课表导入的方式（用户点了右上角「导入」之后选）。
 enum _ImportAction {
@@ -100,8 +100,8 @@ class _CourseImportSheetState extends State<_CourseImportSheet> {
       if (!mounted) return;
       if (result.courses.isEmpty) {
         setState(() => _parsingPdf = false);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('这份 PDF 里没解析出课程，可能不是教务系统导出的课表'),
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(S.tr('这份 PDF 里没解析出课程，可能不是教务系统导出的课表')),
         ));
         return;
       }
@@ -123,7 +123,9 @@ class _CourseImportSheetState extends State<_CourseImportSheet> {
       if (!mounted) return;
       setState(() => _parsingPdf = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('读取 PDF 失败：$e')),
+        SnackBar(
+            content: Text(
+                S.trArgs('读取 PDF 失败：{e}', {'e': e}))),
       );
     }
   }
@@ -137,10 +139,20 @@ class _CourseImportSheetState extends State<_CourseImportSheet> {
     Widget row({
       required IconData icon,
       required String title,
+      String? hint,
       required VoidCallback? onTap,
       bool danger = false,
+      bool primary = false,
     }) {
-      final color = danger ? const Color(0xFFE24B4A) : AppTheme.primaryColor;
+      final color = danger
+          ? const Color(0xFFE24B4A)
+          : primary
+              ? Colors.white
+              : AppTheme.primaryColor;
+      final titleColor = primary ? Colors.white : fg;
+      final hintColor = primary
+          ? Colors.white.withValues(alpha: 0.72)
+          : context.textTertiary;
       return InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -148,25 +160,65 @@ class _CourseImportSheetState extends State<_CourseImportSheet> {
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF2A2A2A) : Colors.white,
+            color: primary
+                ? AppTheme.primaryColor
+                : isDark
+                    ? const Color(0xFF2A2A2A)
+                    : Colors.white,
             border: Border.all(
-                color: isDark ? Colors.grey.shade700 : const Color(0xFFE5E7EB)),
+                color: primary
+                    ? AppTheme.primaryColor
+                    : isDark
+                        ? Colors.grey.shade700
+                        : const Color(0xFFE5E7EB)),
             borderRadius: BorderRadius.circular(AppTheme.radiusSm),
           ),
           child: Row(children: [
             Icon(icon, size: 17, color: color),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(title,
-                  style: TextStyle(fontSize: AppTheme.fontBody, color: fg)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title,
+                      style: TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          fontWeight:
+                              primary ? FontWeight.w600 : FontWeight.w400,
+                          color: titleColor)),
+                  if (hint != null) ...[
+                    const SizedBox(height: 2),
+                    Text(hint,
+                        style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            height: 1.3,
+                            color: hintColor)),
+                  ],
+                ],
+              ),
             ),
             if (onTap != null && !danger)
               Icon(Icons.chevron_right_rounded,
-                  size: 18, color: isDark ? Colors.grey.shade600 : sub),
+                  size: 18,
+                  color: primary
+                      ? Colors.white70
+                      : isDark
+                          ? Colors.grey.shade600
+                          : sub),
           ]),
         ),
       );
     }
+
+    Widget sectionLabel(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(2, 6, 2, 6),
+          child: Text(text,
+              style: TextStyle(
+                  fontSize: AppTheme.fontCaption,
+                  fontWeight: FontWeight.w600,
+                  color: sub)),
+        );
 
     return AlertDialog(
       backgroundColor: context.cardColor,
@@ -179,65 +231,80 @@ class _CourseImportSheetState extends State<_CourseImportSheet> {
       titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
       contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
       actionsPadding: const EdgeInsets.fromLTRB(12, 0, 16, 10),
-      title: const Text('导入课表',
-          style: TextStyle(
-              fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
+      title: Row(children: [
+        Expanded(
+          child: Text(S.tr('导入课表'),
+              style: TextStyle(
+                  fontSize: AppTheme.fontHeading,
+                  fontWeight: FontWeight.w600)),
+        ),
+        IconButton(
+          tooltip: S.tr('关闭'),
+          icon: Icon(Icons.close_rounded, size: 20, color: context.textTertiary),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ]),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // 2026-12-08：按「最常用 / 从文件 / 更多」分组并给每项一行
+            // 适用场景。以前七项平铺、长得一模一样，新用户不知道点哪个。
+            sectionLabel(S.tr('最常用')),
             row(
               icon: Icons.cloud_sync_rounded,
-              title: '从教务系统导入',
+              title: S.tr('从教务系统导入'),
+              hint: S.tr('用统一认证账号直接拉取，最省事'),
+              primary: true,
               onTap: () =>
                   Navigator.of(context).pop(const _ImportChoice(_ImportAction.campus)),
             ),
+            sectionLabel(S.tr('从文件导入')),
             row(
               icon: Icons.picture_as_pdf_rounded,
-              title: _parsingPdf ? '正在解析 PDF…' : '从 PDF 课表导入',
+              title: _parsingPdf
+                  ? S.tr('正在解析 PDF…')
+                  : S.tr('从 PDF 课表导入'),
+              hint: S.tr('教务处网页导出的 PDF 课表'),
               onTap: _parsingPdf ? null : _pickPdf,
             ),
             row(
-              icon: Icons.science_rounded,
-              title: '导入实验课',
-              onTap: () =>
-                  Navigator.of(context).pop(const _ImportChoice(_ImportAction.lab)),
-            ),
-            row(
               icon: Icons.image_search_rounded,
-              title: '从图片识别导入',
+              title: S.tr('从图片识别导入'),
+              hint: S.tr('课表截图或照片'),
               onTap: () =>
                   Navigator.of(context).pop(const _ImportChoice(_ImportAction.image)),
             ),
             row(
-              icon: Icons.school_rounded,
-              title: '锡院在线课表',
-              onTap: () => Navigator.of(context)
-                  .pop(const _ImportChoice(_ImportAction.timetable)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-              child: Text(
-                '按班级检索已上传并审核通过的课表，导入后覆盖本机同名班级课表。',
-                style: TextStyle(
-                    fontSize: AppTheme.fontCaption,
-                    height: 1.35,
-                    color: context.textTertiary),
-              ),
-            ),
-            row(
               icon: Icons.inventory_2_outlined,
-              title: '导入掌上锡院专属方案',
+              title: S.tr('导入掌上锡院专属方案'),
+              hint: S.tr('之前从本 App 导出的课表 / 外观文件'),
               onTap: () => Navigator.of(context)
                   .pop(const _ImportChoice(_ImportAction.bundle)),
+            ),
+            sectionLabel(S.tr('更多方式')),
+            row(
+              icon: Icons.science_rounded,
+              title: S.tr('导入实验课'),
+              hint: S.tr('实验管理系统里的实验课'),
+              onTap: () =>
+                  Navigator.of(context).pop(const _ImportChoice(_ImportAction.lab)),
+            ),
+            row(
+              icon: Icons.school_rounded,
+              title: S.tr('锡院在线课表'),
+              hint: S.tr('按班级检索同学上传、审核通过的课表'),
+              onTap: () => Navigator.of(context)
+                  .pop(const _ImportChoice(_ImportAction.timetable)),
             ),
             const SizedBox(height: 4),
             row(
               icon: Icons.delete_outline_rounded,
               title: widget.courseCount == 0
-                  ? '清空当前课表'
-                  : '清空当前课表（${widget.courseCount} 门）',
+                  ? S.tr('清空当前课表')
+                  : S.trArgs(
+                      '清空当前课表（{n} 门）', {'n': widget.courseCount}),
               onTap: widget.courseCount == 0
                   ? null
                   : () => Navigator.of(context)
@@ -247,12 +314,6 @@ class _CourseImportSheetState extends State<_CourseImportSheet> {
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消', style: TextStyle(color: Colors.grey)),
-        ),
-      ],
     );
   }
 }
@@ -323,13 +384,13 @@ class _BundleImportSheet extends StatelessWidget {
       contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
       actionsPadding: const EdgeInsets.fromLTRB(12, 0, 16, 10),
       title: Row(children: [
-        const Expanded(
-          child: Text('导入掌上锡院专属方案',
+        Expanded(
+          child: Text(S.tr('导入掌上锡院专属方案'),
               style: TextStyle(
                   fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
         ),
         IconButton(
-          tooltip: '关闭',
+          tooltip: S.tr('关闭'),
           icon: Icon(Icons.close_rounded, size: 20, color: context.textTertiary),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -341,20 +402,20 @@ class _BundleImportSheet extends StatelessWidget {
           children: [
             row(
               icon: Icons.table_chart_rounded,
-              title: '导入课程方案',
-              hint: '只导入课表，不改当前外观',
+              title: S.tr('导入课程方案'),
+              hint: S.tr('只导入课表，不改当前外观'),
               kind: _BundleImportKind.tables,
             ),
             row(
               icon: Icons.palette_outlined,
-              title: '导入个性化外观方案',
-              hint: '只换配色与显示设置，不碰课表',
+              title: S.tr('导入个性化外观方案'),
+              hint: S.tr('只换配色与显示设置，不碰课表'),
               kind: _BundleImportKind.appearance,
             ),
             row(
               icon: Icons.inventory_2_outlined,
-              title: '导入课表整体方案',
-              hint: '课表 + 外观一起导入',
+              title: S.tr('导入课表整体方案'),
+              hint: S.tr('课表 + 外观一起导入'),
               kind: _BundleImportKind.all,
             ),
           ],
@@ -363,7 +424,7 @@ class _BundleImportSheet extends StatelessWidget {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
         ),
       ],
     );

@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/cancel_token.dart';
 import '../../services/control_service.dart';
 import '../../services/resource_store.dart';
@@ -86,7 +87,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
           }).toList();
           return AlertDialog(
             insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            title: const Text('选择教材'),
+            title: Text(S.tr('选择教材')),
             content: SizedBox(
               width: (MediaQuery.of(context).size.width - 80).clamp(0.0, 360.0).toDouble(),
               height: 420,
@@ -95,10 +96,10 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                   TextField(
                     controller: query,
                     onChanged: (_) => setDialog(() {}),
-                    decoration: const InputDecoration(
-                      hintText: '搜索课程或教材',
-                      prefixIcon: Icon(Icons.search_rounded, size: 20),
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      hintText: S.tr('搜索课程或教材'),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -108,7 +109,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                             child:
                                 CircularProgressIndicator(strokeWidth: 2.5))
                         : list.isEmpty
-                            ? const Center(child: Text('没有匹配的课程'))
+                            ? Center(child: Text(S.tr('没有匹配的课程')))
                             : ListView.separated(
                                 itemCount: list.length,
                                 separatorBuilder: (_, __) =>
@@ -175,7 +176,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('取消'),
+                child: Text(S.tr('取消')),
               ),
             ],
           );
@@ -212,22 +213,24 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
         }
       });
     } catch (_) {
-      _toast('无法打开文件选择器');
+      _toast(S.tr('无法打开文件选择器'));
     }
   }
 
   Future<void> _submit() async {
     final course = _selected;
     if (course == null) {
-      _toast('请先选择教材');
+      _toast(S.tr('请先选择教材'));
       return;
     }
     if (_paperFiles.isEmpty) {
-      _toast(_isExam ? '请选择试卷文件' : '请选择教材 PDF');
+      _toast(_isExam ? S.tr('请选择试卷文件') : S.tr('请选择教材 PDF'));
       return;
     }
     if (_overSize) {
-      _toast('总大小 ${_fmtSize(_totalSize)}，超过 80MB 上限');
+      _toast(S.trArgs('总大小 {size}，超过 80MB 上限', {
+        'size': _fmtSize(_totalSize),
+      }));
       return;
     }
     setState(() {
@@ -284,8 +287,8 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
     return Scaffold(
       backgroundColor: isDark ? context.scaffoldColor : Colors.white,
       appBar: AppBar(
-        title: const Text('上传资源',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('上传资源'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         elevation: 0,
       ),
@@ -320,24 +323,24 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
           const SizedBox(height: 16),
           if (!_isExam)
             _uploadZone(
-              title: '教材 PDF',
-              subtitle: '仅 PDF，可多选，单个 ≤ 80MB',
+              title: S.tr('教材 PDF'),
+              subtitle: S.tr('仅 PDF，可多选，单个 ≤ 80MB'),
               files: _paperFiles,
               onPick: () => _pickFiles(answer: false),
               onRemove: (f) => setState(() => _paperFiles.remove(f)),
             )
           else ...[
             _uploadZone(
-              title: '试卷',
-              subtitle: 'PDF / DOC / DOCX，可多选，必选',
+              title: S.tr('试卷'),
+              subtitle: S.tr('PDF / DOC / DOCX，可多选，必选'),
               files: _paperFiles,
               onPick: () => _pickFiles(answer: false),
               onRemove: (f) => setState(() => _paperFiles.remove(f)),
             ),
             const SizedBox(height: 12),
             _uploadZone(
-              title: '答案（可选）',
-              subtitle: '随这份试卷一起提交，PDF / DOC / DOCX',
+              title: S.tr('答案（可选）'),
+              subtitle: S.tr('随这份试卷一起提交，PDF / DOC / DOCX'),
               files: _answerFiles,
               onPick: () => _pickFiles(answer: true),
               onRemove: (f) => setState(() => _answerFiles.remove(f)),
@@ -345,7 +348,10 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
           ],
           const SizedBox(height: 10),
           Text(
-            '已选 ${_allFiles.length} 个文件 · 共 ${_fmtSize(_totalSize)} / 80MB',
+            S.trArgs('已选 {count} 个文件 · 共 {size} / 80MB', {
+              'count': _allFiles.length,
+              'size': _fmtSize(_totalSize),
+            }),
             style: TextStyle(
               fontSize: AppTheme.fontSmall,
               color: _overSize
@@ -359,8 +365,11 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                 value: _progress > 0 ? _progress : null),
             const SizedBox(height: 6),
             Text(
-              '正在上传 第 $_currentFile / $_totalFiles 个 · '
-              '${(_progress * 100).toInt()}%',
+              S.trArgs('正在上传 第 {current} / {total} 个 · {percent}%', {
+                'current': _currentFile,
+                'total': _totalFiles,
+                'percent': (_progress * 100).toInt(),
+              }),
               style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary),
             ),
             Align(
@@ -370,9 +379,9 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                     ? null
                     : () {
                         _uploadToken?.cancel();
-                        setState(() => _error = '正在取消上传…');
+                        setState(() => _error = S.tr('正在取消上传…'));
                       },
-                child: const Text('取消上传'),
+                child: Text(S.tr('取消上传')),
               ),
             ),
           ],
@@ -384,7 +393,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                     color: Theme.of(context).colorScheme.error)),
             TextButton(
               onPressed: _saving ? null : _submit,
-              child: const Text('重试上传'),
+              child: Text(S.tr('重试上传')),
             ),
           ],
           const SizedBox(height: 16),
@@ -393,9 +402,9 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
             maxLength: ResourceStore.contributorMaxLength,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-              labelText: '署名',
-              hintText: '例：小姜（留空则不显示贡献者）',
-              helperText: '会随资源展示，下次上传自动带出',
+              labelText: S.tr('署名'),
+              hintText: S.tr('例：小姜（留空则不显示贡献者）'),
+              helperText: S.tr('会随资源展示，下次上传自动带出'),
               border: const OutlineInputBorder(),
               counterText: '',
             ),
@@ -405,10 +414,10 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
             controller: _note,
             maxLines: 2,
             maxLength: 200,
-            decoration: const InputDecoration(
-              labelText: '备注',
-              hintText: '给审核人员看的备注',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: S.tr('备注'),
+              hintText: S.tr('给审核人员看的备注'),
+              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 6),
@@ -428,8 +437,9 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                           strokeWidth: 2, color: Colors.white),
                     )
                   : Text(_allFiles.isEmpty
-                      ? '提交审核'
-                      : '提交审核（${_allFiles.length} 个文件）'),
+                      ? S.tr('提交审核')
+                      : S.trArgs('提交审核（{n} 个文件）',
+                          {'n': _allFiles.length})),
             ),
           ),
         ],
@@ -437,7 +447,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
     );
   }
 
-  Widget _label(String text) => Text(text,
+  Widget _label(String text) => Text(S.tr(text),
       style: TextStyle(
           fontSize: AppTheme.fontSmall,
           fontWeight: FontWeight.w700,
@@ -461,7 +471,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
             const SizedBox(width: 8),
             Expanded(
               child: _selected == null
-                  ? Text(_loadingCourses ? '正在加载教材…' : '请选择教材',
+                  ? Text(_loadingCourses ? S.tr('正在加载教材…') : S.tr('请选择教材'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall, color: context.textTertiary))
                   : Column(
@@ -518,7 +528,10 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                 Icon(Icons.upload_rounded,
                     size: 24, color: AppTheme.primaryColor),
                 const SizedBox(height: 5),
-                Text(files.isEmpty ? '选择$title' : '继续添加$title',
+                Text(
+                    files.isEmpty
+                        ? S.trArgs('选择{title}', {'title': title})
+                        : S.trArgs('继续添加{title}', {'title': title}),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall, color: context.textPrimary)),
                 const SizedBox(height: 3),
@@ -552,6 +565,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                         style: const TextStyle(fontSize: AppTheme.fontSmall)),
                   ),
                   IconButton(
+                    tooltip: S.tr('移除文件'),
                     onPressed: _saving ? null : () => onRemove(f),
                     icon: const Icon(Icons.close_rounded, size: 16),
                     constraints: const BoxConstraints(),
@@ -597,7 +611,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                     ? AppTheme.primaryColor
                     : context.textSecondary),
             const SizedBox(height: 5),
-            Text(label,
+            Text(S.tr(label),
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,

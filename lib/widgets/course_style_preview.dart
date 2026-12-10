@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/course_model.dart';
+import '../services/app_locale.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
 import 'course_grid_widgets.dart';
@@ -194,7 +195,7 @@ class CourseStylePreview extends StatelessWidget {
             SizedBox(
               width: timeColW,
               child: Center(
-                child: Text('第$week周',
+                child: Text(S.trArgs('第{n}周', {'n': week}),
                     style: TextStyle(
                         fontSize: 9.5,
                         fontWeight: FontWeight.bold,
@@ -213,7 +214,7 @@ class CourseStylePreview extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        labels[i],
+                        S.tr(labels[i]),
                         style: TextStyle(
                           fontSize: AppTheme.fontCaption,
                           fontWeight: i + 1 == todayWeekday

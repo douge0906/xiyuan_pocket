@@ -5,11 +5,14 @@ import 'package:flutter/services.dart';
 
 import '../models/course_model.dart';
 import '../models/course_table.dart';
+import '../services/app_locale.dart';
 import '../services/course_storage.dart';
 import '../services/widget_prefs.dart';
 import '../services/widget_sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widget_appearance_editor.dart';
+
+import '../widgets/state_views.dart';
 
 /// 桌面小组件 · 今日课表（v1.0.4，2026-11-06 改版）。
 ///
@@ -38,6 +41,14 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
   String _headline = '';
   String _detail = '';
 
+  /// 实机预览用的真实数据与外观。
+  bool _showTomorrow = true;
+  List<Course> _todayCourses = const [];
+  List<Course> _tomorrowCourses = const [];
+  String _previewTheme = 'system';
+  Color _previewAccent = AppTheme.primaryColor;
+  double _previewFontScale = 1.0;
+
   /// 精确闹钟权限被拒（Android 12+ 且未授予）→ 显示「去开启」入口。
   bool _exactDenied = false;
   static const _alarmCh = MethodChannel('wxxy/widget_alarm');
@@ -63,14 +74,14 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
           Icon(Icons.schedule_rounded, size: 17, color: AppTheme.primaryColor),
           const SizedBox(width: 10),
           Expanded(
-            child: Text('倒计时每分钟刷新需要「闹钟」权限',
+            child: Text(S.tr('倒计时每分钟刷新需要「闹钟」权限'),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall, color: context.textSecondary)),
           ),
           TextButton(
             onPressed: _requestExactAlarm,
             child:
-                const Text('去开启', style: TextStyle(fontSize: AppTheme.fontSmall)),
+                Text(S.tr('去开启'), style: TextStyle(fontSize: AppTheme.fontSmall)),
           ),
         ],
       ),
@@ -131,6 +142,10 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     final tl = await WidgetPrefs.showTeacherLarge();
     final cl = await WidgetPrefs.showClassroomLarge();
     final til = await WidgetPrefs.showTimeLarge();
+    final st = await WidgetPrefs.showTomorrow();
+    final pt = await WidgetPrefs.themeFor('schedule');
+    final pa = await WidgetPrefs.accentFor('schedule');
+    final pf = await WidgetPrefs.fontScaleFor('schedule');
     final today = await _todaySummary(_tableId);
     if (!mounted) return;
     setState(() {
@@ -141,10 +156,21 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
       _showTeacherLarge = tl;
       _showClassroomLarge = cl;
       _showTimeLarge = til;
+      _showTomorrow = st;
+      _previewTheme = pt;
+      _previewAccent = _hexColor(pa);
+      _previewFontScale = pf;
       _headline = today.$1;
       _detail = today.$2;
       _loading = false;
     });
+  }
+
+  static Color _hexColor(String hex) {
+    final h = hex.trim().replaceFirst('#', '');
+    final v = int.tryParse(h, radix: 16);
+    if (v == null) return AppTheme.primaryColor;
+    return Color(0xFF000000 | v);
   }
 
   /// 「组件现在会显示什么」：与 [WidgetSyncService.syncTodayCourses] 取同一份数据。
@@ -165,11 +191,20 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
         DateTime(rawStart.year, rawStart.month, rawStart.day));
     final now = DateTime.now();
     final week = CourseStorage.teachingWeek(now, start);
+    final all = table.courses;
 
-    final list = <Course>[
-      for (final c in table.courses)
-        if (c.occursOn(now.weekday, week)) c,
-    ]..sort((a, b) => a.startSlot.compareTo(b.startSlot));
+    List<Course> forDay(DateTime day) {
+      final w = CourseStorage.teachingWeek(day, start);
+      return <Course>[
+        for (final c in all)
+          if (c.occursOn(day.weekday, w)) c,
+      ]..sort((a, b) => a.startSlot.compareTo(b.startSlot));
+    }
+
+    final list = forDay(now);
+    // 预览要和 2×1 组件一样能看到「明天」那一档。
+    _todayCourses = list;
+    _tomorrowCourses = forDay(now.add(const Duration(days: 1)));
 
     if (list.isEmpty) return ('今天没有课', '第 $week 教学周 · 组件显示「今天没课」');
     final first = list.first;
@@ -198,53 +233,16 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('今日课表组件',
+        title: Text(S.tr('今日课表组件'),
             style: TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               children: [
-                // ============ 顶部数据卡（与另外三种组件一致） ============
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: context.surfaceColor,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                    border: Border.all(color: context.borderColor),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.schedule_rounded,
-                              size: 20, color: AppTheme.primaryColor),
-                          const SizedBox(width: 8),
-                          Text('今日课表组件',
-                              style: TextStyle(
-                                  fontSize: AppTheme.fontSmall,
-                                  fontWeight: FontWeight.w600,
-                                  color: context.textSecondary)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(_headline,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: context.textPrimary)),
-                      const SizedBox(height: 4),
-                      Text(_detail,
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              color: context.textTertiary)),
-                    ],
-                  ),
-                ),
+                // ============ 实机预览（放最上面：改什么立刻看得到） ============
+                _previewSection(context),
                 const SizedBox(height: 12),
                 OutlinedButton(
                   onPressed: _refreshNow,
@@ -254,7 +252,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
                         borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                     side: BorderSide(color: context.borderColor),
                   ),
-                  child: Text('立即刷新小组件数据',
+                  child: Text(S.tr('立即刷新小组件数据'),
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           color: context.textPrimary)),
@@ -280,19 +278,14 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
                 _card(
                   isDark,
                   children: [
-                    _rowTitle(context, '型号选项'),
-                    const SizedBox(height: 10),
-                    _segmented(
-                      context,
-                      options: const [
-                        ('small', '小号 1×2'),
-                        ('medium', '中号 2×2'),
-                        ('large', '大号 4×2'),
-                      ],
-                      value: _selectedSize,
-                      onChanged: (v) => setState(() => _selectedSize = v),
-                    ),
-                    const SizedBox(height: 14),
+                    _rowTitle(
+                        context,
+                        _selectedSize == 'small'
+                            ? '小号 1×2 选项'
+                            : _selectedSize == 'medium'
+                                ? '中号 2×2 选项'
+                                : '大号 4×2 选项'),
+                    const SizedBox(height: 6),
                     if (_selectedSize == 'small') ...[
                       _rowTitle(context, '小号第二行'),
                       const SizedBox(height: 8),
@@ -310,6 +303,15 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
                       ),
                       if (_exactDenied && _smallMode == 'countdown')
                         _exactAlarmRow(context),
+                      const SizedBox(height: 4),
+                      _switchRow(
+                        context,
+                        '今日课程结束后显示明日课程',
+                        _showTomorrow,
+                        (v) => _apply(() => _showTomorrow = v,
+                            () => WidgetPrefs.setShowTomorrow(v)),
+                        subtitle: '默认开启；没有明日课程时仍显示「今日课程已结束」',
+                      ),
                     ] else if (_selectedSize == 'medium') ...[
                       _switchRow(context, '任课老师', _showTeacherMedium,
                           (v) => _apply(() => _showTeacherMedium = v,
@@ -338,6 +340,203 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     );
   }
 
+  // ---------------- 实机预览 ----------------
+
+  /// 预览区：真实的课表数据 + 真实的组件外观设置，按所选尺寸画一遍。
+  ///
+  /// 它不调用原生 RemoteViews（Flutter 里拿不到桌面组件的渲染结果），
+  /// 但文字内容、深浅色、主题色、字号档位与显示开关都与原生侧同源，
+  /// 改任何一项都能立刻看到差别。
+  Widget _previewSection(BuildContext context) {
+    final dark = _previewTheme == 'dark' ||
+        (_previewTheme == 'system' &&
+            Theme.of(context).brightness == Brightness.dark);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(S.tr('实机预览'),
+                style: TextStyle(
+                    fontSize: AppTheme.fontBody,
+                    fontWeight: FontWeight.w600,
+                    color: context.textPrimary)),
+            const SizedBox(width: 6),
+            Text(S.tr('与桌面组件同源'),
+                style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    color: context.textTertiary)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Center(child: _widgetPreview(dark)),
+        const SizedBox(height: 10),
+        _segmented(
+          context,
+          options: const [
+            ('small', '小号 1×2'),
+            ('medium', '中号 2×2'),
+            ('large', '大号 4×2'),
+          ],
+          value: _selectedSize,
+          onChanged: (v) => setState(() => _selectedSize = v),
+        ),
+        const SizedBox(height: 8),
+        Text('$_headline · $_detail',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+      ],
+    );
+  }
+
+  Widget _widgetPreview(bool dark) {
+    final bg = dark ? const Color(0xFF1E1E1E) : Colors.white;
+    final ink = dark ? const Color(0xFFF3F4F6) : const Color(0xFF1F2937);
+    final sub = dark ? const Color(0xFF9CA3AF) : const Color(0xFF667085);
+    final scale = _previewFontScale;
+    // 窄屏（≤320dp）上不让预览超宽：Center 给的是松约束，这里只是封顶。
+    return ConstrainedBox(
+      constraints:
+          BoxConstraints(maxWidth: _selectedSize == 'large' ? 340 : 300),
+      child: Container(
+      width: double.infinity,
+      height: _selectedSize == 'small' ? 86 : 150,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+            color: dark ? const Color(0xFF333333) : const Color(0xFFE8E8E8)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.30 : 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: _selectedSize == 'small'
+          ? _previewSmall(ink, sub, scale)
+          : _previewList(ink, sub, scale,
+              max: _selectedSize == 'medium' ? 2 : 4),
+      ),
+    );
+  }
+
+  Widget _previewSmall(Color ink, Color sub, double scale) {
+    final hasToday = _todayCourses.isNotEmpty;
+    final tomorrow =
+        !hasToday && _showTomorrow && _tomorrowCourses.isNotEmpty
+            ? _tomorrowCourses.first
+            : null;
+    final c = hasToday ? _todayCourses.first : tomorrow;
+    final title = c?.name ?? S.tr('今日无课');
+    final line2 = c == null
+        ? S.tr('明天再来看看')
+        : tomorrow != null
+            ? '${S.tr('明天')} · ${S.trArgs('第 {n} 节', {'n': c.startSlot})}'
+            : _smallMode == 'countdown'
+                ? S.trArgs('第 {n} 节', {'n': c.startSlot})
+                : '${S.trArgs('第 {n} 节', {'n': c.startSlot})}–${c.endSlot}';
+    final line3 = c?.classroom ?? '';
+    return Row(
+      children: [
+        Icon(Icons.calendar_month_rounded, size: 16, color: _previewAccent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12 * scale,
+                      fontWeight: FontWeight.w700,
+                      color: ink)),
+              const SizedBox(height: 2),
+              Text(line2,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 9.5 * scale, color: sub)),
+              if (line3.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(line3,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 9.5 * scale, color: sub)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _previewList(Color ink, Color sub, double scale,
+      {required int max}) {
+    final list = _todayCourses;
+    final shown = list.take(max).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(S.tr('今日课程'),
+                style: TextStyle(
+                    fontSize: 11 * scale,
+                    fontWeight: FontWeight.w600,
+                    color: ink)),
+            const Spacer(),
+            Text(S.trArgs('共 {n} 节', {'n': list.length}),
+                style: TextStyle(fontSize: 9 * scale, color: sub)),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (shown.isEmpty)
+          Expanded(
+            child: Center(
+              child: Text(S.tr('今天没有课'),
+                  style: TextStyle(fontSize: 10 * scale, color: sub)),
+            ),
+          )
+        else
+          for (final c in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Row(
+                children: [
+                  Container(
+                    width: 3,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: _previewAccent.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(c.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 10 * scale, color: ink)),
+                  ),
+                  Text('${c.startSlot}–${c.endSlot}',
+                      style: TextStyle(fontSize: 9 * scale, color: sub)),
+                ],
+              ),
+            ),
+        if (list.length > max)
+          Text(S.trArgs('还有 {n} 门', {'n': list.length - max}),
+              style: TextStyle(fontSize: 9 * scale, color: sub)),
+      ],
+    );
+  }
+
   // ---------------- 组件 ----------------
 
   /// 手动把最新课表推给小组件（平时靠系统定期自动刷新）。
@@ -346,7 +545,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('小组件数据已刷新')),
+      SnackBar(content: Text(S.tr('小组件数据已刷新'))),
     );
   }
 
@@ -447,15 +646,28 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
   }
 
   Widget _switchRow(BuildContext context, String title, bool value,
-          ValueChanged<bool> onChanged) =>
-      SizedBox(
-        height: 48,
+          ValueChanged<bool> onChanged, {String? subtitle}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
             Expanded(
-              child: Text(title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody, color: context.textPrimary)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(S.tr(title),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          color: context.textPrimary)),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(S.tr(subtitle),
+                        style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            color: context.textTertiary)),
+                  ],
+                ],
+              ),
             ),
             Switch(value: value, onChanged: onChanged),
           ],

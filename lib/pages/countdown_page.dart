@@ -6,6 +6,9 @@ import '../theme/app_theme.dart';
 import '../widgets/course_date_picker.dart';
 import '../widgets/widget_appearance_editor.dart';
 
+import '../widgets/state_views.dart';
+import '../services/app_locale.dart';
+
 /// 倒数日（用户 m26008 需求 1）：**一个页面，两张卡片**。
 ///
 /// 倒数日 1 / 倒数日 2 各自绑定固定 id 的一条数据，点卡片直接改标题与日期，
@@ -92,11 +95,11 @@ class _CountdownPageState extends State<CountdownPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('倒数日',
+        title: Text(S.tr('倒数日'),
             style: TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingState()
           : RefreshIndicator(
               onRefresh: () async {
                 await _store.load();
@@ -105,7 +108,7 @@ class _CountdownPageState extends State<CountdownPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                 children: [
-                  Text('点卡片直接改标题和日期，保存后桌面组件立即更新。',
+                  Text(S.tr('点卡片直接改标题和日期，保存后桌面组件立即更新。'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           color: context.textTertiary)),
@@ -158,7 +161,7 @@ class _CountdownPageState extends State<CountdownPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('倒数日 ${slot + 1}',
+                    Text(S.trArgs('倒数日 {n}', {'n': slot + 1}),
                         style: TextStyle(
                             fontSize: AppTheme.fontCaption,
                             color: context.textTertiary)),
@@ -270,11 +273,11 @@ class _SimpleCountdownDialogState extends State<_SimpleCountdownDialog> {
       title: Row(
         children: [
           Expanded(
-            child: Text('倒数日 ${widget.slot + 1}',
+            child: Text(S.trArgs('倒数日 {n}', {'n': widget.slot + 1}),
                 style: const TextStyle(fontSize: AppTheme.fontTitle)),
           ),
           IconButton(
-            tooltip: '关闭',
+            tooltip: S.tr('关闭'),
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.close_rounded),
           ),
@@ -289,8 +292,8 @@ class _SimpleCountdownDialogState extends State<_SimpleCountdownDialog> {
             autofocus: true,
             maxLength: 20,
             decoration: InputDecoration(
-              labelText: '标题',
-              hintText: '例如：期末考试',
+              labelText: S.tr('标题'),
+              hintText: S.tr('例如：期末考试'),
               errorText: _error,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(AppTheme.radiusMd),
@@ -300,7 +303,7 @@ class _SimpleCountdownDialogState extends State<_SimpleCountdownDialog> {
             onChanged: (_) => setState(() => _error = null),
           ),
           const SizedBox(height: 14),
-          Text('日期',
+          Text(S.tr('日期'),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   color: context.textSecondary)),
@@ -339,12 +342,12 @@ class _SimpleCountdownDialogState extends State<_SimpleCountdownDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text('取消',
+          child: Text(S.tr('取消'),
               style: TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey)),
         ),
         FilledButton(
           onPressed: _submit,
-          child: const Text('保存并刷新'),
+          child: Text(S.tr('保存并刷新')),
         ),
       ],
     );

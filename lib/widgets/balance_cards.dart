@@ -12,6 +12,7 @@ import '../services/auth_gate.dart';
 import '../services/widget_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'app_card.dart';
+import '../services/app_locale.dart';
 
 /// 一卡通 / 电费余额卡片区（**放在服务页顶部**）。
 ///
@@ -290,8 +291,8 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
       //    用户点电费卡片完全没反应（首次使用、校外都会撞上）。
       if (!mounted) return;
       if (!_canQuery) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('未连接校园网，电费需在校园网内查询'),
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(S.tr('未连接校园网，电费需在校园网内查询')),
         ));
         return;
       }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'contributors_page.dart';
 import 'display_settings_page.dart';
 import 'general_settings_page.dart';
 import 'legal_doc_page.dart';
@@ -41,7 +42,8 @@ import 'feedback_dialog.dart';
 /// 语言搬进「通用设置」，服务管理搬进「外观与个性化」——
 /// 这两条是用户点名的，「界面与显示」只剩两个入口。
 class SettingsPage extends StatefulWidget {
-  final Future<void> Function() onLogout;
+  /// [wipe] = false 只退出账号；true 连本机数据一起清空。
+  final Future<void> Function({bool wipe}) onLogout;
   final ThemeMode themeMode;
   final Future<void> Function(ThemeMode) onThemeChanged;
 
@@ -195,8 +197,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
                 SettingsEntryRow(
                   icon: Icons.checklist_rtl_rounded,
-                  title: '个人信息收集清单',
-                  onTap: () => _openLegal('个人信息收集清单',
+                  title: S.tr('个人信息收集清单'),
+                  onTap: () => _openLegal(S.tr('个人信息收集清单'),
                       'assets/legal/data_and_permissions.md'),
                 ),
                 SettingsEntryRow(
@@ -209,6 +211,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.mail_outline_rounded,
                   title: S.t('item_contact'),
                   onTap: _contactEmail,
+                ),
+                SettingsEntryRow(
+                  icon: Icons.movie_filter_outlined,
+                  title: S.tr('贡献者'),
+                  onTap: () => _push(const ContributorsPage()),
                 ),
                 SettingsEntryRow(
                   icon: Icons.system_update_outlined,
@@ -298,8 +305,10 @@ class _SettingsPageState extends State<SettingsPage> {
         title: Text(S.t('item_logout'),
             style: const TextStyle(
                 fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
-        content: const Text(
-          '确定要退出登录吗？\n退出后本机的课表、待办、成绩等数据会被清空。',
+        content: Text(
+          S.tr('确定要退出登录吗？\n\n'
+              '只退出账号：本机的课表、待办、成绩和外观设置都会保留。'
+              '如果你想连本机数据一起清掉，请用上面的「清除所有数据与登录状态」。'),
           style: TextStyle(fontSize: AppTheme.fontBody, height: 1.5),
         ),
         actions: [
@@ -319,7 +328,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await widget.onLogout();
+    await widget.onLogout(wipe: false);
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -335,12 +344,12 @@ class _SettingsPageState extends State<SettingsPage> {
         title: Text(S.t('item_clear_cache')),
         content: Text(
           size == null || size <= 0
-              ? '当前没有可清理的缓存。\n\n'
+              ? S.tr('当前没有可清理的缓存。\n\n'
                   '清理只影响预览过的资源文件与图片，不会动你下载保存的资料，'
-                  '也不会影响账号和课表。'
-              : '将释放约 ${AppCache.format(size)}。\n\n'
+                  '也不会影响账号和课表。')
+              : S.trArgs('将释放约 {size}。\n\n'
                   '清理只影响预览过的资源文件与图片，不会动你下载保存的资料，'
-                  '也不会影响账号和课表。',
+                  '也不会影响账号和课表。', {'size': AppCache.format(size)}),
           style: const TextStyle(fontSize: AppTheme.fontBody, height: 1.5),
         ),
         actions: [
@@ -363,7 +372,9 @@ class _SettingsPageState extends State<SettingsPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(freed > 0 ? '已释放 ${AppCache.format(freed)}' : '缓存已清理'),
+        content: Text(freed > 0
+            ? S.trArgs('已释放 {size}', {'size': AppCache.format(freed)})
+            : S.tr('缓存已清理')),
       ));
   }
 
@@ -372,7 +383,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!await launchUrl(uri)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('备案号 $kIcpNumber，可在工信部网站查询')),
+        SnackBar(content: Text(S.trArgs('备案号 {n}，可在工信部网站查询', {'n': kIcpNumber}))),
       );
     }
   }
@@ -395,16 +406,16 @@ class _SettingsPageState extends State<SettingsPage> {
     if (kLegalContactEmail.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('联系邮箱暂未开通，可先在「意见反馈」里留言')),
+        SnackBar(content: Text(S.tr('联系邮箱暂未开通，可先在「意见反馈」里留言'))),
       );
       return;
     }
     final uri = Uri.parse(
-        'mailto:$kLegalContactEmail?subject=${Uri.encodeComponent('掌上锡院投诉反馈')}');
+        'mailto:$kLegalContactEmail?subject=${Uri.encodeComponent(S.tr('掌上锡院投诉反馈'))}');
     if (!await launchUrl(uri)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('无法打开邮件应用，请手动发送至 $kLegalContactEmail')),
+        SnackBar(content: Text(S.trArgs('无法打开邮件应用，请手动发送至 {email}', {'email': kLegalContactEmail}))),
       );
     }
   }
@@ -414,9 +425,9 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(S.t('item_clear_all')),
-        content: const Text(
-          '将删除本机保存的账号、课表、成绩、待办、设置等全部数据，并退出登录。\n\n'
-          '此操作无法撤销，确定继续吗？',
+        content: Text(
+          S.tr('将删除本机保存的账号、课表、成绩、待办、设置等全部数据，并退出登录。\n\n'
+              '此操作无法撤销，确定继续吗？'),
           style: TextStyle(fontSize: AppTheme.fontBody, height: 1.5),
         ),
         actions: [
@@ -436,7 +447,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await widget.onLogout();
+    await widget.onLogout(wipe: true);
     if (mounted) Navigator.of(context).pop();
   }
 }

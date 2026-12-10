@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_pdfview/flutter_pdfview.dart';
 
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 
 /// App 内 PDF 阅读：本地缓存文件 + 翻页/缩放。
@@ -78,18 +79,19 @@ class _ResourceViewerPageState extends State<ResourceViewerPage> {
                     // 异常原文只进日志，页面上给人话（2026-11-01 修：
                     // 之前直接 Text(_error!) 渲染，用户看到一屏英文堆栈）。
                     debugPrint('[ResourceViewer] PDF 打开失败: $error');
-                    setState(() => _error = 'PDF 打开失败，请改用下载后查看');
+                    setState(
+                        () => _error = S.tr('PDF 打开失败，请改用下载后查看'));
                   },
                 ),
                 if (!_ready && _error == null)
-                  const Center(
+                  Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        CircularProgressIndicator(strokeWidth: 2.5),
-                        SizedBox(height: 12),
-                        Text('正在打开 PDF…',
-                            style: TextStyle(
+                        const CircularProgressIndicator(strokeWidth: 2.5),
+                        const SizedBox(height: 12),
+                        Text(S.tr('正在打开 PDF…'),
+                            style: const TextStyle(
                                 fontSize: AppTheme.fontSmall, color: Colors.grey)),
                       ],
                     ),
@@ -109,7 +111,7 @@ class _ResourceViewerPageState extends State<ResourceViewerPage> {
           : Center(
               child: Padding(
                 padding: const EdgeInsets.all(28),
-                child: Text('当前平台不支持 App 内 PDF 阅读，请使用下载功能',
+                child: Text(S.tr('当前平台不支持 App 内 PDF 阅读，请使用下载功能'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall, color: context.textSecondary)),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
 import 'course_date_picker.dart';
@@ -81,7 +82,7 @@ class CourseDayHeader extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        courseDayLabels[i],
+                        S.tr(courseDayLabels[i]),
                         style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: i + 1 == todayWeekday
@@ -158,7 +159,7 @@ class CourseDayHeader extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
-              '第$selectedWeek周',
+              S.trArgs('第{n}周', {'n': selectedWeek}),
               style: TextStyle(
                   fontSize: AppTheme.fontCaption,
                   fontWeight: FontWeight.bold,
@@ -202,9 +203,9 @@ class CourseDayHeader extends StatelessWidget {
                 Row(
                   children: [
                     const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text('选择周数',
-                          style: TextStyle(
+                    Expanded(
+                      child: Text(S.tr('选择周数'),
+                          style: const TextStyle(
                               fontSize: AppTheme.fontTitle,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF1F1F1F))),
@@ -213,14 +214,14 @@ class CourseDayHeader extends StatelessWidget {
                       onPressed: () => Navigator.of(ctx).pop(),
                       icon: const Icon(Icons.close_rounded,
                           size: 20, color: Color(0xFF9CA3AF)),
-                      tooltip: '关闭',
+                      tooltip: S.tr('关闭'),
                       visualDensity: VisualDensity.compact,
                     ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '点击「调整」可修改开学日期，周次随之变化',
+                  S.tr('点击「调整」可修改开学日期，周次随之变化'),
                   style: const TextStyle(fontSize: AppTheme.fontCaption, color: sub),
                 ),
                 const SizedBox(height: 12),
@@ -248,8 +249,8 @@ class CourseDayHeader extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('开学日期（第 1 周周一）',
-                                style: TextStyle(
+                            Text(S.tr('开学日期（第 1 周周一）'),
+                                style: const TextStyle(
                                     fontSize: AppTheme.fontSmall,
                                     fontWeight: FontWeight.w600,
                                     color: ink)),
@@ -268,7 +269,7 @@ class CourseDayHeader extends StatelessWidget {
                             initialDate: semesterStart,
                             firstDate: DateTime(2020, 1, 1),
                             lastDate: DateTime(2035, 12, 31),
-                            helpText: '选择开学日期（用于计算教学周）',
+                            helpText: S.tr('选择开学日期（用于计算教学周）'),
                           );
                           if (picked != null && ctx.mounted) {
                             onSemesterStartChanged(picked);
@@ -276,7 +277,7 @@ class CourseDayHeader extends StatelessWidget {
                           }
                         },
                         icon: const Icon(Icons.edit_calendar_rounded, size: 16),
-                        label: const Text('调整'),
+                        label: Text(S.tr('调整')),
                         style: TextButton.styleFrom(foregroundColor: AppTheme.primaryColor),
                       ),
                     ],
@@ -308,11 +309,11 @@ class CourseDayHeader extends StatelessWidget {
                                   color: AppTheme.primaryColor,
                                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                                 ),
-                                child: const Text('本周', style: TextStyle(fontSize: AppTheme.fontCaption, color: Colors.white, fontWeight: FontWeight.w600)),
+                                child: Text(S.tr('本周'), style: const TextStyle(fontSize: AppTheme.fontCaption, color: Colors.white, fontWeight: FontWeight.w600)),
                               )
                             : null,
                         title: Text(
-                          '第$week周',
+                          S.trArgs('第{n}周', {'n': week}),
                           style: TextStyle(
                             fontSize: AppTheme.fontBody,
                             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,

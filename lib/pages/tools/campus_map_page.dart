@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 // 3D 地图实现：WebView 加载 assets 里的单文件 HTML（campus3d_view_io.dart）。
 // webview_flutter 只有 android / ios 实现，本项目只发安卓，因此不再保留
@@ -83,13 +84,13 @@ class _CampusMapPageState extends State<CampusMapPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('校园地图',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('校园地图'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         actions: [
           IconButton(
             onPressed: _toggleOrientation,
-            tooltip: '切换方向',
+            tooltip: S.tr('切换方向'),
             icon: Icon(_landscape
                 ? Icons.stay_current_portrait_rounded
                 : Icons.stay_current_landscape_rounded),

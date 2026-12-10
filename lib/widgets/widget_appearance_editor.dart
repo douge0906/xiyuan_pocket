@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/widget_prefs.dart';
 import '../theme/app_theme.dart';
 import 'settings_rows.dart';
+import '../services/app_locale.dart';
 
 /// 「组件外观」编辑块（2026-11-05，用户 m24495 #1）。
 ///
@@ -94,7 +95,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(
               children: [
-                Text('配色',
+                Text(S.tr('配色'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
@@ -111,7 +112,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Row(
               children: [
-                Text('字号',
+                Text(S.tr('字号'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
@@ -125,7 +126,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: Row(
               children: [
-                Text('主题色',
+                Text(S.tr('主题色'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
@@ -145,7 +146,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
                   // ignore: discarded_futures
                   widget.onSync();
                 },
-                child: Text('恢复跟随全局',
+                child: Text(S.tr('恢复跟随全局'),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: context.textTertiary)),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 
 /// 无锡学院校历（独立页面，2026-2027 学年）。
@@ -171,8 +172,8 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('无锡学院校历',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('无锡学院校历'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
@@ -238,7 +239,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('2026 - 2027 学年',
+                Text(S.tr('2026 - 2027 学年'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
@@ -246,8 +247,8 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
                 const SizedBox(height: 3),
                 Text(
                   week != null
-                      ? '${_termNames[_term]} · 第 $week 周'
-                      : '${_termNames[_term]} · 假期中',
+                      ? '${S.tr(_termNames[_term])} · ${S.trArgs('第 {n} 周', {'n': week})}'
+                      : '${S.tr(_termNames[_term])} · ${S.tr('假期中')}',
                   style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor),
                 ),
               ],
@@ -281,7 +282,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
                   ),
                   child: Center(
                     child: Text(
-                      _termNames[i],
+                      S.tr(_termNames[i]),
                       style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight:
@@ -308,7 +309,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
           for (final w in const ['一', '二', '三', '四', '五', '六', '日'])
             Expanded(
               child: Center(
-                child: Text(w,
+                child: Text(S.tr(w),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         fontWeight: FontWeight.w500,
@@ -352,7 +353,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
             width: _monthW,
             child: Center(
               child: Text(
-                row.month,
+                S.tr(row.month),
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: AppTheme.fontCaption,
@@ -366,7 +367,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
             width: _weekW,
             child: Center(
               child: Text(
-                row.week,
+                S.tr(row.week),
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: row.vacation ? 10.5 : 12,
@@ -445,7 +446,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
           ),
           if (isHoliday)
             Text(
-              row.holidayName!,
+              S.tr(row.holidayName!),
               maxLines: 1,
               style: const TextStyle(
                 fontSize: AppTheme.fontCaption, // 2026-10-13：8.5px 几乎读不了，按最小可读字号提上来
@@ -486,21 +487,21 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
         spacing: 16,
         runSpacing: 8,
         children: [
-          item(const Text('红',
-              style: TextStyle(
+          item(Text(S.tr('红'),
+              style: const TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w700,
                   color: _weekendColor)),
-              '周末 / 假期'),
-          item(const Text('蓝',
-              style: TextStyle(
+              S.tr('周末 / 假期')),
+          item(Text(S.tr('蓝'),
+              style: const TextStyle(
                   fontSize: AppTheme.fontSmall, fontWeight: FontWeight.w700, color: _accent)),
-              '周次'),
-          item(dot(_accent, true), '今天'),
-          item(const Text('小字',
-              style: TextStyle(
+              S.tr('周次')),
+          item(dot(_accent, true), S.tr('今天')),
+          item(Text(S.tr('小字'),
+              style: const TextStyle(
                   fontSize: 9, fontWeight: FontWeight.w600, color: _weekendColor)),
-              '节假日'),
+              S.tr('节假日')),
         ],
       ),
     );
@@ -519,7 +520,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('报到与开课',
+          Text(S.tr('报到与开课'),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w600,
@@ -529,7 +530,10 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                '${_termNames[i]}：${_termNotes[i]}',
+                S.trArgs('{term}：{note}', {
+                  'term': S.tr(_termNames[i]),
+                  'note': S.tr(_termNotes[i]),
+                }),
                 style: TextStyle(fontSize: AppTheme.fontCaption, height: 1.55, color: subColor),
               ),
             ),

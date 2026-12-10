@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../../models/course_model.dart';
 import '../../models/course_table.dart';
+import '../../services/api_service.dart';
+import '../../services/app_locale.dart';
 import '../../services/course_storage.dart';
 import '../../services/course_transfer_service.dart';
 import '../../services/timetable/timetable_api.dart';
@@ -56,6 +58,8 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
   final TextEditingController _njdmCtl = TextEditingController();
   String _source = 'local_table';
 
+  bool _quickBusy = false;
+
   // ---- Step 2：课程
   List<TimetableCourseItem> _courses = const [];
   List<TimetableCourseItem> _baseline = const [];
@@ -99,7 +103,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
     final tables = await CourseStorage.loadTables();
     if (!mounted) return;
     if (tables.isEmpty) {
-      _toast('本机还没有课程表，先导入一份再来');
+      _toast(S.tr('本机还没有课程表，先导入一份再来'));
       return;
     }
     final activeId = await CourseStorage.activeTableId();
@@ -122,7 +126,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
       }
     });
     if (items.isEmpty) {
-      _toast('这份课表里没有能上传的课程（每天/工作日模式的课会被跳过）');
+      _toast(S.tr('这份课表里没有能上传的课程（每天/工作日模式的课会被跳过）'));
     }
   }
 
@@ -137,13 +141,13 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
     final file = picked.files.first;
     final bytes = file.bytes;
     if (bytes == null || bytes.isEmpty) {
-      _toast('文件读不出来，换一个试试');
+      _toast(S.tr('文件读不出来，换一个试试'));
       return;
     }
     try {
       final items = TimetableImportService.parseFileBytes(bytes);
       if (items.isEmpty) {
-        _toast('这个文件里没有能识别的课表');
+        _toast(S.tr('这个文件里没有能识别的课表'));
         return;
       }
       setState(() {
@@ -156,21 +160,84 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
     } on CourseTransferException catch (e) {
       _toast(e.message);
     } catch (_) {
-      _toast('文件格式不认识，请用掌上锡院导出的课表文件');
+      _toast(S.tr('文件格式不认识，请用掌上锡院导出的课表文件'));
+    }
+  }
+
+  /// 一键导入：本机当前课表 + 已捕捉到的学生信息（学院/专业/年级）。
+  ///
+  /// 姓名不参与：只用 [ApiService.tryFetchStudentInfo] 里的 jgmc/zymc/njmc，
+  /// 取不到就保留已填内容，让用户手补。填好后直接进入课程核对，其余流程不变。
+  Future<void> _quickImport() async {
+    if (_quickBusy) return;
+    setState(() {
+      _quickBusy = true;
+      _error = '';
+    });
+    try {
+      final tables = await CourseStorage.loadTables();
+      if (!mounted) return;
+      if (tables.isEmpty) {
+        setState(() => _quickBusy = false);
+        _toast(S.tr('本机还没有课程表，先导入一份再来'));
+        return;
+      }
+      final activeId = await CourseStorage.activeTableId();
+      final table = tables.firstWhere(
+        (t) => t.id == activeId,
+        orElse: () => tables.first,
+      );
+      final items = TimetableImportService.fromCourses(table.courses);
+      Map<String, dynamic>? info;
+      try {
+        info = await ApiService.tryFetchStudentInfo();
+      } catch (_) {
+        // 没网 / 没登录 / 教务没返回：保留本机能拿到的信息。
+      }
+      if (!mounted) return;
+      final jgmc = (info?['jgmc'] ?? '').toString().trim();
+      final zymc = (info?['zymc'] ?? '').toString().trim();
+      final njmc = (info?['njmc'] ?? '').toString().trim();
+      setState(() {
+        _quickBusy = false;
+        _source = 'local_table';
+        _courses = items;
+        _baseline = items;
+        _parsed = true;
+        if (jgmc.isNotEmpty) _jgmcCtl.text = jgmc;
+        if (zymc.isNotEmpty) _zymcCtl.text = zymc;
+        if (njmc.isNotEmpty) _njdmCtl.text = njmc;
+        if (_bjCtl.text.trim().isEmpty && table.name.trim().isNotEmpty) {
+          _bjCtl.text = table.name.trim();
+        }
+      });
+      if (items.isEmpty) {
+        _toast(S.tr('这份课表里没有能上传的课程（每天/工作日模式的课会被跳过）'));
+        return;
+      }
+      if (_jgmcCtl.text.trim().isEmpty || _zymcCtl.text.trim().isEmpty) {
+        _toast(S.tr('没拿到学院或专业，请手动补一下再继续'));
+        return;
+      }
+      _nextFromStep1();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _quickBusy = false);
+      _toast(S.tr('读取本机课表失败，请重试'));
     }
   }
 
   void _nextFromStep1() {
     if (_jgmcCtl.text.trim().isEmpty || _zymcCtl.text.trim().isEmpty || _bjCtl.text.trim().isEmpty) {
-      setState(() => _error = '学院、专业、班级都要填');
+      setState(() => _error = S.tr('学院、专业、班级都要填'));
       return;
     }
     if (!_parsed) {
-      setState(() => _error = '先选一个来源，把课程读进来');
+      setState(() => _error = S.tr('先选一个来源，把课程读进来'));
       return;
     }
     if (_courses.isEmpty) {
-      setState(() => _error = '这份课表里没有课程');
+      setState(() => _error = S.tr('这份课表里没有课程'));
       return;
     }
     setState(() {
@@ -230,15 +297,15 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
     if (_busy) return;
     final uploader = _uploaderCtl.text.trim();
     if (uploader.isEmpty) {
-      setState(() => _error = '请填一个上传者名称');
+      setState(() => _error = S.tr('请填一个上传者名称'));
       return;
     }
     if (uploader.runes.length > 16) {
-      setState(() => _error = '上传者名称最多 16 个字');
+      setState(() => _error = S.tr('上传者名称最多 16 个字'));
       return;
     }
     if (!_agreed) {
-      setState(() => _error = '请先勾选「我确认以上内容没有问题」');
+      setState(() => _error = S.tr('请先勾选「我确认以上内容没有问题」'));
       return;
     }
 
@@ -273,8 +340,8 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
     Navigator.of(context).pop(true);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-        content: Text('已提交，审核通过后同学们就能检索到'),
+      ..showSnackBar(SnackBar(
+        content: Text(S.tr('已提交，审核通过后同学们就能检索到')),
         behavior: SnackBarBehavior.floating,
       ));
   }
@@ -286,10 +353,11 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('上传班级课表',
-            style: TextStyle(
+        title: Text(S.tr('上传班级课表'),
+            style: const TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
         leading: IconButton(
+          tooltip: S.tr('返回'),
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () {
             if (_step > 0) {
@@ -353,7 +421,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                         color: i <= _step ? Colors.white : context.textTertiary)),
               ),
               const SizedBox(height: 3),
-              Text(labels[i],
+              Text(S.tr(labels[i]),
                   style: TextStyle(
                       fontSize: 10.5,
                       color: i <= _step ? AppTheme.primaryColor : context.textTertiary)),
@@ -389,31 +457,34 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
 
   List<Widget> _step1() {
     return [
-      _label('这门课表是谁的'),
+      _quickImportCard(),
+      const SizedBox(height: 16),
+      _label(S.tr('这门课表是谁的')),
       const SizedBox(height: 8),
-      _field(_jgmcCtl, '学院', hint: '例如：智能工程学院'),
-      _field(_zymcCtl, '专业', hint: '例如：电气工程及其自动化'),
-      _field(_bjCtl, '班级', hint: '例如：25电气1班'),
-      _field(_njdmCtl, '年级（可不填）', hint: '例如：2025'),
+      _field(_jgmcCtl, S.tr('学院'), hint: S.tr('例如：智能工程学院')),
+      _field(_zymcCtl, S.tr('专业'), hint: S.tr('例如：电气工程及其自动化')),
+      _field(_bjCtl, S.tr('班级'), hint: S.tr('例如：25电气1班')),
+      _field(_njdmCtl, S.tr('年级（可不填）'), hint: S.tr('例如：2025')),
       const SizedBox(height: 6),
-      Text('班级可以手动改。老师通知的班名和教务系统里的经常不一样，按你们班同学认得的方式填就行。',
+      Text(
+          S.tr('班级可以手动改。老师通知的班名和教务系统里的经常不一样，按你们班同学认得的方式填就行。'),
           style: TextStyle(
               fontSize: AppTheme.fontCaption, height: 1.45, color: context.textTertiary)),
       const SizedBox(height: 18),
-      _label('课程从哪里来'),
+      _label(S.tr('课程从哪里来')),
       const SizedBox(height: 8),
       _sourceCard(
         value: 'local_table',
         icon: Icons.table_chart_rounded,
-        title: '从本机课程表导入',
-        hint: '选一份你本机已有的课表，直接拿来上传',
+        title: S.tr('从本机课程表导入'),
+        hint: S.tr('选一份你本机已有的课表，直接拿来上传'),
         onTap: _pickLocalTable,
       ),
       _sourceCard(
         value: 'local_file',
         icon: Icons.file_open_rounded,
-        title: '从本机导出的文件导入',
-        hint: '掌上锡院「课表设置 → 导出课表整体方案」得到的文件',
+        title: S.tr('从本机导出的文件导入'),
+        hint: S.tr('掌上锡院「课表设置 → 导出课表整体方案」得到的文件'),
         onTap: _pickLocalFile,
       ),
       const SizedBox(height: 10),
@@ -423,6 +494,53 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
         _parsedSummary(),
       ],
     ];
+  }
+
+  Widget _quickImportCard() {
+    return InkWell(
+      onTap: _quickBusy ? null : _quickImport,
+      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          color: AppTheme.primaryColor.withValues(alpha: .07),
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          border:
+              Border.all(color: AppTheme.primaryColor.withValues(alpha: .45)),
+        ),
+        child: Row(children: [
+          if (_quickBusy)
+            SizedBox(
+              width: 19,
+              height: 19,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: AppTheme.primaryColor),
+            )
+          else
+            Icon(Icons.bolt_rounded, size: 21, color: AppTheme.primaryColor),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(S.tr('一键导入我的课表'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryColor)),
+                  const SizedBox(height: 2),
+                  Text(
+                      S.tr('自动带出学院、专业、年级和班级，用本机当前课表'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textTertiary)),
+                ]),
+          ),
+          Icon(Icons.arrow_forward_rounded,
+              size: 18, color: AppTheme.primaryColor),
+        ]),
+      ),
+    );
   }
 
   Widget _sourceCard({
@@ -483,7 +601,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
         child: Row(children: [
           Icon(Icons.event_note_rounded, size: 17, color: context.textSecondary),
           const SizedBox(width: 8),
-          Text('学年学期',
+          Text(S.tr('学年学期'),
               style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
           const SizedBox(width: 10),
           Expanded(
@@ -522,7 +640,12 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
         Icon(Icons.check_circle_outline_rounded, size: 16, color: context.successColor),
         const SizedBox(width: 6),
         Expanded(
-          child: Text('已读取 ${_courses.length} 门课程${issues > 0 ? '，其中 $issues 门需要核对' : ''}',
+          child: Text(
+              S.trArgs(
+                  issues > 0
+                      ? '已读取 {n} 门课程，其中 {i} 门需要核对'
+                      : '已读取 {n} 门课程',
+                  {'n': _courses.length, 'i': issues}),
               style: TextStyle(fontSize: AppTheme.fontSmall, color: context.successColor)),
         ),
       ]),
@@ -544,7 +667,9 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
             Icon(Icons.error_outline_rounded, size: 16, color: context.warningColor),
             const SizedBox(width: 6),
             Expanded(
-              child: Text('已解析 ${_courses.length} 门课程，$issues 处需要你确认。点一下课程就能改。',
+              child: Text(
+                  S.trArgs('已解析 {n} 门课程，{i} 处需要你确认。点一下课程就能改。',
+                      {'n': _courses.length, 'i': issues}),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall, height: 1.4, color: context.warningColor)),
             ),
@@ -552,14 +677,15 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
         ),
         const SizedBox(height: 12),
       ] else ...[
-        Text('已解析 ${_courses.length} 门课程，看起来没问题。点一下可以改。',
+        Text(S.trArgs('已解析 {n} 门课程，看起来没问题。点一下可以改。',
+            {'n': _courses.length}),
             style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
         const SizedBox(height: 12),
       ],
       for (var i = 0; i < _courses.length; i++) _courseCard(i),
       const SizedBox(height: 4),
       Text(
-        '只核对不上传也没关系：提交后还有人工审核。缺周次、缺教室的课最好补上，不然别的班同学导进去会缺课。',
+        S.tr('只核对不上传也没关系：提交后还有人工审核。缺周次、缺教室的课最好补上，不然别的班同学导进去会缺课。'),
         style: TextStyle(
             fontSize: AppTheme.fontCaption, height: 1.45, color: context.textTertiary),
       ),
@@ -644,16 +770,16 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
 
   List<Widget> _step3() {
     return [
-      _label('上传者名称'),
+      _label(S.tr('上传者名称')),
       const SizedBox(height: 6),
-      Text('会显示给看这份课表的同学。填一个班里都认得的昵称就行。',
+      Text(S.tr('会显示给看这份课表的同学。填一个班里都认得的昵称就行。'),
           style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
       const SizedBox(height: 8),
       TextField(
         controller: _uploaderCtl,
         maxLength: 16,
         style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
-        decoration: _decoration('例如：张同学'),
+        decoration: _decoration(S.tr('例如：张同学')),
       ),
       const SizedBox(height: 6),
       Container(
@@ -666,7 +792,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
           Row(children: [
             Icon(Icons.privacy_tip_outlined, size: 15, color: context.textSecondary),
             const SizedBox(width: 6),
-            Text('隐私自检',
+            Text(S.tr('隐私自检'),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     fontWeight: FontWeight.w600,
@@ -674,23 +800,23 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
           ]),
           const SizedBox(height: 4),
           Text(
-            '· 上传者名称请填昵称，不要填真实姓名、学号、手机号\n'
-            '· 课程里的教室、教师名是公开信息，没问题\n'
-            '· 服务器只保存昵称和一份设备标识，不保存学号明文',
+            S.tr('· 上传者名称请填昵称，不要填真实姓名、学号、手机号\n'
+                '· 课程里的教室、教师名是公开信息，没问题\n'
+                '· 服务器只保存昵称和一份设备标识，不保存学号明文'),
             style: TextStyle(
                 fontSize: AppTheme.fontCaption, height: 1.55, color: context.textTertiary),
           ),
         ]),
       ),
       const SizedBox(height: 16),
-      _label('补充说明（可不填）'),
+      _label(S.tr('补充说明（可不填）')),
       const SizedBox(height: 8),
       TextField(
         controller: _noteCtl,
         maxLines: 3,
         maxLength: 500,
         style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
-        decoration: _decoration('例如：实验课的教室是按老师通知填的'),
+        decoration: _decoration(S.tr('例如：实验课的教室是按老师通知填的')),
       ),
       const SizedBox(height: 6),
       InkWell(
@@ -704,7 +830,8 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                 color: _agreed ? AppTheme.primaryColor : context.textTertiary),
             const SizedBox(width: 8),
             Expanded(
-              child: Text('我确认这份课表内容和班级归属没有填错，愿意让它公开给同学检索。',
+              child: Text(
+                  S.tr('我确认这份课表内容和班级归属没有填错，愿意让它公开给同学检索。'),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       height: 1.45,
@@ -776,7 +903,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                 ),
-                child: Text('上一步',
+                child: Text(S.tr('上一步'),
                     style: TextStyle(fontSize: AppTheme.fontBody, color: context.textSecondary)),
               ),
             ),
@@ -803,7 +930,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
                     )
-                  : Text(isLast ? '提交审核' : '下一步',
+                  : Text(isLast ? S.tr('提交审核') : S.tr('下一步'),
                       style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
           ),
@@ -825,7 +952,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
 
   static String _dayName(int w) {
     const names = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    return (w >= 1 && w <= 7) ? names[w] : '周?';
+    return (w >= 1 && w <= 7) ? S.tr(names[w]) : S.tr('周?');
   }
 }
 
@@ -848,12 +975,13 @@ class _TablePickDialog extends StatelessWidget {
       titlePadding: const EdgeInsets.fromLTRB(20, 16, 8, 0),
       contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
       title: Row(children: [
-        const Expanded(
-          child: Text('选一份课表',
-              style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
+        Expanded(
+          child: Text(S.tr('选一份课表'),
+              style: const TextStyle(
+                  fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         ),
         IconButton(
-          tooltip: '关闭',
+          tooltip: S.tr('关闭'),
           icon: const Icon(Icons.close_rounded, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -877,7 +1005,7 @@ class _TablePickDialog extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${t.name}${t.id == activeId ? '（当前）' : ''}',
+                              '${t.name}${t.id == activeId ? S.tr('（当前）') : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -886,7 +1014,7 @@ class _TablePickDialog extends StatelessWidget {
                                   color: context.textPrimary),
                             ),
                             const SizedBox(height: 1),
-                            Text('${t.courses.length} 门课',
+                            Text(S.trArgs('{n} 门课', {'n': t.courses.length}),
                                 style: TextStyle(
                                     fontSize: AppTheme.fontCaption,
                                     color: context.textTertiary)),
@@ -947,12 +1075,13 @@ class _SimpleTermDialogState extends State<_SimpleTermDialog> {
       titlePadding: const EdgeInsets.fromLTRB(20, 16, 8, 0),
       contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
       title: Row(children: [
-        const Expanded(
-          child: Text('选择学年学期',
-              style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
+        Expanded(
+          child: Text(S.tr('选择学年学期'),
+              style: const TextStyle(
+                  fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         ),
         IconButton(
-          tooltip: '关闭',
+          tooltip: S.tr('关闭'),
           icon: const Icon(Icons.close_rounded, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -1074,12 +1203,12 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('我的上传',
-            style: TextStyle(
+        title: Text(S.tr('我的上传'),
+            style: const TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
         actions: [
           IconButton(
-            tooltip: '刷新',
+            tooltip: S.tr('刷新'),
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _loading ? null : () => _load(),
           ),
@@ -1122,7 +1251,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
                   border: Border.all(
                       color: _filter == key ? AppTheme.primaryColor : context.borderColor),
                 ),
-                child: Text('$label ${_countOf(key)}',
+                child: Text('${S.tr(label)} ${_countOf(key)}',
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: _filter == key
@@ -1136,7 +1265,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
   }
 
   Widget _body() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const LoadingState();
     if (_error.isNotEmpty) {
       return ListView(children: [
         const SizedBox(height: 80),
@@ -1148,8 +1277,10 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
       return ListView(children: [
         const SizedBox(height: 70),
         EmptyState(
-          message: _filter == 'all' ? '还没有上传过课表' : '这个状态下没有记录',
-          hint: '在班级检索页右上角可以上传',
+          message: _filter == 'all'
+              ? S.tr('还没有上传过课表')
+              : S.tr('这个状态下没有记录'),
+          hint: S.tr('在班级检索页右上角可以上传'),
           icon: Icons.upload_file_outlined,
           artVariant: EmptyArtVariant.inbox,
         ),
@@ -1201,7 +1332,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
           ),
         ]),
         const SizedBox(height: 4),
-        Text('${u.courseCount} 门 · ${u.uploaderName} · ${u.sourceLabel}',
+        Text(S.trArgs('{n} 门 · {name} · {source}', {'n': u.courseCount, 'name': u.uploaderName, 'source': u.sourceLabel}),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
@@ -1219,7 +1350,8 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                '驳回原因：${u.reviewReasonText.isEmpty ? '未说明' : u.reviewReasonText}',
+                S.trArgs('驳回原因：{r}',
+                    {'r': u.reviewReasonText.isEmpty ? S.tr('未说明') : u.reviewReasonText}),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     fontWeight: FontWeight.w600,
@@ -1248,7 +1380,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                 ),
-                child: const Text('改完重提',
+                child: Text(S.tr('改完重提'),
                     style: TextStyle(fontSize: AppTheme.fontSmall, fontWeight: FontWeight.w600)),
               ),
             ),
@@ -1262,7 +1394,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                 ),
-                child: Text('撤销',
+                child: Text(S.tr('撤销'),
                     style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
               ),
             ),
@@ -1274,14 +1406,14 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: () => _revoke(u),
-              child: Text('撤销这次上传',
+              child: Text(S.tr('撤销这次上传'),
                   style: TextStyle(fontSize: AppTheme.fontSmall, color: context.dangerColor)),
             ),
           ),
         ],
         if (u.isApproved && !u.published) ...[
           const SizedBox(height: 6),
-          Text('审核通过了，正在发布到线上，一般几秒到一分钟。稍后下拉刷新看看。',
+          Text(S.tr('审核通过了，正在发布到线上，一般几秒到一分钟。稍后下拉刷新看看。'),
               style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
         ],
       ]),
@@ -1290,9 +1422,10 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
 
   Future<void> _revoke(TimetableOwnUpload u) async {
     final ok = await _confirmDialog(
-      title: '撤销这次上传？',
-      body: '「${u.bj}」v${u.version} 会从服务器删掉，以后要重新上传。',
-      confirmText: '撤销',
+      title: S.tr('撤销这次上传？'),
+      body: S.trArgs('「{bj}」v{v} 会从服务器删掉，以后要重新上传。',
+          {'bj': u.bj, 'v': u.version}),
+      confirmText: S.tr('撤销'),
       danger: true,
     );
     if (ok != true || !mounted) return;
@@ -1302,7 +1435,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
       _toast(result.message);
       return;
     }
-    _toast('已撤销');
+    _toast(S.tr('已撤销'));
     await _load(silent: true);
   }
 
@@ -1361,7 +1494,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
                     fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
           ),
           IconButton(
-            tooltip: '关闭',
+            tooltip: S.tr('关闭'),
             icon: const Icon(Icons.close_rounded, size: 20),
             onPressed: () => Navigator.of(context).pop(false),
           ),
@@ -1372,7 +1505,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text('取消',
+            child: Text(S.tr('取消'),
                     style: TextStyle(fontSize: AppTheme.fontBody, color: context.textSecondary)),
           ),
           FilledButton(
@@ -1478,7 +1611,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
     final tables = await CourseStorage.loadTables();
     if (!mounted) return;
     if (tables.isEmpty) {
-      _toast('本机还没有课程表');
+      _toast(S.tr('本机还没有课程表'));
       return;
     }
     final picked = await showDialog<CourseTable>(
@@ -1504,7 +1637,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
     try {
       final items = TimetableImportService.parseFileBytes(bytes);
       if (items.isEmpty) {
-        _toast('这个文件里没有能识别的课表');
+        _toast(S.tr('这个文件里没有能识别的课表'));
         return;
       }
       setState(() {
@@ -1512,19 +1645,19 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
         _error = '';
       });
     } catch (_) {
-      _toast('文件格式不认识');
+      _toast(S.tr('文件格式不认识'));
     }
   }
 
   Future<void> _submit() async {
     if (_busy) return;
     if (_courses.isEmpty) {
-      setState(() => _error = '先重新选一下课程来源');
+      setState(() => _error = S.tr('先重新选一下课程来源'));
       return;
     }
     final uploader = _uploaderCtl.text.trim();
     if (uploader.isEmpty || uploader.runes.length > 16) {
-      setState(() => _error = '上传者名称 1~16 个字');
+      setState(() => _error = S.tr('上传者名称 1~16 个字'));
       return;
     }
     setState(() {
@@ -1556,8 +1689,8 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
     Navigator.of(context).pop(true);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(
-        content: Text('已重新提交，等审核'),
+      ..showSnackBar(SnackBar(
+        content: Text(S.tr('已重新提交，等审核')),
         behavior: SnackBarBehavior.floating,
       ));
   }
@@ -1567,22 +1700,24 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('改完重提',
-            style: TextStyle(
+        title: Text(S.tr('改完重提'),
+            style: const TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingState()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
-                Text('${widget.upload.bj} · 原 v${widget.upload.version}',
+                Text(
+                    S.trArgs('{bj} · 原 v{v}',
+                        {'bj': widget.upload.bj, 'v': widget.upload.version}),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
                         color: context.textPrimary)),
                 const SizedBox(height: 4),
-                Text('要改的只是内容：班级归属保持不变。真要换班请先撤销再重新上传。',
+                Text(S.tr('要改的只是内容：班级归属保持不变。真要换班请先撤销再重新上传。'),
                     style: TextStyle(
                         fontSize: AppTheme.fontCaption, color: context.textTertiary)),
                 const SizedBox(height: 12),
@@ -1609,7 +1744,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                       ),
-                      child: Text('从本机课表读',
+                      child: Text(S.tr('从本机课表读'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall, color: context.textPrimary)),
                     ),
@@ -1624,7 +1759,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                       ),
-                      child: Text('从文件读',
+                      child: Text(S.tr('从文件读'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall, color: context.textPrimary)),
                     ),
@@ -1638,7 +1773,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                       color: context.successColor.withValues(alpha: .07),
                       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                     ),
-                    child: Text('已读取 ${_courses.length} 门课程',
+                    child: Text(S.trArgs('已读取 {n} 门课程', {'n': _courses.length}),
                         style: TextStyle(fontSize: AppTheme.fontSmall, color: context.successColor)),
                   ),
                   const SizedBox(height: 12),
@@ -1664,7 +1799,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                   maxLength: 16,
                   style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
                   decoration: InputDecoration(
-                    labelText: '上传者名称',
+                    labelText: S.tr('上传者名称'),
                     isDense: true,
                     filled: true,
                     fillColor: context.cardColor,
@@ -1687,7 +1822,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                   maxLength: 500,
                   style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
                   decoration: InputDecoration(
-                    hintText: '补充说明（可不填）',
+                    hintText: S.tr('补充说明（可不填）'),
                     isDense: true,
                     filled: true,
                     fillColor: context.cardColor,
@@ -1715,7 +1850,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                         color: _agreed ? AppTheme.primaryColor : context.textTertiary),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text('我确认内容已经按驳回意见改好了。',
+                      child: Text(S.tr('我确认内容已经按驳回意见改好了。'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall, color: context.textSecondary)),
                     ),
@@ -1741,7 +1876,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                             child: CircularProgressIndicator(
                                 strokeWidth: 2.2, color: Colors.white),
                           )
-                        : const Text('重新提交',
+                        : Text(S.tr('重新提交'),
                             style: TextStyle(fontWeight: FontWeight.w600)),
                   ),
                 ),
@@ -1752,7 +1887,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
 
   static String _dayName(int w) {
     const names = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    return (w >= 1 && w <= 7) ? names[w] : '周?';
+    return (w >= 1 && w <= 7) ? S.tr(names[w]) : S.tr('周?');
   }
 
   void _toast(String message) {

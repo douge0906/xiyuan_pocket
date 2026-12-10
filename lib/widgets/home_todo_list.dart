@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/todo.dart';
 import '../pages/home/home_widgets.dart';
+import '../services/app_locale.dart';
 import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import 'empty_todo_art.dart';
@@ -424,7 +425,7 @@ class _HomeTodoListState extends State<HomeTodoList>
       return;
     }
     if (widget.todos.isEmpty) {
-      _toast('今天还没有待办哦');
+      _toast(S.tr('今天还没有待办哦'));
       return;
     }
     final allDone = widget.todos.every((t) => t.isDoneOn(widget.date));
@@ -433,7 +434,7 @@ class _HomeTodoListState extends State<HomeTodoList>
       return;
     }
     _shake.forward(from: 0);
-    _toast('还有任务未完成');
+    _toast(S.tr('还有任务未完成'));
   }
 
   void _toast(String msg) {
@@ -500,9 +501,9 @@ class _HomeTodoListState extends State<HomeTodoList>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_showAllDoneArt)
-          _artBlock('今日待办已完成', widget.restPhrase)
+          _artBlock(S.tr('今日待办已完成'), widget.restPhrase)
         else if (isEmpty)
-          _artBlock('今日没有待办！', '玩去吧！'),
+          _artBlock(S.tr('今日没有待办！'), S.tr('玩去吧！')),
         // ⚠️ AnimatedList 必须**常驻树内**（不可见时用 Visibility 隐藏）。
         // 之前「无待办/手绘态」时整棵列表被移除 → insertItem 找不到 state，
         // 数据到了也插不进去 → 切回该日期时待办列表一片空白。
@@ -548,7 +549,7 @@ class _HomeTodoListState extends State<HomeTodoList>
                 borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
           ),
           child: Text(
-            _showAllDoneArt ? '不对，我作业还没写完' : '你今天的任务都完成了吗？',
+            _showAllDoneArt ? S.tr('不对，我作业还没写完') : S.tr('你今天的任务都完成了吗？'),
             style: const TextStyle(fontSize: AppTheme.fontSmall),
           ),
         ),

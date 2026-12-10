@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../services/home_prefs.dart';
 import '../theme/app_theme.dart';
 import 'user/user_cards.dart';
 
 /// 首页个性化设置（2026-10-16 新功能）。
 ///
-/// 用户要求：把首页拆成 **信息栏 / 周次选择栏 / 今日待办小卡片 / 待办事项** 四块，
+/// 用户要求：把首页拆成 **信息栏 / 周次选择栏 / 今日待办小卡片 / 天气卡片 / 待办事项** 五块，
 /// 每块都能单独隐藏；入口放在首页**右上角**，页面 UI 仿其余设置页。
 ///
 /// 改动**即时生效** —— 直接写进 [HomePrefs]，首页监听它的 notifier 重建，
@@ -19,6 +20,7 @@ class HomeLayoutSettingsPage extends StatelessWidget {
     (HomePrefs.idHeader, Icons.dashboard_rounded, '信息栏'),
     (HomePrefs.idWeekStrip, Icons.calendar_view_week_rounded, '周次选择栏'),
     (HomePrefs.idOverview, Icons.insights_rounded, '今日待办小卡片'),
+    (HomePrefs.idWeather, Icons.wb_sunny_rounded, '天气卡片'),
     (HomePrefs.idTodos, Icons.checklist_rounded, '待办事项'),
   ];
 
@@ -27,7 +29,7 @@ class HomeLayoutSettingsPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('首页个性化',
+        title: Text(S.tr('首页个性化'),
             style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
       body: ValueListenableBuilder<int>(
@@ -70,7 +72,7 @@ class HomeLayoutSettingsPage extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                b.$3,
+                S.tr(b.$3),
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   color: on ? context.textPrimary : context.textTertiary,

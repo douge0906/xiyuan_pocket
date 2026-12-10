@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 
 
@@ -49,7 +50,7 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
       //    页面已 dispose，setState 会抛「setState() called after dispose()」。
       if (!mounted) return;
       if (decoded == null) {
-        setState(() => _error = '无法解析这张图片');
+        setState(() => _error = S.tr('无法解析这张图片'));
         return;
       }
       setState(() => _imageSize =
@@ -106,7 +107,7 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
       if (w < 8 || h < 8) {
         setState(() {
           _busy = false;
-          _error = '选区太小，请放大图片';
+          _error = S.tr('选区太小，请放大图片');
         });
         return;
       }
@@ -148,11 +149,11 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
         foregroundColor: Colors.white,
         elevation: 0,
         toolbarHeight: 48,
-        title: const Text('框选背景图',
-            style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
+        title: Text(S.tr('框选背景图'),
+            style: const TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         leading: TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消', style: TextStyle(color: Colors.white70)),
+          child: Text(S.tr('取消'), style: const TextStyle(color: Colors.white70)),
         ),
         leadingWidth: 64,
         actions: [
@@ -164,8 +165,8 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
                     height: 16,
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: Colors.white))
-                : const Text('完成',
-                    style: TextStyle(
+                : Text(S.tr('完成'),
+                    style: const TextStyle(
                         color: Colors.white, fontWeight: FontWeight.w600)),
           ),
         ],
@@ -242,7 +243,7 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
                       right: 0,
                       bottom: 20,
                       child: Text(
-                        '双指缩放 · 拖动定位 · 框内即为背景',
+                        S.tr('双指缩放 · 拖动定位 · 框内即为背景'),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             fontSize: AppTheme.fontSmall,

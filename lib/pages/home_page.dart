@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'home/home_cards.dart';
 import '../widgets/home_week_strip.dart';
 import '../widgets/home_todo_list.dart';
+import '../widgets/home_weather_card.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/todo.dart';
 import '../repositories/todo_repository.dart';
@@ -24,8 +25,8 @@ import '../services/ui_prefs.dart';
 import '../services/haptics.dart';
 import '../theme/app_theme.dart';
 
-import '../app.dart';
 import 'add_todo_dialog.dart';
+import 'home_layout_settings_page.dart';
 import 'todo_calendar_page.dart';
 
 class _DaySnapshot {
@@ -227,7 +228,7 @@ class HomePageState extends ConsumerState<HomePage>
       exams.add((
         name: (e['name'] as String?)?.trim().isNotEmpty == true
             ? (e['name'] as String).trim()
-            : '未命名考试',
+            : S.tr('未命名考试'),
         at: at,
         place: (e['classroom'] as String?)?.trim() ?? '',
         time: time,
@@ -517,10 +518,10 @@ class HomePageState extends ConsumerState<HomePage>
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('已删除「${todo.title}」'),
+          content: Text(S.trArgs('已删除「{title}」', {'title': todo.title})),
           duration: const Duration(seconds: 4),
           action: SnackBarAction(
-            label: '撤销',
+            label: S.tr('撤销'),
             onPressed: () async {
               // 撤销的顺序与删除相反：先解除抑制再入库。
               // 反着来的话，中间窗口里同步会把它当成「用户不要了」跳过。
@@ -558,14 +559,14 @@ class HomePageState extends ConsumerState<HomePage>
       //    分支口径必须一致。
       final ok = await CourseTodoService.moveCourseTodo(todo, updated);
       if (!ok && mounted) {
-        _toast('改期失败：那天已有同一节课的待办，请先删除旧的再改');
+        _toast(S.tr('改期失败：那天已有同一节课的待办，请先删除旧的再改'));
         return;
       }
     } else {
       // 找不到记录时不要静默当成功 —— 之前就是这样把改动吞掉的。
       final ok = await TodoRepository.instance.update(updated);
       if (!ok && mounted) {
-        _toast('保存失败：这条待办已不存在，请下拉刷新后重试');
+        _toast(S.tr('保存失败：这条待办已不存在，请下拉刷新后重试'));
         return;
       }
     }
@@ -651,9 +652,10 @@ class HomePageState extends ConsumerState<HomePage>
     if (!ok && mounted) {
       // 不弹阻断式对话框：待办已经建好了，提示一句就够。
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('提醒已保存，但通知权限未开启 —— 到系统设置里允许通知才会响'),
-          duration: Duration(seconds: 4),
+        SnackBar(
+          content: Text(
+              S.tr('提醒已保存，但通知权限未开启 —— 到系统设置里允许通知才会响')),
+          duration: const Duration(seconds: 4),
         ),
       );
     }
@@ -685,21 +687,17 @@ class HomePageState extends ConsumerState<HomePage>
     );
   }
 
-  /// 打开**设置页**（右上角齿轮）。
+  /// 打开**首页卡片设置**（右上角齿轮）。
   ///
-  /// 🔴 2026-11-03：不再进「首页独立设置页」，改为**切到「我的」并打开**
-  /// 那一套唯一完整的设置页。原来有三套互不相通的设置入口：
-  ///   1. 用户页 → 设置（`SettingsPage`，完整）
-  ///   2. 首页齿轮 → `HomeSettingsPage`（82 行，只有一张「通知提醒」卡）
-  ///   3. 用户页「关于」里的「设置」（又是第 1 个）
-  /// 第 2 套是残页：注释写着「下面保留一个『账号与隐私』入口」，代码里
-  /// 根本没有。用户在首页点齿轮就掉进死胡同，找不到主题/隐私/退出登录。
-  ///
-  /// 走 [AppTabs.openSettings]：置位信号 + 切 Tab，「我的」页在可见时
-  /// 消费信号并打开设置（首页造不出那一页要的回调）。
-  /// `home_settings_page.dart` 已删除。
+  /// 2026-12-08：齿轮不再跳到全局设置页。全局设置归「我的」页，从首页
+  /// 跳过去会让用户以为设置只有一个入口，也挡住了以后往首页加卡片
+  /// （天气等）的路。这里只管理首页自己的卡片显隐。
   void _openSettings() {
-    AppTabs.openSettings();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const HomeLayoutSettingsPage(),
+      ),
+    );
   }
 
 
@@ -712,13 +710,13 @@ class HomePageState extends ConsumerState<HomePage>
       children: [
         _overlayAction(
           icon: Icons.calendar_month_outlined,
-          tooltip: '待办日历',
+          tooltip: S.tr('待办日历'),
           onTap: () => TodoCalendarPage.open(context),
         ),
         const SizedBox(width: 2),
         _overlayAction(
           icon: Icons.settings_outlined,
-          tooltip: '设置',
+          tooltip: S.tr('设置'),
           onTap: _openSettings,
         ),
         const SizedBox(width: 4),
@@ -774,7 +772,7 @@ class HomePageState extends ConsumerState<HomePage>
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
-                        '掌上锡院',
+                        S.tr('掌上锡院'),
                         style: TextStyle(
                           fontSize: AppTheme.fontHero,
                           fontWeight: FontWeight.w800,
@@ -786,7 +784,7 @@ class HomePageState extends ConsumerState<HomePage>
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '$_greeting，同学',
+                          S.trArgs('{greeting}，同学', {'greeting': _greeting}),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -800,7 +798,12 @@ class HomePageState extends ConsumerState<HomePage>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '周$_weekdayLabel · ${_selectedDate.month}月${_selectedDate.day}日 · 第$_selectedWeek周',
+                    S.trArgs('周{wd} · {m}月{d}日 · 第{w}周', {
+                      'wd': S.tr(_weekdayLabel),
+                      'm': _selectedDate.month,
+                      'd': _selectedDate.day,
+                      'w': _selectedWeek,
+                    }),
                     style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       height: AppTheme.lineTitle,
@@ -808,20 +811,14 @@ class HomePageState extends ConsumerState<HomePage>
                     ),
                   ),
                   const SizedBox(height: 10),
+                  // 2026-12-08：交流群号搬去「我的 → 关于」。
+                  // 首页头部是「今天要做什么」，群号和它无关，还占着首屏。
                   Row(
                     children: [
                       HomeCampusNetStatus(
                         isDark: isDark,
                         status: _campusNetStatus,
                         onRefresh: _refreshCampusNet,
-                      ),
-                      const Spacer(),
-                      Text(
-                        '交流群 853204403',
-                        style: TextStyle(
-                          fontSize: AppTheme.fontCaption,
-                          color: context.textTertiary,
-                        ),
                       ),
                     ],
                   ),
@@ -862,12 +859,15 @@ class HomePageState extends ConsumerState<HomePage>
                   todoTotal: _todayTodoTotal,
                   nextExam: _nextExam,
                   courseLabel: _sameDay(_selectedDate, DateTime.now())
-                      ? '今天课程'
-                      : '当天课程',
+                      ? S.tr('今天课程')
+                      : S.tr('当天课程'),
                 ),
               ),
             ),
           ),
+          // ---------------- 天气简报卡（首页个性化：可隐藏）----------------
+          if (HomePrefs.showWeather)
+            const SliverToBoxAdapter(child: HomeWeatherCard()),
           // ---------------- 待办事项：标题栏（含 + 号）（首页个性化：可隐藏）----------------
           if (HomePrefs.showTodos)
           SliverToBoxAdapter(
@@ -877,7 +877,7 @@ class HomePageState extends ConsumerState<HomePage>
                 children: [
                   Expanded(
                     child: Text(
-                      '待办事项',
+                      S.tr('待办事项'),
                       style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.bold, color: context.textPrimary),
                     ),
                   ),
@@ -979,11 +979,11 @@ class HomePageState extends ConsumerState<HomePage>
   }
 
   String get _restPhrase {
-    const phrases = [
-      '休息休息吧！',
-      '刷一会儿短剧吧！',
-      '喝口水休息休息吧！',
-      '出来转一转吧！',
+    final phrases = [
+      S.tr('休息休息吧！'),
+      S.tr('刷一会儿短剧吧！'),
+      S.tr('喝口水休息休息吧！'),
+      S.tr('出来转一转吧！'),
     ];
     return phrases[_selectedDate.day % phrases.length];
   }

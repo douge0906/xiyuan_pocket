@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/cprint_client.dart';
 import '../../services/campus/webvpn.dart';
 import '../../services/net_mode.dart';
@@ -96,7 +97,7 @@ class _CprintPageState extends State<CprintPage>
           children: [
             Expanded(
               child: Text(
-                force ? '换一个账号' : '再输一次统一认证密码',
+                force ? S.tr('换一个账号') : S.tr('再输一次统一认证密码'),
                 style: TextStyle(
                   fontSize: AppTheme.fontHeading,
                   fontWeight: FontWeight.w600,
@@ -105,7 +106,7 @@ class _CprintPageState extends State<CprintPage>
               ),
             ),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
               onPressed: () => Navigator.of(ctx).pop(),
             ),
@@ -116,8 +117,10 @@ class _CprintPageState extends State<CprintPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'App 里没有保存密码（「我的 → 登录」里的「记住密码」没开）。'
-              '这一次需要手动输入，之后 40 分钟内不用再输。',
+              S.tr(
+                'App 里没有保存密码（「我的 → 登录」里的「记住密码」没开）。'
+                '这一次需要手动输入，之后 40 分钟内不用再输。',
+              ),
               style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 height: 1.5,
@@ -129,8 +132,8 @@ class _CprintPageState extends State<CprintPage>
               controller: ctl,
               autofocus: true,
               obscureText: true,
-              decoration: const InputDecoration(
-                hintText: '统一认证密码',
+              decoration: InputDecoration(
+                hintText: S.tr('统一认证密码'),
                 isDense: true,
               ),
               onSubmitted: (v) => Navigator.of(ctx).pop(v),
@@ -140,11 +143,12 @@ class _CprintPageState extends State<CprintPage>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: Text('取消', style: TextStyle(color: ctx.textSecondary)),
+            child: Text(S.tr('取消'),
+                style: TextStyle(color: ctx.textSecondary)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctl.text),
-            child: const Text('登录'),
+            child: Text(S.tr('登录')),
           ),
         ],
       ),
@@ -171,8 +175,8 @@ class _CprintPageState extends State<CprintPage>
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text(
-          '图书馆云打印',
+        title: Text(
+          S.tr('图书馆云打印'),
           style: TextStyle(
             fontSize: AppTheme.fontHeading,
             fontWeight: FontWeight.w600,
@@ -186,7 +190,7 @@ class _CprintPageState extends State<CprintPage>
           // （那里本来就是为共用电脑设计的）。这是兜底入口：App 里的授权
           // 出任何问题，用户还有一条看得见的路。
           IconButton(
-            tooltip: '在网页打开',
+            tooltip: S.tr('在网页打开'),
             onPressed: _openWeb,
             icon: const Icon(Icons.open_in_new_rounded, size: 20),
           ),
@@ -215,12 +219,12 @@ class _CprintPageState extends State<CprintPage>
       final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
       if (!ok) {
         messenger.showSnackBar(
-            const SnackBar(content: Text('没能打开浏览器，请稍后重试')));
+            SnackBar(content: Text(S.tr('没能打开浏览器，请稍后重试'))));
       }
     } catch (e) {
       debugPrint('[cprint] open web failed: $e');
       messenger.showSnackBar(
-          const SnackBar(content: Text('没能打开浏览器，请稍后重试')));
+          SnackBar(content: Text(S.tr('没能打开浏览器，请稍后重试'))));
     }
   }
 
@@ -241,7 +245,7 @@ class _CprintPageState extends State<CprintPage>
                       size: 18, color: AppTheme.primaryColor),
                   const SizedBox(width: 8),
                   Text(
-                    '登录一次图书馆云打印',
+                    S.tr('登录一次图书馆云打印'),
                     style: TextStyle(
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w600,
@@ -253,7 +257,7 @@ class _CprintPageState extends State<CprintPage>
               const SizedBox(height: 10),
               Text(
                 _authError.isEmpty
-                    ? '登录后可以上传文件打印、查看打印任务、看扫描件和消费记录。'
+                    ? S.tr('登录后可以上传文件打印、查看打印任务、看扫描件和消费记录。')
                     : _authError,
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
@@ -266,13 +270,15 @@ class _CprintPageState extends State<CprintPage>
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: () => _askPasswordAndLogin(),
-                  child: const Text('用统一认证登录'),
+                  child: Text(S.tr('用统一认证登录')),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                '用你登录掌上锡院的统一认证账号，不用另外注册。'
-                '不在校园网时会自动走学校的 WebVPN。',
+                S.tr(
+                  '用你登录掌上锡院的统一认证账号，不用另外注册。'
+                  '不在校园网时会自动走学校的 WebVPN。',
+                ),
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   height: 1.5,
@@ -347,7 +353,7 @@ class _CprintPageState extends State<CprintPage>
             fontWeight: FontWeight.w600,
           ),
           unselectedLabelStyle: const TextStyle(fontSize: AppTheme.fontBody),
-          tabs: [for (final e in entries) Tab(text: e.$1)],
+          tabs: [for (final e in entries) Tab(text: S.tr(e.$1))],
         ),
         Expanded(
           child: TabBarView(
@@ -374,7 +380,7 @@ class _CprintPageState extends State<CprintPage>
     if (!mounted) return;
     setState(() {
       _authed = false;
-      _authError = '登录状态已失效，请重新登录。';
+      _authError = S.tr('登录状态已失效，请重新登录。');
     });
   }
 

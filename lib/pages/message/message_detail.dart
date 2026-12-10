@@ -3,8 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/message.dart';
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/markdown_body.dart';
+
+import '../../widgets/state_views.dart';
 
 /// 详情加载器。由调用方注入（通常是 `MessageRepository.loadDetail`），
 /// 这样详情页不必认识仓库、也不必认识任何一种抓取器。
@@ -79,7 +82,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('无法打开该链接')),
+        SnackBar(content: Text(S.tr('无法打开该链接'))),
       );
     }
   }
@@ -115,11 +118,11 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
             style: const TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         actions: [
           IconButton(
-            tooltip: '复制全文',
+            tooltip: S.tr('复制全文'),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: '$title\n\n$content'));
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('已复制全文')),
+                SnackBar(content: Text(S.tr('已复制全文'))),
               );
             },
             icon: const Icon(Icons.copy_rounded, size: 19),
@@ -127,7 +130,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
               child: Column(
@@ -148,7 +151,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                       Icon(Icons.schedule_rounded, size: 13, color: subText),
                       const SizedBox(width: 4),
                       Text(
-                        date.isNotEmpty ? date : '日期未知',
+                        date.isNotEmpty ? date : S.tr('日期未知'),
                         style: TextStyle(fontSize: AppTheme.fontSmall, color: subText),
                       ),
                       if (author.isNotEmpty) ...[
@@ -182,8 +185,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                       children: [
                         Text(
                           _failed
-                              ? '正文获取失败，请稍后重试或查看原文。'
-                              : '正文未获取到。\n可点下方「查看原文」在浏览器中打开。',
+                              ? S.tr('正文获取失败，请稍后重试或查看原文。')
+                              : S.tr('正文未获取到。\n可点下方「查看原文」在浏览器中打开。'),
                           style: TextStyle(
                             fontSize: AppTheme.fontBody,
                             height: 1.7,
@@ -195,7 +198,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                           OutlinedButton.icon(
                             onPressed: _load,
                             icon: const Icon(Icons.refresh, size: 18),
-                            label: const Text('重新加载'),
+                            label: Text(S.tr('重新加载')),
                           ),
                         ],
                       ],
@@ -204,7 +207,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                   // 附件
                   if (attachments.isNotEmpty) ...[
                     const SizedBox(height: 24),
-                    Text('附件',
+                    Text(S.tr('附件'),
                         style: TextStyle(
                             fontSize: AppTheme.fontBody,
                             fontWeight: FontWeight.w600,
@@ -221,7 +224,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                       child: ElevatedButton.icon(
                         onPressed: () => _openLink(url),
                         icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                        label: const Text('查看原文'),
+                        label: Text(S.tr('查看原文')),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.primaryColor,
                           foregroundColor: Colors.white,
@@ -241,7 +244,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
 
   /// 附件行（圆角卡片 + 1px 灰线，与全局卡片语言一致）。
   Widget _attachmentRow(Map<String, dynamic> a, bool isDark) {
-    final name = (a['name'] ?? a['url'] ?? '附件').toString();
+    final name = (a['name'] ?? a['url'] ?? S.tr('附件')).toString();
     final url = (a['url'] ?? '').toString();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

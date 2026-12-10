@@ -1,4 +1,4 @@
-part of 'course_table_home_page.dart';
+﻿part of 'course_table_home_page.dart';
 
 /// 初次进课表的背景色引导（只弹一次）。
 ///
@@ -62,7 +62,7 @@ class _CourseWelcomeSheetState extends State<_CourseWelcomeSheet> {
         Row(
           children: [
             Expanded(
-              child: Text('初次使用，换一个喜欢的背景色吧！',
+              child: Text(S.tr('初次使用，换一个喜欢的背景色吧！'),
                   style: TextStyle(
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w600,
@@ -72,7 +72,7 @@ class _CourseWelcomeSheetState extends State<_CourseWelcomeSheet> {
               onPressed: () => Navigator.of(context).pop(),
               icon: const Icon(Icons.close_rounded,
                   size: 20, color: _sub),
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               visualDensity: VisualDensity.compact,
             ),
           ],
@@ -107,7 +107,7 @@ class _CourseWelcomeSheetState extends State<_CourseWelcomeSheet> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(p.$2,
+                        Text(S.tr(p.$2),
                             style: TextStyle(
                                 fontSize: 9.5, color: _sub)),
                       ],
@@ -120,7 +120,7 @@ class _CourseWelcomeSheetState extends State<_CourseWelcomeSheet> {
             // 网格开关
             Row(
               children: [
-                Text('加入网格',
+                Text(S.tr('加入网格'),
                     style: TextStyle(fontSize: AppTheme.fontBody, color: _ink)),
                 const Spacer(),
                 Checkbox(
@@ -138,7 +138,7 @@ class _CourseWelcomeSheetState extends State<_CourseWelcomeSheet> {
             // 时间列高亮（今天那一列）
             Row(
               children: [
-                Text('时间列高亮',
+                Text(S.tr('时间列高亮'),
                     style: TextStyle(fontSize: AppTheme.fontBody, color: _ink)),
                 const Spacer(),
                 Checkbox(
@@ -153,7 +153,7 @@ class _CourseWelcomeSheetState extends State<_CourseWelcomeSheet> {
             ),
             const SizedBox(height: 4),
 
-        Text('更多个性化设置，请前往设置页查看。',
+        Text(S.tr('更多个性化设置，请前往设置页查看。'),
             style: TextStyle(fontSize: AppTheme.fontSmall, color: _sub)),
       ],
     );

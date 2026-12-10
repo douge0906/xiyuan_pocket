@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/service_group.dart';
 import '../models/tool_model.dart';
+import '../services/app_locale.dart';
 import '../services/service_catalog.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -134,7 +135,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('服务管理',
+        title: Text(S.tr('服务管理'),
             style: TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
@@ -150,7 +151,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
         ),
         children: [
           Text(
-            '关闭开关后，该服务会从服务页隐藏（功能与数据都保留，随时可再打开）。点左侧星标可以把它钉在服务页最上面。',
+            S.tr('关闭开关后，该服务会从服务页隐藏（功能与数据都保留，随时可再打开）。点左侧星标可以把它钉在服务页最上面。'),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 height: 1.5,
@@ -191,7 +192,8 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
           ),
           const SizedBox(height: 10),
           Text(
-            '当前显示 $visibleCount / ${mainServices.length} 个服务',
+            S.trArgs('当前显示 {v} / {m} 个服务',
+                {'v': visibleCount, 'm': mainServices.length}),
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: AppTheme.fontSmall, color: context.textTertiary),
@@ -256,9 +258,9 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            option('manual', '手动排序', '长按右侧手柄拖动，放到你顺手的位置'),
+            option('manual', S.tr('手动排序'), S.tr('长按右侧手柄拖动，放到你顺手的位置')),
             Divider(height: 1, color: context.borderColor),
-            option('usage', '按使用次数', '最近用得多的排前面；收藏永远在最上面'),
+            option('usage', S.tr('按使用次数'), S.tr('最近用得多的排前面；收藏永远在最上面')),
           ],
         ),
       ),
@@ -283,7 +285,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '按用途分组',
+                        S.tr('按用途分组'),
                         style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: _grouped ? FontWeight.w600 : FontWeight.w500,
@@ -293,7 +295,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '打开后服务页分成教务与成绩 / 课程与学习 / 资料与工具 / 校园与生活四块',
+                        S.tr('打开后服务页分成教务与成绩 / 课程与学习 / 资料与工具 / 校园与生活四块'),
                         style: TextStyle(
                             fontSize: AppTheme.fontCaption,
                             color: context.textTertiary),
@@ -333,7 +335,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
               // 收藏星：独立点击区，与「点整行切显示」分开。
               IconButton(
                 onPressed: () => _toggleFavorite(tool.id),
-                tooltip: fav ? '取消收藏' : '收藏',
+                tooltip: fav ? S.tr('取消收藏') : S.tr('收藏'),
                 iconSize: 19,
                 visualDensity: VisualDensity.compact,
                 icon: Icon(
@@ -372,8 +374,9 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                       // 副标题把「分组」也带出来：用户在这里能看懂
                       // 这个服务在服务页会落到哪一块，不用回去找。
                       shown
-                          ? '显示中 · ${ServiceGroup.titleOf(tool.group)}'
-                          : '已隐藏',
+                          ? S.trArgs('显示中 · {group}',
+                              {'group': S.tr(ServiceGroup.titleOf(tool.group))})
+                          : S.tr('已隐藏'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           color: context.textTertiary),

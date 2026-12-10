@@ -9,6 +9,9 @@ import '../theme/app_theme.dart';
 import '../widgets/widget_appearance_editor.dart';
 import 'countdown_page.dart';
 
+import '../widgets/state_views.dart';
+import '../services/app_locale.dart';
+
 enum WidgetInfoKind { exam, card, countdown }
 
 /// 考试倒计时 / 校园卡余额小组件的数据与刷新页。
@@ -109,7 +112,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('小组件数据已刷新')),
+      SnackBar(content: Text(S.tr('小组件数据已刷新'))),
     );
   }
 
@@ -129,7 +132,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
             style: const TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               children: [
@@ -187,7 +190,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
                             BorderRadius.circular(AppTheme.radiusSm)),
                     side: BorderSide(color: context.borderColor),
                   ),
-                  child: Text('立即刷新小组件数据',
+                  child: Text(S.tr('立即刷新小组件数据'),
                       style: TextStyle(
                           fontSize: AppTheme.fontBody, color: context.textPrimary)),
                 ),
@@ -209,7 +212,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
                               BorderRadius.circular(AppTheme.radiusSm)),
                       side: BorderSide(color: context.borderColor),
                     ),
-                    child: Text('添加 / 管理倒数日',
+                    child: Text(S.tr('添加 / 管理倒数日'),
                         style: TextStyle(
                             fontSize: AppTheme.fontBody, color: context.textPrimary)),
                   ),

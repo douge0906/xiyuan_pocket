@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 
 /// 自定义主题化日期选择器（v2.1.0 引入，v2.3.1 自 course_table_home_page 拆出）：
@@ -93,7 +94,11 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
               Text(widget.helpText!, style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor)),
             const SizedBox(height: 4),
             Text(
-              '${_selected.year} 年 ${_selected.month} 月 ${_selected.day} 日',
+              S.trArgs('{y} 年 {m} 月 {d} 日', {
+                'y': _selected.year,
+                'm': _selected.month,
+                'd': _selected.day,
+              }),
               style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.bold,
                   color: context.textPrimary),
             ),
@@ -102,6 +107,7 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
             Row(
               children: [
                 IconButton(
+                  tooltip: S.tr('上个月'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.chevron_left_rounded, size: 20),
                   onPressed: _viewMonth.year > widget.firstDate.year ||
@@ -112,13 +118,15 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
                 Expanded(
                   child: Center(
                     child: Text(
-                      '${_viewMonth.year} 年 ${_viewMonth.month} 月',
+                      S.trArgs('{y} 年 {m} 月',
+                          {'y': _viewMonth.year, 'm': _viewMonth.month}),
                       style: TextStyle(fontSize: AppTheme.fontBody, fontWeight: FontWeight.w600,
                           color: context.textPrimary),
                     ),
                   ),
                 ),
                 IconButton(
+                  tooltip: S.tr('下个月'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.chevron_right_rounded, size: 20),
                   onPressed: _viewMonth.year < widget.lastDate.year ||
@@ -134,7 +142,7 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
               children: ['一', '二', '三', '四', '五', '六', '日']
                   .map((w) => Expanded(
                         child: Center(
-                          child: Text(w, style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor)),
+                          child: Text(S.tr(w), style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor)),
                         ),
                       ))
                   .toList(),
@@ -196,12 +204,12 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
                     _selected = today;
                     _viewMonth = DateTime(today.year, today.month, 1);
                   }),
-                  child: const Text('今天', style: TextStyle(fontSize: AppTheme.fontSmall)),
+                  child: Text(S.tr('今天'), style: const TextStyle(fontSize: AppTheme.fontSmall)),
                 ),
                 const Spacer(),
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(null),
-                  child: const Text('取消', style: TextStyle(fontSize: AppTheme.fontSmall)),
+                  child: Text(S.tr('取消'), style: const TextStyle(fontSize: AppTheme.fontSmall)),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
@@ -212,7 +220,7 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                   ),
-                  child: const Text('确定', style: TextStyle(fontSize: AppTheme.fontSmall)),
+                  child: Text(S.tr('确定'), style: const TextStyle(fontSize: AppTheme.fontSmall)),
                 ),
               ],
             ),

@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xiyuan_pocket/pages/onboarding_page.dart';
+import 'package:xiyuan_pocket/services/app_locale.dart';
 import 'package:xiyuan_pocket/services/legal_consent.dart';
 import 'package:xiyuan_pocket/services/nav_prefs.dart';
 import 'package:xiyuan_pocket/services/onboarding_prefs.dart';
 
-/// 快速开始四步：能不能走完、模式选完有没有真落盘、没勾同意时不能过。
+/// 快速开始六步：能不能走完、模式选完有没有真落盘、没勾同意时不能过。
 ///
 /// 这几个点都必须有测试：它们是「首次启动」的唯一路径，
 /// 一旦哪一步不动，新装的人就卡在门口 —— 而老用户永远看不到。
@@ -16,6 +17,9 @@ void main() {
     // NavPrefs 是进程级 notifier：上一个用例改过的布局会漏到下一个用例，
     // 必须显式回出厂，否则「点眼睛能不能隐藏」这种断言全看执行顺序。
     await NavPrefs.reset();
+    // AppLocale 也是进程级静态状态：语言页的用例切到英文后要还原，
+    // 否则后面的用例找不到中文文案。
+    AppLocale.current = AppLanguage.zh;
   });
 
   /// 点一下再走两帧：翻页用的是 420ms 动画，只 pump 一次长时长
@@ -42,7 +46,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
   }
 
-  testWidgets('四步能走完，选极简模式会真正隐藏三页', (tester) async {
+  testWidgets('六步能走完，选极简模式会真正隐藏三页', (tester) async {
     await pumpOnboarding(tester);
     expect(find.text('开始设置'), findsOneWidget);
 
@@ -58,7 +62,15 @@ void main() {
     await tapText(tester, '极简模式');
     await tapText(tester, '就这个');
 
-    // 第四步：同意
+    // 第四步：语言（不点也继续）
+    expect(find.text('用什么语言？'), findsOneWidget);
+    await tapText(tester, '继续');
+
+    // 第五步：通知权限（不点也继续）
+    expect(find.text('把提醒打开'), findsOneWidget);
+    await tapText(tester, '继续');
+
+    // 第六步：同意
     expect(find.text('我已阅读并同意'), findsOneWidget);
     await tapText(tester, '我已阅读并同意');
     await tapText(tester, '同意并去登录');
@@ -69,7 +81,34 @@ void main() {
     expect(await OnboardingPrefs.mode(), OnboardingMode.minimal);
     expect(await LegalConsentService.isAccepted(), isTrue);
 
+    // 收尾动画 1250ms，先让计时器走完。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump(const Duration(milliseconds: 400));
+
     // 让周期定时器随页面销毁
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('语言页点选立即生效并留在本页，点继续才翻页', (tester) async {
+    await pumpOnboarding(tester);
+    await tapText(tester, '开始设置');
+    await tapText(tester, '继续');
+    await tapText(tester, '就这个');
+    expect(find.text('用什么语言？'), findsOneWidget);
+
+    // 点 English：本页立刻变英文（这就是预览），但不能自动翻页。
+    await tester.tap(find.text('English').first);
+    await tester.pump();
+    expect(find.text('Which language?'), findsOneWidget);
+    expect(find.text('Turn on reminders'), findsNothing);
+    // 切换遮罩约 420ms 后消失；等它走完，避免留下未完成的计时器。
+    await tester.pump(const Duration(milliseconds: 450));
+
+    // 只有点「Continue」才进入下一步。
+    await tapText(tester, 'Continue');
+    expect(find.text('Turn on reminders'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -108,10 +147,12 @@ void main() {
     await tapText(tester, '开始设置');
     await tapText(tester, '继续');
     await tapText(tester, '就这个');
+    await tapText(tester, '继续');
+    await tapText(tester, '继续');
 
     await tapText(tester, '同意并去登录');
 
-    // 还停在第四步，且什么都没写
+    // 还停在第六步，且什么都没写
     expect(find.text('同意并去登录'), findsOneWidget);
     expect(await OnboardingPrefs.isDone(), isFalse);
     expect(await LegalConsentService.isAccepted(), isFalse);
@@ -124,6 +165,8 @@ void main() {
     await tapText(tester, '开始设置');
     await tapText(tester, '继续');
     await tapText(tester, '就这个');
+    await tapText(tester, '继续');
+    await tapText(tester, '继续');
     await tapText(tester, '我已阅读并同意');
     await tapText(tester, '同意并去登录');
 
@@ -136,6 +179,9 @@ void main() {
     });
     expect(await OnboardingPrefs.mode(), OnboardingMode.full);
 
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

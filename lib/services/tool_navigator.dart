@@ -15,6 +15,7 @@ import '../pages/tools/chaoxing_sync_page.dart';
 import '../pages/tools/cprint_page.dart';
 import '../pages/tools/timetable_search_page.dart';
 import '../pages/countdown_page.dart';
+import 'app_locale.dart';
 
 /// 全 App 共用的工具跳转逻辑（服务页复用）。
 class ToolNavigator {
@@ -127,7 +128,7 @@ class ToolNavigator {
         break;
       default:
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('该工具正在开发中')),
+          SnackBar(content: Text(S.tr('该工具正在开发中'))),
         );
     }
   }

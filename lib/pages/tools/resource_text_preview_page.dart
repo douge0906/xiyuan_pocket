@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/control_service.dart';
 import '../../theme/app_theme.dart';
+
+import '../../widgets/state_views.dart';
 
 /// DOCX 在线文本预览：服务端只抽取正文文字，不渲染排版。
 /// 预览失败（例如旧版 `.doc` 或损坏文件）时提供“下载后用 Word 打开”。
@@ -71,14 +74,14 @@ class _ResourceTextPreviewPageState extends State<ResourceTextPreviewPage> {
         actions: [
           if (_text != null)
             IconButton(
-              tooltip: '刷新预览',
+              tooltip: S.tr('刷新预览'),
               onPressed: _load,
               icon: const Icon(Icons.refresh_rounded),
             ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : _error != null
               ? Center(
                   child: Padding(
@@ -98,9 +101,10 @@ class _ResourceTextPreviewPageState extends State<ResourceTextPreviewPage> {
                         if (widget.onDownload != null)
                           FilledButton.tonal(
                             onPressed: () => widget.onDownload!(),
-                            child: Text(widget.downloadLabel),
+                            child: Text(S.tr(widget.downloadLabel)),
                           ),
-                        TextButton(onPressed: _load, child: const Text('重试')),
+                        TextButton(
+                            onPressed: _load, child: Text(S.tr('重试'))),
                       ],
                     ),
                   ),
@@ -109,7 +113,7 @@ class _ResourceTextPreviewPageState extends State<ResourceTextPreviewPage> {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(18, 16, 18, 36),
                     child: SelectableText(
-                      _text!.isEmpty ? '文档正文为空' : _text!,
+                      _text!.isEmpty ? S.tr('文档正文为空') : _text!,
                       style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         height: 1.65,
@@ -123,7 +127,7 @@ class _ResourceTextPreviewPageState extends State<ResourceTextPreviewPage> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Text(
-                  '文档较长，只展示前 20 万字符；完整内容请下载后查看。',
+                  S.tr('文档较长，只展示前 20 万字符；完整内容请下载后查看。'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,

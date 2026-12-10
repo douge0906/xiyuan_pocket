@@ -101,10 +101,12 @@ void resetAppearanceInMemory() {
   AppTheme.setBackgroundDark(null);
   handDrawnBackgroundNotifier.value = HandDrawnBackground.none;
   AppTheme.setRadiusScale(AppTheme.defaultRadiusScale);
-  UiPrefs.setTextScale(1.0);
+  // 与 UiPrefs / StorageService 的默认值保持一致（1.1 = 默认字号 +10%，
+  // serif = 默认宋体）；不一致会让「清空后」和「冷启动」看起来不一样。
+  UiPrefs.setTextScale(1.1);
   UiPrefs.setMotion(1.0);
   UiPrefs.setHapticLevel(2);
-  UiPrefs.setFontFamily('');
+  UiPrefs.setFontFamily('serif');
   AppLocale.current = AppLanguage.zh;
   AppLocale.notifier.value++;
 }

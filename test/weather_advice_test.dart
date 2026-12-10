@@ -1,0 +1,99 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:xiyuan_pocket/services/weather_advice.dart';
+import 'package:xiyuan_pocket/services/weather_service.dart';
+import 'package:xiyuan_pocket/widgets/daily_weather_brief.dart';
+
+WeatherSnapshot _snap({
+  double temp = 20,
+  int code = 0,
+  int humidity = 50,
+  double wind = 5,
+  double high = 22,
+  double low = 16,
+  int? rain = 10,
+  List<WeatherHour> hours = const [],
+}) =>
+    WeatherSnapshot(
+      temp: temp,
+      feelsLike: temp,
+      humidity: humidity,
+      wind: wind,
+      code: code,
+      isDay: true,
+      updatedAt: DateTime.now(),
+      days: [
+        WeatherDay(
+          date: DateTime(2026, 12, 9),
+          code: code,
+          high: high,
+          low: low,
+          rainChance: rain,
+        ),
+      ],
+      hours: hours,
+    );
+
+void main() {
+  test('降水概率高时提醒带伞', () {
+    expect(weatherAdvice(_snap(rain: 60)), contains('出门带伞'));
+  });
+
+  test('雨雪天气码即使降水概率低也提醒带伞', () {
+    expect(weatherAdvice(_snap(code: 61, rain: 5)), contains('出门带伞'));
+  });
+
+  test('日级降水缺失时用未来小时兜底', () {
+    final w = _snap(rain: null, hours: [
+      WeatherHour(
+          time: DateTime(2026, 12, 9, 15), temp: 19, code: 3, rainChance: 80),
+    ]);
+    expect(weatherAdvice(w), contains('出门带伞'));
+  });
+
+  test('低温提醒加衣', () {
+    expect(weatherAdvice(_snap(low: 6, high: 12)), contains('早晚偏冷，加件外套'));
+  });
+
+  test('高温提醒补水防晒', () {
+    expect(weatherAdvice(_snap(low: 24, high: 35)), contains('午间炎热，补水防晒'));
+  });
+
+  test('温差大提醒别急着减衣', () {
+    expect(
+        weatherAdvice(_snap(low: 15, high: 28)), contains('昼夜温差大，别急着减衣'));
+  });
+
+  test('大风提醒骑行注意', () {
+    expect(weatherAdvice(_snap(wind: 30)), contains('风大，骑行注意'));
+  });
+
+  test('闷热提醒通风', () {
+    expect(weatherAdvice(_snap(humidity: 90, temp: 28)), contains('闷热，注意通风'));
+  });
+
+  test('平稳天气给一句兜底建议', () {
+    final tips = weatherAdvice(
+        _snap(temp: 20, high: 22, low: 16, rain: 0, wind: 5, humidity: 50));
+    expect(tips, ['天气平稳，适合出门']);
+  });
+
+  test('最多两条，避免堆叠', () {
+    final tips = weatherAdvice(_snap(
+        low: 5, high: 36, rain: 80, wind: 30, humidity: 90, temp: 30));
+    expect(tips.length, 2);
+  });
+
+  testWidgets('每日天气简报展示天气和建议', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: DailyWeatherBriefView(
+          weather: _snap(rain: 60, low: 10, high: 18),
+        ),
+      ),
+    ));
+    expect(find.textContaining('今天'), findsOneWidget);
+    expect(find.textContaining('出门带伞'), findsOneWidget);
+  });
+}

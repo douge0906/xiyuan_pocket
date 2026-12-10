@@ -361,6 +361,25 @@ object TodayWidgetRenderer {
 
         val next = nextUpcomingCourse(data)
         if (next == null) {
+            // 今天的课都上完了：默认改显示明天第一节（用户 2026-12-09 反馈），
+            // 设置页可以关掉这个开关。
+            val tomorrow = if (prefs.showTomorrow) data.tomorrowCourses.firstOrNull() else null
+            if (tomorrow != null) {
+                views.setTextViewText(R.id.widget_next, tomorrow.name)
+                val timeLine = if (tomorrow.timeText.isNotBlank()) {
+                    "明天 · ${tomorrow.timeText}"
+                } else {
+                    "明天"
+                }
+                views.setTextViewText(R.id.widget_next_time, timeLine)
+                if (prefs.showClassroom && tomorrow.classroom.isNotBlank()) {
+                    views.setViewVisibility(R.id.widget_next_place, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_next_place, tomorrow.classroom)
+                } else {
+                    views.setViewVisibility(R.id.widget_next_place, View.GONE)
+                }
+                return views
+            }
             views.setTextViewText(R.id.widget_next, "今日课程已结束")
             views.setTextViewText(R.id.widget_next_time, "明天再来看看～")
             views.setViewVisibility(R.id.widget_next_place, View.GONE)

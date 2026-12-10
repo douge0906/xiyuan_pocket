@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/cprint_models.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
@@ -61,17 +62,25 @@ class CprintScanDetailPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             child: Column(
               children: [
-                _row(context, '提交时间', _fmtDate()),
+                _row(context, S.tr('提交时间'), _fmtDate()),
                 _divider(context),
-                _row(context, '文件大小', item.sizeLabel),
+                _row(context, S.tr('文件大小'), item.sizeLabel),
                 _divider(context),
-                _row(context, '文件类型',
-                    type.classType == 'other' ? '其它' : type.type.toUpperCase()),
+                _row(
+                    context,
+                    S.tr('文件类型'),
+                    type.classType == 'other'
+                        ? S.tr('其它')
+                        : type.type.toUpperCase()),
                 _divider(context),
                 _row(
                   context,
-                  '状态',
-                  expired ? '已过期，不可下载' : (localPath == null ? '未下载' : '已下载到本机'),
+                  S.tr('状态'),
+                  expired
+                      ? S.tr('已过期，不可下载')
+                      : (localPath == null
+                          ? S.tr('未下载')
+                          : S.tr('已下载到本机')),
                   valueColor: expired ? context.warningColor : null,
                 ),
               ],
@@ -79,7 +88,7 @@ class CprintScanDetailPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           if (expired)
-            _notice(context, '该文件已过期，不可下载。需要的话请重新去打印店扫一份。')
+            _notice(context, S.tr('该文件已过期，不可下载。需要的话请重新去打印店扫一份。'))
           else ...[
             SizedBox(
               width: double.infinity,
@@ -88,7 +97,8 @@ class CprintScanDetailPage extends StatelessWidget {
                   await onDownload();
                 },
                 icon: const Icon(Icons.file_download_outlined, size: 18),
-                label: Text(localPath == null ? '保存到手机' : '重新保存'),
+                label: Text(
+                    localPath == null ? S.tr('保存到手机') : S.tr('重新保存')),
               ),
             ),
             const SizedBox(height: 10),
@@ -100,7 +110,7 @@ class CprintScanDetailPage extends StatelessWidget {
                       await onShare();
                     },
                     icon: const Icon(Icons.ios_share_rounded, size: 18),
-                    label: const Text('分享'),
+                    label: Text(S.tr('分享')),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -115,7 +125,7 @@ class CprintScanDetailPage extends StatelessWidget {
                           color: context.dangerColor.withValues(alpha: .45)),
                     ),
                     icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    label: const Text('从账号删除'),
+                    label: Text(S.tr('从账号删除')),
                   ),
                 ),
               ],
@@ -128,7 +138,7 @@ class CprintScanDetailPage extends StatelessWidget {
                     await onDeleteLocal();
                   },
                   child: Text(
-                    '删除本机文件（不影响账号里的）',
+                    S.tr('删除本机文件（不影响账号里的）'),
                     style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: context.textTertiary,
@@ -180,8 +190,8 @@ class CprintScanDetailPage extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             localPath == null
-                ? '下载后可以直接在 App 里看'
-                : '这种格式 App 里看不了，用「分享」发给别的应用打开',
+                ? S.tr('下载后可以直接在 App 里看')
+                : S.tr('这种格式 App 里看不了，用「分享」发给别的应用打开'),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTheme.fontSmall,
@@ -263,7 +273,8 @@ class CprintScanDetailPage extends StatelessWidget {
 
   String _fmtDate() {
     final at = item.submittedAt;
-    if (at == null) return item.submitDate.isEmpty ? '未知' : item.submitDate;
+    if (at == null)
+      return item.submitDate.isEmpty ? S.tr('未知') : item.submitDate;
     String two(int n) => n.toString().padLeft(2, '0');
     return '${at.year}-${two(at.month)}-${two(at.day)} '
         '${two(at.hour)}:${two(at.minute)}';

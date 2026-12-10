@@ -30,6 +30,11 @@ data class WidgetTodayData(
     val weekday: Int,          // 1=周一 ... 7=周日
     val hasSchedule: Boolean,  // 是否配置了课程表数据
     val courses: List<WidgetTodayCourse>,
+    /**
+     * 明天要上的课（升序）。由 [WidgetDataStore] 用整学期数据就地算出，
+     * 2×1 组件在今天课程全部结束后改显示这里的第一节。
+     */
+    val tomorrowCourses: List<WidgetTodayCourse> = emptyList(),
     val prefs: WidgetPrefs = WidgetPrefs(),
 )
 
@@ -93,6 +98,8 @@ data class WidgetPrefs(
     val showTeacherLarge: Boolean = true,
     val showClassroomLarge: Boolean = true,
     val showTimeLarge: Boolean = true,
+    /** 今日课程结束后，2×1 组件是否改显示明日课程（默认开）。 */
+    val showTomorrow: Boolean = true,
 ) {
     /** 按尺寸取「任课老师」开关（小号走 [showTeacher]）。 */
     fun teacherFor(size: TodayWidgetRenderer.Size): Boolean = when (size) {
@@ -216,7 +223,6 @@ object WidgetDataStore {
             //    backgroundCallback / WorkManager）。现在 Flutter 把整学期
             //    （allCourses）与教学周起点（semesterStart）一起下发，这里
             //    就地算出今天的课 —— 不联网、也不需要 App 被打开过。
-            if (!isStale(saved)) return saved
             val defs = mutableListOf<WidgetCourseDef>()
             val allArr = root.optJSONArray("allCourses")
             if (allArr != null) {
@@ -241,7 +247,13 @@ object WidgetDataStore {
                     )
                 }
             }
-            recomputeToday(saved, defs, root.optString("semesterStart", ""))
+            if (!isStale(saved)) {
+                // 数据是今天写的：今天的课直接用，明天的一并算好给 2×1 用。
+                val tw = if (saved.weekday == 7) saved.semesterWeek + 1 else saved.semesterWeek
+                val td = if (saved.weekday == 7) 1 else saved.weekday + 1
+                return saved.copy(tomorrowCourses = computeCourses(defs, tw, td))
+            }
+            return recomputeToday(saved, defs, root.optString("semesterStart", ""))
         } catch (_: Exception) {
             // 解析失败交由调用方（read）记录到自检，纯函数保持无副作用。
             null
@@ -287,6 +299,7 @@ object WidgetDataStore {
         showTimeLarge = pj?.optBoolean(
             "showTimeLarge", pj.optBoolean("showTime", true)
         ) ?: true,
+        showTomorrow = pj?.optBoolean("showTomorrow", true) ?: true,
     )
 
     /**
@@ -314,27 +327,9 @@ object WidgetDataStore {
         // Calendar.DAY_OF_WEEK: 周日=1..周六=7；App 口径 周一=1..周日=7。
         val weekday = ((todayCal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7) + 1
 
-        val list = defs
-            .filter { d ->
-                d.startSlot in 1..12 &&
-                    d.endSlot in d.startSlot..12 &&
-                    patternMatches(d.pattern, d.weekday, weekday) &&
-                    weekMatches(d.weeks, d.weekType, week)
-            }
-            .sortedBy { it.startSlot }
-            .map {
-                WidgetTodayCourse(
-                    name = it.name,
-                    teacher = it.teacher,
-                    classroom = it.classroom,
-                    startSlot = it.startSlot,
-                    endSlot = it.endSlot,
-                    color = it.color,
-                    timeText = it.timeText,
-                    startMinute = it.startMinute,
-                    endMinute = it.endMinute,
-                )
-            }
+        val list = computeCourses(defs, week, weekday)
+        val tomorrowWeek = if (weekday == 7) week + 1 else week
+        val tomorrowWeekday = if (weekday == 7) 1 else weekday + 1
         val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
         return saved.copy(
             date = fmt.format(todayCal.time),
@@ -342,8 +337,40 @@ object WidgetDataStore {
             weekday = weekday,
             hasSchedule = list.isNotEmpty(),
             courses = list,
+            tomorrowCourses = computeCourses(defs, tomorrowWeek, tomorrowWeekday),
         )
     }
+
+    /**
+     * 给定教学周与星期几，从整学期定义里算出当天课程（按节次升序）。
+     *
+     * 今天和明天共用这一份筛选逻辑，避免两处周次 / 单双周判断漂移。
+     */
+    internal fun computeCourses(
+        defs: List<WidgetCourseDef>,
+        week: Int,
+        weekday: Int,
+    ): List<WidgetTodayCourse> = defs
+        .filter { d ->
+            d.startSlot in 1..12 &&
+                d.endSlot in d.startSlot..12 &&
+                patternMatches(d.pattern, d.weekday, weekday) &&
+                weekMatches(d.weeks, d.weekType, week)
+        }
+        .sortedBy { it.startSlot }
+        .map {
+            WidgetTodayCourse(
+                name = it.name,
+                teacher = it.teacher,
+                classroom = it.classroom,
+                startSlot = it.startSlot,
+                endSlot = it.endSlot,
+                color = it.color,
+                timeText = it.timeText,
+                startMinute = it.startMinute,
+                endMinute = it.endMinute,
+            )
+        }
 
     /** 0 固定 / 1 每天 / 2 工作日。 */
     internal fun patternMatches(pattern: Int, courseWeekday: Int, today: Int): Boolean =

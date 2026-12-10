@@ -7,18 +7,13 @@ import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
 
-/// 通用设置（子页，v1.0.9 新增）。
+/// 通用设置（子页，v1.0.9 新增；2026-12-08 收窄为「触感与动效」）。
 ///
-/// 用户口径：「通用设置是一个总入口，内部有字体字号等设置项，不是平铺开关」。
-/// 第二次口径：「语言没有放到通用设置里」→ 语言从设置首屏搬进来，
-/// 与字体、字号、振动强度放在同一张卡里，都是「全局生效的偏好」。
+/// 字体 / 字号 / 语言已并入「外观与个性化」：它们改的都是看得见的外观，
+/// 和主题色、圆角放在一起才找得到。本页只留两类「体感」偏好：
 ///
-/// 四项：
-///
-///  · 字体（就地下拉）
-///  · 字号（`-_18_+` 步进器）
-///  · 语言（就地下拉）
 ///  · 振动强度（单按钮循环档，每切一档立刻试震）
+///  · 动效强度（连续滑杆 + 可播放的小预览）
 class GeneralSettingsPage extends StatefulWidget {
   const GeneralSettingsPage({super.key});
 
@@ -27,11 +22,8 @@ class GeneralSettingsPage extends StatefulWidget {
 }
 
 class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
-  /// 当前展开的选择器（null = 全收起）。
-  ///
-  /// 🔴 用单值而不是多个 bool：用户明确要求「同时只允许一个下拉展开」，
-  /// 多个 bool 需要每次手动互斥，漏一处就会出现两个同时展开。
-  _Selector? _open;
+  /// 动效预览当前停在哪一端（点「播放」来回切换）。
+  bool _previewAtEnd = false;
 
   @override
   Widget build(BuildContext context) {
@@ -55,52 +47,9 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
             MediaQuery.of(context).padding.bottom + 24,
           ),
           children: [
-            const SettingsSectionLabel('显示与触感'),
+            SettingsSectionLabel(S.tr('触感与动效')),
             SettingsCard(
               children: settingsWithDividers(context, [
-                InlineSelect(
-                  icon: Icons.font_download_outlined,
-                  title: S.t('set_font'),
-                  currentLabel: _fontLabel,
-                  open: _open == _Selector.font,
-                  onToggle: () => setState(() {
-                    _open = _open == _Selector.font ? null : _Selector.font;
-                  }),
-                  options: [
-                    for (final f in UiPrefs.fontChoices)
-                      InlineSelectOption(
-                        label: f.$2,
-                        selected: UiPrefs.fontFamily == f.$1,
-                        onTap: () => _setFontFamily(f.$1),
-                      ),
-                  ],
-                ),
-                SettingsInlineRow(
-                  icon: Icons.format_size_rounded,
-                  title: S.t('set_font_size'),
-                  trailing: SettingsStepper(
-                    value: UiPrefs.fontSizeNumber,
-                    onChanged: _setFontSize,
-                  ),
-                ),
-                InlineSelect(
-                  icon: Icons.language_rounded,
-                  title: S.t('set_language'),
-                  currentLabel: AppLocale.current.label,
-                  open: _open == _Selector.language,
-                  onToggle: () => setState(() {
-                    _open =
-                        _open == _Selector.language ? null : _Selector.language;
-                  }),
-                  options: [
-                    for (final l in AppLanguage.values)
-                      InlineSelectOption(
-                        label: l.label,
-                        selected: AppLocale.current == l,
-                        onTap: () => _setLanguage(l),
-                      ),
-                  ],
-                ),
                 SettingsInlineRow(
                   icon: Icons.vibration_rounded,
                   title: S.t('set_haptic'),
@@ -110,6 +59,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     onTap: _cycleHaptic,
                   ),
                 ),
+                _motionRow(context),
               ]),
             ),
           ],
@@ -118,31 +68,113 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
     );
   }
 
-  String get _fontLabel {
-    for (final f in UiPrefs.fontChoices) {
-      if (f.$1 == UiPrefs.fontFamily) return f.$2;
-    }
-    return '系统默认';
-  }
-
-  Future<void> _setFontFamily(String family) async {
-    setState(() {
-      UiPrefs.setFontFamily(family);
-      _open = null; // 选中即收
-    });
-    await StorageService.saveUiFontFamily(family);
-  }
-
-  Future<void> _setFontSize(int size) async {
-    setState(() => UiPrefs.setFontSizeNumber(size));
-    await StorageService.saveUiTextScale(UiPrefs.textScale);
-  }
-
-  Future<void> _setLanguage(AppLanguage lang) async {
-    setState(() => _open = null); // 选中即收
-    await AppLocale.setLanguage(lang);
-    if (!mounted) return;
-    setState(() {});
+  Widget _motionRow(BuildContext context) {
+    final percent = (UiPrefs.motion * 100).round();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.animation_rounded,
+                  size: 20, color: AppTheme.primaryColor),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  S.t('display_motion'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: context.textPrimary),
+                ),
+              ),
+              Text(
+                percent == 0 ? S.t('off') : '$percent%',
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textTertiary),
+              ),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 2.5,
+              activeTrackColor: AppTheme.primaryColor,
+              inactiveTrackColor: context.borderColor,
+              thumbColor: AppTheme.primaryColor,
+              overlayColor: AppTheme.primaryColor.withValues(alpha: 0.12),
+              thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 7, elevation: 0),
+              overlayShape:
+                  const RoundSliderOverlayShape(overlayRadius: 13),
+            ),
+            child: Slider(
+              value: UiPrefs.motion,
+              min: UiPrefs.minMotion,
+              max: UiPrefs.maxMotion,
+              divisions: 10,
+              label: '$percent%',
+              onChanged: (v) => setState(() => UiPrefs.setMotion(v)),
+              onChangeEnd: (v) async {
+                await StorageService.saveUiMotion(v);
+              },
+            ),
+          ),
+          Row(
+            children: [
+              Text(S.t('off'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontCaption,
+                      color: context.textTertiary)),
+              const Spacer(),
+              Text(S.t('full'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontCaption,
+                      color: context.textTertiary)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // 预览：一个圆点在这条轨道上左右移动，时长跟随当前动效强度。
+          // 强度为 0 时几乎瞬间到位，用户能立刻看出差别。
+          Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: context.surfaceColor,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              border: Border.all(color: context.borderColor),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: AnimatedAlign(
+                    alignment: _previewAtEnd
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    duration: UiPrefs.dur(const Duration(milliseconds: 650)),
+                    curve: AppTheme.curveStandard,
+                    child: Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () =>
+                      setState(() => _previewAtEnd = !_previewAtEnd),
+                  child: Text(S.tr('播放')),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 点一下切下一档，并立刻用新档位震一次（试震）。
@@ -156,5 +188,3 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
     await StorageService.saveUiHapticLevel(level);
   }
 }
-
-enum _Selector { font, language }

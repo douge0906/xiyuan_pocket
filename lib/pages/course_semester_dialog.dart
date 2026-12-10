@@ -1,4 +1,4 @@
-part of 'course_table_home_page.dart';
+﻿part of 'course_table_home_page.dart';
 
 /// 教务里的一节课在多数学校由两节小课组成，但这里只关心「第几周」。
 const List<String> _kWeekdayNames = ['', '一', '二', '三', '四', '五', '六', '日'];
@@ -56,7 +56,12 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
 
   String get _rangeText {
     final end = _start.add(const Duration(days: 6));
-    return '${_start.month}月${_start.day}日 - ${end.month}月${end.day}日';
+    return S.trArgs('{m1}月{d1}日 - {m2}月{d2}日', {
+      'm1': _start.month,
+      'd1': _start.day,
+      'm2': end.month,
+      'd2': end.day,
+    });
   }
 
   Future<void> _openPicker() async {
@@ -65,7 +70,7 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
       initialDate: _start,
       firstDate: widget.firstDate,
       lastDate: widget.lastDate,
-      helpText: '选择本学期第 1 周的任意一天，会自动对到那一周的周一',
+      helpText: S.tr('选择本学期第 1 周的任意一天，会自动对到那一周的周一'),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -78,7 +83,10 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
   Widget build(BuildContext context) {
     final week = _weekOfToday;
     final weekday = DateTime.now().weekday;
-    final todayText = '今天 = 第 $week 周 · 周${_kWeekdayNames[weekday]}';
+    final todayText = S.trArgs('今天 = 第 {n} 周 · {wd}', {
+      'n': week,
+      'wd': S.tr('周${_kWeekdayNames[weekday]}'),
+    });
 
     return AlertDialog(
       backgroundColor: context.cardColor,
@@ -95,7 +103,7 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
           Icon(Icons.event_available_rounded,
               size: 20, color: AppTheme.primaryColor),
           const SizedBox(width: 8),
-          const Text('确认第 1 周',
+          Text(S.tr('确认第 1 周'),
               style: TextStyle(
                   fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold)),
         ],
@@ -129,7 +137,7 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '第 1 周：$_rangeText',
+                    S.trArgs('第 1 周：{range}', {'range': _rangeText}),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: context.textSecondary),
@@ -154,11 +162,11 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
                 ),
                 icon: Icon(Icons.calendar_month_rounded,
                     size: 17, color: AppTheme.primaryColor),
-                label: const Text('在日历里选第 1 周'),
+                label: Text(S.tr('在日历里选第 1 周')),
               ),
             ),
             const SizedBox(height: 6),
-            Text('选这一周里的任意一天即可，会自动对到那一周的周一。',
+            Text(S.tr('选这一周里的任意一天即可，会自动对到那一周的周一。'),
                 style: TextStyle(
                     fontSize: AppTheme.fontCaption,
                     color: context.textTertiary)),
@@ -168,7 +176,7 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text('用默认值',
+          child: Text(S.tr('用默认值'),
               style: TextStyle(
                   color: Theme.of(context).brightness == Brightness.dark
                       ? Colors.grey.shade400
@@ -180,7 +188,7 @@ class _SemesterStartDialogState extends State<_SemesterStartDialog> {
             backgroundColor: AppTheme.primaryColor,
             minimumSize: const Size(76, 40),
           ),
-          child: const Text('确定'),
+          child: Text(S.tr('确定')),
         ),
       ],
     );

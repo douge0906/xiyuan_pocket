@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../services/haptics.dart';
 import '../theme/app_theme.dart';
+import '../services/app_locale.dart';
 
 /// 一次性引导气泡。
 ///
@@ -71,7 +72,7 @@ class _CoachTipOverlayState extends State<CoachTipOverlay>
   }
 
   void _shakeIt() {
-    HapticFeedback.mediumImpact();
+    Haptics.tap();
     _shake.forward(from: 0);
   }
 
@@ -151,7 +152,7 @@ class _CoachTipOverlayState extends State<CoachTipOverlay>
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    child: const Text('知道了'),
+                    child: Text(S.tr('知道了')),
                   ),
                 ),
               ],

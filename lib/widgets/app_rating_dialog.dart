@@ -8,6 +8,7 @@ import '../services/invite_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import 'pressable.dart';
+import '../services/app_locale.dart';
 
 /// 累计进入课表页 3 次后弹出的一次性弹窗：
 /// 五星体验评价（点星即提交，本地留档 + 服务端静默上报）+ 推荐给新同学。
@@ -107,14 +108,14 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('掌上锡院用得还顺手吗？',
+                    child: Text(S.tr('掌上锡院用得还顺手吗？'),
                         style: TextStyle(
                             fontSize: AppTheme.fontTitle,
                             fontWeight: FontWeight.w600,
                             color: context.textPrimary)),
                   ),
                   IconButton(
-                    tooltip: '关闭',
+                    tooltip: S.tr('关闭'),
                     onPressed: _going
                         ? null
                         : () => Navigator.of(context).pop(_submitted),
@@ -188,7 +189,7 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
                   ),
                   icon: const Icon(Icons.people_alt_rounded,
                       size: 18, color: Colors.white),
-                  label: const Text('推荐给新同学',
+                  label: Text(S.tr('推荐给新同学'),
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: FontWeight.w600)),
@@ -200,7 +201,7 @@ class _AppRatingDialogState extends State<AppRatingDialog> {
                   onPressed: _going
                       ? null
                       : () => Navigator.of(context).pop(_submitted),
-                  child: Text('以后再说',
+                  child: Text(S.tr('以后再说'),
                       style: TextStyle(color: context.textTertiary)),
                 ),
               ),

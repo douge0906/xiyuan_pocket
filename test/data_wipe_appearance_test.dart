@@ -82,10 +82,10 @@ void main() {
     expect(AppTheme.backgroundDarkNotifier.value, isNull);
     expect(handDrawnBackgroundNotifier.value, HandDrawnBackground.none);
     expect(AppTheme.radiusScale, AppTheme.defaultRadiusScale);
-    expect(UiPrefs.textScale, 1.0);
+    expect(UiPrefs.textScale, 1.1);
     expect(UiPrefs.motion, 1.0);
     expect(UiPrefs.hapticLevel, 2);
-    expect(UiPrefs.fontFamily, '');
+    expect(UiPrefs.fontFamily, 'serif');
     expect(AppLocale.current, AppLanguage.zh);
   });
 
@@ -107,8 +107,8 @@ void main() {
     // `nav_layout_v1`（它只保证内存值回默认，不保证盘上无键）。真正的契约是
     // 「清完之后从头读一遍，读到的全等于默认」—— 也就是重启后的第一帧。
     final after = await SharedPreferences.getInstance();
-    expect(await StorageService.loadUiTextScale(), 1.0);
-    expect(await StorageService.loadUiFontFamily(), '');
+    expect(await StorageService.loadUiTextScale(), 1.1);
+    expect(await StorageService.loadUiFontFamily(), 'serif');
     expect(await StorageService.loadUiHapticLevel(), 2);
     expect(await StorageService.loadUiMotion(), 1.0);
     expect(await StorageService.loadUiRadiusScale(), AppTheme.defaultRadiusScale);

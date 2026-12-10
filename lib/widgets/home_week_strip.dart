@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 
 /// 首页周次条：上面星期，下面日期；选中块用滑动指示器。
@@ -127,7 +128,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Text(
-                                _weekLabels[i],
+                                S.tr(_weekLabels[i]),
                                 style: TextStyle(
                                   fontSize: AppTheme.fontCaption,
                                   fontWeight: FontWeight.w600,

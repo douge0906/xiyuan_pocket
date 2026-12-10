@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/cprint_client.dart';
 import '../../services/campus/cprint_models.dart';
 import '../../theme/app_theme.dart';
@@ -108,7 +109,8 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
         _totalPage = r.totalPage;
         _items = more ? [..._items, ...r.items] : r.items;
       } else {
-        _error = r.message.isEmpty ? '读不到使用记录，请稍后重试。' : r.message;
+        _error =
+            r.message.isEmpty ? S.tr('读不到使用记录，请稍后重试。') : r.message;
         if (!more) _items = const [];
       }
     });
@@ -119,7 +121,7 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
     super.build(context);
     if (!widget.authed) {
       return CprintNeedAuthView(
-        message: '登录后才能看到自己的消费记录。',
+        message: S.tr('登录后才能看到自己的消费记录。'),
         onLogin: () async => widget.onNeedAuth(),
       );
     }
@@ -133,7 +135,8 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
                 children: [
                   for (final t in _types) ...[
                     ChoiceChip(
-                      label: Text(t.$2, style: const TextStyle(fontSize: 13)),
+                      label: Text(S.tr(t.$2),
+                          style: const TextStyle(fontSize: 13)),
                       selected: _type == t.$1,
                       onSelected: (_) {
                         if (_type == t.$1) return;
@@ -153,7 +156,8 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
                 children: [
                   for (final r in [(30, '最近 30 天'), (0, '全部时间')]) ...[
                     ChoiceChip(
-                      label: Text(r.$2, style: const TextStyle(fontSize: 12)),
+                      label: Text(S.tr(r.$2),
+                          style: const TextStyle(fontSize: 12)),
                       selected: _rangeDays == r.$1,
                       onSelected: (_) {
                         if (_rangeDays == r.$1) return;
@@ -189,12 +193,12 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
     if (_items.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        children: const [
+        children: [
           SizedBox(
             height: 340,
             child: EmptyState(
-              message: '这段时间没有记录',
-              hint: '换成「全部时间」看看，或者换个类型。',
+              message: S.tr('这段时间没有记录'),
+              hint: S.tr('换成「全部时间」看看，或者换个类型。'),
               icon: Icons.receipt_long_outlined,
             ),
           ),
@@ -215,7 +219,10 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
               children: [
                 Expanded(
                   child: Text(
-                    '本页 ${_items.length} 条 · 合计 ${money.toStringAsFixed(2)} 元',
+                    S.trArgs('本页 {n} 条 · 合计 {money} 元', {
+                      'n': _items.length,
+                      'money': money.toStringAsFixed(2),
+                    }),
                     style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: context.textTertiary,
@@ -224,7 +231,8 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
                 ),
                 if (_pageNo < _totalPage)
                   Text(
-                    '第 $_pageNo / $_totalPage 页',
+                    S.trArgs('第 {page} / {total} 页',
+                        {'page': _pageNo, 'total': _totalPage}),
                     style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: context.textTertiary,
@@ -246,7 +254,7 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
                       )
                     : TextButton(
                         onPressed: () => _load(more: true),
-                        child: const Text('加载更多'),
+                        child: Text(S.tr('加载更多')),
                       ),
               ),
             );
@@ -284,7 +292,8 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  '${r.pages} 页 · ${r.settleLabel}',
+                  S.trArgs('{pages} 页 · {settle}',
+                      {'pages': r.pages, 'settle': r.settleLabel}),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textTertiary,

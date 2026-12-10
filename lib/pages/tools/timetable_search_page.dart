@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/course_storage.dart';
 import '../../services/timetable/timetable_api.dart';
 import '../../services/timetable/timetable_models.dart';
@@ -185,16 +186,16 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('锡院在线课表',
-            style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
+        title: Text(S.tr('锡院在线课表'),
+            style: const TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
         actions: [
           IconButton(
-            tooltip: '我的上传',
+            tooltip: S.tr('我的上传'),
             icon: const Icon(Icons.upload_file_rounded),
             onPressed: _openMine,
           ),
           IconButton(
-            tooltip: '上传班级课表',
+            tooltip: S.tr('上传班级课表'),
             icon: const Icon(Icons.add_rounded),
             onPressed: _openUpload,
           ),
@@ -221,12 +222,13 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
         style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
         decoration: InputDecoration(
           isDense: true,
-          hintText: '搜班名 / 专业 / 学院，例如：25安工',
+          hintText: S.tr('搜班名 / 专业 / 学院，例如：25安工'),
           hintStyle: TextStyle(fontSize: AppTheme.fontBody, color: context.textTertiary),
           prefixIcon: Icon(Icons.search_rounded, size: 20, color: context.textTertiary),
           suffixIcon: _searchCtl.text.isEmpty
               ? null
               : IconButton(
+                  tooltip: S.tr('清除搜索'),
                   icon: Icon(Icons.close_rounded, size: 18, color: context.textTertiary),
                   onPressed: () {
                     _searchCtl.clear();
@@ -266,11 +268,11 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
             onTap: _pickTerm,
           ),
           _chip(
-            label: _jgmc ?? '学院',
+            label: _jgmc ?? S.tr('学院'),
             active: _jgmc != null,
             trailing: _jgmc == null ? Icons.expand_more_rounded : Icons.close_rounded,
             onTap: () => _pickFilter(
-              title: '选择学院',
+              title: S.tr('选择学院'),
               options: _distinct((c) => c.jgmc),
               current: _jgmc,
               apply: (v) {
@@ -281,7 +283,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
             ),
           ),
           _chip(
-            label: _zymc ?? '专业',
+            label: _zymc ?? S.tr('专业'),
             active: _zymc != null,
             trailing: _zymc == null ? Icons.expand_more_rounded : Icons.close_rounded,
             onTap: () {
@@ -294,7 +296,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
               }
               final list = set.toList()..sort();
               _pickFilter(
-                title: '选择专业',
+                title: S.tr('选择专业'),
                 options: list,
                 current: _zymc,
                 apply: (v) {
@@ -305,7 +307,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
             },
           ),
           _chip(
-            label: _bj ?? '班级',
+            label: _bj ?? S.tr('班级'),
             active: _bj != null,
             trailing: _bj == null ? Icons.expand_more_rounded : Icons.close_rounded,
             onTap: () {
@@ -316,7 +318,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
               });
               final list = pool.map((c) => c.bj).toSet().toList()..sort();
               _pickFilter(
-                title: '选择班级',
+                title: S.tr('选择班级'),
                 options: list,
                 current: _bj,
                 apply: (v) => _bj = v,
@@ -368,7 +370,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          '共 $classes 个班级　已审核发布 $versions 份课表',
+          S.trArgs('共 {c} 个班级　已审核发布 {v} 份课表', {'c': classes, 'v': versions}),
           style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary),
         ),
       ),
@@ -377,7 +379,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingState();
     }
     if (_error.isNotEmpty) {
       return ListView(
@@ -416,13 +418,13 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
     String? secondaryLabel;
 
     if (kw.isNotEmpty) {
-      message = '没有找到匹配「$kw」的班级';
-      hint = '换一个关键词，或者清空筛选条件看看';
+      message = S.trArgs('没有找到匹配「{kw}」的班级', {'kw': kw});
+      hint = S.tr('换一个关键词，或者清空筛选条件看看');
       primary = () {
         _searchCtl.clear();
         _applyFilter();
       };
-      primaryLabel = '清空关键字';
+      primaryLabel = S.tr('清空关键字');
       secondary = hasFilter
           ? () {
               setState(() {
@@ -433,21 +435,21 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
               _applyFilter();
             }
           : null;
-      secondaryLabel = hasFilter ? '重置筛选' : null;
+      secondaryLabel = hasFilter ? S.tr('重置筛选') : null;
     } else if (hasFilter) {
-      message = '该筛选条件下还没有课表';
-      hint = '你可以先上传一份，审核通过后同学就能查到';
+      message = S.tr('该筛选条件下还没有课表');
+      hint = S.tr('你可以先上传一份，审核通过后同学就能查到');
       primary = _openUpload;
-      primaryLabel = '上传班级课表';
+      primaryLabel = S.tr('上传班级课表');
       secondary = _load;
-      secondaryLabel = '重新加载';
+      secondaryLabel = S.tr('重新加载');
     } else {
-      message = '这个学期还没有人上传课表';
-      hint = '上传一份，审核通过后同学们就能检索到';
+      message = S.tr('这个学期还没有人上传课表');
+      hint = S.tr('上传一份，审核通过后同学们就能检索到');
       primary = _openUpload;
-      primaryLabel = '上传班级课表';
+      primaryLabel = S.tr('上传班级课表');
       secondary = _load;
-      secondaryLabel = '重新加载';
+      secondaryLabel = S.tr('重新加载');
     }
 
     return ListView(
@@ -517,7 +519,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
                 if (c.njdmId.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
-                    child: Text('${c.njdmId} 级',
+                    child: Text(S.trArgs('{y} 级', {'y': c.njdmId}),
                         style: TextStyle(
                             fontSize: AppTheme.fontCaption, color: context.textTertiary)),
                   ),
@@ -537,9 +539,9 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  _pill('${c.timetableCount} 份课表',
+                  _pill(S.trArgs('{n} 份课表', {'n': c.timetableCount}),
                       AppTheme.primaryColor, AppTheme.primaryColor.withValues(alpha: .10)),
-                  Text('${c.courseCount} 门 · ${c.consistency.label}',
+                  Text('${S.trArgs('{n} 门', {'n': c.courseCount})} · ${c.consistency.label}',
                       style: TextStyle(fontSize: AppTheme.fontCaption, color: consistencyColor)),
                   if (c.latestUploadedAt.isNotEmpty)
                     Text(timetableRelativeTime(c.latestUploadedAt),
@@ -572,7 +574,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
     return Padding(
       padding: const EdgeInsets.only(top: 6, bottom: 8),
       child: Text(
-        '没找到你班？你也可以上传本班的课表，审核通过后同学们就能检索到。',
+        S.tr('没找到你班？你也可以上传本班的课表，审核通过后同学们就能检索到。'),
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary),
       ),
@@ -610,7 +612,7 @@ class _FilterDialog extends StatelessWidget {
               style: const TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         ),
         IconButton(
-          tooltip: '关闭',
+          tooltip: S.tr('关闭'),
           icon: const Icon(Icons.close_rounded, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -622,7 +624,7 @@ class _FilterDialog extends StatelessWidget {
           child: ListView(
             shrinkWrap: true,
             children: [
-              _row(context, '全部', null),
+              _row(context, S.tr('全部'), null),
               for (final o in options) _row(context, o, o),
             ],
           ),
@@ -700,12 +702,13 @@ class _TermDialogState extends State<_TermDialog> {
       titlePadding: const EdgeInsets.fromLTRB(20, 16, 8, 0),
       contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
       title: Row(children: [
-        const Expanded(
-          child: Text('选择学年学期',
-              style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
+        Expanded(
+          child: Text(S.tr('选择学年学期'),
+              style: const TextStyle(
+                  fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         ),
         IconButton(
-          tooltip: '关闭',
+          tooltip: S.tr('关闭'),
           icon: const Icon(Icons.close_rounded, size: 20),
           onPressed: () => Navigator.of(context).pop(),
         ),

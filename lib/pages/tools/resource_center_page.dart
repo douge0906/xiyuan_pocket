@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/cancel_token.dart';
 import '../../services/control_service.dart';
 import '../../services/resource_download_service.dart';
@@ -73,7 +74,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
       _syncedAt = result.syncedAt;
       _loading = false;
       if (result.courses.isEmpty && result.failure == null) {
-        _error = '还没有收录课程，去「我的教材」同步后再来看看';
+        _error = S.tr('还没有收录课程，去「我的教材」同步后再来看看');
       }
     });
   }
@@ -127,7 +128,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     );
     if (!mounted) return;
     if (submitted == true) {
-      _toast('已提交审核，通过后会出现在资源中心');
+      _toast(S.tr('已提交审核，通过后会出现在资源中心'));
     }
     _load();
   }
@@ -145,25 +146,25 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     return Scaffold(
       backgroundColor: isDark ? context.scaffoldColor : Colors.white,
       appBar: AppBar(
-        title:
-            const Text('资源中心', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('资源中心'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         elevation: 0,
         actions: [
           IconButton(
             onPressed: _openMyDownloads,
             icon: const Icon(Icons.download_for_offline_outlined),
-            tooltip: '我的下载',
+            tooltip: S.tr('我的下载'),
           ),
           IconButton(
             onPressed: _openMyUploads,
             icon: const Icon(Icons.cloud_upload_outlined),
-            tooltip: '我的上传',
+            tooltip: S.tr('我的上传'),
           ),
           IconButton(
             onPressed: _upload,
             icon: const Icon(Icons.upload_file_rounded),
-            tooltip: '上传资源',
+            tooltip: S.tr('上传资源'),
           ),
         ],
       ),
@@ -175,7 +176,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
               controller: _search,
               onChanged: (v) => setState(() => _query = v),
               decoration: InputDecoration(
-                hintText: '搜索课程',
+                hintText: S.tr('搜索课程'),
                 prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 isDense: true,
                 filled: true,
@@ -215,7 +216,8 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     if (token == null || token.isEmpty) {
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('重新登记没成功，检查下网络再试。')),
+        SnackBar(
+            content: Text(S.tr('重新登记没成功，检查下网络再试。'))),
       );
       return;
     }
@@ -225,8 +227,9 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
 
   Widget _buildOfflineBanner() {
     final failure = _failure!;
-    final time =
-        _syncedAt == null ? '暂无本地缓存' : '上次同步 ${_formatDate(_syncedAt!)}';
+    final time = _syncedAt == null
+        ? S.tr('暂无本地缓存')
+        : S.trArgs('上次同步 {time}', {'time': _formatDate(_syncedAt!)});
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -260,7 +263,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
               style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 28)),
-              child: const Text('重新登记',
+              child: Text(S.tr('重新登记'),
                   style: TextStyle(fontSize: AppTheme.fontCaption)),
             ),
           if (failure.canRetry)
@@ -269,7 +272,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
               style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 28)),
-              child: const Text('重试',
+              child: Text(S.tr('重试'),
                   style: TextStyle(fontSize: AppTheme.fontCaption)),
             ),
         ],
@@ -298,7 +301,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
-                      label: Text(f.$2,
+                      label: Text(S.tr(f.$2),
                           style: const TextStyle(fontSize: AppTheme.fontSmall)),
                       selected: _filter == f.$1,
                       showCheckmark: false,
@@ -315,7 +318,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                     ? Icons.schedule_rounded
                     : Icons.sort_by_alpha_rounded,
                 size: 16),
-            label: Text(_sortRecent ? '最近' : '课程名',
+            label: Text(_sortRecent ? S.tr('最近') : S.tr('课程名'),
                 style: const TextStyle(fontSize: AppTheme.fontSmall)),
           ),
           const SizedBox(width: 4),
@@ -328,7 +331,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     if (_loading) {
       // 用统一的 LoadingOverlay 骨架而不是裸 CircularProgressIndicator：
       // 全库散着 40 处裸转圈，这一处先收口（2026-11-03）。
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2.5));
+      return const LoadingState();
     }
     if (_courses.isEmpty) {
       // 🔴 2026-11-03：本页原来是全库唯一「既无 ErrorState 也无 EmptyState」
@@ -347,8 +350,9 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
             children: [
               const SizedBox(height: 40),
               ErrorState(
-                message:
-                    failure.message.isEmpty ? '暂时无法加载资源列表' : failure.message,
+                message: failure.message.isEmpty
+                    ? S.tr('暂时无法加载资源列表')
+                    : failure.message,
                 onRetry: _load,
               ),
             ],
@@ -362,13 +366,13 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
           children: [
             const SizedBox(height: 24),
             EmptyState(
-              message: _error ?? '还没有收录课程',
-              hint: '去「我的教材」同步一次，回来就能看到这门课的资料',
+              message: _error ?? S.tr('还没有收录课程'),
+              hint: S.tr('去「我的教材」同步一次，回来就能看到这门课的资料'),
               artVariant: EmptyArtVariant.book,
               action: OutlinedButton.icon(
                 onPressed: _load,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('重新加载'),
+                label: Text(S.tr('重新加载')),
               ),
             ),
           ],
@@ -378,8 +382,8 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
     final list = _filtered;
     if (list.isEmpty) {
       return EmptyState(
-        message: '没有找到相关课程',
-        hint: '试试换一个关键词，或清掉上面的筛选条件',
+        message: S.tr('没有找到相关课程'),
+        hint: S.tr('试试换一个关键词，或清掉上面的筛选条件'),
         artVariant: EmptyArtVariant.search,
       );
     }
@@ -454,13 +458,16 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                       runSpacing: 4,
                       children: [
                         if (textbookCount > 0)
-                          _tag('教材 $textbookCount', AppTheme.primaryColor)
+                          _tag(S.trArgs('教材 {n}', {'n': textbookCount}),
+                              AppTheme.primaryColor)
                         else if (course.hasBook)
-                          _tag('教材', AppTheme.primaryColor),
+                          _tag(S.tr('教材'), AppTheme.primaryColor),
                         if (paperCount > 0)
-                          _tag('试卷 $paperCount', Colors.blueGrey),
+                          _tag(S.trArgs('试卷 {n}', {'n': paperCount}),
+                              Colors.blueGrey),
                         if (answerCount > 0)
-                          _tag('答案 $answerCount', Colors.teal),
+                          _tag(S.trArgs('答案 {n}', {'n': answerCount}),
+                              Colors.teal),
                       ],
                     ),
                     const SizedBox(height: 5),
@@ -505,13 +512,19 @@ String _formatBytes(int bytes) {
 }
 
 String _formatDate(String iso) {
-  if (iso.trim().isEmpty) return '暂无更新';
+  if (iso.trim().isEmpty) return S.tr('暂无更新');
   final dt = DateTime.tryParse(iso);
   if (dt == null) return iso;
   final diff = DateTime.now().difference(dt);
-  if (diff.inMinutes < 60) return '${diff.inMinutes.clamp(1, 59)} 分钟前';
-  if (diff.inHours < 24) return '${diff.inHours} 小时前';
-  if (diff.inDays < 30) return '${diff.inDays} 天前';
+  if (diff.inMinutes < 60) {
+    return S.trArgs('{n} 分钟前', {'n': diff.inMinutes.clamp(1, 59)});
+  }
+  if (diff.inHours < 24) {
+    return S.trArgs('{n} 小时前', {'n': diff.inHours});
+  }
+  if (diff.inDays < 30) {
+    return S.trArgs('{n} 天前', {'n': diff.inDays});
+  }
   return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-'
       '${dt.day.toString().padLeft(2, '0')}';
 }
@@ -576,9 +589,9 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
           ),
           title: Row(
             children: [
-              const Expanded(child: Text('暂不支持在线预览')),
+              Expanded(child: Text(S.tr('暂不支持在线预览'))),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               onPressed: () => Navigator.pop(ctx),
               icon: Icon(Icons.close_rounded,
                   size: 20, color: context.textTertiary),
@@ -586,18 +599,19 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
             ],
           ),
           content: Text(
-            '${entry.name}\n\n旧版 .doc 文件需要下载后用 Word / WPS 打开。',
+            '${entry.name}\n\n'
+            '${S.tr('旧版 .doc 文件需要下载后用 Word / WPS 打开。')}',
             style: const TextStyle(fontSize: AppTheme.fontSmall),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+                onPressed: () => Navigator.pop(ctx), child: Text(S.tr('取消'))),
             FilledButton(
               onPressed: () {
                 Navigator.pop(ctx);
                 _download(entry);
               },
-              child: const Text('下载'),
+              child: Text(S.tr('下载')),
             ),
           ],
         ),
@@ -637,7 +651,8 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
     if (path == null || !mounted) return;
     unawaited(_loadQuota());
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已保存到：$path')),
+      SnackBar(
+          content: Text(S.trArgs('已保存到：{path}', {'path': path}))),
     );
   }
 
@@ -664,12 +679,12 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
         ),
         title: Row(
           children: [
-            const Expanded(
-              child: Text('这个文件已经下载过了',
-                  style: TextStyle(fontSize: AppTheme.fontTitle)),
+            Expanded(
+              child: Text(S.tr('这个文件已经下载过了'),
+                  style: const TextStyle(fontSize: AppTheme.fontTitle)),
             ),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               onPressed: () => Navigator.pop(ctx),
               icon: Icon(Icons.close_rounded,
                   size: 20, color: context.textTertiary),
@@ -685,7 +700,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: AppTheme.fontSmall)),
             const SizedBox(height: 8),
-            Text('本机已保存，可以直接打开，不用再下一遍。',
+            Text(S.tr('本机已保存，可以直接打开，不用再下一遍。'),
                 style: TextStyle(
                     fontSize: AppTheme.fontCaption,
                     color: context.textSecondary)),
@@ -694,15 +709,15 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+            child: Text(S.tr('取消')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('重新下载'),
+            child: Text(S.tr('重新下载')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('直接打开'),
+            child: Text(S.tr('直接打开')),
           ),
         ],
       ),
@@ -730,7 +745,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
           title: local.name,
           fileId: local.fileId,
           onDownload: () => _shareLocal(local),
-          downloadLabel: '用其他应用打开本地文件',
+          downloadLabel: S.tr('用其他应用打开本地文件'),
         ),
       ));
       return;
@@ -747,8 +762,9 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-              '打开失败：${e.toString().replaceFirst('Exception: ', '')}'),
+          content: Text(S.trArgs('打开失败：{error}', {
+            'error': e.toString().replaceFirst('Exception: ', ''),
+          })),
         ),
       );
     }
@@ -760,7 +776,8 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
   }) async {
     if (_busy) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('上一个文件还在处理，请等它完成')),
+        SnackBar(
+            content: Text(S.tr('上一个文件还在处理，请等它完成'))),
       );
       return null;
     }
@@ -797,11 +814,11 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
               title: Row(
                 children: [
                   Expanded(
-                    child: Text(save ? '正在保存' : '正在打开',
+                    child: Text(save ? S.tr('正在保存') : S.tr('正在打开'),
                         style: const TextStyle(fontSize: AppTheme.fontTitle)),
                   ),
                   IconButton(
-                    tooltip: '关闭',
+                    tooltip: S.tr('关闭'),
                     // 进度框不能点外部关，但右上角 × 就是「取消」的同义入口，
                     // 与 R8「点 × 或保存/取消才关闭」一致。
                     onPressed: cancelling
@@ -840,7 +857,8 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                                 cancelToken.cancel();
                                 setDialog?.call(() => cancelling = true);
                               },
-                        child: Text(cancelling ? '正在取消…' : '取消'),
+                        child: Text(
+                            cancelling ? S.tr('正在取消…') : S.tr('取消')),
                       ),
                     ),
                   ],
@@ -918,7 +936,8 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                 borderRadius: AppTheme.radiusMdAll,
                 border: Border.all(color: context.borderColor),
               ),
-              child: Text('教材：${_course.book}',
+              child: Text(
+                  S.trArgs('教材：{book}', {'book': _course.book}),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: context.textPrimary)),
@@ -935,9 +954,22 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                   borderRadius: AppTheme.radiusSmAll,
                 ),
                 child: Text(
-                  '今日下载剩余 ${_quota!.remaining}/${_quota!.limit} 次'
-                  '（基础 ${_quota!.baseLimit} 次/天'
-                  '${_quota!.bonusLimit > 0 ? '，已邀 ${_quota!.invitedCount} 人 +${_quota!.bonusLimit} 次' : '，邀请 1 人 +${_quota!.bonusPerInvite} 次'}）',
+                  S.trArgs(
+                    '今日下载剩余 {remaining}/{limit} 次（基础 {base} 次/天{bonus}）',
+                    {
+                      'remaining': _quota!.remaining,
+                      'limit': _quota!.limit,
+                      'base': _quota!.baseLimit,
+                      'bonus': _quota!.bonusLimit > 0
+                          ? S.trArgs('，已邀 {n} 人 +{bonus} 次', {
+                              'n': _quota!.invitedCount,
+                              'bonus': _quota!.bonusLimit,
+                            })
+                          : S.trArgs('，邀请 1 人 +{bonus} 次', {
+                              'bonus': _quota!.bonusPerInvite,
+                            }),
+                    },
+                  ),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       color: AppTheme.primaryColor),
@@ -946,10 +978,11 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
             ),
           ],
           const SizedBox(height: 16),
-          _sectionTitle('一区 · 教材 PDF'),
-          _entryList(_course.of(ResourceKind.textbook), '暂无教材 PDF'),
+          _sectionTitle(S.tr('一区 · 教材 PDF')),
+          _entryList(
+              _course.of(ResourceKind.textbook), S.tr('暂无教材 PDF')),
           const SizedBox(height: 16),
-          _sectionTitle('二区 · 试卷'),
+          _sectionTitle(S.tr('二区 · 试卷')),
           if (_course.of(ResourceKind.examPaper).isNotEmpty) ...[
             _paperSearchBox(),
             const SizedBox(height: 10),
@@ -966,7 +999,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
       controller: _paperController,
       onChanged: (v) => setState(() => _paperQuery = v),
       decoration: InputDecoration(
-        hintText: '检索试卷（按文件名 / 年份）',
+        hintText: S.tr('检索试卷（按文件名 / 年份）'),
         prefixIcon: const Icon(Icons.search_rounded, size: 20),
         isDense: true,
         filled: true,
@@ -1005,10 +1038,10 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
     if (allPapers.isEmpty) {
       return Column(
         children: [
-          _entryList(const [], '暂无试卷'),
+          _entryList(const [], S.tr('暂无试卷')),
           if (orphans.isNotEmpty) ...[
             const SizedBox(height: 14),
-            _sectionTitle('未关联答案'),
+            _sectionTitle(S.tr('未关联答案')),
             _entryList(orphans, ''),
           ],
         ],
@@ -1019,7 +1052,8 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
         ? allPapers
         : allPapers.where((p) => p.name.toLowerCase().contains(q)).toList();
     if (papers.isEmpty) {
-      return _entryList(const [], '没有匹配「$_paperQuery」的试卷');
+      return _entryList(const [],
+          S.trArgs('没有匹配「{q}」的试卷', {'q': _paperQuery}));
     }
     return Column(
       children: [
@@ -1035,7 +1069,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
         ],
         if (orphans.isNotEmpty) ...[
           const SizedBox(height: 14),
-          _sectionTitle('未关联答案'),
+          _sectionTitle(S.tr('未关联答案')),
           _entryList(orphans, ''),
         ],
       ],
@@ -1060,9 +1094,12 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
         ),
         title: Row(
           children: [
-            Expanded(child: Text('反馈：${labels[reason] ?? '资源问题'}')),
+            Expanded(
+                child: Text(S.trArgs('反馈：{reason}', {
+              'reason': S.tr(labels[reason] ?? '资源问题'),
+            }))),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               onPressed: () => Navigator.pop(ctx, false),
               icon: Icon(Icons.close_rounded,
                   size: 20, color: context.textTertiary),
@@ -1082,9 +1119,9 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
               controller: detail,
               maxLength: 200,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: '补充说明（可选）',
-                hintText: '例如：打开后是空白页、答案与试卷不对应',
+              decoration: InputDecoration(
+                labelText: S.tr('补充说明（可选）'),
+                hintText: S.tr('例如：打开后是空白页、答案与试卷不对应'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -1093,10 +1130,10 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+              child: Text(S.tr('取消'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('提交反馈')),
+              child: Text(S.tr('提交反馈'))),
         ],
       ),
     );
@@ -1114,7 +1151,9 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(failure?.message ?? '反馈已提交，管理员会尽快处理')),
+      SnackBar(
+          content: Text(
+              failure?.message ?? S.tr('反馈已提交，管理员会尽快处理'))),
     );
   }
 
@@ -1165,7 +1204,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                           children: [
                             Text(
                                 entry.kind == ResourceKind.answer
-                                    ? '答案 · ${entry.name}'
+                                    ? '${S.tr('答案')} · ${entry.name}'
                                     : entry.name,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -1175,7 +1214,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                             Text(
                               '${_formatBytes(entry.size)} · '
                               '${_formatDate(entry.createdAt)}'
-                              '${entry.downloads > 0 ? ' · 下载 ${entry.downloads}' : ''}',
+                              '${entry.downloads > 0 ? ' · ${S.trArgs('下载 {n}', {'n': entry.downloads})}' : ''}',
                               style: TextStyle(
                                   fontSize: AppTheme.fontCaption,
                                   color: context.textTertiary),
@@ -1183,7 +1222,9 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                             if (entry.contributor.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                '贡献者：${entry.contributor}',
+                                S.trArgs(
+                                    '贡献者：{name}',
+                                    {'name': entry.contributor}),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -1196,26 +1237,32 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                       ),
                       if (entry.fileId > 0 && entry.uploadId > 0)
                         PopupMenuButton<String>(
-                          tooltip: '反馈问题',
+                          tooltip: S.tr('反馈问题'),
                           icon: Icon(Icons.more_horiz_rounded,
                               size: 19, color: context.textSecondary),
                           onSelected: (value) => _reportEntry(entry, value),
-                          itemBuilder: (_) => const [
+                          itemBuilder: (_) => [
                             PopupMenuItem(
-                                value: 'broken', child: Text('文件失效 / 打不开')),
+                                value: 'broken',
+                                child: Text(S.tr('文件失效 / 打不开'))),
                             PopupMenuItem(
-                                value: 'mismatch', child: Text('内容与课程不符')),
+                                value: 'mismatch',
+                                child: Text(S.tr('内容与课程不符'))),
                             PopupMenuItem(
-                                value: 'duplicate', child: Text('重复资源')),
+                                value: 'duplicate',
+                                child: Text(S.tr('重复资源'))),
                             PopupMenuItem(
-                                value: 'copyright', child: Text('侵权 / 不宜内容')),
-                            PopupMenuItem(value: 'other', child: Text('其他问题')),
+                                value: 'copyright',
+                                child: Text(S.tr('侵权 / 不宜内容'))),
+                            PopupMenuItem(
+                                value: 'other',
+                                child: Text(S.tr('其他问题'))),
                           ],
                         ),
                       IconButton(
                         onPressed: () => _download(entry),
                         icon: const Icon(Icons.download_rounded, size: 19),
-                        tooltip: '保存到本机',
+                        tooltip: S.tr('保存到本机'),
                         constraints: const BoxConstraints(),
                         padding: const EdgeInsets.all(6),
                         color: context.textSecondary,
