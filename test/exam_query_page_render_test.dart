@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xiyuan_pocket/pages/tools/exam_query_page.dart';
+import 'package:xiyuan_pocket/widgets/entry_dialog.dart';
 import 'package:xiyuan_pocket/widgets/state_views.dart';
 
 /// 考试安排页的「不是白屏」守门测试。
@@ -137,5 +138,37 @@ void main() {
     expect(tester.takeException(), isNull);
     expectBodyHasSize(tester);
     expect(find.text('线性代数'), findsOneWidget);
+  });
+
+  testWidgets('添加考试后立即按考试日期与开始时间排序', (tester) async {
+    final now = DateTime.now();
+    final near = _date(now.add(const Duration(days: 1)));
+    final later = _date(now.add(const Duration(days: 7)));
+    SharedPreferences.setMockInitialValues({
+      'exam_cache_list': jsonEncode([
+        _exam('较晚的考试', later),
+        {..._exam('同日下午的考试', near), 'start_time': '15:00'},
+        _exam('已结束的考试', '2000-01-06'),
+      ]),
+      'guide_seen_exam_manual': true,
+    });
+    await pumpPage(tester, const Size(390, 1080), 1);
+    await tester.tap(find.byTooltip('手动添加考试'));
+    await tester.pumpAndSettle();
+    final fields = tester.widgetList<TextField>(find.descendant(
+        of: find.byType(EntryDialog), matching: find.byType(TextField)));
+    TextEditingController field(String hint) =>
+        fields.singleWhere((f) => f.decoration?.hintText == hint).controller!;
+    field('科目名称').text = '新增上午的考试';
+    field('选择考试日期').text = near;
+    field('开始时间').text = '9:30';
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('新增上午的考试'), lessThan(top('同日下午的考试')));
+    expect(top('同日下午的考试'), lessThan(top('较晚的考试')));
+    expect(top('较晚的考试'), lessThan(top('已结束的考试')));
+    expect(tester.takeException(), isNull);
   });
 }

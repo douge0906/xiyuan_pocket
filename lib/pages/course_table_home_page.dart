@@ -3174,22 +3174,16 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   Widget _buildWeekGrid(int week, bool isDark, Color surfaceColor) {
     final exams = WeekExam.forWeek(_examRows, _effectiveStart, week);
     final byId = {for (final exam in exams) exam.id: exam};
-    final courses = [..._courses];
-    for (final exam in exams) {
-      final slot = exam.inGrid(_blocks, week);
-      if (slot == null) continue;
-      bool overlaps(Course course) =>
-          course.weekday == slot.weekday &&
-          course.startSlot <= slot.endSlot && course.endSlot >= slot.startSlot;
-      if (courses.any((course) => overlaps(course) && course.isActiveOnWeek(week))) continue;
-      courses.removeWhere(overlaps);
-      courses.add(slot);
-    }
+    final courses = [
+      ..._courses,
+      ...exams.map((exam) => exam.inGrid(_blocks, week)).whereType<Course>(),
+    ];
     final grid = CourseWeekGrid(
       blocks: _blocks,
       todayWeekday: _todayWeekday,
       selectedWeek: week,
       courses: courses,
+      examIds: byId.keys.toSet(),
       isDark: isDark,
       surfaceColor: surfaceColor,
       onOpenAdd: (weekday, startSlot, endSlot) => showCourseFormSheet(

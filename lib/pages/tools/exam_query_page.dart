@@ -50,7 +50,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     return _exams.where((e) {
-      final d = DateTime.tryParse((e['date'] ?? '').toString().trim());
+      final d = ExamStorage.parseDate(e['date']?.toString());
       if (d == null) return true;
       return !DateTime(d.year, d.month, d.day).isBefore(today);
     }).length;
@@ -63,6 +63,36 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
   Timer? _timer;
 
   List<Map<String, dynamic>> _exams = [];
+
+  List<Map<String, dynamic>> get _examsInDisplayOrder {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    int section(DateTime? day) =>
+        day == null ? 1 : (day.isBefore(today) ? 2 : 0);
+
+    final entries = [
+      for (final (index, row) in _exams.indexed)
+        (
+          index: index,
+          row: row,
+          day: ExamStorage.parseDate(row['date']?.toString()),
+          minute: WeekExam._minutes(row['start_time']?.toString() ?? '') ?? 1440,
+        ),
+    ];
+    entries.sort((a, b) {
+      final group = section(a.day);
+      final bySection = group.compareTo(section(b.day));
+      if (bySection != 0) return bySection;
+      if (a.day != null && b.day != null) {
+        final byDay = a.day!.compareTo(b.day!);
+        if (byDay != 0) return group == 2 ? -byDay : byDay;
+        final byTime = a.minute.compareTo(b.minute);
+        if (byTime != 0) return byTime;
+      }
+      return a.index.compareTo(b.index);
+    });
+    return [for (final entry in entries) entry.row];
+  }
   String? _semester;
   bool _fromCache = false;
   DateTime? _cacheUpdatedAt;
@@ -695,7 +725,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
             ],
           ),
         ),
-      for (final e in _exams)
+      for (final e in _examsInDisplayOrder)
         _ExamTile(exam: e, onDelete: () => _deleteExam(e)),
     ];
   }
@@ -908,7 +938,7 @@ class _ExamTile extends StatelessWidget {
 
   /// 距考试还有几天（`date` 形如 `2026-07-08`）。
   int? _daysUntil(Map<String, dynamic> e) {
-    final d = DateTime.tryParse((e['date'] ?? '').toString().trim());
+    final d = ExamStorage.parseDate(e['date']?.toString());
     if (d == null) return null;
     final today = DateTime.now();
     return DateTime(d.year, d.month, d.day)

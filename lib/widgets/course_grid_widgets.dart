@@ -343,6 +343,7 @@ class CourseWeekGrid extends StatelessWidget {
   final int todayWeekday;
   final int selectedWeek;
   final List<Course> courses;
+  final Set<String> examIds;
   final bool isDark;
   final Color surfaceColor;
   final void Function(int weekday, int startSlot, int endSlot) onOpenAdd;
@@ -366,6 +367,7 @@ class CourseWeekGrid extends StatelessWidget {
     required this.todayWeekday,
     required this.selectedWeek,
     required this.courses,
+    this.examIds = const {},
     required this.isDark,
     required this.surfaceColor,
     required this.onOpenAdd,
@@ -495,7 +497,14 @@ class CourseWeekGrid extends StatelessWidget {
             final maxEnd = g.map((e) => e.endIdx).reduce((a, b) => a > b ? a : b);
             final height = (maxEnd - g.first.startIdx + 1) * rowHeight +
                 (maxEnd - g.first.startIdx) * dividerHeight;
-            final cellCourses = g.map((e) => e.course).toList();
+            final hasExam = g.any((e) => examIds.contains(e.course.id));
+            final displayOrder = hasExam
+                ? [
+                    ...g.where((e) => examIds.contains(e.course.id)),
+                    ...g.where((e) => !examIds.contains(e.course.id)),
+                  ]
+                : g;
+            final cellCourses = displayOrder.map((e) => e.course).toList();
             overlays.add(Positioned(
               // 加 key：组增删/重排时避免 State 串到别的格子（轮播停在别人的 _i）
               key: ValueKey('cell-$wd-${g.first.startIdx}-${g.first.endIdx}-'
@@ -516,8 +525,8 @@ class CourseWeekGrid extends StatelessWidget {
                       //    每门卡片必须按**自己的**节次定位与撑高，不能再 fill
                       //    整组 —— 否则短课会被拉到长课的高度。这里把各门
                       //    自己的 startIdx/endIdx 一并传下去。
-                      startIdxs: g.map((e) => e.startIdx).toList(),
-                      endIdxs: g.map((e) => e.endIdx).toList(),
+                      startIdxs: displayOrder.map((e) => e.startIdx).toList(),
+                      endIdxs: displayOrder.map((e) => e.endIdx).toList(),
                       groupStartIdx: g.first.startIdx,
                       rowHeight: rowHeight,
                       dividerHeight: dividerHeight,
@@ -526,7 +535,9 @@ class CourseWeekGrid extends StatelessWidget {
                       // 避免「想看一眼是什么课，结果直接被问要不要删掉」。
                       // 2026-11-04：传**当前轮播到的那门**，不是恒取 first。
                       onOpenDetailOf: (c) => onOpenDetail(c),
-                      onResolve: () => onResolveConflict(cellCourses),
+                      // 考试只是显示在课表上，不参与保留或删除课程的流程。
+                      onResolve:
+                          hasExam ? null : () => onResolveConflict(cellCourses),
                     ),
             ));
           }
@@ -1027,7 +1038,7 @@ class ConflictCell extends StatefulWidget {
   final void Function(Course course) onOpenDetailOf;
 
   /// 长按卡片 → 打开冲突解决弹窗。
-  final VoidCallback onResolve;
+  final VoidCallback? onResolve;
 
   @override
   State<ConflictCell> createState() => _ConflictCellState();
