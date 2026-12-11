@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -490,6 +491,34 @@ class _TablePageState extends State<_TablePage> {
   bool _expired = false;
   int _activity = 0;
   bool _landscape = false;
+  Timer? _dealTimer;
+  bool _reduceMotion = false;
+  bool _checkedInitialDeal = false;
+  bool get _dealing => _dealTimer?.isActive ?? false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (!_checkedInitialDeal) {
+      _checkedInitialDeal = true;
+      _beginDeal(_state);
+    } else if (_reduceMotion) {
+      _dealTimer?.cancel();
+    }
+  }
+
+  void _beginDeal(DoudizhuState state) {
+    _dealTimer?.cancel();
+    if (_reduceMotion ||
+        state.phase != DoudizhuPhase.bidding ||
+        state.players.any((p) => p?.action != null)) {
+      return;
+    }
+    _dealTimer = Timer(_dealDuration, () {
+      if (mounted) setState(() {});
+    });
+  }
 
   void _setTableOrientation(bool landscape) {
     if (_landscape == landscape) return;
@@ -509,7 +538,8 @@ class _TablePageState extends State<_TablePage> {
         Duration(milliseconds: _solo ? 650 : (widget.online ? 1300 : 950)),
         (_) {
       if (_solo &&
-          (_state.turn == null ||
+          (_dealing ||
+              _state.turn == null ||
               _state.myTurn ||
               ModalRoute.of(context)?.isCurrent != true ||
               WidgetsBinding.instance.lifecycleState ==
@@ -525,6 +555,7 @@ class _TablePageState extends State<_TablePage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _dealTimer?.cancel();
     _setTableOrientation(false);
     super.dispose();
   }
@@ -540,7 +571,12 @@ class _TablePageState extends State<_TablePage> {
       return;
     }
     setState(() {
-      if (next.deal != _state.deal) _selected.clear();
+      if (next.deal != _state.deal || next.phase != _state.phase) {
+        _selected.clear();
+        _beginDeal(next);
+      } else if (_dealing && next.players.any((p) => p?.action != null)) {
+        _dealTimer?.cancel();
+      }
       _selected.removeWhere((card) => !next.hand.contains(card));
       _state = next;
       _disconnected = false;
@@ -571,16 +607,42 @@ class _TablePageState extends State<_TablePage> {
   }
 
   Future<void> _act(String action, {int? bid}) async {
-    if (_acting || _disconnected || _leaving) return;
+    if (_acting || _disconnected || _leaving || _dealing) return;
+    final startingState = _state;
     _activity++;
     setState(() => _acting = true);
     try {
-      _update(await widget.peer.send(
+      final response = await widget.peer.send(
         action,
         version: _state.version,
         bid: bid,
         cards: action == 'play' ? _selected.toList() : null,
-      ));
+      );
+      if (action == 'pass') _selected.clear();
+      _update(response);
+    } on DoudizhuRoomError catch (error) {
+      if (action == 'ready' && error.code == 'stale') {
+        try {
+          final latest = await widget.peer.send('state');
+          if (!mounted || _leaving) return;
+          _update(latest);
+          // Ready is a toggle on the wire. Only retry if our intended state
+          // still differs, and we are still a guest in the same round.
+          if (latest.phase == DoudizhuPhase.lobby &&
+              !latest.isHost &&
+              latest.deal == startingState.deal &&
+              latest.players[latest.you]!.ready ==
+                  startingState.players[startingState.you]!.ready) {
+            _update(await widget.peer.send('ready', version: latest.version));
+          }
+        } catch (retryError) {
+          if (mounted) {
+            _notice(context, _errorText(retryError, online: widget.online));
+          }
+        }
+      } else if (mounted) {
+        _notice(context, _errorText(error, online: widget.online));
+      }
     } catch (error) {
       if (mounted) _notice(context, _errorText(error, online: widget.online));
     } finally {
@@ -593,7 +655,11 @@ class _TablePageState extends State<_TablePage> {
 
   Future<void> _leave() async {
     if (_leaving || _confirmingExit) return;
-    if (_solo && _state.phase == DoudizhuPhase.finished) {
+    if ((_solo &&
+            (_state.phase == DoudizhuPhase.finished ||
+                _state.phase == DoudizhuPhase.lobby)) ||
+        (_state.phase == DoudizhuPhase.lobby &&
+            (!_state.isHost || widget.official))) {
       _leaving = true;
       Navigator.of(context).pop();
       return;
@@ -677,7 +743,8 @@ class _TablePageState extends State<_TablePage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(AppTheme.gapLg,
                           AppTheme.gapSm, AppTheme.gapLg, AppTheme.gapMd),
-                      child: _controls(),
+                      child: SizedBox(
+                          width: double.infinity, child: _waitingAction()),
                     ),
                   ],
                 ),
@@ -686,23 +753,101 @@ class _TablePageState extends State<_TablePage> {
     );
   }
 
-  List<Widget> _lobby() => [
-        Text(S.tr('等待三人入座'),
-            style: const TextStyle(
-                fontSize: AppTheme.fontDisplay, fontWeight: FontWeight.w700)),
-        if (_state.reason == 'host_changed') Text(S.tr('房主已离开，牌桌已重新开放')),
-        const SizedBox(height: AppTheme.gapMd),
-        for (var i = 0; i < 3; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppTheme.gapSm),
-            child: _seat(i),
-          ),
-      ];
+  List<Widget> _lobby() {
+    final seated = _state.players.nonNulls.length;
+    final ready =
+        _state.players.nonNulls.where((p) => p.ready && p.online).length;
+    final title = _solo
+        ? '单人模式'
+        : seated < 3
+            ? '等待三人入座'
+            : ready == 3
+                ? '三人已就绪'
+                : '等待玩家准备';
+    final hint = _solo
+        ? S.tr('两位电脑已就座，由你开始发牌。')
+        : seated < 3
+            ? S.trArgs('还差 {n} 人，可从大厅加入', {'n': 3 - seated})
+            : ready == 3
+                ? S.tr(_state.isHost ? '现在可以开始发牌' : '等待房主开始发牌')
+                : S.trArgs('已准备 {n}/3 人', {'n': ready});
+    return [
+      AppCard(
+          radius: AppTheme.radiusLg,
+          color: _felt,
+          padding: const EdgeInsets.all(20),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(
+                  child: Text(S.tr(title),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 22))),
+              const Icon(Icons.groups_rounded, color: _gold, size: 20),
+              const SizedBox(width: 6),
+              Text('$seated/3', style: const TextStyle(color: _gold)),
+            ]),
+            const SizedBox(height: 10),
+            Text(hint, style: const TextStyle(color: Colors.white)),
+            const SizedBox(height: 18),
+            Row(children: [
+              for (final player in _state.players)
+                Expanded(
+                    child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  height: 4,
+                  decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(2),
+                      color: player == null
+                          ? Colors.white24
+                          : player.ready && player.online
+                              ? _gold
+                              : Colors.white70),
+                ))
+            ]),
+          ])),
+      if (_state.reason == 'host_changed')
+        Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(S.tr('房主已离开，牌桌已重新开放'))),
+      const SizedBox(height: 16),
+      AppCard(
+          radius: AppTheme.radiusLg,
+          child: Column(children: [
+            for (var seat = 0; seat < 3; seat++) ...[
+              if (seat > 0) const Divider(height: 1, indent: 60),
+              _seat(seat),
+            ],
+          ])),
+    ];
+  }
+
+  Widget _waitingAction() {
+    final host = _state.isHost;
+    final ready = _state.players[_state.you]!.ready;
+    final canStart =
+        _state.players.every((p) => p != null && p.online && p.ready);
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+      onPressed: _canAct && (!host || canStart)
+          ? () => _act(host ? 'start' : 'ready')
+          : null,
+      icon: Icon(host ? Icons.play_arrow_rounded : Icons.check_rounded),
+      label: Text(S.tr(host
+          ? '开始游戏'
+          : ready
+              ? '取消准备'
+              : '准备')),
+    );
+  }
 
   Widget _gameTable() => _GameTable(
         state: _state,
         selected: _selected,
         controls: _controls(),
+        dealing: _dealing,
         notice: _expired
             ? S.tr('座位已失效，请重新加入')
             : _disconnected
@@ -715,81 +860,73 @@ class _TablePageState extends State<_TablePage> {
         clearSelection: () => setState(_selected.clear),
         select: _state.phase != DoudizhuPhase.playing || !_canAct
             ? null
-            : (card) => setState(() {
-                  if (!_selected.remove(card)) _selected.add(card);
+            : (cards) => setState(() {
+                  _selected
+                    ..clear()
+                    ..addAll(cards);
                 }),
       );
 
   Widget _seat(int seat) {
     final player = _state.players[seat];
-    final current = _state.turn == seat;
     final title = player?.name ?? S.tr('空座位');
-    final notes = <String>[
-      if (seat == 0) S.tr('房主'),
-      if (seat == _state.you) S.tr('我'),
-      if (player != null)
-        if (!player.online) S.tr('暂离') else S.tr(player.ready ? '已准备' : '未准备'),
-      if (player?.action case final action?)
-        S.tr(switch (action) {
-          'bid_1' => '叫 1 分',
-          'bid_2' => '叫 2 分',
-          'bid_3' => '叫 3 分',
-          'no_bid' => '不叫',
-          _ => '不出',
-        }),
-    ];
-    return Container(
-      padding: const EdgeInsets.all(AppTheme.gapMd),
-      decoration: BoxDecoration(
-        color: current
-            ? context.successColor.withValues(alpha: 0.10)
-            : context.surfaceColor,
-        borderRadius: AppTheme.radiusMdAll,
-        border: Border.all(
-            color: current ? context.successColor : context.borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: AppTheme.fontBody, fontWeight: FontWeight.w700)),
-          if (notes.isNotEmpty) ...[
-            const SizedBox(height: AppTheme.gapXs),
-            Text(notes.join(' · '),
+    final role = [if (seat == 0) S.tr('房主'), if (seat == _state.you) S.tr('我')]
+        .join(' · ');
+    final status = player == null
+        ? null
+        : S.tr(!player.online
+            ? '暂离'
+            : player.ready
+                ? '已准备'
+                : '未准备');
+    return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(children: [
+          CircleAvatar(
+              backgroundColor: context.subtleFill,
+              child: Icon(
+                  player == null
+                      ? Icons.chair_outlined
+                      : _solo && seat != _state.you
+                          ? Icons.smart_toy_outlined
+                          : Icons.person_outline_rounded,
+                  color: context.textSecondary)),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: player == null
+                            ? context.textTertiary
+                            : context.textPrimary)),
+                if (role.isNotEmpty)
+                  Text(role,
+                      style: TextStyle(
+                          color: context.textSecondary, fontSize: 12)),
+              ])),
+          if (status != null)
+            Text(status,
                 style: TextStyle(
-                    color: context.textSecondary,
-                    fontSize: AppTheme.fontSmall)),
-          ],
-        ],
-      ),
-    );
+                    fontSize: 13,
+                    color: player!.ready && player.online
+                        ? context.successColor
+                        : context.textSecondary)),
+        ]));
   }
 
   Widget _controls() {
     final state = _state;
-    final enabled = _canAct && state.myTurn;
+    final enabled = _canAct && !_dealing && state.myTurn;
     final buttons = <Widget>[];
     String? feedback;
     switch (state.phase) {
       case DoudizhuPhase.lobby:
-        if (state.isHost) {
-          buttons.add(FilledButton(
-            onPressed: _canAct &&
-                    state.players.every((p) => p != null && p.online && p.ready)
-                ? () => _act('start')
-                : null,
-            child: Text(S.tr('开始游戏')),
-          ));
-        } else {
-          final ready = state.players[state.you]!.ready;
-          buttons.add(FilledButton(
-            onPressed: _canAct ? () => _act('ready') : null,
-            child: Text(S.tr(ready ? '取消准备' : '准备')),
-          ));
-        }
+        return _waitingAction();
       case DoudizhuPhase.bidding:
         buttons.add(OutlinedButton(
             onPressed: enabled ? () => _act('bid', bid: 0) : null,

@@ -14,7 +14,7 @@ class DoudizhuLocalPeer implements DoudizhuPeer {
       _room.join(botNames.$1)['token'] as String,
       _room.join(botNames.$2)['token'] as String,
     ];
-    initial = _start();
+    initial = _prepare();
   }
 
   final DoudizhuRoom _room;
@@ -25,12 +25,11 @@ class DoudizhuLocalPeer implements DoudizhuPeer {
   DoudizhuState _view(int seat) =>
       DoudizhuState.fromJson(_room.call(_tokens[seat], 'state'));
 
-  DoudizhuState _start() {
+  DoudizhuState _prepare() {
     for (var seat = 1; seat < _tokens.length; seat++) {
       _room.call(_tokens[seat], 'ready', version: _view(seat).version);
     }
-    return DoudizhuState.fromJson(
-        _room.call(_tokens[0], 'start', version: _view(0).version));
+    return _view(0);
   }
 
   @override
@@ -58,7 +57,11 @@ class DoudizhuLocalPeer implements DoudizhuPeer {
     }
     final response = _room.call(_tokens[0], action,
         version: version, bid: bid, cards: cards);
-    return action == 'again' ? _start() : DoudizhuState.fromJson(response);
+    if (action == 'again') {
+      final waiting = _prepare();
+      return send('start', version: waiting.version);
+    }
+    return DoudizhuState.fromJson(response);
   }
 
   @override

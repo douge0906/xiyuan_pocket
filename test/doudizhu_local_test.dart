@@ -91,7 +91,11 @@ void main() {
     for (var seed = 0; seed < 300; seed++) {
       final peer =
           DoudizhuLocalPeer('玩家', ('电脑 1', '电脑 2'), random: Random(seed));
-      var state = peer.initial;
+      final waiting = peer.initial;
+      expect(waiting.phase, DoudizhuPhase.lobby);
+      expect(waiting.hand, isEmpty);
+      expect((await peer.send('state')).version, waiting.version);
+      var state = await peer.send('start', version: waiting.version);
       expect(state.hand, hasLength(17));
       expect(state.phase, DoudizhuPhase.bidding);
       for (var steps = 0; state.phase != DoudizhuPhase.finished; steps++) {

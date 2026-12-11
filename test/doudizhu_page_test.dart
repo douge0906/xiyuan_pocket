@@ -38,10 +38,24 @@ void main() {
       await tester.pump();
       expect(find.text('创建房间'), findsNothing);
       await tester.tap(find.text('单人模式'));
+      await tester.pumpAndSettle();
+      expect(find.text('电脑 1'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.textContaining('我的手牌'), findsNothing);
+      await tester.tap(find.text('开始游戏'));
       tester.view.physicalSize = const Size(640, 320);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('正在发牌'), findsOneWidget);
+      expect(
+          tester
+              .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '不叫'))
+              .onPressed,
+          isNull);
       await tester.pumpAndSettle();
       expect(find.text('电脑 1'), findsOneWidget);
       expect(find.text('电脑 2'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1450));
       expect(find.textContaining('我的手牌'), findsOneWidget);
       for (var i = 0; i < 3; i++) {
         if (find.text('轮到你叫分').evaluate().isNotEmpty) break;
@@ -115,7 +129,7 @@ void main() {
       if (request.url.path.endsWith('/OFFICIAL') ||
           request.url.path.endsWith('/play')) {
         if (request.method == 'POST') {
-          expect(jsonDecode(request.body)['cards'], [2]);
+          expect(jsonDecode(request.body)['cards'], unorderedEquals([4, 5]));
           finished = true;
         }
         return http.Response(
@@ -130,7 +144,7 @@ void main() {
                 'multiplier': finished ? 2 : 1,
                 'landlord': 0,
                 'winner': finished ? 0 : null,
-                'hand': finished ? [] : [2],
+                'hand': finished ? [] : [2, 4, 5, 6, 8],
                 'bottom': [2, 5, 14],
                 'trick': [],
                 'scores': finished ? [8, -4, -4] : null,
@@ -210,7 +224,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(orientations.single, contains('DeviceOrientation.landscapeLeft'));
       expect(find.text('轮到你领出'), findsOneWidget);
-      await tester.tap(find.bySemanticsLabel('3♣'));
+      Offset cardPoint(String label) =>
+          tester.getTopLeft(find.bySemanticsLabel(label)) + const Offset(4, 32);
+      final first = cardPoint('4♣');
+      final last = cardPoint('4♠');
+      final gesture = await tester.startGesture(first);
+      await gesture.moveBy(const Offset(22, 0));
+      await gesture.moveTo(last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已选 3 张'), findsOneWidget);
+      await gesture.moveTo(cardPoint('4♥'));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已选 2 张'), findsOneWidget);
+      final remove = await tester.startGesture(cardPoint('4♥'));
+      await remove.moveBy(const Offset(-22, 0));
+      await remove.moveTo(cardPoint('4♣'));
+      await remove.up();
+      await tester.pumpAndSettle();
+      expect(find.text('滑动选牌'), findsOneWidget);
+      await tester.tapAt(cardPoint('4♠'));
+      await tester.tapAt(cardPoint('4♥'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('出牌'));
       await tester.pumpAndSettle();
@@ -221,6 +255,97 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(orientations.last, contains('DeviceOrientation.portraitUp'));
+    }, () => client);
+  });
+  testWidgets('客人同时准备会按最新状态重试，已生效的取消准备不会反向切换', (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {'user_username': 'guest', 'user_remember_password': false});
+    const channel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+        channel, (call) async => call.method == 'read' ? 'test-device' : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var version = 3;
+    var ready = false;
+    var actions = 0;
+    final appliedVersions = <int>[];
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      http.Response reply(Map<String, dynamic> data, [int status = 200]) =>
+          http.Response(jsonEncode(data), status,
+              headers: {'content-type': 'application/json; charset=utf-8'});
+      if (path.endsWith('/rooms')) {
+        return reply({
+          'rooms': [
+            {
+              'code': 'OFFICIAL',
+              'official': true,
+              'hostName': '房主',
+              'phase': 'lobby',
+              'players': 2,
+              'joined': false,
+              'canJoin': true
+            },
+          ]
+        });
+      }
+      if (path.endsWith('/ready')) {
+        actions++;
+        appliedVersions.add(jsonDecode(request.body)['version'] as int);
+        version++;
+        if (actions == 1 || actions == 3) {
+          // The third response models an intent already fulfilled by another session.
+          if (actions == 3) ready = false;
+          return reply({
+            'error': {'code': 'stale'}
+          }, 409);
+        }
+        ready = true;
+      }
+      return reply({
+        'code': 'OFFICIAL',
+        'room': {
+          'version': version,
+          'phase': 'lobby',
+          'you': 1,
+          'deal': 0,
+          'bid': 0,
+          'multiplier': 1,
+          'hand': [],
+          'trick': [],
+          'bottom': [],
+          'players': [
+            for (var seat = 0; seat < 3; seat++)
+              {
+                'name': '玩家 $seat',
+                'ready': seat == 0 ||
+                    (seat == 2 && version > 3) ||
+                    (seat == 1 && ready),
+                'online': true,
+                'remaining': 0
+              },
+          ],
+        }
+      });
+    });
+    await http.runWithClient(() async {
+      await tester.pumpWidget(const MaterialApp(home: DoudizhuPage()));
+      await tester.tap(find.text('多人联机'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('官方公开房间'));
+      await tester.pumpAndSettle();
+      expect(find.text('开始游戏'), findsNothing);
+      await tester.tap(find.text('准备'));
+      await tester.pumpAndSettle();
+      expect(find.text('等待房主开始发牌'), findsOneWidget);
+      expect(appliedVersions, [3, 4]);
+      await tester.tap(find.text('取消准备'));
+      await tester.pumpAndSettle();
+      expect(find.text('准备'), findsOneWidget);
+      expect(appliedVersions, [3, 4, 5]);
+      await tester.pumpWidget(const SizedBox.shrink());
     }, () => client);
   });
 }

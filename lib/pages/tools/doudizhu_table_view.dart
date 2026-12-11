@@ -2,6 +2,7 @@ part of 'doudizhu_page.dart';
 
 // The felt and paper use their own palette so card suits remain distinguishable
 // with either app theme.
+const _dealDuration = Duration(milliseconds: 1400);
 const _felt = Color(0xff153c38);
 const _feltLight = Color(0xff296052);
 const _paper = Color(0xfffffbef);
@@ -14,6 +15,7 @@ class _GameTable extends StatelessWidget {
       {required this.state,
       required this.selected,
       required this.controls,
+      required this.dealing,
       required this.notice,
       required this.onLeave,
       required this.onRules,
@@ -22,9 +24,10 @@ class _GameTable extends StatelessWidget {
   final DoudizhuState state;
   final Set<int> selected;
   final Widget controls;
+  final bool dealing;
   final String? notice;
   final VoidCallback onLeave, onRules, clearSelection;
-  final ValueChanged<int>? select;
+  final ValueChanged<Set<int>>? select;
 
   String get _status {
     final name =
@@ -94,8 +97,7 @@ class _GameTable extends StatelessWidget {
               Expanded(child: _middle()),
               _opponent((state.you + 1) % 3, width),
             ]),
-            if (state.phase == DoudizhuPhase.bidding)
-              _DealFlight(key: ValueKey(state.deal)),
+            if (dealing) _DealFlight(key: ValueKey(state.deal)),
           ])),
           SizedBox(height: 50, child: _fit(controls)),
           SizedBox(
@@ -107,21 +109,27 @@ class _GameTable extends StatelessWidget {
                           S.tr('我的手牌'),
                           if (state.landlord != null)
                             S.tr(state.landlord == state.you ? '地主' : '农民'),
-                          S.trArgs('剩 {n} 张', {'n': state.hand.length}),
+                          selected.isEmpty
+                              ? S.trArgs('剩 {n} 张', {'n': state.hand.length})
+                              : S.trArgs('已选 {n} 张', {'n': selected.length}),
                         ].join(' · ')),
                         Alignment.centerLeft)),
                 if (selected.isNotEmpty)
                   InkWell(
                       onTap: clearSelection,
                       child: Text(S.tr('清空选择'),
-                          style: const TextStyle(color: _gold))),
+                          style: const TextStyle(color: _gold)))
+                else if (select != null)
+                  Text(S.tr('滑动选牌'),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 12)),
               ])),
           _Hand(
               key: ValueKey(state.deal),
               cards: state.hand.reversed.toList(growable: false),
               selected: selected,
               select: select,
-              animate: state.phase == DoudizhuPhase.bidding,
+              animate: dealing,
               cardWidth: (height * .21).clamp(52.0, 82.0)),
         ]),
       );
@@ -208,7 +216,7 @@ class _GameTable extends StatelessWidget {
         builder: (context, box) => _fit(SizedBox(
             width: box.maxWidth,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(notice ?? _status,
+              Text(notice ?? (dealing ? S.tr('正在发牌') : _status),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w700, color: _gold)),
@@ -252,21 +260,28 @@ class _DealFlight extends StatelessWidget {
         child: ExcludeSemantics(
             child: TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 760),
+      duration: _dealDuration,
       builder: (context, progress, card) {
         if (progress == 1) return const SizedBox.shrink();
-        return Stack(children: [
-          for (var i = 0; i < targets.length; i++)
-            Builder(builder: (_) {
-              final t = ((progress * 2 - i * .2) % 1.0);
-              return Align(
-                  alignment:
-                      Alignment.lerp(const Alignment(0, -.9), targets[i], t)!,
-                  child: Opacity(
-                      opacity: progress * 2 < i * .2 ? 0 : sin(t * pi),
-                      child: card));
-            }),
-        ]);
+        // Four packets per seat. Stagger departures and ease each arrival;
+        // the hand opens along the same timeline.
+        const packets = 12;
+        const flight = .21;
+        final cards = <Widget>[];
+        for (var i = 0; i < packets; i++) {
+          final start = (1 - flight) * i / (packets - 1);
+          final t = (progress - start) / flight;
+          if (t <= 0 || t >= 1) continue;
+          final eased = Curves.easeOutCubic.transform(t);
+          cards.add(Align(
+              alignment: Alignment.lerp(
+                  const Alignment(0, -.92), targets[i % 3], eased)!,
+              child: Opacity(
+                  opacity: sin(t * pi),
+                  child: Transform.rotate(
+                      angle: (i % 3 - 1) * .12 * eased, child: card))));
+        }
+        return Stack(children: cards);
       },
       child: const _CardBack(width: 19),
     )));
@@ -411,14 +426,48 @@ class _Hand extends StatefulWidget {
   final double cardWidth;
   final Set<int> selected;
   final bool animate;
-  final ValueChanged<int>? select;
+  final ValueChanged<Set<int>>? select;
   @override
   State<_Hand> createState() => _HandState();
 }
 
 class _HandState extends State<_Hand> with SingleTickerProviderStateMixin {
-  late final _deal = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 760));
+  late final _deal = AnimationController(vsync: this, duration: _dealDuration);
+  int? _anchor;
+  Set<int> _beforeDrag = const {};
+  int? _lastIndex;
+  bool _addRange = true;
+
+  @override
+  void didUpdateWidget(_Hand oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animate && !widget.animate) _deal.value = 1;
+    if (widget.select == null || !listEquals(widget.cards, oldWidget.cards)) {
+      _endDrag();
+    }
+  }
+
+  void _endDrag() {
+    _anchor = null;
+    _lastIndex = null;
+    _beforeDrag = const {};
+  }
+
+  void _paintRange(int index) {
+    final anchor = _anchor;
+    if (anchor == null || _lastIndex == index) return;
+    _lastIndex = index;
+    final next = {..._beforeDrag};
+    final slice =
+        widget.cards.getRange(min(index, anchor), max(index, anchor) + 1);
+    if (_addRange) {
+      next.addAll(slice);
+    } else {
+      next.removeAll(slice);
+    }
+    widget.select?.call(next);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -448,20 +497,41 @@ class _HandState extends State<_Hand> with SingleTickerProviderStateMixin {
                   (box.maxWidth - width) / (widget.cards.length - 1));
           final left =
               (box.maxWidth - width - step * (widget.cards.length - 1)) / 2;
-          return AnimatedBuilder(
-              animation: _deal,
-              builder: (context, _) => Stack(children: [
-                    for (var i = 0; i < widget.cards.length; i++)
-                      _card(
-                          i,
-                          width,
-                          step,
-                          left,
-                          lift,
-                          MediaQuery.disableAnimationsOf(context)
-                              ? 1
-                              : _deal.value),
-                  ]));
+          final reduced = MediaQuery.disableAnimationsOf(context);
+          final stack = AnimatedBuilder(
+            animation: _deal,
+            builder: (context, _) => Stack(children: [
+              for (var i = 0; i < widget.cards.length; i++)
+                _card(i, width, step, left, lift, reduced ? 1 : _deal.value),
+            ]),
+          );
+          if (widget.select == null || widget.cards.isEmpty) return stack;
+          int indexAt(double x) => step == 0
+              ? 0
+              : ((x - left) / step).floor().clamp(0, widget.cards.length - 1);
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
+            onHorizontalDragStart: (details) {
+              final x = details.localPosition.dx;
+              if (x < left ||
+                  x > left + step * (widget.cards.length - 1) + width) {
+                return;
+              }
+              _anchor = indexAt(x);
+              _beforeDrag = {...widget.selected};
+              _addRange = !_beforeDrag.contains(widget.cards[_anchor!]);
+              _paintRange(_anchor!);
+            },
+            onHorizontalDragUpdate: (details) =>
+                _paintRange(indexAt(details.localPosition.dx)),
+            onHorizontalDragEnd: (_) => _endDrag(),
+            onHorizontalDragCancel: () {
+              if (_anchor != null) widget.select?.call({..._beforeDrag});
+              _endDrag();
+            },
+            child: stack,
+          );
         }));
   }
 
@@ -469,7 +539,7 @@ class _HandState extends State<_Hand> with SingleTickerProviderStateMixin {
       double progress) {
     final id = widget.cards[index];
     final t = Curves.easeOut.transform(
-        (progress * 2 - index / max(1, widget.cards.length - 1))
+        ((progress - .78 * index / max(1, widget.cards.length - 1)) / .22)
             .clamp(0.0, 1.0));
     final raised = widget.selected.contains(id);
     final tap = widget.select;
@@ -478,23 +548,35 @@ class _HandState extends State<_Hand> with SingleTickerProviderStateMixin {
         left: left +
             step * index +
             (1 - t) * step * (widget.cards.length / 2 - index),
-        top: (raised ? 0 : lift) - (1 - t) * width,
-        child: Opacity(
-            opacity: t,
-            child: Semantics(
-                button: tap != null,
-                selected: raised,
-                label:
-                    '${S.tr(DoudizhuRules.ranks[DoudizhuRules.rankOf(id)])}${id >= 52 ? '' : DoudizhuRules.suits[id % 4]}',
-                child: GestureDetector(
-                    onTap: tap == null ? null : () => tap(id),
-                    child: ExcludeSemantics(
-                        child: _Face(
-                            id: id,
-                            width: width,
-                            selected: raised,
-                            exposed: index + 1 == widget.cards.length
-                                ? width
-                                : step))))));
+        top: lift - (1 - t) * width,
+        child: AnimatedSlide(
+            offset: Offset(0, raised ? -lift / (width * 1.38) : 0),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 110),
+            curve: Curves.easeOut,
+            child: Opacity(
+                opacity: t,
+                child: Semantics(
+                    button: tap != null,
+                    selected: raised,
+                    label:
+                        '${S.tr(DoudizhuRules.ranks[DoudizhuRules.rankOf(id)])}${id >= 52 ? '' : DoudizhuRules.suits[id % 4]}',
+                    child: GestureDetector(
+                        onTap: tap == null
+                            ? null
+                            : () {
+                                final next = {...widget.selected};
+                                if (!next.remove(id)) next.add(id);
+                                tap(next);
+                              },
+                        child: ExcludeSemantics(
+                            child: _Face(
+                                id: id,
+                                width: width,
+                                selected: raised,
+                                exposed: index + 1 == widget.cards.length
+                                    ? width
+                                    : step)))))));
   }
 }
