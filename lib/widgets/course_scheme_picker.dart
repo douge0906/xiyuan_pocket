@@ -65,7 +65,8 @@ class CourseSchemeChoices extends StatelessWidget {
       String name) {
     final isSelected = scheme == selected;
     final appearance = CourseStorage.builtInAppearance(scheme);
-    final ink = isSelected ? AppTheme.primaryColor : context.textPrimary;
+    final accent = context.isDark ? context.textPrimary : AppTheme.primaryColor;
+    final ink = isSelected ? accent : context.textSecondary;
     final radius = AppTheme.radiusMdAll;
     final colors = [0xFFD2E5F8, 0xFFF8D2D7, 0xFFD2F0E5];
     return Semantics(
@@ -75,14 +76,14 @@ class CourseSchemeChoices extends StatelessWidget {
         message: S.tr(name),
         child: Material(
           color: isSelected
-              ? Color.alphaBlend(AppTheme.primaryColor.withValues(alpha: .07),
+              ? Color.alphaBlend(accent.withValues(alpha: .08),
                   context.surfaceColor)
               : context.surfaceColor,
           shape: RoundedRectangleBorder(
             borderRadius: radius,
             side: BorderSide(
                 color:
-                    isSelected ? AppTheme.primaryColor : context.borderColor),
+                    isSelected ? accent : context.borderColor),
           ),
           child: InkWell(
             borderRadius: radius,

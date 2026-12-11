@@ -71,7 +71,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
           Row(
             children: [
               Icon(Icons.palette_outlined,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: _selectionColor),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(S.tr('课程配色'),
@@ -82,7 +82,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.primaryColor,
+                    color: _selectionColor,
                   )),
             ],
           ),
@@ -114,7 +114,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
           Row(
             children: [
               Icon(Icons.reorder_rounded,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: _selectionColor),
               const SizedBox(width: 12),
               Text(S.tr('内容顺序'),
                   style: TextStyle(
@@ -187,7 +187,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
               Icon(icon,
                   size: 20,
                   color: enabled
-                      ? AppTheme.primaryColor
+                      ? _selectionColor
                       : context.textTertiary),
               const SizedBox(width: 12),
               Expanded(
@@ -203,8 +203,8 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                 child: Switch(
                   value: value,
                   onChanged: enabled ? onChanged : null,
-                  activeColor: Colors.white,
-                  activeTrackColor: AppTheme.primaryColor,
+                  activeColor: context.isDark ? context.surfaceColor : Colors.white,
+                  activeTrackColor: _selectionColor,
                 ),
               ),
             ],
@@ -240,7 +240,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
               Icon(icon,
                   size: 20,
                   color: enabled
-                      ? AppTheme.primaryColor
+                      ? _selectionColor
                       : context.textTertiary),
               const SizedBox(width: 12),
               Expanded(
@@ -257,7 +257,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w600,
                   color: enabled
-                      ? AppTheme.primaryColor
+                      ? _selectionColor
                       : context.textTertiary,
                 ),
               ),
@@ -268,13 +268,13 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 2.5,
-                activeTrackColor: AppTheme.primaryColor,
+                activeTrackColor: _selectionColor,
                 inactiveTrackColor: context.borderColor,
                 disabledActiveTrackColor:
                     AppTheme.primaryColor.withValues(alpha: 0.3),
                 disabledInactiveTrackColor:
                     context.borderColor.withValues(alpha: 0.7),
-                thumbColor: AppTheme.primaryColor,
+                thumbColor: _selectionColor,
                 disabledThumbColor: AppTheme.primaryColor.withValues(alpha: 0.3),
                 overlayColor: AppTheme.primaryColor.withValues(alpha: 0.12),
                 thumbShape: const RoundSliderThumbShape(

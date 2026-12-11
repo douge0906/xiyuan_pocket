@@ -114,6 +114,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   /// 设置栏目：外观 / 课程 / 方案。
   int _tab = 0;
 
+  Color get _selectionColor =>
+      context.isDark ? context.textPrimary : AppTheme.primaryColor;
   bool get _showGridLines => _display['showGridLines'] != false;
   bool get _showOtherWeeks => _display['showOtherWeeks'] == true;
   String get _bgPath => (_display['backgroundImage'] ?? '').toString();
@@ -1391,6 +1393,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis),
               dense: true,
+              activeColor: _selectionColor,
+              checkColor: context.isDark ? context.surfaceColor : Colors.white,
               value: _onlyThisTable,
               onChanged: _applyingPreview
                   ? null
@@ -1400,6 +1404,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               children: [
                 TextButton(
                   onPressed: _applyingPreview ? null : _cancelPreview,
+                  style: TextButton.styleFrom(foregroundColor: context.textSecondary),
                   child: Text(S.tr('取消预览')),
                 ),
                 const SizedBox(width: AppTheme.gapSm),
@@ -1488,9 +1493,9 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             minimumSize: const Size(0, 32),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            disabledForegroundColor: AppTheme.primaryColor,
+            disabledForegroundColor: _selectionColor,
             foregroundColor: context.textSecondary,
-            disabledBackgroundColor: AppTheme.primaryColor.withValues(alpha: .08),
+            disabledBackgroundColor: _selectionColor.withValues(alpha: .08),
             shape: RoundedRectangleBorder(borderRadius: AppTheme.radiusSmAll),
           ),
           child: Text(S.tr(label),
@@ -1529,9 +1534,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                   decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(
-                        color: _tab == i
-                            ? AppTheme.primaryColor
-                            : Colors.transparent,
+                        color: _tab == i ? _selectionColor : Colors.transparent,
                         width: 2,
                       ),
                     ),
@@ -1545,9 +1548,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                       fontSize: AppTheme.fontSmall,
                       fontWeight:
                           _tab == i ? FontWeight.w700 : FontWeight.w400,
-                      color: _tab == i
-                          ? AppTheme.primaryColor
-                          : context.textSecondary,
+                      color: _tab == i ? _selectionColor : context.textSecondary,
                     ),
                   ),
                 ),
@@ -1596,7 +1597,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   children: [
-                    Icon(icon, size: 20, color: AppTheme.primaryColor),
+                    Icon(icon, size: 20, color: _selectionColor),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(title,
@@ -1728,7 +1729,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
           border: Border.all(
-            color: selected ? AppTheme.primaryColor : context.borderColor,
+            color: selected ? _selectionColor : context.borderColor,
             width: selected ? 2 : 1,
           ),
         ),
@@ -1756,9 +1757,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               style: TextStyle(
                 fontSize: AppTheme.fontCaption,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected
-                    ? AppTheme.primaryColor
-                    : context.textSecondary,
+                color: selected ? _selectionColor : context.textSecondary,
               ),
             ),
           ],
@@ -1784,7 +1783,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: AppTheme.primaryColor),
+              Icon(icon, size: 20, color: _selectionColor),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(title,
@@ -1821,7 +1820,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           padding: EdgeInsets.zero,
           child: ListTile(
             dense: true,
-            leading: Icon(Icons.layers_outlined, color: AppTheme.primaryColor),
+            leading: Icon(Icons.layers_outlined, color: _selectionColor),
             title: Text(S.tr('当前课表外观')),
             subtitle: Text(
               '$_tableName · ${_boundPreset ?? S.tr(_hasTableAppearance ? '独立外观' : '跟随全局外观')}',
@@ -1908,7 +1907,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               child: Row(
                 children: [
                   Icon(Icons.palette_rounded,
-                      size: 20, color: AppTheme.primaryColor),
+                      size: 20, color: _selectionColor),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -2011,7 +2010,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           child: Row(
             children: [
               Icon(Icons.wallpaper_rounded,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: _selectionColor),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(S.tr('课表背景图'),

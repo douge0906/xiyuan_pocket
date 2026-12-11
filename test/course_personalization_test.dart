@@ -152,6 +152,8 @@ void main() {
     await tester.tap(find.text('易读'));
     await tester.pumpAndSettle();
     expect(CourseStorage.schemeCache, CourseColorScheme.standard);
+    final selectedLabel = tester.widget<Text>(find.text('易读'));
+    expect(selectedLabel.style!.color!.computeLuminance(), greaterThan(0.5));
     expect((await CourseStorage.loadDisplaySettings())['scheme'],
         initial['scheme']);
 
