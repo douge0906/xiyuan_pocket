@@ -3,6 +3,10 @@
 
 const Map<String, String> enTools = {
   '休闲娱乐': 'Games',
+  '三人叫分，先出完手牌的一方获胜。': 'Three players bid. The first side to go out wins.',
+  '与两位电脑对局': 'Play against two computer players',
+  '在线联机 / 局域网联机': 'Play online or on a local network',
+  '可加入 {n} 间': '{n} joinable tables',
   '斗地主': 'Fight the Landlord',
   '电脑 {n}': 'Computer {n}',
   '无法开始单人对局，请重试': 'Could not start a solo game. Try again.',

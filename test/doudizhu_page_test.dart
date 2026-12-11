@@ -36,11 +36,13 @@ void main() {
         home: const DoudizhuPage(),
       ));
       await tester.pump();
+      expect(find.text('创建房间'), findsNothing);
       await tester.tap(find.text('单人模式'));
+      tester.view.physicalSize = const Size(640, 320);
       await tester.pumpAndSettle();
       expect(find.text('电脑 1'), findsOneWidget);
       expect(find.text('电脑 2'), findsOneWidget);
-      expect(find.text('我的手牌'), findsOneWidget);
+      expect(find.textContaining('我的手牌'), findsOneWidget);
       for (var i = 0; i < 3; i++) {
         if (find.text('轮到你叫分').evaluate().isNotEmpty) break;
         await tester.pump(const Duration(milliseconds: 650));
@@ -57,7 +59,7 @@ void main() {
       expect(find.text('对局中离开会结束本局。'), findsOneWidget);
       await tester.tap(find.text('确认离开'));
       await tester.pumpAndSettle();
-      expect(find.text('创建房间'), findsOneWidget);
+      expect(find.text('多人联机'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     }, () => MockClient((_) async => throw http.ClientException('offline')));
@@ -79,6 +81,16 @@ void main() {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 620);
     addTearDown(tester.view.reset);
+    final orientations = <List<dynamic>>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setPreferredOrientations') {
+        orientations.add(call.arguments as List<dynamic>);
+      }
+      return null;
+    });
+    addTearDown(() =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    var finished = false;
     final requests = <String>[];
     final client = MockClient((request) async {
       requests.add(request.url.path);
@@ -99,6 +111,43 @@ void main() {
               ],
             }),
             200);
+      }
+      if (request.url.path.endsWith('/OFFICIAL') ||
+          request.url.path.endsWith('/play')) {
+        if (request.method == 'POST') {
+          expect(jsonDecode(request.body)['cards'], [2]);
+          finished = true;
+        }
+        return http.Response(
+            jsonEncode({
+              'room': {
+                'version': finished ? 3 : 2,
+                'phase': finished ? 'finished' : 'playing',
+                'you': 0,
+                'turn': finished ? null : 0,
+                'deal': 1,
+                'bid': 2,
+                'multiplier': finished ? 2 : 1,
+                'landlord': 0,
+                'winner': finished ? 0 : null,
+                'hand': finished ? [] : [2],
+                'bottom': [2, 5, 14],
+                'trick': [],
+                'scores': finished ? [8, -4, -4] : null,
+                'spring': finished ? 'spring' : null,
+                'players': [
+                  for (final name in ['玩家 3141', '上家', '下家'])
+                    {
+                      'name': name,
+                      'ready': true,
+                      'remaining': 1,
+                      'online': true
+                    },
+                ],
+              }
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'});
       }
       expect(request.url.path, endsWith('/OFFICIAL/join'));
       final name = (jsonDecode(request.body) as Map)['name'];
@@ -137,6 +186,10 @@ void main() {
         ),
         home: const DoudizhuPage(),
       ));
+      expect(requests, isEmpty);
+      await tester.tap(find.text('多人联机'));
+      await tester.pumpAndSettle();
+      expect(find.text('服务器在线'), findsOneWidget);
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 30));
         if (find.text('官方公开房间').evaluate().isNotEmpty) break;
@@ -151,8 +204,23 @@ void main() {
       expect(find.byTooltip('复制房间码'), findsNothing);
       expect(requests,
           ['/api/v1/doudizhu/rooms', '/api/v1/doudizhu/rooms/OFFICIAL/join']);
+      expect(orientations, isEmpty);
+      tester.view.physicalSize = const Size(640, 320);
+      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pumpAndSettle();
+      expect(orientations.single, contains('DeviceOrientation.landscapeLeft'));
+      expect(find.text('轮到你领出'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('3♣'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('出牌'));
+      await tester.pumpAndSettle();
+      expect(find.text('玩家 3141  +8'), findsOneWidget);
+      expect(find.text('上家  -4'), findsOneWidget);
+      expect(find.text('下家  -4'), findsOneWidget);
+      expect(find.text('春天'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+      expect(orientations.last, contains('DeviceOrientation.portraitUp'));
     }, () => client);
   });
 }
