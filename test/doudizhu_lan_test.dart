@@ -8,33 +8,21 @@ Matcher _error(String code) =>
     throwsA(isA<DoudizhuRoomError>().having((e) => e.code, 'code', code));
 
 void main() {
-  test('邀请地址只接受完整的局域网 IPv4、端口和房间码', () {
-    expect(DoudizhuInvite.parse(' 192.168.0.4:40123/abc234 ')?.toString(),
-        '192.168.0.4:40123/ABC234');
-    for (final value in [
-      '192.168.0.4:99/ABC234',
-      '192.168.0.4:70000/ABC234',
-      'https://192.168.0.4:40123/ABC234',
-      '8.8.8.8:40123/ABC234',
-      '999.168.0.4:40123/ABC234',
-    ]) {
-      expect(DoudizhuInvite.parse(value), isNull, reason: value);
-    }
-  });
-
-  test('通过真实 HTTP 开三人桌，验手牌隔离、过期操作、完整结算与重开', () async {
+  test('自动发现同网房间，三人走真实 HTTP 完成对局并原桌重开', () async {
     final host = await DoudizhuLanHost.create('甲',
         bindAddress: InternetAddress.loopbackIPv4);
     addTearDown(host.close);
-    final invite = DoudizhuInvite.parse(host.invites.single.toString())!;
-    final wrong = DoudizhuInvite(invite.address, invite.port,
-        invite.code == 'ZZZZZZ' ? 'YYYYYY' : 'ZZZZZZ');
-    await expectLater(DoudizhuLanPeer.join(wrong, '误入'), _error('invite'));
-    final (second, secondState) = await DoudizhuLanPeer.join(invite, '乙');
+    Future<List<DoudizhuLanRoom>> scan() =>
+        DoudizhuLanRoom.discover(target: InternetAddress.loopbackIPv4);
+    final listed = (await scan()).single;
+    expect(listed.hostName, '甲');
+    expect(listed.players, 1);
+    final (second, secondState) = await listed.join('乙');
     addTearDown(second.close);
-    final (third, thirdState) = await DoudizhuLanPeer.join(invite, '丙');
+    final (third, thirdState) = await listed.join('丙');
     addTearDown(third.close);
-    await expectLater(DoudizhuLanPeer.join(invite, '丁'), _error('full'));
+    await expectLater(listed.join('丁'), _error('full'));
+    expect(await scan(), isEmpty);
     final peers = [host.peer, second, third];
     expect([secondState.you, thirdState.you], [1, 2]);
 
@@ -91,5 +79,6 @@ void main() {
     expect(rematch.players.map((p) => p!.ready), [true, false, false]);
     await second.leave();
     expect((await host.peer.send('state')).players[1], isNull);
+    expect((await scan()).single.players, 2);
   });
 }

@@ -2,31 +2,67 @@ import '../models/doudizhu_room.dart';
 import 'control_api.dart';
 import 'control_service.dart';
 
+class DoudizhuOnlineRoom {
+  const DoudizhuOnlineRoom({
+    required this.code,
+    required this.hostName,
+    required this.players,
+    required this.official,
+    required this.joined,
+    required this.canJoin,
+    required this.phase,
+  });
+
+  final String code;
+  final String hostName;
+  final int players;
+  final bool official;
+  final bool joined;
+  final bool canJoin;
+  final DoudizhuPhase phase;
+
+  factory DoudizhuOnlineRoom.fromJson(Map<String, dynamic> json) =>
+      DoudizhuOnlineRoom(
+        code: json['code'] as String,
+        hostName: json['hostName'] as String,
+        players: json['players'] as int,
+        official: json['official'] as bool,
+        joined: json['joined'] as bool,
+        canJoin: json['canJoin'] as bool,
+        phase: DoudizhuPhase.values.byName(json['phase'] as String),
+      );
+}
+
 class DoudizhuOnlinePeer implements DoudizhuPeer {
   const DoudizhuOnlinePeer._(this.code);
 
   final String code;
   static const _rooms = '/api/v1/doudizhu/rooms';
-  static final _codePattern = RegExp(r'^[2-9A-HJ-NP-Z]{8}$');
+  static final _codePattern = RegExp(r'^(?:OFFICIAL|[2-9A-HJ-NP-Z]{8})$');
 
-  static String? parseCode(String input) {
-    final code = input.trim().toUpperCase();
-    return _codePattern.hasMatch(code) ? code : null;
+  static Future<List<DoudizhuOnlineRoom>> lobby() async {
+    await ControlService.ensureDevice();
+    final data = await _request(_rooms);
+    return [
+      for (final room in data['rooms'] as List)
+        DoudizhuOnlineRoom.fromJson(room as Map<String, dynamic>),
+    ];
   }
 
   static Future<(DoudizhuOnlinePeer, DoudizhuState)> connect(
     String name, {
-    String? invite,
+    String? roomCode,
   }) async {
-    final code = invite == null ? null : parseCode(invite);
-    if (invite != null && code == null) throw const DoudizhuRoomError('invite');
+    if (roomCode != null && !_codePattern.hasMatch(roomCode)) {
+      throw const DoudizhuRoomError('room_not_found');
+    }
     await ControlService.ensureDevice();
     final data = await _request(
-      code == null ? _rooms : '$_rooms/$code/join',
+      roomCode == null ? _rooms : '$_rooms/$roomCode/join',
       {'name': name},
     );
     final assigned = data['code'];
-    if (assigned is! String || parseCode(assigned) != assigned) {
+    if (assigned is! String || !_codePattern.hasMatch(assigned)) {
       throw const DoudizhuRoomError('online_unavailable');
     }
     return (DoudizhuOnlinePeer._(assigned), _state(data));

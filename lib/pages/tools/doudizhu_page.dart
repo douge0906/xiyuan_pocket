@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/doudizhu_room.dart';
 import '../../models/doudizhu_rules.dart';
@@ -32,7 +33,7 @@ String _errorText(Object error, {required bool online}) => switch (error) {
           'invalid_device_token' ||
           'missing_device_token' =>
             '暂时无法连接斗地主服务',
-          'invite' => '邀请地址或房间码不正确',
+          'invite' => '房间不存在或已解散',
           'seat_expired' => '座位已失效，请重新加入',
           'stale' => '牌局已更新，请按当前轮次操作',
           'paused' => '等待好友重连',
@@ -54,72 +55,159 @@ class DoudizhuPage extends StatefulWidget {
   State<DoudizhuPage> createState() => _DoudizhuPageState();
 }
 
-class _DoudizhuPageState extends State<DoudizhuPage> {
-  bool _opening = false;
-  bool _connecting = false;
-  bool _online = true;
-  String _name = '';
+typedef _JoinTable = Future<(DoudizhuPeer, DoudizhuState)> Function(
+    String name);
 
-  Future<void> _open({required bool host}) async {
-    if (_opening) return;
-    _opening = true;
+class _ListedRoom {
+  const _ListedRoom({
+    required this.title,
+    required this.players,
+    required this.join,
+    this.official = false,
+    this.joined = false,
+    this.canJoin = true,
+    this.phase = DoudizhuPhase.lobby,
+  });
+
+  final String title;
+  final int players;
+  final _JoinTable join;
+  final bool official;
+  final bool joined;
+  final bool canJoin;
+  final DoudizhuPhase phase;
+}
+
+class _DoudizhuPageState extends State<DoudizhuPage> {
+  bool _online = true;
+  bool _opening = false;
+  bool _loading = true;
+  bool _refreshing = false;
+  int _refreshRevision = 0;
+  String? _error;
+  List<_ListedRoom> _rooms = const [];
+  Timer? _poller;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+    _poller = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!_opening &&
+          !_refreshing &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        unawaited(_refresh());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _poller?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final revision = ++_refreshRevision;
+    _refreshing = true;
     final online = _online;
-    DoudizhuLanHost? table;
+    try {
+      final rooms = online
+          ? [
+              for (final room in await DoudizhuOnlinePeer.lobby())
+                _ListedRoom(
+                  title: room.official
+                      ? S.tr('官方公开房间')
+                      : S.trArgs('{name}的牌桌', {'name': room.hostName}),
+                  players: room.players,
+                  official: room.official,
+                  joined: room.joined,
+                  canJoin: room.canJoin,
+                  phase: room.phase,
+                  join: (name) =>
+                      DoudizhuOnlinePeer.connect(name, roomCode: room.code),
+                ),
+            ]
+          : [
+              for (final room in await DoudizhuLanRoom.discover())
+                _ListedRoom(
+                  title: S.trArgs('{name}的牌桌', {'name': room.hostName}),
+                  players: room.players,
+                  join: room.join,
+                ),
+            ];
+      if (!mounted || revision != _refreshRevision) return;
+      setState(() {
+        _rooms = rooms;
+        _loading = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted || revision != _refreshRevision) return;
+      setState(() {
+        _rooms = const [];
+        _loading = false;
+        _error = _errorText(error, online: online);
+      });
+    } finally {
+      if (revision == _refreshRevision) _refreshing = false;
+    }
+  }
+
+  Future<String> _playerName() async {
+    const key = 'doudizhu_player_number';
+    final prefs = await SharedPreferences.getInstance();
+    var number = prefs.getInt(key);
+    if (number == null) {
+      number = 1000 + Random.secure().nextInt(9000);
+      await prefs.setInt(key, number);
+    }
+    return S.trArgs('玩家 {n}', {'n': number});
+  }
+
+  Future<void> _open({_ListedRoom? room}) async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    final online = _online;
+    DoudizhuLanHost? host;
     DoudizhuPeer? peer;
     try {
-      final input = await showDialog<({String name, String invite})>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _RoomEntry(host: host, online: online, name: _name),
-      );
-      if (!mounted || input == null) return;
-      setState(() => _connecting = true);
-      _name = input.name;
-      final DoudizhuState first;
-      final List<String> invites;
-      if (online) {
-        final (joined, snapshot) = await DoudizhuOnlinePeer.connect(
-          input.name,
-          invite: host ? null : input.invite,
-        );
-        peer = joined;
-        first = snapshot;
-        invites = [joined.code];
-      } else if (host) {
-        table = await DoudizhuLanHost.create(input.name);
-        peer = table.peer;
-        first = await peer.send('state');
-        invites = [for (final invite in table.invites) invite.toString()];
+      final name = await _playerName();
+      final DoudizhuState state;
+      if (room != null) {
+        (peer, state) = await room.join(name);
+      } else if (online) {
+        (peer, state) = await DoudizhuOnlinePeer.connect(name);
       } else {
-        final (joined, snapshot) = await DoudizhuLanPeer.join(
-            DoudizhuInvite.parse(input.invite)!, input.name);
-        peer = joined;
-        first = snapshot;
-        invites = const [];
+        host = await DoudizhuLanHost.create(name);
+        peer = host.peer;
+        state = await peer.send('state');
       }
       if (!mounted) return;
-      setState(() => _connecting = false);
       final connection = peer;
       await Navigator.of(context).push<void>(MaterialPageRoute(
         builder: (_) => _TablePage(
-            peer: connection, initial: first, online: online, invites: invites),
+          peer: connection,
+          initial: state,
+          online: online,
+          official: room?.official ?? false,
+        ),
       ));
     } catch (error) {
       if (mounted) _notice(context, _errorText(error, online: online));
     } finally {
-      if (table != null) {
-        await table.close();
-      } else {
-        // Also release a seat if navigation failed after the join succeeded.
-        if (peer != null) {
-          try {
-            await peer.leave();
-          } catch (_) {}
-          peer.close();
-        }
+      if (host != null) {
+        await host.close();
+      } else if (peer != null) {
+        try {
+          await peer.leave();
+        } catch (_) {}
+        peer.close();
       }
-      _opening = false;
-      if (mounted && _connecting) setState(() => _connecting = false);
+      if (mounted) {
+        setState(() => _opening = false);
+        unawaited(_refresh());
+      }
     }
   }
 
@@ -130,6 +218,11 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
           title: Text(S.tr('斗地主')),
           actions: [
             IconButton(
+              onPressed: _opening ? null : _refresh,
+              tooltip: S.tr('刷新房间'),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+            IconButton(
               onPressed: () => _showRules(context),
               tooltip: S.tr('玩法说明'),
               icon: const Icon(Icons.help_outline_rounded),
@@ -137,60 +230,79 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
           ],
         ),
         body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(AppTheme.gapLg),
-            children: [
-              AppCard(
-                radius: AppTheme.radiusLg,
-                padding: const EdgeInsets.all(AppTheme.gapXl),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const _CardStrip(cards: [32, 49, 53], width: 44),
-                    const SizedBox(height: AppTheme.gapLg),
-                    Text(S.tr('好友牌桌'),
-                        style: const TextStyle(
-                          fontSize: AppTheme.fontDisplay,
-                          fontWeight: FontWeight.w700,
-                        )),
-                    const SizedBox(height: AppTheme.gapSm),
-                    Text(
-                        S.tr(_online
-                            ? '登录后凭房间码联机，三人可以使用不同网络。'
-                            : '三个人连接同一 Wi-Fi 或热点，就能开局。'),
-                        style: TextStyle(color: context.textSecondary)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppTheme.gapLg),
-              if (!kIsWeb) ...[
-                SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(value: true, label: Text(S.tr('在线联机'))),
-                    ButtonSegment(value: false, label: Text(S.tr('局域网联机'))),
-                  ],
-                  selected: {_online},
-                  onSelectionChanged: _opening
-                      ? null
-                      : (value) => setState(() => _online = value.single),
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(AppTheme.gapLg),
+              children: [
+                if (!kIsWeb) ...[
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(value: true, label: Text(S.tr('在线联机'))),
+                      ButtonSegment(value: false, label: Text(S.tr('局域网联机'))),
+                    ],
+                    selected: {_online},
+                    onSelectionChanged: _opening
+                        ? null
+                        : (values) {
+                            setState(() {
+                              _online = values.single;
+                              _rooms = const [];
+                              _loading = true;
+                              _error = null;
+                            });
+                            unawaited(_refresh());
+                          },
+                  ),
+                  const SizedBox(height: AppTheme.gapLg),
+                ],
+                FilledButton.icon(
+                  onPressed: _opening ? null : () => _open(),
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(S.tr('创建房间')),
                 ),
                 const SizedBox(height: AppTheme.gapLg),
+                if (_opening || _loading) const LinearProgressIndicator(),
+                if (!_loading && _rooms.isEmpty)
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(vertical: AppTheme.gapXl),
+                    child: Text(
+                      S.tr(_error ??
+                          (_online ? '大厅里还没有房间' : '未找到房间，请连接同一 Wi-Fi 或热点')),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: context.textSecondary),
+                    ),
+                  ),
+                for (final room in _rooms) ...[
+                  _roomTile(room),
+                  const SizedBox(height: AppTheme.gapSm),
+                ],
               ],
-              FilledButton.icon(
-                onPressed: _connecting ? null : () => _open(host: true),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(S.tr('创建房间')),
-              ),
-              const SizedBox(height: AppTheme.gapSm),
-              OutlinedButton.icon(
-                onPressed: _connecting ? null : () => _open(host: false),
-                icon: const Icon(Icons.login_rounded),
-                label: Text(S.tr('加入房间')),
-              ),
-              if (_connecting) const LinearProgressIndicator(),
-            ],
+            ),
           ),
+        ),
+      );
+
+  Widget _roomTile(_ListedRoom room) => AppCard(
+        radius: AppTheme.radiusMd,
+        child: ListTile(
+          leading:
+              Icon(room.official ? Icons.stars_rounded : Icons.groups_rounded),
+          title: Text(room.title),
+          subtitle: Text(S.trArgs('{n}/3 人', {'n': room.players})),
+          trailing: Text(S.tr(room.joined
+              ? '继续'
+              : room.canJoin
+                  ? '加入'
+                  : room.phase == DoudizhuPhase.lobby
+                      ? '房间已满'
+                      : '对局中')),
+          onTap: _opening || (!room.joined && !room.canJoin)
+              ? null
+              : () => _open(room: room),
         ),
       );
 }
@@ -218,90 +330,16 @@ Future<void> _showRules(BuildContext context) => showDialog<void>(
       ),
     );
 
-class _RoomEntry extends StatefulWidget {
-  const _RoomEntry(
-      {required this.host, required this.online, required this.name});
-  final bool host;
-  final bool online;
-  final String name;
-
-  @override
-  State<_RoomEntry> createState() => _RoomEntryState();
-}
-
-class _RoomEntryState extends State<_RoomEntry> {
-  late final _name = TextEditingController(text: widget.name);
-  final _address = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _address.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final name = _name.text.trim();
-    final invite = _address.text.trim();
-    final validInvite = widget.online
-        ? DoudizhuOnlinePeer.parseCode(invite) != null
-        : DoudizhuInvite.parse(invite) != null;
-    if (name.isEmpty || name.runes.length > 12) {
-      setState(() => _error = '请输入 1–12 个字的昵称');
-    } else if (!widget.host && !validInvite) {
-      setState(() => _error = widget.online ? '请输入 8 位房间码' : '请粘贴完整的局域网邀请地址');
-    } else {
-      Navigator.of(context).pop((name: name, invite: invite));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => EntryDialog(
-        title: S.tr(widget.host ? '创建房间' : '加入房间'),
-        action: S.tr(widget.host ? '创建' : '加入'),
-        error: _error == null ? null : S.tr(_error!),
-        onSave: _submit,
-        children: [
-          TextField(
-            controller: _name,
-            textInputAction:
-                widget.host ? TextInputAction.done : TextInputAction.next,
-            inputFormatters: [LengthLimitingTextInputFormatter(12)],
-            decoration: EntryDialog.field(context, S.tr('牌桌昵称'),
-                icon: Icons.person_outline_rounded),
-            onSubmitted: widget.host ? (_) => _submit() : null,
-          ),
-          if (!widget.host) ...[
-            const SizedBox(height: AppTheme.gapMd),
-            TextField(
-              controller: _address,
-              keyboardType:
-                  widget.online ? TextInputType.text : TextInputType.url,
-              textCapitalization: widget.online
-                  ? TextCapitalization.characters
-                  : TextCapitalization.none,
-              autocorrect: false,
-              decoration: EntryDialog.field(
-                  context, S.tr(widget.online ? '房间码' : '粘贴好友分享的邀请地址'),
-                  icon: Icons.link_rounded),
-              onSubmitted: (_) => _submit(),
-            ),
-          ],
-        ],
-      );
-}
-
 class _TablePage extends StatefulWidget {
   const _TablePage(
       {required this.peer,
       required this.initial,
       required this.online,
-      required this.invites});
+      required this.official});
   final DoudizhuPeer peer;
   final DoudizhuState initial;
   final bool online;
-  final List<String> invites;
+  final bool official;
 
   @override
   State<_TablePage> createState() => _TablePageState();
@@ -397,15 +435,16 @@ class _TablePageState extends State<_TablePage> {
   Future<void> _leave() async {
     if (_leaving || _confirmingExit) return;
     _confirmingExit = true;
+    final closesTable = _state.isHost && !widget.official;
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (dialog) => EntryDialog(
-        title: S.tr(_state.isHost ? '关闭牌桌' : '离开牌桌'),
+        title: S.tr(closesTable ? '关闭牌桌' : '离开牌桌'),
         action: S.tr('确认离开'),
         onSave: () => Navigator.of(dialog).pop(true),
         children: [
-          Text(S.tr(_state.isHost ? '关闭后好友会断开连接。' : '对局中离开会结束本局。')),
+          Text(S.tr(closesTable ? '关闭后好友会断开连接。' : '对局中离开会结束本局。')),
         ],
       ),
     );
@@ -415,11 +454,6 @@ class _TablePageState extends State<_TablePage> {
       _leaving = true;
       Navigator.of(context).pop();
     }
-  }
-
-  Future<void> _copyInvite(String invite) async {
-    await Clipboard.setData(ClipboardData(text: invite));
-    if (mounted) _notice(context, widget.online ? '房间码已复制' : '邀请地址已复制');
   }
 
   bool get _canAct => !_acting && !_disconnected;
@@ -435,7 +469,7 @@ class _TablePageState extends State<_TablePage> {
       child: Scaffold(
         backgroundColor: context.scaffoldColor,
         appBar: AppBar(
-          title: Text(S.tr('斗地主')),
+          title: Text(S.tr(widget.official ? '官方公开房间' : '斗地主')),
           actions: [
             IconButton(
                 onPressed: () => _showRules(context),
@@ -486,41 +520,13 @@ class _TablePageState extends State<_TablePage> {
         Text(S.tr('等待三人入座'),
             style: const TextStyle(
                 fontSize: AppTheme.fontDisplay, fontWeight: FontWeight.w700)),
+        if (_state.reason == 'host_changed') Text(S.tr('房主已离开，牌桌已重新开放')),
         const SizedBox(height: AppTheme.gapMd),
         for (var i = 0; i < 3; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: AppTheme.gapSm),
             child: _seat(i, inGame: false),
           ),
-        if (widget.invites.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.gapMd),
-          AppCard(
-            radius: AppTheme.radiusLg,
-            padding: const EdgeInsets.all(AppTheme.gapLg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(S.tr(widget.online ? '邀请好友' : '邀请同一网络的好友'),
-                    style: const TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                    )),
-                const SizedBox(height: AppTheme.gapSm),
-                for (final invite in widget.invites)
-                  Row(
-                    children: [
-                      Expanded(child: SelectableText(invite)),
-                      IconButton(
-                        tooltip: S.tr(widget.online ? '复制房间码' : '复制邀请地址'),
-                        onPressed: () => _copyInvite(invite),
-                        icon: const Icon(Icons.content_copy_rounded),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ],
       ];
 
   List<Widget> _game() {

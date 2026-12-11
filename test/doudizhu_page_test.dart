@@ -1,4 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiyuan_pocket/models/service_group.dart';
 import 'package:xiyuan_pocket/pages/tools/doudizhu_page.dart';
@@ -14,46 +20,96 @@ void main() {
     expect(ToolNavigator.loginRequired, isNot(contains('doudizhu')));
   });
 
-  testWidgets('小屏深色大字体可打开加入房间并校验邀请地址', (tester) async {
+  testWidgets('小屏深色大厅直接进入官方房间，不弹输入框', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'user_username': 'test-user',
+      'user_remember_password': false,
+      'doudizhu_player_number': 3141,
+    });
+    const secure =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+        secure, (call) async => call.method == 'read' ? 'test-device' : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(secure, null));
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 620);
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(
-      theme: ThemeData.dark(),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: const TextScaler.linear(1.4)),
-        child: child!,
-      ),
-      home: const DoudizhuPage(),
-    ));
-    await tester.tap(find.text('局域网联机'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('加入房间'));
-    await tester.pumpAndSettle();
-    final fields = find.byType(TextField);
-    expect(fields, findsNWidgets(2));
-    await tester.enterText(fields.first, '测试玩家');
-    await tester.enterText(fields.last, '格式错误');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(find.text('请粘贴完整的局域网邀请地址'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.byTooltip('关闭'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNothing);
-  });
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      requests.add(request.url.path);
+      expect(request.headers['Authorization'], 'Device test-device');
+      if (request.method == 'GET' && request.url.path.endsWith('/rooms')) {
+        return http.Response(
+            jsonEncode({
+              'rooms': [
+                {
+                  'code': 'OFFICIAL',
+                  'official': true,
+                  'hostName': '',
+                  'phase': 'lobby',
+                  'players': 0,
+                  'joined': false,
+                  'canJoin': true,
+                },
+              ],
+            }),
+            200);
+      }
+      expect(request.url.path, endsWith('/OFFICIAL/join'));
+      final name = (jsonDecode(request.body) as Map)['name'];
+      expect(name, '玩家 3141');
+      return http.Response(
+          jsonEncode({
+            'code': 'OFFICIAL',
+            'room': {
+              'version': 1,
+              'phase': 'lobby',
+              'you': 0,
+              'deal': 0,
+              'bid': 0,
+              'multiplier': 1,
+              'hand': [],
+              'trick': [],
+              'bottom': [],
+              'players': [
+                {'name': name, 'ready': true, 'remaining': 0, 'online': true},
+                null,
+                null,
+              ],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+    });
 
-  testWidgets('在线房间默认打开，加入时校验房间码', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: DoudizhuPage()));
-    await tester.tap(find.text('加入房间'));
-    await tester.pumpAndSettle();
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.first, '甲');
-    await tester.enterText(fields.last, '1234');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(find.text('请输入 8 位房间码'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    await http.runWithClient(() async {
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.4)),
+          child: child!,
+        ),
+        home: const DoudizhuPage(),
+      ));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        if (find.text('官方公开房间').evaluate().isNotEmpty) break;
+      }
+      expect(find.text('创建房间'), findsOneWidget);
+      await tester.tap(find.text('官方公开房间'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(find.text('等待三人入座'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byTooltip('复制房间码'), findsNothing);
+      expect(requests,
+          ['/api/v1/doudizhu/rooms', '/api/v1/doudizhu/rooms/OFFICIAL/join']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, () => client);
   });
 }

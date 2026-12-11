@@ -5,31 +5,74 @@ import 'dart:math';
 
 import '../models/doudizhu_room.dart';
 
-class DoudizhuInvite {
-  const DoudizhuInvite(this.address, this.port, this.code);
-  final InternetAddress address;
-  final int port;
-  final String code;
+typedef _LanEndpoint = ({InternetAddress address, int port, String code});
 
-  static final _syntax =
-      RegExp(r'^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})/([A-Z2-9]{6})$');
+class DoudizhuLanRoom {
+  const DoudizhuLanRoom._(this.hostName, this.players, this._endpoint);
 
-  static DoudizhuInvite? parse(String text) {
-    final match = _syntax.firstMatch(text.trim().toUpperCase());
-    if (match == null) return null;
-    final address = InternetAddress.tryParse(match[1]!);
-    final port = int.parse(match[2]!);
-    if (address == null ||
-        !_isLanIPv4(address) ||
-        port < 1024 ||
-        port > 65535) {
-      return null;
+  final String hostName;
+  final int players;
+  final _LanEndpoint _endpoint;
+
+  Future<(DoudizhuLanPeer, DoudizhuState)> join(String name) =>
+      DoudizhuLanPeer._join(_endpoint, name);
+
+  static Future<List<DoudizhuLanRoom>> discover({
+    InternetAddress? target,
+  }) async {
+    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    final found = <String, DoudizhuLanRoom>{};
+    final destination = target ?? InternetAddress('255.255.255.255');
+    final subscription = socket.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      for (var packet = socket.receive();
+          packet != null;
+          packet = socket.receive()) {
+        if (packet.port != _discoveryPort ||
+            !_isLanIPv4(packet.address) ||
+            packet.data.length > 512) {
+          continue;
+        }
+        try {
+          final data = jsonDecode(utf8.decode(packet.data));
+          if (data is! Map || data['protocol'] != _discoveryQuery) continue;
+          final port = data['port'];
+          final code = data['code'];
+          final name = data['name'];
+          final players = data['players'];
+          if (port is! int ||
+              port < 1024 ||
+              port > 65535 ||
+              code is! String ||
+              !_lanCode.hasMatch(code) ||
+              name is! String ||
+              name.isEmpty ||
+              name.runes.length > 12 ||
+              players is! int ||
+              players < 1 ||
+              players > 2) {
+            continue;
+          }
+          found[code] = DoudizhuLanRoom._(
+              name, players, (address: packet.address, port: port, code: code));
+        } on FormatException {
+          continue;
+        }
+      }
+    });
+    try {
+      socket.broadcastEnabled = true;
+      final query = utf8.encode(_discoveryQuery);
+      for (var retry = 0; retry < 2; retry++) {
+        socket.send(query, destination, _discoveryPort);
+        await Future<void>.delayed(const Duration(milliseconds: 320));
+      }
+      return found.values.toList();
+    } finally {
+      await subscription.cancel();
+      socket.close();
     }
-    return DoudizhuInvite(address, port, match[3]!);
   }
-
-  @override
-  String toString() => '${address.address}:$port/$code';
 }
 
 bool _isLanIPv4(InternetAddress address) {
@@ -45,13 +88,18 @@ bool _isLanIPv4(InternetAddress address) {
 
 const _endpoint = '/doudizhu/v1';
 const _requestTimeout = Duration(seconds: 4);
+const _discoveryPort = 34897;
+const _discoveryQuery = 'xiyuan.doudizhu.lobby.v1';
+final _lanCode = RegExp(r'^[A-Z2-9]{6}$');
 
 class DoudizhuLanHost {
-  DoudizhuLanHost._(this._server, this._room, this.invites, this.peer);
+  DoudizhuLanHost._(
+      this._server, this._room, this._code, this._discovery, this.peer);
 
   final HttpServer _server;
   final DoudizhuRoom _room;
-  final List<DoudizhuInvite> invites;
+  final String _code;
+  final RawDatagramSocket _discovery;
   final DoudizhuLanPeer peer;
 
   static Future<DoudizhuLanHost> create(
@@ -59,53 +107,72 @@ class DoudizhuLanHost {
     InternetAddress? bindAddress,
   }) async {
     final room = DoudizhuRoom(name);
-    final addresses =
-        bindAddress == null ? await _localAddresses() : [bindAddress];
-    if (addresses.isEmpty) throw const DoudizhuRoomError('no_address');
-    final server =
-        await HttpServer.bind(bindAddress ?? InternetAddress.anyIPv4, 0);
+    if (bindAddress == null && !await _hasLocalAddress()) {
+      throw const DoudizhuRoomError('no_address');
+    }
+    final address = bindAddress ?? InternetAddress.anyIPv4;
+    final server = await HttpServer.bind(address, 0);
+    final RawDatagramSocket discovery;
+    try {
+      discovery = await RawDatagramSocket.bind(address, _discoveryPort,
+          reuseAddress: false);
+    } catch (_) {
+      await server.close(force: true);
+      rethrow;
+    }
     final random = Random.secure();
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final code =
         List.generate(6, (_) => alphabet[random.nextInt(alphabet.length)])
             .join();
-    final invites = [
-      for (final address in addresses)
-        DoudizhuInvite(address, server.port, code),
-    ];
-    final peer = DoudizhuLanPeer._(DoudizhuInvite(
-      bindAddress ?? InternetAddress.loopbackIPv4,
-      server.port,
-      code,
+    final peer = DoudizhuLanPeer._((
+      address: bindAddress ?? InternetAddress.loopbackIPv4,
+      port: server.port,
+      code: code,
     ))
       .._token = room.hostToken;
-    final host = DoudizhuLanHost._(server, room, invites, peer);
+    final host = DoudizhuLanHost._(server, room, code, discovery, peer);
     server.listen(host._handle);
+    discovery.listen(host._advertise);
     return host;
   }
 
-  static Future<List<InternetAddress>> _localAddresses() async {
-    final interfaces = [
-      ...await NetworkInterface.list(
-          type: InternetAddressType.IPv4, includeLinkLocal: true),
-    ];
-    final wifi = RegExp(r'^(wlan|swlan|wifi|ap|eth)', caseSensitive: false);
+  static Future<bool> _hasLocalAddress() async {
+    final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4, includeLinkLocal: true);
     final cellular =
         RegExp(r'^(rmnet|ccmni|wwan|pdp_ip|clat)', caseSensitive: false);
-    interfaces.sort((a, b) =>
-        (wifi.hasMatch(b.name) ? 1 : 0) - (wifi.hasMatch(a.name) ? 1 : 0));
-    final addresses = {
-      for (final adapter in interfaces)
-        if (!cellular.hasMatch(adapter.name))
-          for (final address in adapter.addresses)
-            if (!address.isLoopback && _isLanIPv4(address)) address,
-    };
-    // A disconnected Wi-Fi adapter can retain a link-local address.
-    // Prefer usable Wi-Fi/Ethernet and hotspot addresses in the invite list.
-    return [
-      ...addresses.where((address) => !address.isLinkLocal),
-      ...addresses.where((address) => address.isLinkLocal),
-    ];
+    return interfaces.any((adapter) =>
+        !cellular.hasMatch(adapter.name) &&
+        adapter.addresses
+            .any((address) => !address.isLoopback && _isLanIPv4(address)));
+  }
+
+  void _advertise(RawSocketEvent event) {
+    if (event != RawSocketEvent.read) return;
+    for (var packet = _discovery.receive();
+        packet != null;
+        packet = _discovery.receive()) {
+      if (packet.data.length != _discoveryQuery.length ||
+          !_isLanIPv4(packet.address) ||
+          ascii.decode(packet.data, allowInvalid: true) != _discoveryQuery) {
+        continue;
+      }
+      final state =
+          DoudizhuState.fromJson(_room.call(_room.hostToken, 'state'));
+      final count = state.players.whereType<DoudizhuSeat>().length;
+      if (state.phase != DoudizhuPhase.lobby || count == 3) continue;
+      _discovery.send(
+          utf8.encode(jsonEncode({
+            'protocol': _discoveryQuery,
+            'port': _server.port,
+            'code': _code,
+            'name': state.players.first!.name,
+            'players': count,
+          })),
+          packet.address,
+          packet.port);
+    }
   }
 
   Future<void> _handle(HttpRequest request) async {
@@ -126,7 +193,7 @@ class DoudizhuLanHost {
       final action = input['action'];
       if (action is! String) throw const DoudizhuRoomError('bad_request');
       if (action == 'join') {
-        if (input['code'] != invites.first.code) {
+        if (input['code'] != _code) {
           throw const DoudizhuRoomError('invite');
         }
         reply = _room.join(input['name'] as String? ?? '');
@@ -157,6 +224,7 @@ class DoudizhuLanHost {
   }
 
   Future<void> close() async {
+    _discovery.close();
     peer.close();
     await _server.close(force: true);
   }
@@ -168,12 +236,12 @@ class DoudizhuLanPeer implements DoudizhuPeer {
     _client.findProxy = (_) => 'DIRECT';
   }
 
-  final DoudizhuInvite _invite;
+  final _LanEndpoint _invite;
   final _client = HttpClient();
   String? _token;
 
-  static Future<(DoudizhuLanPeer, DoudizhuState)> join(
-    DoudizhuInvite invite,
+  static Future<(DoudizhuLanPeer, DoudizhuState)> _join(
+    _LanEndpoint invite,
     String name,
   ) async {
     final peer = DoudizhuLanPeer._(invite);
