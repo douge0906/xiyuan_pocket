@@ -122,7 +122,15 @@ const List<ToolModel> mainServices = [
     icon: Icons.grid_on_rounded,
     color: Color(0xFF1F2937),
     needsNetwork: false,
-    group: ServiceGroup.tools,
+    group: ServiceGroup.recreation,
+  ),
+  ToolModel(
+    id: 'doudizhu',
+    name: '斗地主',
+    icon: Icons.style_rounded,
+    color: Color(0xFF1F2937),
+    needsNetwork: false,
+    group: ServiceGroup.recreation,
   ),
   // 2026-11-26（同学要求）：**不再**在服务页放「锡院在线课表」。
   //

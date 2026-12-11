@@ -20,15 +20,17 @@ class ServiceGroup {
   static const String study = 'study';
   static const String tools = 'tools';
   static const String campus = 'campus';
+  static const String recreation = 'recreation';
 
   /// 展示顺序（顺序即页面上从上到下的次序）。
-  static const List<String> order = [academic, study, tools, campus];
+  static const List<String> order = [academic, study, tools, campus, recreation];
 
   static String titleOf(String id) => switch (id) {
         academic => '教务与成绩',
         study => '课程与学习',
         tools => '资料与工具',
         campus => '校园与生活',
+        recreation => '休闲娱乐',
         _ => '其他',
       };
 
@@ -43,6 +45,7 @@ class ServiceGroup {
         study => Icons.calendar_month_outlined,
         tools => Icons.folder_open_outlined,
         campus => Icons.location_city_outlined,
+        recreation => Icons.sports_esports_outlined,
         _ => Icons.apps_rounded,
       };
 }

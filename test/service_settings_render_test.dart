@@ -156,7 +156,7 @@ void main() {
       }
     });
 
-    test('四组都有服务，分组标题不会是空的', () {
+    test('各组都有服务，分组标题不会是空的', () {
       for (final g in ServiceGroup.order) {
         final count = mainServices.where((t) => t.group == g).length;
         expect(count, greaterThan(0), reason: '分组「${ServiceGroup.titleOf(g)}」一个服务都没有');
@@ -170,6 +170,7 @@ void main() {
         ServiceGroup.study,
         ServiceGroup.tools,
         ServiceGroup.campus,
+        ServiceGroup.recreation,
       ]);
       final titles = ServiceGroup.order.map(ServiceGroup.titleOf).toList();
       expect(titles.toSet().length, titles.length, reason: '分组标题重复');
