@@ -116,12 +116,23 @@ void main() {
       expect(blocksEnd, isTrue);
     });
 
+    test('识别两个方向的断四威胁', () {
+      final board = GomokuBoard();
+      for (final (x, y) in [(4, 7), (5, 7), (8, 7), (7, 4), (7, 5), (7, 8)]) {
+        board.place(x, y, GomokuBoard.black);
+      }
+      final defense = GomokuAi.choose(board, GomokuBoard.white);
+      expect((defense?.x, defense?.y), (7, 7));
+      expect(board.history, hasLength(6));
+    });
+
     test('满盘时返回 null，不越界不崩溃', () {
       final board = GomokuBoard();
       for (var y = 0; y < 15; y++) {
         for (var x = 0; x < 15; x++) {
           if (board.winner != GomokuBoard.empty) break;
-          board.place(x, y, (x + y).isEven ? GomokuBoard.black : GomokuBoard.white);
+          board.place(
+              x, y, (x + y).isEven ? GomokuBoard.black : GomokuBoard.white);
         }
         if (board.winner != GomokuBoard.empty) break;
       }

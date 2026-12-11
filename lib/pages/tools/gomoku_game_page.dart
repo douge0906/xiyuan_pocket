@@ -22,47 +22,56 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
   static const int _aiSeat = GomokuBoard.white;
 
   final GomokuBoard _board = GomokuBoard();
-  bool _thinking = false;
+  Timer? _aiTimer;
+  bool get _thinking => _aiTimer != null;
 
   int get _turn =>
       _board.history.length.isEven ? GomokuBoard.black : GomokuBoard.white;
 
-  bool get _myTurn =>
-      !_thinking && !_board.finished && _turn == _playerSeat;
+  bool get _myTurn => !_thinking && !_board.finished && _turn == _playerSeat;
 
   void _onTap(int x, int y) {
     if (!_myTurn) return;
     if (!_board.place(x, y, _playerSeat)) return;
+    if (!_board.finished) {
+      _aiTimer = Timer(const Duration(milliseconds: 320), _aiMove);
+    }
     setState(() {});
-    if (_board.finished) return;
-    unawaited(_aiMove());
   }
 
-  Future<void> _aiMove() async {
-    setState(() => _thinking = true);
-    // 留一点「思考」时间，否则棋子瞬间出现，看不出是谁下的。
-    await Future<void>.delayed(const Duration(milliseconds: 320));
-    if (!mounted || _board.finished) {
-      if (mounted) setState(() => _thinking = false);
-      return;
-    }
-    final move = GomokuAi.choose(_board, _aiSeat);
-    if (move != null) _board.place(move.x, move.y, _aiSeat);
-    if (mounted) setState(() => _thinking = false);
+  void _aiMove() {
+    setState(() {
+      _aiTimer = null;
+      final move = GomokuAi.choose(_board, _aiSeat);
+      if (move != null) _board.place(move.x, move.y, _aiSeat);
+    });
+  }
+
+  void _cancelAi() {
+    _aiTimer?.cancel();
+    _aiTimer = null;
   }
 
   void _undo() {
-    if (_thinking || _board.history.isEmpty) return;
-    _board.undo();
-    if (_board.history.isNotEmpty && _board.lastMove?.seat == _aiSeat) {
+    if (_board.history.isEmpty) return;
+    setState(() {
+      _cancelAi();
       _board.undo();
-    }
-    setState(() {});
+      if (_turn != _playerSeat) _board.undo();
+    });
   }
 
   void _restart() {
-    _board.reset();
-    setState(() => _thinking = false);
+    setState(() {
+      _cancelAi();
+      _board.reset();
+    });
+  }
+
+  @override
+  void dispose() {
+    _cancelAi();
+    super.dispose();
   }
 
   String get _statusText {
@@ -90,12 +99,12 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
         actions: [
           IconButton(
             tooltip: S.tr('撤回'),
-            onPressed: _undo,
+            onPressed: _board.history.isEmpty ? null : _undo,
             icon: const Icon(Icons.undo_rounded),
           ),
           IconButton(
             tooltip: S.tr('重新开始'),
-            onPressed: _restart,
+            onPressed: _board.history.isEmpty ? null : _restart,
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -111,8 +120,12 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
                   children: [
-                    _StoneDot(seat: _turn, size: 18),
-                    const SizedBox(width: 10),
+                    if (_board.winner != GomokuBoard.draw) ...[
+                      _StoneDot(
+                          seat: _board.finished ? _board.winner : _turn,
+                          size: 18),
+                      const SizedBox(width: 10),
+                    ],
                     Expanded(
                       child: Text(
                         _statusText,

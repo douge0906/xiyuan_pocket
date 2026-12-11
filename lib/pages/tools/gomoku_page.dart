@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../models/gomoku.dart';
+import '../../widgets/gomoku_board_view.dart';
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
@@ -37,7 +39,7 @@ class GomokuPage extends StatelessWidget {
             _ModeCard(
               icon: Icons.groups_rounded,
               title: S.tr('多人联机'),
-              subtitle: S.tr('开房间或加入好友的房间，需要登录'),
+              subtitle: S.tr('和好友约战，或加入官方公开房间'),
               color: context.successColor,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const GomokuOnlinePage()),
@@ -58,14 +60,24 @@ class _HeroCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       child: Row(
         children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: context.iconTintBg,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          ExcludeSemantics(
+            child: SizedBox.square(
+              dimension: 92,
+              child: GomokuBoardView(
+                enabled: false,
+                board: GomokuBoard.fromMoves(7, const [
+                  GomokuMove(2, 2, 1),
+                  GomokuMove(2, 3, 2),
+                  GomokuMove(3, 3, 1),
+                  GomokuMove(4, 2, 2),
+                  GomokuMove(4, 4, 1),
+                  GomokuMove(4, 3, 2),
+                  GomokuMove(5, 5, 1),
+                  GomokuMove(1, 2, 2),
+                  GomokuMove(1, 1, 1),
+                ]),
+              ),
             ),
-            child: const Icon(Icons.grid_4x4_rounded, size: 30),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -73,7 +85,7 @@ class _HeroCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  S.tr('五子棋'),
+                  S.tr('黑棋先行'),
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
@@ -159,8 +171,7 @@ class _ModeCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded,
-                    color: context.textTertiary),
+                Icon(Icons.chevron_right_rounded, color: context.textTertiary),
               ],
             ),
           ),

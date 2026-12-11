@@ -8,19 +8,28 @@ import '../../services/app_locale.dart';
 import '../../services/gomoku_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/gomoku_actions.dart';
 import '../../widgets/gomoku_board_view.dart';
 
 /// 房间页：等待大厅 + 对局 + 终局，状态靠 1.5s 轮询同步。
 class GomokuRoomPage extends StatefulWidget {
-  const GomokuRoomPage({super.key, required this.code});
+  const GomokuRoomPage({
+    super.key,
+    required this.code,
+    this.service = const GomokuService(),
+    this.initialRoom,
+  });
 
   final String code;
+  final GomokuService service;
+  final GomokuRoom? initialRoom;
 
   @override
   State<GomokuRoomPage> createState() => _GomokuRoomPageState();
 }
 
-class _GomokuRoomPageState extends State<GomokuRoomPage> {
+class _GomokuRoomPageState extends State<GomokuRoomPage>
+    with WidgetsBindingObserver {
   static const Duration _pollInterval = Duration(milliseconds: 1500);
 
   GomokuRoom? _room;
@@ -28,62 +37,143 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
   bool _busy = false;
   bool _polling = false;
   bool _left = false;
+  bool _closed = false;
+  bool _foreground = true;
+  int _requestEpoch = 0;
   Timer? _timer;
+
+  bool get _canAct => !_busy && !_left && !_closed && _error == null;
 
   @override
   void initState() {
     super.initState();
+    _room = widget.initialRoom;
+    WidgetsBinding.instance.addObserver(this);
+    _resumePolling();
+  }
+
+  void _resumePolling() {
+    if (_left || _closed) return;
     _poll();
-    _timer = Timer.periodic(_pollInterval, (_) => _poll());
+    _timer ??= Timer.periodic(_pollInterval, (_) => _poll());
+  }
+
+  void _stopPolling() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (_foreground == foreground) return;
+    _foreground = foreground;
+    if (foreground) {
+      _resumePolling();
+    } else {
+      _requestEpoch++;
+      _stopPolling();
+    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    if (!_left) {
-      // 返回时顺手退出房间；失败也无所谓，服务端有 TTL 兜底。
-      unawaited(GomokuService.leave(widget.code));
-    }
+    WidgetsBinding.instance.removeObserver(this);
+    _stopPolling();
+    if (!_left && !_closed) unawaited(_leave());
     super.dispose();
   }
 
+  void _applyRoom(GomokuRoom room) {
+    if (_room != null && room.version < _room!.version) return;
+    _room = room;
+    _error = null;
+  }
+
+  bool _handleClosedRoom(GomokuReply reply) {
+    if (reply.code != 'room_not_found' && reply.code != 'not_in_room') {
+      return false;
+    }
+    _closed = true;
+    _stopPolling();
+    setState(() {
+      _room = null;
+      _error = S.tr('房间已关闭');
+    });
+    return true;
+  }
+
   Future<void> _poll() async {
-    if (_polling) return;
+    if (_polling || _busy || _left || _closed || !_foreground) return;
+    final epoch = _requestEpoch;
     _polling = true;
-    final reply = await GomokuService.room(widget.code);
-    _polling = false;
-    if (!mounted) return;
-    if (reply.ok && reply.room != null) {
-      setState(() {
-        _room = reply.room;
-        _error = null;
-      });
-      return;
+    try {
+      final reply = await widget.service.room(widget.code);
+      if (!mounted || _left || epoch != _requestEpoch) return;
+      final room = reply.room;
+      if (reply.ok && room != null) {
+        if (room.me == null) {
+          _handleClosedRoom(const GomokuReply(ok: false, code: 'not_in_room'));
+          return;
+        }
+        setState(() => _applyRoom(room));
+      } else if (!_handleClosedRoom(reply)) {
+        setState(() => _error = S.tr('连接中断，正在重连…'));
+      }
+    } catch (_) {
+      if (mounted && !_left && epoch == _requestEpoch) {
+        setState(() => _error = S.tr('连接中断，正在重连…'));
+      }
+    } finally {
+      _polling = false;
     }
-    if (reply.code == 'room_not_found') {
-      _timer?.cancel();
-      setState(() => _error = reply.message);
-      return;
-    }
-    if (_room == null) setState(() => _error = reply.message);
   }
 
   Future<void> _act(Future<GomokuReply> Function() action) async {
-    if (_busy) return;
+    if (!_canAct) return;
+    // 已发出的查询可能早于本次操作，不能用它覆盖操作结果。
+    _requestEpoch++;
     setState(() => _busy = true);
-    final reply = await action();
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      if (reply.ok && reply.room != null) _room = reply.room;
-    });
-    if (!reply.ok) _snack(reply.message);
+    try {
+      final reply = await action();
+      if (!mounted || _left) return;
+      final room = reply.room;
+      if (reply.ok && room != null) {
+        setState(() => _applyRoom(room));
+      } else if (!_handleClosedRoom(reply)) {
+        if (reply.code == 'network_error') {
+          setState(() => _error = S.tr('连接中断，正在重连…'));
+        } else {
+          _snack(S.tr(reply.message));
+        }
+      }
+    } catch (_) {
+      if (mounted && !_left) {
+        setState(() => _error = S.tr('连接中断，正在重连…'));
+      }
+    } finally {
+      if (mounted && !_left) {
+        setState(() => _busy = false);
+        unawaited(_poll());
+      }
+    }
+  }
+
+  Future<void> _leave() async {
+    try {
+      await widget.service.leave(widget.code);
+    } catch (_) {
+      // 页面退出后由控制端清理失去心跳的房间。
+    }
   }
 
   Future<void> _leaveAndPop() async {
-    _left = true;
-    _timer?.cancel();
-    await GomokuService.leave(widget.code);
+    if (_left) return;
+    setState(() => _left = true);
+    _stopPolling();
+    if (!_closed) {
+      await _leave().timeout(const Duration(seconds: 3), onTimeout: () {});
+    }
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -102,28 +192,59 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
   @override
   Widget build(BuildContext context) {
     final room = _room;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
-      appBar: AppBar(
-        centerTitle: true,
-        title: Text(S.trArgs('房间 {code}', {'code': widget.code})),
-        actions: [
-          IconButton(
-            tooltip: S.tr('复制房间码'),
-            onPressed: _copyCode,
-            icon: const Icon(Icons.copy_rounded),
+    return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) unawaited(_leaveAndPop());
+        },
+        child: Scaffold(
+          backgroundColor: context.scaffoldColor,
+          appBar: AppBar(
+            centerTitle: true,
+            title: Text(
+              room?.official == true
+                  ? S.tr('官方公开房间')
+                  : room != null && room.name.isNotEmpty
+                      ? room.name
+                      : S.trArgs('房间 {code}', {'code': widget.code}),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              if (room != null && !room.isWaiting)
+                IconButton(
+                  tooltip: S.tr('复制房间码'),
+                  onPressed: _copyCode,
+                  icon: const Icon(Icons.copy_rounded),
+                ),
+              IconButton(
+                tooltip: S.tr('离开房间'),
+                onPressed: _left ? null : _leaveAndPop,
+                icon: _left
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.logout_rounded),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: S.tr('离开房间'),
-            onPressed: _leaveAndPop,
-            icon: const Icon(Icons.logout_rounded),
+          body: SafeArea(
+            child: room == null
+                ? _buildPlaceholder(context)
+                : Column(
+                    children: [
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+                          child: Text(_error!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: context.warningColor)),
+                        ),
+                      Expanded(child: _buildRoom(context, room)),
+                    ],
+                  ),
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: room == null ? _buildPlaceholder(context) : _buildRoom(context, room),
-      ),
-    );
+        ));
   }
 
   Widget _buildPlaceholder(BuildContext context) {
@@ -146,8 +267,8 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
             ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(S.tr('返回大厅')),
+              onPressed: _closed ? _leaveAndPop : _poll,
+              child: Text(S.tr(_closed ? '返回大厅' : '重试')),
             ),
           ],
         ),
@@ -162,15 +283,14 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
 
   Widget _buildWaiting(BuildContext context, GomokuRoom room) {
     final me = room.me;
-    final canStart = room.isFull && room.players.every((p) => p.ready);
+    final canStart =
+        room.isFull && room.players.every((p) => p.ready && p.online);
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
       children: [
         _CodeCard(
           room: room,
-          busy: _busy,
           onCopy: _copyCode,
-          onLeave: _leaveAndPop,
         ),
         const SizedBox(height: 16),
         Text(
@@ -187,44 +307,40 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
         _PlayerSlot(room: room, seat: GomokuBoard.white),
         const SizedBox(height: 18),
         if (me != null)
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _act(
-                            () => GomokuService.setReady(
-                                widget.code, !(me.ready)),
-                          ),
-                  icon: Icon(
-                    me.ready
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.timer_outlined,
-                    size: 18,
-                  ),
-                  label: Text(me.ready ? S.tr('取消准备') : S.tr('准备')),
-                ),
-              ),
-              if (me.host) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _busy || !canStart
+          GomokuActions(
+            first: OutlinedButton.icon(
+              style: GomokuActions.style,
+              onPressed: !_canAct
+                  ? null
+                  : () => _act(
+                      () => widget.service.setReady(widget.code, !me.ready)),
+              icon: Icon(
+                  me.ready
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.timer_outlined,
+                  size: 18),
+              label: Text(me.ready ? S.tr('取消准备') : S.tr('准备')),
+            ),
+            second: !me.host
+                ? null
+                : FilledButton.icon(
+                    style: GomokuActions.style,
+                    onPressed: !_canAct || !canStart
                         ? null
-                        : () => _act(() => GomokuService.start(widget.code)),
+                        : () => _act(() => widget.service.start(widget.code)),
                     icon: const Icon(Icons.play_arrow_rounded, size: 18),
                     label: Text(S.tr('开始对局')),
                   ),
-                ),
-              ],
-            ],
           ),
         if (me != null && me.host && !canStart)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              room.isFull ? S.tr('等双方都准备后就能开始') : S.tr('等第二位玩家加入'),
+              !room.isFull
+                  ? S.tr('等第二位玩家加入')
+                  : room.players.any((p) => !p.online)
+                      ? S.tr('对手暂时离线')
+                      : S.tr('等双方都准备后就能开始'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: context.textTertiary),
             ),
@@ -236,7 +352,7 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
   Widget _buildGame(BuildContext context, GomokuRoom room) {
     final board = room.board;
     final mySeat = room.me?.seat ?? 0;
-    final canPlay = room.isPlaying && mySeat == room.turn && !_busy;
+    final canPlay = room.isPlaying && mySeat == room.turn && _canAct;
     final opponent = room.players.where((p) => p.seat != mySeat).firstOrNull;
 
     return Column(
@@ -254,9 +370,10 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
                 child: GomokuBoardView(
                   board: board,
                   enabled: canPlay,
-                  onTap: (x, y) => _act(
-                    () => GomokuService.move(widget.code, x, y),
-                  ),
+                  onTap: (x, y) {
+                    if (board.at(x, y) != GomokuBoard.empty) return;
+                    _act(() => widget.service.move(widget.code, x, y));
+                  },
                 ),
               ),
             ),
@@ -277,12 +394,24 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
   ) {
     final me = room.me;
     if (room.isFinished) {
+      if (opponent == null) {
+        return Wrap(
+          spacing: 12,
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(S.tr(room.official ? '等待新玩家加入' : '对手已离开')),
+            TextButton(onPressed: _leaveAndPop, child: Text(S.tr('返回大厅'))),
+          ],
+        );
+      }
       if (me?.host == true) {
         return SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-            onPressed:
-                _busy ? null : () => _act(() => GomokuService.restart(widget.code)),
+            onPressed: !_canAct || !opponent.online
+                ? null
+                : () => _act(() => widget.service.restart(widget.code)),
             icon: const Icon(Icons.replay_rounded, size: 18),
             label: Text(S.tr('再来一局')),
           ),
@@ -295,12 +424,12 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
       );
     }
     return Text(
-      S.trArgs('你执{color} · 对手：{name}', {
-        'color': me?.seat == GomokuBoard.black
-            ? S.tr('黑')
-            : S.tr('白'),
-        'name': opponent?.nickname ?? S.tr('等待加入'),
-      }),
+      opponent?.online == false
+          ? S.tr('对手暂时离线')
+          : S.trArgs('你执{color} · 对手：{name}', {
+              'color': me?.seat == GomokuBoard.black ? S.tr('黑') : S.tr('白'),
+              'name': opponent?.nickname ?? S.tr('等待加入'),
+            }),
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 12, color: context.textSecondary),
     );
@@ -310,15 +439,11 @@ class _GomokuRoomPageState extends State<GomokuRoomPage> {
 class _CodeCard extends StatelessWidget {
   const _CodeCard({
     required this.room,
-    required this.busy,
     required this.onCopy,
-    required this.onLeave,
   });
 
   final GomokuRoom room;
-  final bool busy;
   final VoidCallback onCopy;
-  final VoidCallback onLeave;
 
   @override
   Widget build(BuildContext context) {
@@ -365,15 +490,19 @@ class _CodeCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  room.code,
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 8,
-                    color: context.textPrimary,
-                  ),
-                ),
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      room.code,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 6,
+                        color: context.textPrimary,
+                      ),
+                    )),
               ),
               IconButton(
                 onPressed: onCopy,
@@ -383,7 +512,9 @@ class _CodeCard extends StatelessWidget {
             ],
           ),
           Text(
-            S.tr('把房间码发给朋友，或让他们在大厅找到这个房间。'),
+            S.tr(room.official
+                ? '公开房间无需密码，掉线后保留座位 2 分钟。'
+                : '把房间码发给朋友，或让他们在大厅找到这个房间。'),
             style: TextStyle(fontSize: 12, color: context.textTertiary),
           ),
         ],
@@ -424,9 +555,11 @@ class _PlayerSlot extends StatelessWidget {
           children: [
             _StoneCircle(seat: seat, size: 26, faded: true),
             const SizedBox(width: 12),
-            Text(
-              S.trArgs('等待玩家加入（{color}）', {'color': colorName}),
-              style: TextStyle(fontSize: 13, color: context.textTertiary),
+            Expanded(
+              child: Text(
+                S.trArgs('等待玩家加入（{color}）', {'color': colorName}),
+                style: TextStyle(fontSize: 13, color: context.textTertiary),
+              ),
             ),
           ],
         ),

@@ -9,13 +9,13 @@ class GomokuAi {
   GomokuAi._();
 
   static const int _winScore = 10000000;
+  static const _directions = [(1, 0), (0, 1), (1, 1), (1, -1)];
 
   /// 给 [seat] 选一手。棋盘为空时直接下天元。
   static GomokuMove? choose(GomokuBoard board, int seat) {
     if (board.finished) return null;
-    final opponent = seat == GomokuBoard.black
-        ? GomokuBoard.white
-        : GomokuBoard.black;
+    final opponent =
+        seat == GomokuBoard.black ? GomokuBoard.white : GomokuBoard.black;
     final candidates = _candidates(board);
     if (candidates.isEmpty) return null;
 
@@ -85,7 +85,7 @@ class GomokuAi {
   /// 棋型分：四个方向上的连子数 × 活头数。
   static int _shapeScore(GomokuBoard board, int x, int y, int seat) {
     var total = 0;
-    for (final (dx, dy) in const [(1, 0), (0, 1), (1, 1), (1, -1)]) {
+    for (final (dx, dy) in _directions) {
       final forward = _run(board, x, y, dx, dy, seat);
       final backward = _run(board, x, y, -dx, -dy, seat);
       final count = 1 + forward.$1 + backward.$1;
@@ -98,7 +98,45 @@ class GomokuAi {
         _ => openEnds == 2 ? 20 : (openEnds == 1 ? 4 : 0),
       };
     }
+    if (board.history.length >= 3) {
+      final threats = _winningExtensions(board, x, y, seat);
+      if (threats >= 2) return total + 1100000;
+      if (threats == 1) return total + 50000;
+    }
     return total;
+  }
+
+  /// 扫描经过候选点的五格区间，找出落该子之后下一手能获胜的空点。
+  /// 用同一个集合合并相邻区间，避免把一个空点误判为双威胁。
+  static int _winningExtensions(GomokuBoard board, int x, int y, int seat) {
+    final winning = <(int, int)>{};
+    for (final (dx, dy) in _directions) {
+      for (var start = -4; start <= 0; start++) {
+        if (!board.inside(x + start * dx, y + start * dy) ||
+            !board.inside(x + (start + 4) * dx, y + (start + 4) * dy)) {
+          continue;
+        }
+        (int, int)? empty;
+        var stones = 1; // 候选点视为已经落子。
+        for (var i = start; i < start + 5; i++) {
+          if (i == 0) continue;
+          final point = (x + i * dx, y + i * dy);
+          final stone = board.at(point.$1, point.$2);
+          if (stone == seat) {
+            stones++;
+          } else if (stone == GomokuBoard.empty && empty == null) {
+            empty = point;
+          } else {
+            break;
+          }
+        }
+        if (stones == 4 && empty != null) {
+          winning.add(empty);
+          if (winning.length == 2) return 2;
+        }
+      }
+    }
+    return winning.length;
   }
 
   /// 从 (x,y) 出发、把 (x,y) 当成 [seat] 的棋子，沿一个方向数连子与活头。

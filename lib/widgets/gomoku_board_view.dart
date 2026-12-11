@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../models/gomoku.dart';
@@ -24,7 +25,7 @@ class GomokuBoardView extends StatelessWidget {
     final colors = _BoardColors(
       background: isDark ? const Color(0xFF242422) : const Color(0xFFF5F1E6),
       grid: isDark ? const Color(0xFF6B665C) : const Color(0xFF9A8F78),
-      accent: AppTheme.primaryColor,
+      accent: const Color(0xFFE34B38),
       shadow: isDark ? Colors.black54 : Colors.black26,
     );
     return LayoutBuilder(builder: (context, constraints) {
@@ -98,12 +99,12 @@ class _BoardPainter extends CustomPainter {
     required this.board,
     required this.geometry,
     required this.colors,
-  }) : moveCount = board.history.length;
+  }) : position = [for (final m in board.history) (m.x, m.y, m.seat)];
 
   final GomokuBoard board;
   final _BoardGeometry geometry;
   final _BoardColors colors;
-  final int moveCount;
+  final List<(int, int, int)> position;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -127,12 +128,15 @@ class _BoardPainter extends CustomPainter {
       canvas.drawLine(top, bottom, gridPaint);
     }
 
-    // 星位：15 路是四角 + 天元，其它尺寸近似取 3 / 中 / n-4。
+    // 15 路棋盘的四角星位和天元。
     final starPaint = Paint()..color = colors.grid;
-    final stars = <int>{3, board.size ~/ 2, board.size - 4};
-    for (final x in stars) {
-      for (final y in stars) {
-        canvas.drawCircle(geometry.center(x, y), 2.6, starPaint);
+    final middle = board.size ~/ 2;
+    canvas.drawCircle(geometry.center(middle, middle), 2.4, starPaint);
+    if (board.size >= 11) {
+      for (final x in [3, board.size - 4]) {
+        for (final y in [3, board.size - 4]) {
+          canvas.drawCircle(geometry.center(x, y), 2.4, starPaint);
+        }
       }
     }
 
@@ -149,6 +153,8 @@ class _BoardPainter extends CustomPainter {
     final last = board.lastMove;
     if (last != null && !winning.contains((last.x, last.y))) {
       final center = geometry.center(last.x, last.y);
+      canvas.drawCircle(
+          center, geometry.radius * 0.41, Paint()..color = Colors.white);
       canvas.drawCircle(
         center,
         geometry.radius * 0.30,
@@ -184,6 +190,15 @@ class _BoardPainter extends CustomPainter {
             colors: [Color(0xFF5A5A5A), Color(0xFF1B1B1B)],
           ).createShader(Rect.fromCircle(center: center, radius: radius)),
       );
+      if (colors.background.computeLuminance() < 0.2) {
+        canvas.drawCircle(
+            center,
+            radius,
+            Paint()
+              ..color = Colors.white38
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.9);
+      }
     } else {
       canvas.drawCircle(
         center,
@@ -205,6 +220,7 @@ class _BoardPainter extends CustomPainter {
     }
 
     if (highlight) {
+      canvas.drawCircle(center, radius * 0.55, Paint()..color = Colors.white);
       canvas.drawCircle(
         center,
         radius * 0.45,
@@ -239,8 +255,8 @@ class _BoardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BoardPainter oldDelegate) {
-    return oldDelegate.moveCount != moveCount ||
-        oldDelegate.board.winner != board.winner ||
+    return !listEquals(oldDelegate.position, position) ||
+        oldDelegate.geometry.count != geometry.count ||
         oldDelegate.geometry.side != geometry.side ||
         oldDelegate.colors.background != colors.background;
   }
