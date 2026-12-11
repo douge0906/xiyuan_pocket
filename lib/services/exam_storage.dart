@@ -205,23 +205,29 @@ class ExamStorage {
     final exams = <ExamCountdown>[];
     for (final row in rows) {
       final date = parseDate(row['date']?.toString());
-      if (date == null || date.isBefore(today) || date.isBefore(anchor)) {
-        continue;
-      }
+      if (date == null) continue;
       final start = row['start_time']?.toString().trim() ?? '';
       final end = row['end_time']?.toString().trim() ?? '';
       final startsAt = _time(date, start);
-      final endsAt = _time(date, end);
+      final endDate = parseDate(row['end_date']?.toString()) ?? date;
+      final endsAt = endDate.isBefore(date) ? null : _time(endDate, end);
       final validEnd =
           endsAt != null && (startsAt == null || endsAt.isAfter(startsAt))
               ? endsAt
               : null;
       if (validEnd != null && !validEnd.isAfter(now)) continue;
+      final active = startsAt != null &&
+          !startsAt.isAfter(now) &&
+          validEnd != null;
+      final visibleDay = active && date.isBefore(today) ? today : date;
+      if (visibleDay.isBefore(today) || visibleDay.isBefore(anchor)) continue;
       final name = row['name']?.toString().trim() ?? '';
       exams.add(ExamCountdown(
         name: name.isEmpty ? '未命名考试' : name,
         date: date,
-        daysLeft: date.difference(anchor).inDays,
+        daysLeft: DateTime.utc(visibleDay.year, visibleDay.month, visibleDay.day)
+            .difference(DateTime.utc(anchor.year, anchor.month, anchor.day))
+            .inDays,
         classroom: row['classroom']?.toString().trim() ?? '',
         startTime: start,
         startsAt: startsAt,
@@ -230,7 +236,7 @@ class ExamStorage {
     }
     return exams
       ..sort((first, second) {
-        final byDay = first.date.compareTo(second.date);
+        final byDay = first.daysLeft.compareTo(second.daysLeft);
         if (byDay != 0) return byDay;
         final order = first.rank(now).compareTo(second.rank(now));
         if (order != 0) return order;

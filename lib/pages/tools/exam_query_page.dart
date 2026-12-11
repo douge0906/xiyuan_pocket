@@ -773,7 +773,11 @@ class _ExamTile extends StatelessWidget {
     final name = (exam['name'] ?? S.tr('未知科目')).toString();
     final startT = (exam['start_time'] ?? '').toString();
     final endT = (exam['end_time'] ?? '').toString();
-    final rangeT = endT.isNotEmpty ? '$startT-$endT' : startT;
+    final date = ExamStorage.parseDate(exam['date']?.toString());
+    final endDate = ExamStorage.parseDate(exam['end_date']?.toString());
+    final crossesDay = date != null && endDate != null && endDate.isAfter(date);
+    final endLabel = crossesDay ? '${endDate.month}/${endDate.day} $endT' : endT;
+    final rangeT = endT.isNotEmpty ? '$startT-$endLabel' : startT;
     final time = (exam['raw_time'] ?? '').toString().isNotEmpty
         ? exam['raw_time'].toString()
         : '${exam['date'] ?? ''} $rangeT'.trim();
@@ -782,10 +786,13 @@ class _ExamTile extends StatelessWidget {
     // 教务系统不给「补考」标志位，用课程名判断（补考科目名里带「补考」）。
     final isResit = name.contains('补考');
     final isManual = exam['source'] == ExamStorage.sourceManual;
-    final days = _daysUntil(exam);
+    final now = DateTime.now();
+    final days = _daysUntil(exam, now);
+    final active = crossesDay &&
+        ExamStorage.upcoming([exam], now).any((entry) => entry.rank(now) == 0);
     // 2026-11-27 第 5 条：考完的（日期已过）画一道斜线并标「已完成」。
     // 只认日期，不认教务状态 —— 教务的状态列经常是空的，日期才是硬事实。
-    final done = days != null && days < 0;
+    final done = days != null && days < 0 && !active;
 
     final card = AppCard(
       margin: const EdgeInsets.only(bottom: 12),
@@ -890,8 +897,8 @@ class _ExamTile extends StatelessWidget {
                 child: Text(time,
                     style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
               ),
-              if (days != null && days >= 0)
-                Text(S.trArgs('{n} 天', {'n': days}),
+              if (active || (days != null && days >= 0))
+                Text(active ? S.tr('进行中') : S.trArgs('{n} 天', {'n': days}),
                     style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
             ],
           ),
@@ -937,12 +944,11 @@ class _ExamTile extends StatelessWidget {
   }
 
   /// 距考试还有几天（`date` 形如 `2026-07-08`）。
-  int? _daysUntil(Map<String, dynamic> e) {
+  int? _daysUntil(Map<String, dynamic> e, DateTime today) {
     final d = ExamStorage.parseDate(e['date']?.toString());
     if (d == null) return null;
-    final today = DateTime.now();
-    return DateTime(d.year, d.month, d.day)
-        .difference(DateTime(today.year, today.month, today.day))
+    return DateTime.utc(d.year, d.month, d.day)
+        .difference(DateTime.utc(today.year, today.month, today.day))
         .inDays;
   }
 }

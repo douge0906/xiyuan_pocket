@@ -99,6 +99,30 @@ void main() {
     });
   });
 
+  test('未来才开始的重复待办，从起始日后的第一场按规则重复', () {
+    final start = DateTime(2026, 11, 16);
+    final plans = repo.planReminders(
+        weekly([1, 3]).copyWith(date: start), now);
+    expect(plans.map((plan) => plan.when),
+        [DateTime(2026, 11, 16, 9), DateTime(2026, 11, 18, 9)]);
+    expect(plans.every((plan) => plan.match != null), isTrue);
+    final day = repo.planReminders(daily().copyWith(date: start), now).single;
+    expect(day.when, DateTime(2026, 11, 16, 20));
+    expect(day.match, isNotNull);
+  });
+
+  test('已提前完成的重复待办跳过该次，并保留系统重复', () {
+    final completed = Todo.dayKeyOf(DateTime(2026, 11, 2));
+    final first = repo.planReminders(
+        weekly([1]).copyWith(completedDates: [completed]), now).single;
+    expect(first.when, DateTime(2026, 11, 9, 9));
+    expect(first.match, isNotNull);
+    final second = repo.planReminders(
+        daily().copyWith(completedDates: [Todo.dayKeyOf(now)]), now).single;
+    expect(second.when, DateTime(2026, 11, 2, 20));
+    expect(second.match, isNotNull);
+  });
+
   group('非重复待办保持原口径', () {
     test('一次性待办：时间在将来 → 返回那个时刻', () {
       final t = Todo(

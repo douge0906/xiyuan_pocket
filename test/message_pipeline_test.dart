@@ -651,6 +651,22 @@ void main() {
   });
 
   group('加载进度与「加载完成」序号', () {
+    test('同一来源同时请求三次时，后两个也要逐个执行', () async {
+      await MessageArchive.save('a', msgs('a', 1, 60));
+      final repo = MessageRepository();
+      addTearDown(repo.dispose);
+      final sequences = <int>[];
+      final source = FakeSource(const MessageChannel(id: 'a', name: '源A'))
+        ..incrementalDelay = const Duration(milliseconds: 30)
+        ..nextIncremental = msgs('a', 1, 5)
+        ..beforeIncremental = () => sequences.add(repo.loadSeq);
+      repo.debugRegisterSource(source);
+      await Future.wait([
+        for (var i = 0; i < 3; i++) repo.load('a', mode: FetchMode.incremental),
+      ]);
+      expect(sequences, [0, 1, 2]);
+      expect(repo.loadSeq, 3);
+    });
     test('loadSeq：每次加载结束 +1；静默加载不推进', () async {
       final a = FakeSource(const MessageChannel(id: 'a', name: '源A'));
       await MessageArchive.save('a', msgs('a', 1, 20));

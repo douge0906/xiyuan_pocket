@@ -1420,6 +1420,11 @@ public class FlutterLocalNotificationsPlugin
     ZonedDateTime scheduledDateTime =
         ZonedDateTime.of(LocalDateTime.parse(notificationDetails.scheduledDateTime), zoneId);
     ZonedDateTime now = ZonedDateTime.now(zoneId);
+    if (scheduledDateTime.isAfter(now)
+        && (notificationDetails.matchDateTimeComponents == DateTimeComponents.Time
+            || notificationDetails.matchDateTimeComponents == DateTimeComponents.DayOfWeekAndTime)) {
+      return DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(scheduledDateTime);
+    }
     ZonedDateTime nextFireDate =
         ZonedDateTime.of(
             now.getYear(),

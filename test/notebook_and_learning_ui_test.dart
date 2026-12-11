@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,6 +29,24 @@ void main() {
     await expectLater(NotebookStore.save('  '), throwsArgumentError);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getKeys(), {'notebook_items_v1'});
+  });
+
+  test('一条历史记事损坏时，其余记事仍能读取和保存', () async {
+    SharedPreferences.setMockInitialValues({
+      'notebook_items_v1': jsonEncode([
+        {'id': 'broken', 'text': '旧内容', 'updated': '无法解析'},
+        {'id': 'legacy', 'text': '班会\n带学生证', 'updated': '2026-12-11'},
+        {'id': 'modern', 'title': '实验', 'text': '报告', 'updated': '2026-12-12'},
+      ]),
+    });
+    final saved = await NotebookStore.read();
+    expect(saved.map((e) => e.heading), ['实验', '班会']);
+    expect(saved.last.body, '带学生证');
+    final after = await NotebookStore.save('新记事');
+    expect(after.map((e) => e.heading), containsAll(['新记事', '实验', '班会']));
+    final prefs = await SharedPreferences.getInstance();
+    final raw = jsonDecode(prefs.getString('notebook_items_v1')!) as List;
+    expect(raw.any((entry) => entry['id'] == 'broken'), isTrue);
   });
 
   testWidgets('窄屏键盘下记事、保留草稿、搜索、置顶和撤销删除', (tester) async {

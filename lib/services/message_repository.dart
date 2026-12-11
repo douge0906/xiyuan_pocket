@@ -75,9 +75,7 @@ class ChannelState {
 /// ⚠️ 发布-订阅是**两端**契约：新建 ChangeNotifier 时必须同时确认订阅方，
 /// 只写 `notifyListeners()` 等于没接线（"搜索完全失效"就是这么来的）。
 class MessageRepository extends ChangeNotifier {
-  /// 教务处（默认订阅，所以排第一位）。
-  static final JwcSource _jwc = JwcSource();
-
+  final JwcSource _jwc = JwcSource();
   final Map<String, CachedMessageSource> _sources = {};
   final Map<String, ChannelState> _states = {};
 
@@ -376,7 +374,7 @@ class MessageRepository extends ChangeNotifier {
     } finally {
       // 🔴 必须在 finally 里清空：中途 `_disposed` 时若直接 return，
       // 进度条会永久停在「3/5」——那是界面能犯的最显眼的错。
-      _setProgress(null);
+      if (!silent) _setProgress(null);
     }
     return done;
   }
@@ -397,20 +395,21 @@ class MessageRepository extends ChangeNotifier {
     FetchMode mode = FetchMode.cached,
     bool silent = false,
   }) async {
-    final source = _sources[channelId];
-    if (source == null) return;
+    if (_disposed || !_sources.containsKey(channelId)) return;
 
-    // 同一源并发加载 → 等前一个跑完再跑自己（见 [_inflight] 注释）。
     final running = _inflight[channelId];
-    if (running != null) await running;
-    if (_disposed) return;
-
     final gate = Completer<void>();
     _inflight[channelId] = gate.future;
     try {
+      if (running != null) await running;
+      final source = _sources[channelId];
+      if (_disposed || source == null) return;
       await _performLoad(channelId, source, mode, silent);
     } finally {
-      if (!gate.isCompleted) gate.complete();
+      gate.complete();
+      if (identical(_inflight[channelId], gate.future)) {
+        _inflight.remove(channelId);
+      }
     }
   }
 
