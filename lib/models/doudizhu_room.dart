@@ -27,8 +27,10 @@ class DoudizhuRoom {
     String nickname, {
     Random? shuffle,
     DateTime Function()? now,
+    bool trackPresence = true,
   })  : _shuffle = shuffle ?? Random.secure(),
-        _now = now ?? DateTime.now {
+        _now = now ?? DateTime.now,
+        _trackPresence = trackPresence {
     _players[0] = _newPlayer(nickname)..ready = true;
   }
 
@@ -37,6 +39,7 @@ class DoudizhuRoom {
 
   final Random _shuffle;
   final DateTime Function() _now;
+  final bool _trackPresence;
   final _secure = Random.secure();
   final _players = List<_Player?>.filled(3, null);
   final _bottom = <int>[];
@@ -160,9 +163,9 @@ class DoudizhuRoom {
   }
 
   bool _offline(_Player player) =>
-      _now().difference(player.lastSeen) >= offlineAfter;
+      _trackPresence && _now().difference(player.lastSeen) >= offlineAfter;
   bool _expired(_Player player) =>
-      _now().difference(player.lastSeen) >= expiresAfter;
+      _trackPresence && _now().difference(player.lastSeen) >= expiresAfter;
 
   List<int> _pausedPlayers() => [
         for (var seat = 1; seat < _players.length; seat++)

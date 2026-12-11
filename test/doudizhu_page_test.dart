@@ -20,6 +20,49 @@ void main() {
     expect(ToolNavigator.loginRequired, isNot(contains('doudizhu')));
   });
 
+  testWidgets('断网时可直接与两台电脑开局，并可退出回大厅', (tester) async {
+    SharedPreferences.setMockInitialValues({'user_remember_password': false});
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 620);
+    addTearDown(tester.view.reset);
+    await http.runWithClient(() async {
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.4)),
+          child: child!,
+        ),
+        home: const DoudizhuPage(),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('单人模式'));
+      await tester.pumpAndSettle();
+      expect(find.text('电脑 1'), findsOneWidget);
+      expect(find.text('电脑 2'), findsOneWidget);
+      expect(find.text('我的手牌'), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        if (find.text('轮到你叫分').evaluate().isNotEmpty) break;
+        await tester.pump(const Duration(milliseconds: 650));
+      }
+      if (find.text('轮到你叫分').evaluate().isNotEmpty) {
+        await tester.tap(find.text('叫 3 分'));
+        await tester.pumpAndSettle();
+        expect(find.text('轮到你领出'), findsOneWidget);
+      } else {
+        expect(find.text('底牌'), findsOneWidget);
+      }
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('对局中离开会结束本局。'), findsOneWidget);
+      await tester.tap(find.text('确认离开'));
+      await tester.pumpAndSettle();
+      expect(find.text('创建房间'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, () => MockClient((_) async => throw http.ClientException('offline')));
+  });
+
   testWidgets('小屏深色大厅直接进入官方房间，不弹输入框', (tester) async {
     SharedPreferences.setMockInitialValues({
       'user_username': 'test-user',

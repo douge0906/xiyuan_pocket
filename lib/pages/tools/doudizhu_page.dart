@@ -9,6 +9,7 @@ import '../../models/doudizhu_room.dart';
 import '../../models/doudizhu_rules.dart';
 import '../../services/app_locale.dart';
 import '../../services/doudizhu_lan.dart';
+import '../../services/doudizhu_local.dart';
 import '../../services/doudizhu_online.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
@@ -165,7 +166,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
     return S.trArgs('玩家 {n}', {'n': number});
   }
 
-  Future<void> _open({_ListedRoom? room}) async {
+  Future<void> _open({_ListedRoom? room, bool solo = false}) async {
     if (_opening) return;
     setState(() => _opening = true);
     final online = _online;
@@ -174,7 +175,14 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
     try {
       final name = await _playerName();
       final DoudizhuState state;
-      if (room != null) {
+      if (solo) {
+        final local = DoudizhuLocalPeer(name, (
+          S.trArgs('电脑 {n}', {'n': 1}),
+          S.trArgs('电脑 {n}', {'n': 2}),
+        ));
+        peer = local;
+        state = local.initial;
+      } else if (room != null) {
         (peer, state) = await room.join(name);
       } else if (online) {
         (peer, state) = await DoudizhuOnlinePeer.connect(name);
@@ -194,7 +202,10 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
         ),
       ));
     } catch (error) {
-      if (mounted) _notice(context, _errorText(error, online: online));
+      if (mounted) {
+        _notice(
+            context, solo ? '无法开始单人对局，请重试' : _errorText(error, online: online));
+      }
     } finally {
       if (host != null) {
         await host.close();
@@ -206,7 +217,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
       }
       if (mounted) {
         setState(() => _opening = false);
-        unawaited(_refresh());
+        if (!solo) unawaited(_refresh());
       }
     }
   }
@@ -236,6 +247,12 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(AppTheme.gapLg),
               children: [
+                FilledButton.icon(
+                  onPressed: _opening ? null : () => _open(solo: true),
+                  icon: const Icon(Icons.smart_toy_outlined),
+                  label: Text(S.tr('单人模式')),
+                ),
+                const SizedBox(height: AppTheme.gapLg),
                 if (!kIsWeb) ...[
                   SegmentedButton<bool>(
                     showSelectedIcon: false,
@@ -258,7 +275,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
                   ),
                   const SizedBox(height: AppTheme.gapLg),
                 ],
-                FilledButton.icon(
+                OutlinedButton.icon(
                   onPressed: _opening ? null : () => _open(),
                   icon: const Icon(Icons.add_rounded),
                   label: Text(S.tr('创建房间')),
@@ -307,7 +324,8 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
       );
 }
 
-Future<void> _showRules(BuildContext context) => showDialog<void>(
+Future<void> _showRules(BuildContext context, {bool solo = false}) =>
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialog) => EntryDialog(
@@ -320,7 +338,7 @@ Future<void> _showRules(BuildContext context) => showDialog<void>(
             '地主先出。跟牌需同牌型、同张数且点数更高。炸弹可压普通牌，王炸最大。连续两家不出后，最后出牌者重新领出。',
             '顺子、连对和飞机的连续部分只到 A。单翅可以拆成两张同点数牌，不能同时带两张王。四带二可以带一对，四带两对须为不同点数。',
             '地主出完牌，或任一农民出完牌即结算。炸弹、王炸、春天和反春各翻一倍。',
-            '掉线后留约 60 秒重连。房主关闭牌桌时本局结束。',
+            if (!solo) '掉线后留约 60 秒重连。房主关闭牌桌时本局结束。',
           ])
             Padding(
               padding: const EdgeInsets.only(bottom: AppTheme.gapMd),
@@ -357,12 +375,26 @@ class _TablePageState extends State<_TablePage> {
   bool _disconnected = false;
   bool _expired = false;
   int _activity = 0;
+  bool get _solo => widget.peer is DoudizhuLocalPeer;
 
   @override
   void initState() {
     super.initState();
     _timer = Timer.periodic(
-        Duration(milliseconds: widget.online ? 1300 : 950), (_) => _refresh());
+        Duration(milliseconds: _solo ? 650 : (widget.online ? 1300 : 950)),
+        (_) {
+      if (_solo &&
+          (_state.turn == null ||
+              _state.myTurn ||
+              ModalRoute.of(context)?.isCurrent != true ||
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.paused ||
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.hidden)) {
+        return;
+      }
+      unawaited(_refresh());
+    });
   }
 
   @override
@@ -427,13 +459,18 @@ class _TablePageState extends State<_TablePage> {
     } finally {
       if (mounted) {
         setState(() => _acting = false);
-        unawaited(_refresh());
+        if (!_solo) unawaited(_refresh());
       }
     }
   }
 
   Future<void> _leave() async {
     if (_leaving || _confirmingExit) return;
+    if (_solo && _state.phase == DoudizhuPhase.finished) {
+      _leaving = true;
+      Navigator.of(context).pop();
+      return;
+    }
     _confirmingExit = true;
     final closesTable = _state.isHost && !widget.official;
     final confirmed = await showDialog<bool>(
@@ -444,7 +481,7 @@ class _TablePageState extends State<_TablePage> {
         action: S.tr('确认离开'),
         onSave: () => Navigator.of(dialog).pop(true),
         children: [
-          Text(S.tr(closesTable ? '关闭后好友会断开连接。' : '对局中离开会结束本局。')),
+          Text(S.tr(closesTable && !_solo ? '关闭后好友会断开连接。' : '对局中离开会结束本局。')),
         ],
       ),
     );
@@ -469,10 +506,14 @@ class _TablePageState extends State<_TablePage> {
       child: Scaffold(
         backgroundColor: context.scaffoldColor,
         appBar: AppBar(
-          title: Text(S.tr(widget.official ? '官方公开房间' : '斗地主')),
+          title: Text(S.tr(_solo
+              ? '单人模式'
+              : widget.official
+                  ? '官方公开房间'
+                  : '斗地主')),
           actions: [
             IconButton(
-                onPressed: () => _showRules(context),
+                onPressed: () => _showRules(context, solo: _solo),
                 tooltip: S.tr('玩法说明'),
                 icon: const Icon(Icons.help_outline_rounded)),
           ],
@@ -762,7 +803,7 @@ class _TablePageState extends State<_TablePage> {
         if (state.isHost) {
           buttons.add(FilledButton(
             onPressed: _canAct ? () => _act('again') : null,
-            child: Text(S.tr('回到房间')),
+            child: Text(S.tr(_solo ? '再来一局' : '回到房间')),
           ));
         } else {
           feedback = '等待房主返回房间';

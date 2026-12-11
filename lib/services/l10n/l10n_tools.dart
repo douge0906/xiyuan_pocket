@@ -4,6 +4,8 @@
 const Map<String, String> enTools = {
   '休闲娱乐': 'Games',
   '斗地主': 'Fight the Landlord',
+  '电脑 {n}': 'Computer {n}',
+  '无法开始单人对局，请重试': 'Could not start a solo game. Try again.',
   '在线联机': 'Online',
   '局域网联机': 'Local network',
   '刷新房间': 'Refresh rooms',
