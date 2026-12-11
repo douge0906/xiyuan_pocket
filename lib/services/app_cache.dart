@@ -34,14 +34,21 @@ class AppCache {
     var freed = 0;
     try {
       final root = await getApplicationCacheDirectory();
-      freed = await _du(root);
       if (await root.exists()) {
         await for (final entity in root.list(followLinks: false)) {
           try {
             if (entity is File) {
+              final bytes = await entity.length();
               await entity.delete();
+              freed += bytes;
             } else if (entity is Directory) {
-              await entity.delete(recursive: true);
+              final bytes = await _du(entity);
+              try {
+                await entity.delete(recursive: true);
+                freed += bytes;
+              } on FileSystemException {
+                freed += (bytes - await _du(entity)).clamp(0, bytes);
+              }
             }
           } catch (_) {
             // 单个文件删不掉就算了，继续清别的

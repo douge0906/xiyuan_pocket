@@ -199,7 +199,10 @@ class _GameTable extends StatelessWidget {
                       [
                         if (state.landlord != null)
                           S.tr(seat == state.landlord ? '地主' : '农民'),
-                        S.trArgs('剩 {n} 张', {'n': player?.remaining ?? 0})
+                        if (player != null && !player.online)
+                          S.tr('暂离')
+                        else
+                          S.trArgs('剩 {n} 张', {'n': player?.remaining ?? 0}),
                       ].join(' · '),
                       style:
                           const TextStyle(fontSize: 12, color: Colors.white70)),

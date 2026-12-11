@@ -337,6 +337,10 @@ void main() {
     await tester.pump();
     expect(find.text('电脑思考中…'), findsOneWidget);
     await tester.tap(find.byTooltip('重新开始'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('当前棋局将结束。'), findsOneWidget);
+    expect(tester.widget<GomokuBoardView>(board).board.history, hasLength(1));
+    await tester.tap(find.widgetWithText(FilledButton, '重新开始'));
     await tester.pump(const Duration(milliseconds: 450));
     expect(tester.widget<GomokuBoardView>(board).board.history, isEmpty);
     expect(tester.widget<GomokuBoardView>(board).enabled, isTrue);

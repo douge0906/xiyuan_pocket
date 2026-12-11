@@ -27,6 +27,35 @@ Color gridLineColorFor(BuildContext context, double depth) {
 //
 // 主类通过构造参数传入 onOpenAdd / onOpenDetail 回调用，语义不变。
 
+/// 以默认节次为骨架覆盖用户保存的时刻，并保留额外节次。
+List<CourseBlock> mergeCourseBlocks(List<Map<String, dynamic>>? saved) {
+  if (saved == null || saved.isEmpty) return kDefaultCourseBlocks;
+    final rest = <int, CourseBlock>{};
+    for (final j in saved) {
+      final b = CourseBlock.fromJson(j);
+      rest[b.start] = b;
+    }
+    final merged = <CourseBlock>[];
+    for (final def in kDefaultCourseBlocks) {
+      final s = rest.remove(def.start);
+      if (s == null) {
+        merged.add(def);
+      } else {
+        // label / period / start / end 取骨架的（用户只改时刻，不改结构）
+        merged.add(CourseBlock(
+          label: def.label,
+          period: def.period,
+          start: def.start,
+          end: def.end,
+          time: s.time,
+        ));
+      }
+    }
+    // 默认表里没有的节次（用户自己加过的）保留，排在最后
+    merged.addAll(rest.values);
+  return merged;
+}
+
 /// 节次块：每个块代表相邻的两节课（如 1-2 节）
 class CourseBlock {
   final String label;
@@ -179,38 +208,41 @@ class CourseTimeCell extends StatelessWidget {
                     width: CourseStorage.gridLineWidthCache))
             : null,
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            block.label,
-            // v1.7.2 回退：上轮误将 11 改为 12.5，而该栏所在行的高度由「可用高度 ÷ 节次数」动态计算，
-            //          字号变大后文字撑破格子（用户反馈的课表溢出）。恢复 11 并显式写行高。
-            // v1.4.0：三行文字统一 maxLines:1 —— 系统字号放大时「08:00」可能换行撑破
-            //         格子（widget 测试实测 Ahem 宽字体下溢出 23px），单行裁剪更稳。
-            // 🔴 2026-11-04 审查 P1：`maxLines: 1` 只阻止换行、**不限制高度**，
-            //    而 `Text` 默认跟随全局 textScaler（设置里 14~24 档 → 0.78~1.33）。
-            //    三行内容高 3×14+2 = 44px，行高被「日期栏拉到 88」或「字号放大」
-            //    压到 44 以下时，每行都会画黄黑 overflow 条纹。时间列是**布局
-            //    固定尺寸**，不该跟随字号缩放 —— 显式关掉 textScaler。
-            maxLines: 1,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: AppTheme.fontCaption, fontWeight: FontWeight.w600, color: fg, height: 14 / 11),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            start,
-            maxLines: 1,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: fg, height: 14 / 11),
-          ),
-          Text(
-            end,
-            maxLines: 1,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: subFg, height: 14 / 11),
-          ),
-        ],
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              block.label,
+              // v1.7.2 回退：上轮误将 11 改为 12.5，而该栏所在行的高度由「可用高度 ÷ 节次数」动态计算，
+              //          字号变大后文字撑破格子（用户反馈的课表溢出）。恢复 11 并显式写行高。
+              // v1.4.0：三行文字统一 maxLines:1 —— 系统字号放大时「08:00」可能换行撑破
+              //         格子（widget 测试实测 Ahem 宽字体下溢出 23px），单行裁剪更稳。
+              // 🔴 2026-11-04 审查 P1：`maxLines: 1` 只阻止换行、**不限制高度**，
+              //    而 `Text` 默认跟随全局 textScaler（设置里 14~24 档 → 0.78~1.33）。
+              //    三行内容高 3×14+2 = 44px，行高被「日期栏拉到 88」或「字号放大」
+              //    压到 44 以下时，每行都会画黄黑 overflow 条纹。时间列是**布局
+              //    固定尺寸**，不该跟随字号缩放 —— 显式关掉 textScaler。
+              maxLines: 1,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(fontSize: AppTheme.fontCaption, fontWeight: FontWeight.w600, color: fg, height: 14 / 11),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              start,
+              maxLines: 1,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(fontSize: AppTheme.fontCaption, color: fg, height: 14 / 11),
+            ),
+            Text(
+              end,
+              maxLines: 1,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(fontSize: AppTheme.fontCaption, color: subFg, height: 14 / 11),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -360,6 +392,7 @@ class CourseWeekGrid extends StatelessWidget {
   /// 让「时间列宽度 / 课节高度 / 日期栏高度」滑杆在预览里**实时可见**。
   /// 课表页恒为 1.0。
   final double previewScale;
+  final bool animateConflicts;
 
   const CourseWeekGrid({
     super.key,
@@ -375,6 +408,7 @@ class CourseWeekGrid extends StatelessWidget {
     required this.onResolveConflict,
     this.useFixedRowHeight = true,
     this.previewScale = 1.0,
+    this.animateConflicts = true,
   });
 
   @override
@@ -538,6 +572,7 @@ class CourseWeekGrid extends StatelessWidget {
                       // 考试只是显示在课表上，不参与保留或删除课程的流程。
                       onResolve:
                           hasExam ? null : () => onResolveConflict(cellCourses),
+                      animate: animateConflicts,
                     ),
             ));
           }
@@ -723,13 +758,6 @@ class CourseCardWidget extends StatelessWidget {
                 final availH =
                     box.maxHeight.isFinite ? box.maxHeight : 240.0;
                 final scale = CourseStorage.cardFontScaleCache;
-                // 🔴 2026-11-04（用户 m20128 #1）：课程块是**固定尺寸的格子**，
-                //    里面每一行 Text 都显式 `TextScaler.noScaling`，所以行高估算
-                //    绝不能乘全局 textScaler —— 上一版乘了，估算比实际高，
-                //    收缩循环先把教室行砍成 0（「科教中心313」两行直接消失）。
-                //    估算与实际渲染必须同一口径：字号 × 行高系数，不乘缩放。
-                final nameLineH = AppTheme.fontSmall * scale * 1.25;
-                final subLineH = AppTheme.fontCaption * scale * 1.2;
                 const gap = 1.5;
                 final overflow = switch (CourseStorage.cardOverflowCache) {
                   'clip' => TextOverflow.clip,
@@ -750,35 +778,42 @@ class CourseCardWidget extends StatelessWidget {
                         (key == 'classroom' && showClassroom))
                       key,
                 ];
-                if (rendered.isEmpty) rendered.add('name');
-
-                var nameLines = showName ? CourseStorage.cardMaxLinesCache : 0;
-                if (nameLines < 1 && rendered.contains('name')) nameLines = 1;
-                var teacherLines = showTeacher ? 1 : 0;
-
-                // 教室不设固定行数上限：按文本实际换行行数显示。
-                // 空间不足时优先压课程名和教师，尽量把教室完整放完。
-                final classroomText = '@${course.classroom}';
-                final classroomWidth =
-                    box.maxWidth.isFinite ? box.maxWidth : 180.0;
-                final classroomPainter = TextPainter(
-                  text: TextSpan(
-                    text: classroomText,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontCaption * scale,
-                        color: fg,
-                        height: 1.2),
+                final labels = {
+                  'name': course.name,
+                  'classroom': '@${course.classroom}',
+                  'teacher': course.teacher,
+                };
+                final subStyle = TextStyle(
+                    fontSize: AppTheme.fontCaption * scale, color: fg, height: 1.2);
+                final styles = {
+                  'name': TextStyle(
+                    fontSize: AppTheme.fontSmall * scale,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                    height: 1.25,
                   ),
-                  maxLines: null,
-                  textDirection: TextDirection.ltr,
-                )..layout(maxWidth: classroomWidth);
-                var classroomLines = showClassroom
-                    ? (classroomPainter.size.height / subLineH).ceil()
-                    : 0;
-                if (showClassroom && classroomLines < 1) classroomLines = 1;
+                  'classroom': subStyle,
+                  'teacher': subStyle,
+                };
 
-                double lineH(String key) =>
-                    key == 'name' ? nameLineH : subLineH;
+                final inherited = DefaultTextStyle.of(ctx);
+                final lineHeights = <String, List<double>>{};
+                for (final key in rendered) {
+                  final painter = TextPainter(
+                    text: TextSpan(text: labels[key], style: inherited.style.merge(styles[key])),
+                    maxLines: key == 'name' ? CourseStorage.cardMaxLinesCache
+                        : key == 'teacher' ? 1 : null,
+                    textDirection: Directionality.of(ctx),
+                    textHeightBehavior: inherited.textHeightBehavior,
+                  )..layout(maxWidth: box.maxWidth.isFinite ? box.maxWidth : 180);
+                  lineHeights[key] =
+                      painter.computeLineMetrics().map((line) => line.height).toList();
+                  painter.dispose();
+                }
+                var nameLines = lineHeights['name']?.length ?? 0;
+                var teacherLines = lineHeights['teacher']?.length ?? 0;
+                var classroomLines = lineHeights['classroom']?.length ?? 0;
+
                 int linesOf(String key) => switch (key) {
                       'name' => nameLines,
                       'classroom' => classroomLines,
@@ -792,21 +827,25 @@ class CourseCardWidget extends StatelessWidget {
                     final lines = linesOf(key);
                     if (lines <= 0) continue;
                     if (!first) total += gap;
-                    total += lines * lineH(key);
+                    total += lineHeights[key]!.take(lines).fold<double>(0, (a, b) => a + b);
                     first = false;
                   }
                   return total;
                 }
 
-                // 收缩优先级：**先砍教师/教室，最后才动课程名**。
-                // 之前课程名先被砍，导致「课程名最大行数」设置形同虚设（永远 1~2 行）。
+                // 保留顺序与展示顺序分开。字段缺失时，只压缩实际存在的字段。
+                final classroomFirst = CourseStorage.classroomFirstOnCardCache;
                 while (usedHeight() > availH) {
                   if (teacherLines > 0) {
                     teacherLines = 0;
-                  } else if (classroomLines > 1) {
-                    classroomLines--;
-                  } else if (nameLines > 1) {
+                  } else if (classroomFirst && nameLines > 0 && classroomLines > 0) {
                     nameLines--;
+                  } else if (!classroomFirst && classroomLines > 0 && nameLines > 0) {
+                    classroomLines--;
+                  } else if (nameLines > 0) {
+                    nameLines--;
+                  } else if (classroomLines > 0) {
+                    classroomLines--;
                   } else {
                     break;
                   }
@@ -819,52 +858,19 @@ class CourseCardWidget extends StatelessWidget {
                   if (children.isNotEmpty) {
                     children.add(const SizedBox(height: gap));
                   }
-                  if (key == 'name') {
-                    children.add(Text(
-                      course.name,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall * scale,
-                          fontWeight: FontWeight.w700,
-                          color: fg,
-                          height: 1.25),
-                      maxLines: lines,
-                      overflow: overflow,
-                      // 固定格子：不跟随系统字号缩放，否则估算了也控制不住
-                      textScaler: TextScaler.noScaling,
-                    ));
-                  } else if (key == 'classroom') {
-                    children.add(Text(
-                      classroomText,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontCaption * scale, color: fg, height: 1.2),
-                      // 行数按实际文本换行计算，不设固定 2 行上限。
-                      maxLines: lines,
-                      overflow: overflow,
-                      textScaler: TextScaler.noScaling,
-                    ));
-                  } else {
-                    children.add(Text(
-                      course.teacher,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontCaption * scale, color: fg, height: 1.2),
-                      maxLines: lines,
-                      overflow: overflow,
-                      textScaler: TextScaler.noScaling,
-                    ));
-                  }
+                  children.add(Text(
+                    labels[key]!,
+                    style: styles[key],
+                    maxLines: lines,
+                    overflow: overflow,
+                    textScaler: TextScaler.noScaling,
+                  ));
                 }
 
-                // 🔴 2026-11-04 审查 P2：上面的 `break` 用尽所有收缩档后，
-                //    若 `usedHeight()` 仍大于 `availH`（行高很小 / blockPad
-                //    拉满 / 字号放大），直接返回 Column 会画出卡片边界，再被
-                //    外层 `ClipRRect` 硬切半行 —— 表现为「课程名下半截被削掉」。
-                //    包一层 ClipRect 保证最多只丢整行，不越界绘制。
-                return ClipRect(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    children: children,
-                  ),
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: children,
                 );
               },
             ),
@@ -1011,6 +1017,7 @@ class ConflictCell extends StatefulWidget {
     required this.selectedWeek,
     required this.onOpenDetailOf,
     required this.onResolve,
+    this.animate = true,
   });
 
   /// 该时段重叠的课程（>=2 门，可能混合「教务 + 手动」两种来源）。
@@ -1039,6 +1046,7 @@ class ConflictCell extends StatefulWidget {
 
   /// 长按卡片 → 打开冲突解决弹窗。
   final VoidCallback? onResolve;
+  final bool animate;
 
   @override
   State<ConflictCell> createState() => _ConflictCellState();
@@ -1063,8 +1071,11 @@ class _ConflictCellState extends State<ConflictCell>
   @override
   void initState() {
     super.initState();
-    _tick.forward();
-    _startTimer();
+    final tick = _tick;
+    if (widget.animate) {
+      tick.forward();
+      _startTimer();
+    }
   }
 
   void _startTimer() {
@@ -1095,7 +1106,10 @@ class _ConflictCellState extends State<ConflictCell>
       return;
     }
     if (_i >= widget.courses.length) _i = 0;
-    if (old.courses.length != widget.courses.length) {
+    if (!widget.animate) {
+      _timer?.cancel();
+      _tick.stop();
+    } else if (!old.animate || old.courses.length != widget.courses.length) {
       _startTimer();
       _tick.forward(from: 0);
     }
@@ -1152,7 +1166,8 @@ class _ConflictCellState extends State<ConflictCell>
         //    `coursePalette`（24 色**全浅**），白条叠在浅色卡上对比度约
         //    1.1:1，几乎看不见 —— 用户只觉得「冲突格在闪但不知道为什么」。
         //    改按卡片实际底色的对比色绘制。
-        Positioned(
+        if (widget.animate)
+          Positioned(
           top: cardTop,
           left: 0,
           right: 0,

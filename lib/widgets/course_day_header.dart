@@ -25,6 +25,7 @@ class CourseDayHeader extends StatelessWidget {
   final ValueChanged<DateTime> onSemesterStartChanged;
   final ValueChanged<int> onWeekChanged;
   final bool isDark;
+  final bool preview;
 
   const CourseDayHeader({
     super.key,
@@ -34,6 +35,7 @@ class CourseDayHeader extends StatelessWidget {
     required this.onSemesterStartChanged,
     required this.onWeekChanged,
     required this.isDark,
+    this.preview = false,
   });
 
   @override
@@ -78,39 +80,42 @@ class CourseDayHeader extends StatelessWidget {
                     ? AppTheme.primaryColor.withValues(alpha: 0.05)
                     : Colors.transparent,
                 child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        S.tr(courseDayLabels[i]),
-                        style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight: i + 1 == todayWeekday
-                              ? FontWeight.bold
-                              : FontWeight.w500,
-                          color: i + 1 == todayWeekday
-                              ? AppTheme.primaryColor
-                              : (onLightBg
-                                  ? const Color(0xFF6B7280)
-                                  : Colors.grey.shade400),
-                        ),
-                      ),
-                      // 2026-10-13：设置里可隐藏「月/日」（只留周几）
-                      if (!CourseStorage.hideDateRowCache) ...[
-                        const SizedBox(height: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          '${monday.add(Duration(days: i)).month}/${monday.add(Duration(days: i)).day}',
+                          S.tr(courseDayLabels[i]),
                           style: TextStyle(
-                            fontSize: AppTheme.fontCaption,
+                            fontSize: AppTheme.fontBody,
+                            fontWeight: i + 1 == todayWeekday
+                                ? FontWeight.bold
+                                : FontWeight.w500,
                             color: i + 1 == todayWeekday
-                                ? AppTheme.primaryColor.withValues(alpha: 0.85)
+                                ? AppTheme.primaryColor
                                 : (onLightBg
-                                    ? Colors.grey.shade500
-                                    : Colors.grey.shade600),
+                                    ? const Color(0xFF6B7280)
+                                    : Colors.grey.shade400),
                           ),
                         ),
+                        // 2026-10-13：设置里可隐藏「月/日」（只留周几）
+                        if (!CourseStorage.hideDateRowCache) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '${monday.add(Duration(days: i)).month}/${monday.add(Duration(days: i)).day}',
+                            style: TextStyle(
+                              fontSize: AppTheme.fontCaption,
+                              color: i + 1 == todayWeekday
+                                  ? AppTheme.primaryColor.withValues(alpha: 0.85)
+                                  : (onLightBg
+                                      ? Colors.grey.shade500
+                                      : Colors.grey.shade600),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -152,7 +157,7 @@ class CourseDayHeader extends StatelessWidget {
   /// 「第 N 周 ▾」按钮（点击打开周次 / 开学日期面板）。
   Widget _weekButton(BuildContext context) {
     return InkWell(
-      onTap: () => _pickWeek(context),
+      onTap: preview ? null : () => _pickWeek(context),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -167,8 +172,9 @@ class CourseDayHeader extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
           ),
-          Icon(Icons.keyboard_arrow_down_rounded,
-              size: 16, color: AppTheme.primaryColor),
+          if (!preview)
+            Icon(Icons.keyboard_arrow_down_rounded,
+                size: 16, color: AppTheme.primaryColor),
         ],
       ),
     );

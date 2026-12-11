@@ -127,6 +127,8 @@ class _NotificationPageState extends State<NotificationPage>
     // 从「我的 → 设置 → 消息设置」改开关时没有本页的 repository，
     // 只能靠信号把「内存镜像过期了」传回来（见 MessageSettingsSignals）。
     MessageSettingsSignals.autoRefreshChanged.addListener(_onAutoRefreshSignal);
+    MessageSettingsSignals.styleChanged.addListener(_loadMessageStyle);
+    MessageSettingsSignals.syncCountChanged.addListener(_onSyncCountChanged);
     _boot();
   }
 
@@ -216,18 +218,48 @@ class _NotificationPageState extends State<NotificationPage>
     _repo.setActive(tabs.first.id, loadIfNeeded: false);
     // 预热时**照常加载**：各页预热间隔 400ms，请求天然错开，
     // 不会同时打出去；而切页时内容已经就绪 → 没有「空 → 满」的闪动。
-    unawaited(_refreshFromEntry());
+    unawaited(_refreshWhenEntered(initial: true));
   }
 
   /// 注销「用户进入」监听。
   void Function()? _unsubEntered;
 
-  /// 用户真正切到消息页。
-  ///
-  /// 数据已在预热时加载完，这里**不重复更新**（重复更新会让列表重新排序，
-  //  观感上就是「闪一下」）。
+  bool _refreshingOnEntry = false;
+  FetchMode? _pendingCountRefresh;
+
+  void _onSyncCountChanged() {
+    final change = MessageSettingsSignals.syncCountChanged.value;
+    if (change == null) return;
+    _pendingCountRefresh =
+        change.after > change.before ? FetchMode.full : FetchMode.archive;
+  }
+
   void _onEntered(NavPageRef page) {
-    if (page != NavPageRef.message || !mounted) return;
+    if (page != NavPageRef.message || !mounted || _booting) return;
+    unawaited(_refreshWhenEntered());
+  }
+
+  Future<void> _refreshWhenEntered({bool initial = false}) async {
+    if (_refreshingOnEntry) return;
+    _refreshingOnEntry = true;
+    try {
+      final pending = _pendingCountRefresh;
+      _pendingCountRefresh = null;
+      if (pending == FetchMode.full) {
+        await _repo.refreshAll(mode: FetchMode.full);
+      } else if (pending == FetchMode.archive) {
+        await _repo.primeArchives();
+      } else if (initial || _repo.autoRefresh) {
+        await _refreshFromEntry();
+      }
+    } finally {
+      _refreshingOnEntry = false;
+      if (mounted &&
+          _pendingCountRefresh != null &&
+          CurrentTab.current == NavPageRef.message) {
+        unawaited(_refreshWhenEntered());
+      }
+    }
   }
 
   /// 进页面时的更新。
@@ -258,6 +290,8 @@ class _NotificationPageState extends State<NotificationPage>
   void dispose() {
     MessageSettingsSignals.autoRefreshChanged
         .removeListener(_onAutoRefreshSignal);
+    MessageSettingsSignals.styleChanged.removeListener(_loadMessageStyle);
+    MessageSettingsSignals.syncCountChanged.removeListener(_onSyncCountChanged);
     _unsubEntered?.call();
     _noticeTimer?.cancel();
     _repo.removeListener(_onRepoChanged);
@@ -271,8 +305,9 @@ class _NotificationPageState extends State<NotificationPage>
 
   Future<void> _loadMessageStyle() async {
     final s = await StorageService.loadMessageStyle();
+    if (!mounted) return;
     MsgStyle.card = s == StorageService.kMessageStyleCard;
-    if (!mounted || s == _messageStyle) return;
+    if (s == _messageStyle) return;
     setState(() => _messageStyle = s);
   }
 

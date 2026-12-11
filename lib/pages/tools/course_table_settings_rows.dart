@@ -58,8 +58,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
     });
   }
 
-  /// 色彩方案行（v1.6.9；2026-10-16 起升级为「整套外观方案」）：
-  /// 一排三个色卡，点了**立即套用该方案的配色 + 外观预设**（圆角 / 课节 / 边框等）。
+  /// 色彩方案行：仅切换课程卡配色，整套外观由保存的方案管理。
   ///
   /// 色卡里的小圆点用**同一批示例色**在该方案下的实际颜色 ——
   /// 三套方案并排一眼能比出区别（用户要求：不要只给文字档位名字）。
@@ -95,6 +94,20 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                 if (s != CourseColorScheme.values.last) const SizedBox(width: 8),
               ],
             ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () async {
+                final picked = await CourseSchemePicker.show(context, initial: cur);
+                if (picked == null || !mounted) return;
+                await _updateDisplay({
+                  ...CourseStorage.builtInAppearance(picked),
+                  'schemeUserPicked': true,
+                });
+              },
+              child: Text(S.tr('预览并应用完整方案')),
+            ),
           ),
         ],
       ),

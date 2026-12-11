@@ -11,8 +11,8 @@ import 'course_model.dart';
 ///
 /// 不属于「一份课表」的东西（故意留在 `CourseStorage` 的全局键里）：
 ///   · 上课时间块 —— 同一个学校作息一样，切表后时间列不该变
-///   · 显示设置（网格线 / 非本周课程 / 背景图 / 自动更新）—— 是「我怎么看」的
-///     偏好，不是课表的内容
+///   · 全局显示和自动更新设置。独立外观通过课表 ID 绑定到本机方案，
+///     与课程内容分别存储。
 class CourseTable {
   const CourseTable({
     required this.id,

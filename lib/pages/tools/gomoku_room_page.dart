@@ -185,8 +185,12 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
 
   Future<void> _copyCode() async {
     final code = _room?.code ?? widget.code;
-    await Clipboard.setData(ClipboardData(text: code));
-    if (mounted) _snack(S.tr('房间码已复制'));
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      if (mounted) _snack(S.tr('房间码已复制'));
+    } catch (_) {
+      if (mounted) _snack(S.tr('复制失败，请重试'));
+    }
   }
 
   @override

@@ -107,6 +107,9 @@ class WidgetSyncService {
       table ??= await CourseStorage.activeTable();
 
       final courses = table.courses;
+      final scheme = CourseColorScheme.parse(
+        (await CourseStorage.loadDisplaySettings())['scheme'],
+      );
       // 🔴 2026-11-04 修（子智能体 c940b976 报告 P1-1）：
       //    这里以前直接用 `table.semesterStart`，而它是表里**原样存的值**，
       //    没对齐到周一。全仓其它入口（loadSemesterStart / loadActiveSnapshot
@@ -160,7 +163,7 @@ class WidgetSyncService {
                   // v1.6.9：色条跟随「课节色块色彩方案」——在 Dart 侧就把颜色算成
                   // 最终值下发，原生侧不用再实现一遍调色逻辑（改方案后重新同步即可）。
                   'color': courseColorFor(
-                          c.colorValue, CourseStorage.schemeCache)
+                          c.colorValue, scheme)
                       .toARGB32(),
                   'timeText': timeTextFor(c, slotTimes),
                   // v2.2.14：分钟制起止时刻，供原生「下一节课」按当前时间精确切换
@@ -174,7 +177,7 @@ class WidgetSyncService {
         //    backgroundCallback）。于是早上第一次看桌面，小号组件永远停在
         //    「点击刷新今日课表」，直到用户打开一次 App。
         //    现在把**整学期**一并下发，由 Kotlin 在发现数据过期时就地重算。
-        'allCourses': _allCourseDefs(courses, slotTimes),
+        'allCourses': _allCourseDefs(courses, slotTimes, scheme),
       });
 
       // ① 写入共享存储（HomeWidgetPreferences / key 原样），原生侧直接读取
@@ -555,7 +558,7 @@ class WidgetSyncService {
   /// 因此这里不做任何过滤，全量下发 —— 一学期 40 门课约 6 KB，
   /// 塞进 SharedPreferences 完全无压力，换掉的是「过零点就失效」。
   static List<Map<String, dynamic>> _allCourseDefs(
-      List<Course> courses, Map<int, String> slotTimes) {
+      List<Course> courses, Map<int, String> slotTimes, CourseColorScheme scheme) {
     return [
       for (final c in courses)
         {
@@ -565,7 +568,7 @@ class WidgetSyncService {
           'weekday': c.weekday,
           'startSlot': c.startSlot,
           'endSlot': c.endSlot,
-          'color': courseColorFor(c.colorValue, CourseStorage.schemeCache).toARGB32(),
+          'color': courseColorFor(c.colorValue, scheme).toARGB32(),
           'timeText': timeTextFor(c, slotTimes),
           'startMinute': _slotMinute(c.startSlot, slotTimes, isStart: true),
           'endMinute': _slotMinute(c.endSlot, slotTimes, isStart: false),

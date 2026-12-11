@@ -1,18 +1,33 @@
+import 'dart:math' as math;
+
 import '../models/gomoku.dart';
 
-/// 单人模式的电脑对手：一步启发式搜索。
-///
-/// 不做 minimax 的原因：15×15 上每一步都要重算整盘，手机上很容易掉帧；
-/// 而这个「先看自己能不能赢 → 再看对手能不能赢 → 再按棋型打分」的策略
-/// 已经能挡住大部分低级失误，足够当休闲对手。
+enum GomokuDifficulty {
+  easy('简单', '练习连五和基本防守'),
+  beginner('入门', '识别活三与双重威胁'),
+  master('大师', '提前推演双方的应对');
+
+  const GomokuDifficulty(this.label, this.description);
+
+  final String label;
+  final String description;
+}
+
+/// 单人对手。所有难度共享立即成五和必防判断。
 class GomokuAi {
   GomokuAi._();
 
   static const int _winScore = 10000000;
+  static const double _mateScore = 100000000;
+  static const int _masterRootLimit = 8;
   static const _directions = [(1, 0), (0, 1), (1, 1), (1, -1)];
 
   /// 给 [seat] 选一手。棋盘为空时直接下天元。
-  static GomokuMove? choose(GomokuBoard board, int seat) {
+  static GomokuMove? choose(
+    GomokuBoard board,
+    int seat, {
+    GomokuDifficulty difficulty = GomokuDifficulty.beginner,
+  }) {
     if (board.finished) return null;
     final opponent =
         seat == GomokuBoard.black ? GomokuBoard.white : GomokuBoard.black;
@@ -24,41 +39,156 @@ class GomokuAi {
       if (board.isWinningMove(x, y, seat)) return GomokuMove(x, y, seat);
     }
 
-    // 2. 对手下一手能赢就堵；多个威胁时选自己价值最高的那个点。
-    final blocks = [
-      for (final (x, y) in candidates)
-        if (board.isWinningMove(x, y, opponent)) (x, y),
-    ];
-    if (blocks.isNotEmpty) {
-      final (x, y) = _bestOf(board, blocks, seat, opponent);
-      return GomokuMove(x, y, seat);
-    }
-
-    // 3. 普通局面：进攻分 + 0.9 × 防守分，略微偏向中心。
-    final (x, y) = _bestOf(board, candidates, seat, opponent);
+    // 多个必堵点无法同时封住时，用当前档位的棋型评估选择。
+    final blocks = _winningPoints(board, candidates, opponent);
+    final easy = difficulty == GomokuDifficulty.easy;
+    final (x, y) = switch (difficulty) {
+      GomokuDifficulty.easy when blocks.isEmpty && candidates.length > 1 =>
+        _casualMove(board, candidates, seat, opponent),
+      GomokuDifficulty.master when blocks.isEmpty && candidates.length > 1 =>
+        _masterMove(board, candidates, seat, opponent),
+      _ => _bestOf(board, blocks.isEmpty ? candidates : blocks, seat, opponent,
+          easy: easy),
+    };
     return GomokuMove(x, y, seat);
+  }
+
+  static List<(int, int)> _winningPoints(
+          GomokuBoard board, List<(int, int)> points, int seat) =>
+      [
+        for (final (x, y) in points)
+          if (board.isWinningMove(x, y, seat)) (x, y),
+      ];
+
+  static (int, int) _masterMove(
+      GomokuBoard board, List<(int, int)> points, int seat, int opponent) {
+    final scratch = GomokuBoard.fromMoves(board.size, board.history);
+    var bestScore = double.negativeInfinity;
+    var best = points.first;
+    for (final (x, y)
+        in _ordered(board, points, seat, opponent).take(_masterRootLimit)) {
+      scratch.place(x, y, seat);
+      final score = -_search(
+          scratch, opponent, seat, 2, double.negativeInfinity, -bestScore);
+      scratch.undo();
+      if (score > bestScore) {
+        bestScore = score;
+        best = (x, y);
+      }
+    }
+    return best;
+  }
+
+  /// 三层有限宽度搜索。即时胜点、必堵点优先于排序后的普通候选。
+  static double _search(GomokuBoard board, int seat, int opponent, int depth,
+      double alpha, double beta) {
+    if (board.finished) {
+      return board.winner == GomokuBoard.draw ? 0 : -_mateScore - depth;
+    }
+    final points = _candidates(board);
+    if (points.any((point) => board.isWinningMove(point.$1, point.$2, seat))) {
+      return _mateScore + depth;
+    }
+    final blocks = _winningPoints(board, points, opponent);
+    if (blocks.length > 1) return -_mateScore - depth + 1;
+    if (depth == 0) {
+      if (blocks.isEmpty) return _positionValue(board, points, seat, opponent);
+      final (x, y) = blocks.single;
+      board.place(x, y, seat);
+      final value = board.finished
+          ? 0.0
+          : -_positionValue(board, _candidates(board), opponent, seat);
+      board.undo();
+      return value;
+    }
+    final moves = blocks.isNotEmpty
+        ? blocks
+        : _ordered(board, points, seat, opponent).take(depth == 2 ? 5 : 4);
+    var best = double.negativeInfinity;
+    var lower = alpha;
+    for (final (x, y) in moves) {
+      board.place(x, y, seat);
+      final value = -_search(board, opponent, seat, depth - 1, -beta, -lower);
+      board.undo();
+      best = math.max(best, value);
+      lower = math.max(lower, best);
+      if (lower >= beta) break;
+    }
+    return best;
+  }
+
+  static (int, int) _casualMove(
+      GomokuBoard board, List<(int, int)> points, int seat, int opponent) {
+    final ranked = _rank(board, points, seat, opponent, easy: true);
+    final best = ranked.first.$2;
+    final cutoff = best > 0 ? best * 0.16 : best;
+    final reasonable =
+        ranked.take(6).takeWhile((entry) => entry.$2 >= cutoff).toList();
+    // 以最近的落子为种子选取合理的一手，便于复现棋局。
+    var seed = board.history.length;
+    for (final move in board.history.reversed.take(6)) {
+      seed =
+          (seed * 31 + move.x + move.y * board.size + move.seat) & 0x7fffffff;
+    }
+    return reasonable[math.Random(seed).nextInt(reasonable.length)].$1;
+  }
+
+  static Iterable<(int, int)> _ordered(
+          GomokuBoard board, List<(int, int)> points, int seat, int opponent) =>
+      _rank(board, points, seat, opponent, easy: false)
+          .map((entry) => entry.$1);
+
+  static List<((int, int), double)> _rank(
+          GomokuBoard board, List<(int, int)> points, int seat, int opponent,
+          {required bool easy}) =>
+      [
+        for (final point in points)
+          (point, _pointValue(board, point, seat, opponent, easy: easy)),
+      ]..sort((a, b) => b.$2.compareTo(a.$2));
+
+  static double _positionValue(
+      GomokuBoard board, List<(int, int)> points, int seat, int opponent) {
+    var own = 0;
+    var other = 0;
+    for (final (x, y) in points) {
+      own = math.max(own, _shapeScore(board, x, y, seat));
+      other = math.max(other, _shapeScore(board, x, y, opponent));
+    }
+    return (own - other).toDouble();
   }
 
   static (int, int) _bestOf(
     GomokuBoard board,
     List<(int, int)> points,
     int seat,
-    int opponent,
-  ) {
-    final center = (board.size - 1) / 2;
+    int opponent, {
+    required bool easy,
+  }) {
     var best = points.first;
     var bestValue = double.negativeInfinity;
-    for (final (x, y) in points) {
-      final attack = _shapeScore(board, x, y, seat);
-      final defense = _shapeScore(board, x, y, opponent);
-      final distance = (x - center).abs() + (y - center).abs();
-      final value = attack + defense * 0.9 - distance * 0.5;
+    for (final point in points) {
+      final value = _pointValue(board, point, seat, opponent, easy: easy);
       if (value > bestValue) {
         bestValue = value;
-        best = (x, y);
+        best = point;
       }
     }
     return best;
+  }
+
+  static double _pointValue(
+    GomokuBoard board,
+    (int, int) point,
+    int seat,
+    int opponent, {
+    required bool easy,
+  }) {
+    final (x, y) = point;
+    final attack = _shapeScore(board, x, y, seat, extensions: !easy);
+    final defense = _shapeScore(board, x, y, opponent, extensions: !easy);
+    final center = (board.size - 1) / 2;
+    final distance = (x - center).abs() + (y - center).abs();
+    return attack + defense * (easy ? 0.28 : 0.9) - distance * 0.5;
   }
 
   /// 离已有棋子两格以内的空点；开局空盘时给天元。
@@ -83,7 +213,8 @@ class GomokuAi {
   }
 
   /// 棋型分：四个方向上的连子数 × 活头数。
-  static int _shapeScore(GomokuBoard board, int x, int y, int seat) {
+  static int _shapeScore(GomokuBoard board, int x, int y, int seat,
+      {bool extensions = true}) {
     var total = 0;
     for (final (dx, dy) in _directions) {
       final forward = _run(board, x, y, dx, dy, seat);
@@ -98,7 +229,7 @@ class GomokuAi {
         _ => openEnds == 2 ? 20 : (openEnds == 1 ? 4 : 0),
       };
     }
-    if (board.history.length >= 3) {
+    if (extensions && board.history.length >= 3) {
       final threats = _winningExtensions(board, x, y, seat);
       if (threats >= 2) return total + 1100000;
       if (threats == 1) return total + 50000;

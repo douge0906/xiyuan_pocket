@@ -112,7 +112,6 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
               value: UiPrefs.motion,
               min: UiPrefs.minMotion,
               max: UiPrefs.maxMotion,
-              divisions: 10,
               label: '$percent%',
               onChanged: (v) => setState(() => UiPrefs.setMotion(v)),
               onChangeEnd: (v) async {
@@ -151,7 +150,9 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                     alignment: _previewAtEnd
                         ? Alignment.centerRight
                         : Alignment.centerLeft,
-                    duration: UiPrefs.dur(const Duration(milliseconds: 650)),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : UiPrefs.dur(const Duration(milliseconds: 650)),
                     curve: AppTheme.curveStandard,
                     child: Container(
                       width: 18,

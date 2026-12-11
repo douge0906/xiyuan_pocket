@@ -97,11 +97,10 @@ class StorageService {
           password = legacy;
         }
       }
-      // 清除可能残留的明文密码，杜绝双重存储（仅 remember=true 分支内执行；
-      // 关掉"记住密码"时历史明文残留不会被清掉 —— 已知缺口，见审查报告）
-      await prefs.remove(_kPassword);
-      await prefs.remove(_kOldPassword);
     }
+    // 配置里关闭了记住密码时，也要清除旧版残留的明文。
+    if (prefs.containsKey(_kPassword)) await prefs.remove(_kPassword);
+    if (prefs.containsKey(_kOldPassword)) await prefs.remove(_kOldPassword);
 
     return UserConfig(
       showdocUrl: showdoc,

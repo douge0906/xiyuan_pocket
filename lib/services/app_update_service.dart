@@ -113,7 +113,9 @@ class AppUpdateService {
       return;
     }
     final release = await ControlService.fetchAppRelease();
-    if (!context.mounted) return;
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     if (release == null) {
       _toast(context, '无法获取版本信息，请检查网络后重试');
       return;
@@ -121,7 +123,9 @@ class AppUpdateService {
 
     final latest = (release['latestVersion'] ?? '').toString().trim();
     final info = await PackageInfo.fromPlatform();
-    if (!context.mounted) return;
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     if (latest.isEmpty) {
       _toast(context, '无法获取版本信息，请稍后重试');
       return;
@@ -147,9 +151,10 @@ class AppUpdateService {
     }
 
     final notes = (release['notes'] ?? '').toString().trim();
-    await showDialog<void>(
+    final skipped = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(S.trArgs('发现新版本 v{v}', {'v': latest})),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -168,7 +173,7 @@ class AppUpdateService {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(S.tr('稍后，不再提醒')),
           ),
           FilledButton(
@@ -181,9 +186,10 @@ class AppUpdateService {
         ],
       ),
     );
-    // 手动点过来的人已经看见了，别再让它下次启动重复弹。
-    await SharedPreferences.getInstance()
-        .then((p) => p.setString(_kPromptedVersion, latest));
+    if (skipped == true) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kPromptedVersion, latest);
+    }
   }
 
   /// 应用内下载并拉起安装器。

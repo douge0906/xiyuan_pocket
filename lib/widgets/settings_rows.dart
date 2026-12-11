@@ -79,7 +79,7 @@ class SettingsEntryRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? value;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

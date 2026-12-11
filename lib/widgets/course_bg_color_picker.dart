@@ -13,16 +13,19 @@ class CourseBgColorPicker extends StatefulWidget {
     super.key,
     required this.initial,
     required this.onChanged,
+    this.onColorCommitted,
     this.gradient = false,
     this.onGradientChanged,
     this.gradientStrength = 0.78,
     this.onGradientStrengthChanged,
+    this.onGradientStrengthCommitted,
   });
 
   /// 当前颜色（ARGB），null = 未设置。
   final int? initial;
 
   final ValueChanged<int> onChanged;
+  final VoidCallback? onColorCommitted;
 
   /// 背景色是否走同色系渐变（上浅下深）。
   final bool gradient;
@@ -31,6 +34,7 @@ class CourseBgColorPicker extends StatefulWidget {
   /// 渐变强度（0~1）：上沿混多少白。
   final double gradientStrength;
   final ValueChanged<double>? onGradientStrengthChanged;
+  final VoidCallback? onGradientStrengthCommitted;
 
   @override
   State<CourseBgColorPicker> createState() => _CourseBgColorPickerState();
@@ -55,11 +59,22 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
   @override
   void initState() {
     super.initState();
-    final c = Color(widget.initial ?? 0xFFF5F7FA);
-    _hsv = HSVColor.fromColor(c).withSaturation(
-      HSVColor.fromColor(c).saturation.clamp(0.0, 0.6),
-    );
-    _alpha = widget.initial == null ? 0.85 : c.a;
+    _readColor();
+  }
+
+  @override
+  void didUpdateWidget(covariant CourseBgColorPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initial != widget.initial &&
+        widget.initial != _hsv.withAlpha(_alpha).toColor().toARGB32()) {
+      _readColor();
+    }
+  }
+
+  void _readColor() {
+    final color = Color(widget.initial ?? 0xFFF5F7FA);
+    _hsv = HSVColor.fromColor(color);
+    _alpha = widget.initial == null ? 0.85 : color.a.clamp(0.1, 1.0);
   }
 
   void _emit() {
@@ -86,10 +101,11 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
                   _alpha = 1.0;
                 });
                 _emit();
+                widget.onColorCommitted?.call();
               }),
             // 自定义（当前值）
-            _swatch(cur,
-                !_presets.contains(cur.toARGB32()), () {}, dashed: true),
+            _swatch(cur, !_presets.contains(cur.toARGB32()), null,
+                dashed: true),
           ],
         ),
         const SizedBox(height: 16),
@@ -113,6 +129,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
             setState(() => _hsv = _hsv.withHue(v * 360));
             _emit();
           },
+          onChangeEnd: widget.onColorCommitted,
         ),
         const SizedBox(height: 12),
 
@@ -130,6 +147,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
             setState(() => _hsv = _hsv.withSaturation(v));
             _emit();
           },
+          onChangeEnd: widget.onColorCommitted,
         ),
         const SizedBox(height: 12),
 
@@ -153,6 +171,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
               setState(() => _alpha = v);
               _emit();
             },
+            onChangeEnd: (_) => widget.onColorCommitted?.call(),
           ),
         ),
 
@@ -160,7 +179,9 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
         Row(
           children: [
             Text(S.tr('渐变（上浅下深）'),
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textSecondary)),
             const Spacer(),
             Switch.adaptive(
               value: widget.gradient,
@@ -173,11 +194,14 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
           Row(
             children: [
               Text(S.tr('渐变强度'),
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textSecondary)),
               const Spacer(),
               Text('${(widget.gradientStrength * 100).round()}%',
-                  style:
-                      TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textTertiary)),
             ],
           ),
           SliderTheme(
@@ -193,6 +217,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
               activeColor: _hsv.withAlpha(1.0).toColor(),
               inactiveColor: context.borderColor,
               onChanged: widget.onGradientStrengthChanged,
+              onChangeEnd: (_) => widget.onGradientStrengthCommitted?.call(),
             ),
           ),
         ],
@@ -203,15 +228,16 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
   Widget _label(BuildContext context, String a, String b) => Row(
         children: [
           Text(a,
-              style:
-                  TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall, color: context.textSecondary)),
           const Spacer(),
           Text(b,
-              style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall, color: context.textTertiary)),
         ],
       );
 
-  Widget _swatch(Color c, bool selected, VoidCallback onTap,
+  Widget _swatch(Color c, bool selected, VoidCallback? onTap,
       {bool dashed = false}) {
     return GestureDetector(
       onTap: onTap,
@@ -241,12 +267,14 @@ class _GradientBar extends StatelessWidget {
     required this.value,
     required this.thumbColor,
     required this.onChanged,
+    this.onChangeEnd,
   });
 
   final Gradient gradient;
   final double value; // 0~1
   final Color thumbColor;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -258,7 +286,12 @@ class _GradientBar extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (d) => handle(d.localPosition),
           onHorizontalDragUpdate: (d) => handle(d.localPosition),
-          onTapDown: (d) => handle(d.localPosition),
+          onHorizontalDragEnd: (_) => onChangeEnd?.call(),
+          onHorizontalDragCancel: onChangeEnd,
+          onTapUp: (details) {
+            handle(details.localPosition);
+            onChangeEnd?.call();
+          },
           child: SizedBox(
             height: 26,
             child: Stack(

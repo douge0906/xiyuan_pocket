@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/gomoku.dart';
 import '../../widgets/gomoku_board_view.dart';
 import '../../services/app_locale.dart';
+import '../../services/gomoku_ai.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
 import 'gomoku_game_page.dart';
@@ -11,6 +12,52 @@ import 'gomoku_online_page.dart';
 /// 五子棋入口：单人（人机）与多人联机。
 class GomokuPage extends StatelessWidget {
   const GomokuPage({super.key});
+
+  Future<void> _startSinglePlayer(BuildContext context) async {
+    final difficulty = await showDialog<GomokuDifficulty>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ctx.surfaceColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppTheme.radiusLgAll,
+          side: BorderSide(color: ctx.borderColor),
+        ),
+        title: Row(
+          children: [
+            Expanded(child: Text(S.tr('选择难度'))),
+            IconButton(
+              tooltip: S.tr('关闭'),
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+          ],
+        ),
+        scrollable: true,
+        contentPadding: const EdgeInsets.fromLTRB(
+            AppTheme.gapLg, 0, AppTheme.gapLg, AppTheme.gapLg),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final level in GomokuDifficulty.values)
+              ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: AppTheme.gapSm),
+                title: Text(S.tr(level.label)),
+                subtitle: Text(S.tr(level.description)),
+                trailing:
+                    Icon(Icons.chevron_right_rounded, color: ctx.textTertiary),
+                onTap: () => Navigator.of(ctx).pop(level),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (difficulty == null || !context.mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => GomokuGamePage(difficulty: difficulty)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,9 +78,7 @@ class GomokuPage extends StatelessWidget {
               title: S.tr('单人模式'),
               subtitle: S.tr('和电脑下一局，不需要联网'),
               color: AppTheme.primaryColor,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const GomokuGamePage()),
-              ),
+              onTap: () => _startSinglePlayer(context),
             ),
             const SizedBox(height: 12),
             _ModeCard(

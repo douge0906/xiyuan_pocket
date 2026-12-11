@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../models/doudizhu_bot.dart';
 import '../../models/doudizhu_room.dart';
 import '../../models/doudizhu_rules.dart';
 import '../../services/app_locale.dart';
@@ -215,17 +216,23 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
             context, solo ? '无法开始单人对局，请重试' : _errorText(error, online: online));
       }
     } finally {
-      if (host != null) {
-        await host.close();
-      } else if (peer != null) {
-        try {
-          await peer.leave();
-        } catch (_) {}
-        peer.close();
-      }
-      if (mounted) {
-        setState(() => _opening = false);
-        if (!solo) unawaited(_refresh());
+      try {
+        if (host != null) {
+          await host.close();
+        } else if (peer != null) {
+          try {
+            await peer.leave();
+          } finally {
+            peer.close();
+          }
+        }
+      } catch (error) {
+        debugPrint('[Doudizhu] Closing room: $error');
+      } finally {
+        if (mounted) {
+          setState(() => _opening = false);
+          if (!solo) unawaited(_refresh());
+        }
       }
     }
   }
@@ -481,6 +488,22 @@ class _TablePage extends StatefulWidget {
 class _TablePageState extends State<_TablePage> {
   late DoudizhuState _state = widget.initial;
   final _selected = <int>{};
+
+  void _suggestCards() {
+    final options = DoudizhuBot.suggestions(_state);
+    if (options.isEmpty) {
+      _notice(context, '未找到可用提示');
+      return;
+    }
+    final index = options.indexWhere((cards) =>
+        cards.length == _selected.length && cards.every(_selected.contains));
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(options[(index + 1) % options.length]);
+    });
+  }
+
   Timer? _timer;
   final _sinceContact = Stopwatch()..start();
   bool _refreshing = false;
@@ -952,6 +975,10 @@ class _TablePageState extends State<_TablePage> {
           OutlinedButton(
             onPressed: enabled && previous != null ? () => _act('pass') : null,
             child: Text(S.tr('不出')),
+          ),
+          OutlinedButton(
+            onPressed: enabled ? _suggestCards : null,
+            child: Text(S.tr('提示')),
           ),
           FilledButton(
             onPressed: enabled && allowed ? () => _act('play') : null,

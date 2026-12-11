@@ -13,7 +13,6 @@ import '../services/campus/cas_diagnostics.dart';
 import '../services/campus/cas_session_center.dart';
 import '../services/campus/cprint_client.dart';
 import '../services/campus/cprint_scan_storage.dart';
-import '../services/campus/cprint_session_store.dart';
 import '../services/api_service.dart';
 import '../services/control_service.dart';
 import '../services/course_sync_service.dart';
@@ -625,6 +624,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => SettingsPage(
           onLogout: ({bool wipe = false}) => _logout(wipe: wipe),
+          signedIn: _config.username.trim().isNotEmpty,
           themeMode: _config.themeMode,
           onThemeChanged: _toggleTheme,
           primaryColor: AppTheme.primaryNotifier,
@@ -651,22 +651,6 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     // 否则同进程内继续查询仍会复用上一个账号的会话（配合 DataWipe 清落盘部分）。
     LocalCampusService.clear();
 
-    // 会话类数据无论哪种退出都要断：电费/一卡通、云打印 cookie 罐、
-    // CAS TGT、已下载的扫描件都带上一个账号的痕迹。
-    try {
-      DormService.clearToken();
-    } catch (_) {}
-    try {
-      CprintSessionStore.clear();
-      CprintClient.clearSessionOnly();
-    } catch (_) {}
-    try {
-      CasSessionCenter.clear();
-    } catch (_) {}
-    try {
-      await CprintScanStorage.clear();
-    } catch (_) {}
-
     if (wipe) {
       // 全量清空本地数据（含待办、课表、成绩、已读、订阅、教程标记）
       await DataWipe.wipeAll();
@@ -686,6 +670,18 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       resetAppearanceInMemory();
     } else {
       // 只清账号与会话；主题、字号、课表、待办都还在。
+      try {
+        DormService.clearToken();
+      } catch (_) {}
+      try {
+        await CprintClient.clear();
+      } catch (_) {}
+      try {
+        await CasSessionCenter.clear();
+      } catch (_) {}
+      try {
+        await CprintScanStorage.clear();
+      } catch (_) {}
       await StorageService.clearCredentials();
     }
 

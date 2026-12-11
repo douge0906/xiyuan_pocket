@@ -44,6 +44,21 @@ DoudizhuState _turn(List<int> hand, List<int> trick,
     });
 
 void main() {
+  test('跟牌提示只含手牌，全部可出且优先保留炸弹', () {
+    final hand = _cards([2, 2, 4, 4, 4, 4, 8, 8]);
+    final trick = _cards([0, 0]);
+    final hints = DoudizhuBot.suggestions(_turn(hand, trick));
+    expect(hints.length, greaterThan(1));
+    expect(hints.first, _cards([2, 2]));
+    final previous = DoudizhuRules.classify(trick)!;
+    for (final hint in hints) {
+      expect(hand.toSet().containsAll(hint), isTrue);
+      expect(
+          DoudizhuRules.beats(DoudizhuRules.classify(hint)!, previous), isTrue);
+    }
+    expect(DoudizhuBot.suggestions(_turn(_cards([0, 0]), trick)), isEmpty);
+  });
+
   test('能一次走完优先，农民会让队友报单，对手报单时压高牌', () {
     final teamTrick = _cards([1]);
     final finish = _cards([3]);

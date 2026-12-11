@@ -88,11 +88,7 @@ class TimetableImportService {
     return out;
   }
 
-  /// 算差异：把 [incoming] 与 [existing] 按课名配对。
-  ///
-  /// 同名多门（比如「体育」两节）用**贪心**配对：先按原顺序逐个找，配过的
-  /// 划掉。这样既不会把一门课配两次，也不需要 O(n²) 的最优匹配 —— 同名校
-  /// 的课在课表里最多两三门，贪心的结果和最优一样。
+  /// 先匹配内容完全相同的课节，再按课名配对有变更的课节。
   static TimetableDiffSummary diff(
     List<Course> existing,
     List<TimetableCourseItem> incoming,
@@ -101,7 +97,19 @@ class TimetableImportService {
     final added = <TimetableDiffEntry>[];
     final changed = <TimetableDiffEntry>[];
 
+    final unmatched = <TimetableCourseItem>[];
     for (final item in incoming) {
+      final exact = pool.entries.where((entry) =>
+          _normName(entry.value.name) == _normName(item.name) &&
+          _courseChanges(entry.value, item).isEmpty).firstOrNull;
+      if (exact == null) {
+        unmatched.add(item);
+      } else {
+        pool.remove(exact.key);
+      }
+    }
+
+    for (final item in unmatched) {
       final key = _normName(item.name);
       int? hit;
       for (final entry in pool.entries) {
@@ -119,25 +127,7 @@ class TimetableImportService {
         continue;
       }
       final old = pool.remove(hit)!;
-      final changes = <String>[];
-      if (old.weekday != item.weekday) {
-        changes.add('${_dayLabel(old.weekday)} → ${_dayLabel(item.weekday)}');
-      }
-      if (old.startSlot != item.startSlot || old.endSlot != item.endSlot) {
-        changes.add('第${old.startSlot}-${old.endSlot}节 → ${item.slotLabel}');
-      }
-      if (old.weeks.trim() != item.weeks.trim()) {
-        changes.add('周次 ${old.weeks.trim().isEmpty ? '不限' : old.weeks.trim()} → '
-            '${item.weeks.trim().isEmpty ? '不限' : item.weeks.trim()}');
-      }
-      if (old.classroom.trim() != item.classroom.trim()) {
-        changes.add('教室 ${old.classroom.trim().isEmpty ? '未填' : old.classroom.trim()} → '
-            '${item.classroom.trim().isEmpty ? '未填' : item.classroom.trim()}');
-      }
-      if (old.teacher.trim() != item.teacher.trim()) {
-        changes.add('教师 ${old.teacher.trim().isEmpty ? '未填' : old.teacher.trim()} → '
-            '${item.teacher.trim().isEmpty ? '未填' : item.teacher.trim()}');
-      }
+      final changes = _courseChanges(old, item);
       if (changes.isNotEmpty) {
         changed.add(TimetableDiffEntry(
           kind: 'changed',
@@ -254,6 +244,29 @@ class TimetableImportService {
       items.map((e) => e.toRequestJson()).toList(growable: false);
 
   /// 去掉一门课（Step 2 课程核对里用户删掉的那条）。
+  static List<String> _courseChanges(Course old, TimetableCourseItem item) {
+    final changes = <String>[];
+    if (old.weekday != item.weekday) {
+      changes.add('${_dayLabel(old.weekday)} → ${_dayLabel(item.weekday)}');
+    }
+    if (old.startSlot != item.startSlot || old.endSlot != item.endSlot) {
+      changes.add('第${old.startSlot}-${old.endSlot}节 → ${item.slotLabel}');
+    }
+    if (old.weeks.trim() != item.weeks.trim()) {
+      changes.add('周次 ${old.weeks.trim().isEmpty ? '不限' : old.weeks.trim()} → '
+          '${item.weeks.trim().isEmpty ? '不限' : item.weeks.trim()}');
+    }
+    if (old.classroom.trim() != item.classroom.trim()) {
+      changes.add('教室 ${old.classroom.trim().isEmpty ? '未填' : old.classroom.trim()} → '
+          '${item.classroom.trim().isEmpty ? '未填' : item.classroom.trim()}');
+    }
+    if (old.teacher.trim() != item.teacher.trim()) {
+      changes.add('教师 ${old.teacher.trim().isEmpty ? '未填' : old.teacher.trim()} → '
+          '${item.teacher.trim().isEmpty ? '未填' : item.teacher.trim()}');
+    }
+    return changes;
+  }
+
   static List<TimetableCourseItem> removeAt(
       List<TimetableCourseItem> items, int index) {
     final next = List<TimetableCourseItem>.of(items);

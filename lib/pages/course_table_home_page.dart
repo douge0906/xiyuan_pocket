@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,6 +28,8 @@ import '../app.dart';
 import 'notification_reminder_page.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/course_background.dart';
+import '../widgets/course_scheme_picker.dart';
 import '../widgets/course_day_header.dart';
 import '../widgets/coach_tip.dart';
 import 'class_picker_page.dart';
@@ -45,7 +46,6 @@ import 'course/image_import_dialog.dart';
 import '../widgets/app_rating_dialog.dart';
 import '../services/invite_service.dart';
 
-part 'course_table_welcome_sheet.dart';
 part 'course_import_sheet.dart';
 part 'course_semester_dialog.dart';
 part 'course_lab_dialog.dart';
@@ -342,29 +342,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!mounted) return;
     if (saved == null || saved.isEmpty) return;
 
-    final rest = <int, CourseBlock>{};
-    for (final j in saved) {
-      final b = CourseBlock.fromJson(j);
-      rest[b.start] = b;
-    }
-    final merged = <CourseBlock>[];
-    for (final def in kDefaultCourseBlocks) {
-      final s = rest.remove(def.start);
-      if (s == null) {
-        merged.add(def);
-      } else {
-        // label / period / start / end 取骨架的（用户只改时刻，不改结构）
-        merged.add(CourseBlock(
-          label: def.label,
-          period: def.period,
-          start: def.start,
-          end: def.end,
-          time: s.time,
-        ));
-      }
-    }
-    // 默认表里没有的节次（用户自己加过的）保留，排在最后
-    merged.addAll(rest.values);
+    final merged = mergeCourseBlocks(saved);
 
     setState(() => _blocks = merged);
     if (merged.length != saved.length) {
@@ -429,8 +407,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   /// 读取课表设置（网格线 / 非本周课程 / 背景图 / 进入 App 自动更新课表）。
   Future<void> _loadDisplaySettings() async {
-    final s = await CourseStorage.loadDisplaySettings();
-    if (!mounted) return;
+    final tableId = _activeTableId;
+    final s = tableId.isEmpty
+        ? await CourseStorage.loadDisplaySettings()
+        : await CourseStorage.loadDisplayForTable(tableId);
+    if (!mounted || tableId != _activeTableId) return;
     // v1.3.0：缓存同步统一走 CourseStorage.applyDisplayToCache
     // （课表设置页改滑杆时也调它，共用一份映射，防止两边口径漂移）。
     CourseStorage.applyDisplayToCache(s);
@@ -1693,8 +1674,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   int _loadEpoch = 0;
 
   Future<void> _load() async {
-    _loadDisplaySettings(); // 读网格线开关（独立异步，不阻塞课表加载）
-    // 🔴 epoch 守卫：快速切表时多个 _load 并发在飞，
+     // 🔴 epoch 守卫：快速切表时多个 _load 并发在飞，
     //    **后发先至**会让旧结果覆盖新表（表名与课程来自不同快照）。
     //    只接受最新一次的结果。
     final epoch = ++_loadEpoch;
@@ -1702,7 +1682,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     //    分别调 loadCourses + activeTable 会读两次存储，中间 activeId 变了
     //    → 顶栏写着 B 表名、格子画着 A 表课程。
     final snap = await CourseStorage.loadActiveSnapshot();
+    final display = await CourseStorage.loadDisplayForTable(snap.active.id);
     if (!mounted || epoch != _loadEpoch) return;
+    CourseStorage.applyDisplayToCache(display);
 
     // 🔴 2026-11-04 审查 P2：`_load` 更新了 `_semesterStart`，却**不重算
     //    `_selectedWeek`、也不 jumpToPage**。每份课表各有自己的
@@ -1826,19 +1808,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     await _changeSemesterStart(picked);
   }
 
-  /// 改一项外观设置（读改写，避免覆盖其它字段）。
-  Future<void> _patchDisplay(Map<String, dynamic> patch) async {
-    final cur = await CourseStorage.loadDisplaySettings();
-    final next = <String, dynamic>{...cur, ...patch};
-    CourseStorage.applyDisplayToCache(next);
-    await CourseStorage.saveDisplaySettings(next);
-    if (mounted) setState(() {});
-  }
-
-  /// 初次进课表：引导挑一个背景色（**只弹一次**）。
-  ///
-  /// 原来这里弹的是「确认第 1 周从哪天开始」—— 那是自动导入按月份估周次的
-  /// 补丁，现在教务给的时间已经准了，这个提醒本身就是噪音（2026-10-26 去掉）。
   /// 本页是否是用户**当前正在看**的页（预热阶段不算）。
   bool get _isUserFacingPage => CurrentTab.current == NavPageRef.course;
 
@@ -1890,37 +1859,24 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       if (!_canPrompt) return;
       _welcomeOpen = true;
       try {
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => Dialog(
-            backgroundColor: Colors.white,
-            insetPadding:
-                const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              side: const BorderSide(color: Color(0xFFE8E8EE)),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 12, 18),
-                child: _CourseWelcomeSheet(
-                  onPickColor: (c, gradient) => _patchDisplay({
-                    'backgroundColor': c,
-                    'backgroundImage': '',
-                    'bgGradient': gradient,
-                    'bgGradientStrength': 1.0,
-                  }),
-                  onToggleGrid: (v) => _patchDisplay({'showGridLines': v}),
-                  onToggleHighlightToday: (v) =>
-                      _patchDisplay({'highlightToday': v}),
-                ),
-              ),
-            ),
-          ),
+        final picked = await CourseSchemePicker.show(
+          context,
+          initial: CourseColorScheme.soft,
         );
+        if (picked != null) {
+          final display = await CourseStorage.loadDisplaySettings();
+          final next = CourseStorage.applyAppearance(
+              display, CourseStorage.builtInAppearance(picked));
+          await CourseStorage.saveDisplaySettings(next);
+          final id = await CourseStorage.activeTableId();
+          final effective = await CourseStorage.loadDisplayForTable(id);
+          CourseStorage.applyDisplayToCache(effective);
+          if (mounted) setState(() {});
+          unawaited(WidgetSyncService.syncTodayCourses());
+        }
         await sp.setBool('course_welcome_shown', true);
+      } catch (_) {
+        _toast(S.tr('操作失败，请重试'));
       } finally {
         _welcomeOpen = false;
       }
@@ -3042,12 +2998,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
     // 全屏背景图：**铺满整个页面**（含头部/日期栏/时间列），不再只铺网格区。
     // 网格层已透明化，避免两层叠加导致滚动错位。
-    final bgPath = CourseStorage.backgroundImageCache;
-    final bgFile = bgPath.isEmpty ? null : File(bgPath);
-    final hasBgImg = bgFile != null && bgFile.existsSync();
     // 背景图或纯色都算「有自定义背景」：导航栏要浮在内容上
-    final hasCustomBg = hasBgImg || bgCache != null;
-    final hasColorBg = bgCache != null;
+    final hasCustomBg = CourseBackground.image != null || bgCache != null;
     // 与 UI_GUIDE「弹窗/面板用 context.surfaceColor」保持一致；
     // 原先这里手写 0xFF1E1E1E，改主题深色底色时不会跟着变（2026-11-01 修）。
     final surfaceColor = context.surfaceColor;
@@ -3066,42 +3018,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     return Scaffold(
       backgroundColor: bgColor,
       // v2.3.9 适配：底部也留安全区，避免课程表最后一行被全面屏手势条遮挡
-      body: Container(
-        // 纯色 + 渐变开关：上沿发白、往下逐渐饱和（同色系，不用选第二个颜色）
-        decoration: (hasColorBg && CourseStorage.bgGradientCache)
-            ? BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.alphaBlend(
-                        Colors.white.withValues(
-                            alpha: CourseStorage.bgGradientStrengthCache),
-                        Color(bgCache)),
-                    Color(bgCache),
-                  ],
-                ),
-              )
-            : null,
+      body: CourseBackground(
+        fallbackColor: bgColor,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (hasBgImg) ...[
-              Positioned.fill(
-                child: Image.file(bgFile,
-                    fit: BoxFit.cover, gaplessPlayback: true),
-              ),
-              // 蒙层浓度可调（设置页滑杆）；暗色主题略浓一点保证文字可读
-              Positioned.fill(
-                child: ColoredBox(
-                  color: surfaceColor.withValues(
-                    alpha:
-                        (CourseStorage.backgroundDimCache + (isDark ? 0.06 : 0))
-                            .clamp(0.0, 0.95),
-                  ),
-                ),
-              ),
-            ],
             SafeArea(
               // 有背景图时导航栏透明浮在底下，这里留出「导航栏 + 系统手势条」高度，
               // 否则最后一节课会被遮住

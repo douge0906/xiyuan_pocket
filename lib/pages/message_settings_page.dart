@@ -23,6 +23,8 @@ class MessageSettingsSignals {
 
   /// 自增即代表「每次进入自动更新」这个开关被改过。
   static final ValueNotifier<int> autoRefreshChanged = ValueNotifier<int>(0);
+  static final styleChanged = ValueNotifier<int>(0);
+  static final syncCountChanged = ValueNotifier<({int before, int after})?>(null);
 }
 
 /// 消息设置（独立页面）。
@@ -99,6 +101,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
     if (!mounted) return; // 弹窗期间页面可能已被关闭
     setState(() => _style = picked); // 立即生效，不回读存储 → 选中态不闪
     await StorageService.saveMessageStyle(picked);
+    MessageSettingsSignals.styleChanged.value++;
   }
 
   // ---------------- 最多同步条数 ----------------
@@ -121,14 +124,16 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
     await StorageService.saveMessageSyncCount(picked);
 
     final repo = widget.repository;
-    if (!mounted || repo == null) return;
+    if (repo == null) {
+      MessageSettingsSignals.syncCountChanged.value = (before: old, after: picked);
+      return;
+    }
+    if (!mounted) return;
 
     if (picked <= old) {
       // 调小：**不用联网**。展示条数由设置决定，档案里的多余部分被截掉即可
       // （用户已明确接受「调小会真的丢弃多出来的条目」）。
-      for (final s in repo.registeredSources) {
-        await repo.load(s.channel.id, mode: FetchMode.archive);
-      }
+      await repo.primeArchives();
       if (mounted) Navigator.of(context).maybePop();
       return;
     }

@@ -123,27 +123,23 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('首屏按 通用 / 功能 / 帮助与反馈 三个分区', (tester) async {
+    testWidgets('四个设置分区保留原入口并增加本机数据和小组件', (tester) async {
       await pumpSettings(tester);
-      // 🔴 2026-11-03 用户口径第三次更正（原话）：
-      // 「你是脑残吗？ 我让你简化的注释是通知消息里面的大量小字，
-      //   我的分类小字怎么没有了 你现在按照 通用 功能 帮助与反馈
-      //   直接划分设置页」
-      //
-      // 所以：分区标题**必须在**（上一版一起删掉是误读），要简化的是
-      // 「通知消息页里的注释小字」，不是设置页的分类。
       expect(find.text('通用'), findsOneWidget);
       expect(find.text('功能'), findsOneWidget);
+      expect(find.text('外观与个性化'), findsOneWidget);
+      expect(find.text('通知提醒'), findsOneWidget);
+      expect(find.text('桌面小组件'), findsOneWidget);
 
-      await tester.scrollUntilVisible(find.text('检查更新'), 240,
-          scrollable: find.byType(Scrollable).first);
+      final scroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('清理缓存'), 120,
+          scrollable: scroll);
+      expect(find.text('本机数据'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('检查更新'), 120,
+          scrollable: scroll);
       expect(find.text('检查更新'), findsOneWidget);
       expect(find.text('帮助与反馈'), findsOneWidget);
-
-      // 三个分区各自的入口都在。
-      expect(find.text('通知提醒'), findsOneWidget);
-      expect(find.text('外观与个性化'), findsOneWidget);
-      expect(find.text('清理缓存'), findsOneWidget);
 
       // 旧的四个分区名一律不再出现（已被三块划分取代）。
       expect(find.text('界面与显示'), findsNothing);
@@ -186,6 +182,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(AppLocale.current, AppLanguage.en);
       await AppLocale.setLanguage(AppLanguage.zh);
+    });
+
+    testWidgets('退出与清除分开，关闭确认框不会清理数据', (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: SettingsPage(
+          signedIn: false,
+          onLogout: ({bool wipe = false}) async => calls++,
+          themeMode: ThemeMode.light,
+          onThemeChanged: (_) async {},
+          primaryColor: ValueNotifier(Colors.black),
+          onPrimaryChanged: (_) async {},
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final reset = find.text('清除所有数据与登录状态');
+      await tester.scrollUntilVisible(reset, 120,
+          scrollable: find.byType(Scrollable).first);
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已下载资料'), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(calls, 0);
     });
 
     testWidgets('页面不抛异常（回归：曾因 containsKey 漏 .id 整页空白）',

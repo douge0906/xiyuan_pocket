@@ -68,6 +68,35 @@ abstract final class DoudizhuBot {
     return best;
   }
 
+  /// Valid suggestions from the player's own hand and the visible trick.
+  static List<List<int>> suggestions(DoudizhuState state) {
+    final previous = DoudizhuRules.classify(state.trick);
+    final ranks = _byRank(state.hand);
+    final moves = _moves(ranks, previous);
+    int cost(_Move move) {
+      final kind = move.pattern.kind;
+      final penalty =
+          kind == DoudizhuKind.bomb || kind == DoudizhuKind.rocket ? 80 : 0;
+      return penalty +
+          _splitCost(ranks, move.cards) * 5 +
+          move.pattern.rank -
+          (previous == null ? move.cards.length * 5 : 0);
+    }
+
+    moves.sort((a, b) => cost(a).compareTo(cost(b)));
+    final seen = <String>{};
+    final whole = DoudizhuRules.classify(state.hand);
+    final canFinish = whole != null &&
+        (previous == null || DoudizhuRules.beats(whole, previous));
+    return [
+      for (final cards in [
+        if (canFinish) state.hand,
+        ...moves.map((m) => m.cards)
+      ])
+        if (seen.add((cards.toList()..sort()).join(','))) cards,
+    ];
+  }
+
   static List<List<int>> _byRank(List<int> hand) {
     final ranks = List.generate(DoudizhuRules.ranks.length, (_) => <int>[]);
     for (final card in hand) {
