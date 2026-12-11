@@ -22,7 +22,9 @@ class GomokuReply {
 
   GomokuRoom? get room {
     final room = data?['room'];
-    if (room is Map) return GomokuRoom.fromJson(Map<String, dynamic>.from(room));
+    if (room is Map) {
+      return GomokuRoom.fromJson(Map<String, dynamic>.from(room));
+    }
     return null;
   }
 }
@@ -32,15 +34,15 @@ class GomokuReply {
 /// 网络仍走 [ControlApi]（唯一出口）：设备令牌、401 自愈、超时都在那一层，
 /// 这里只负责路径、参数和把错误码翻译成能看懂的提示。
 class GomokuService {
-  GomokuService._();
+  const GomokuService();
 
   static const String basePath = '/api/v1/gomoku';
 
-  static Future<GomokuReply> status() => _get('/status');
+  Future<GomokuReply> status() => _get('/status');
 
-  static Future<GomokuReply> lobby() => _get('/rooms');
+  Future<GomokuReply> lobby() => _get('/rooms');
 
-  static Future<GomokuReply> createRoom({
+  Future<GomokuReply> createRoom({
     required String nickname,
     required String name,
     String password = '',
@@ -52,7 +54,7 @@ class GomokuService {
     });
   }
 
-  static Future<GomokuReply> joinRoom(
+  Future<GomokuReply> joinRoom(
     String code, {
     required String nickname,
     String password = '',
@@ -63,25 +65,25 @@ class GomokuService {
     });
   }
 
-  static Future<GomokuReply> room(String code) => _get('/rooms/$code');
+  Future<GomokuReply> room(String code) => _get('/rooms/$code');
 
-  static Future<GomokuReply> setReady(String code, bool ready) {
+  Future<GomokuReply> setReady(String code, bool ready) {
     return _post('/rooms/$code/ready', {'ready': ready});
   }
 
-  static Future<GomokuReply> start(String code) {
+  Future<GomokuReply> start(String code) {
     return _post('/rooms/$code/start', const {});
   }
 
-  static Future<GomokuReply> move(String code, int x, int y) {
+  Future<GomokuReply> move(String code, int x, int y) {
     return _post('/rooms/$code/move', {'x': x, 'y': y});
   }
 
-  static Future<GomokuReply> restart(String code) {
+  Future<GomokuReply> restart(String code) {
     return _post('/rooms/$code/restart', const {});
   }
 
-  static Future<GomokuReply> leave(String code) {
+  Future<GomokuReply> leave(String code) {
     return _post('/rooms/$code/leave', const {});
   }
 

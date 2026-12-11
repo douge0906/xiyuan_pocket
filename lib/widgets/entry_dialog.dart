@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 
+/// 掌上锡院录入型弹窗的统一样式。字段提示通过 [field] 提供。
 class EntryDialog extends StatelessWidget {
   const EntryDialog({
     super.key,
@@ -11,6 +12,7 @@ class EntryDialog extends StatelessWidget {
     required this.onSave,
     required this.children,
     this.error,
+    this.busy = false,
   });
 
   final String title;
@@ -18,6 +20,7 @@ class EntryDialog extends StatelessWidget {
   final VoidCallback onSave;
   final List<Widget> children;
   final String? error;
+  final bool busy;
 
   static InputDecoration field(BuildContext context, String hint,
       {IconData? icon}) {
@@ -49,12 +52,15 @@ class EntryDialog extends StatelessWidget {
             MediaQuery.viewInsetsOf(context).bottom <
         340;
     final save = FilledButton(
-      onPressed: onSave,
+      onPressed: busy ? null : onSave,
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 46),
         shape: RoundedRectangleBorder(borderRadius: AppTheme.radiusMdAll),
       ),
-      child: Text(action),
+      child: busy
+          ? const SizedBox.square(
+              dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : Text(action),
     );
     return Dialog(
       backgroundColor: context.cardColor,
@@ -83,7 +89,7 @@ class EntryDialog extends StatelessWidget {
                             color: context.textPrimary))),
                 IconButton(
                   tooltip: S.tr('关闭'),
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: busy ? null : () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded, size: 20),
                 ),
               ]),

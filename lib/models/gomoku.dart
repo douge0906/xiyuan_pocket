@@ -170,6 +170,8 @@ class GomokuLobbyRoom {
     required this.players,
     required this.capacity,
     required this.hasPassword,
+    this.joined = false,
+    this.status = 'waiting',
   });
 
   final String code;
@@ -177,6 +179,9 @@ class GomokuLobbyRoom {
   final String host;
   final int players;
   final int capacity;
+  final bool joined;
+  final String status;
+  bool get full => players >= capacity;
   final bool hasPassword;
 
   factory GomokuLobbyRoom.fromJson(Map<String, dynamic> json) {
@@ -186,6 +191,8 @@ class GomokuLobbyRoom {
       host: json['host']?.toString() ?? '',
       players: (json['players'] as num?)?.toInt() ?? 0,
       capacity: (json['capacity'] as num?)?.toInt() ?? 2,
+      joined: json['joined'] == true,
+      status: json['status']?.toString() ?? 'waiting',
       hasPassword: json['hasPassword'] == true,
     );
   }
@@ -205,6 +212,7 @@ class GomokuRoom {
     required this.players,
     required this.moves,
     this.me,
+    this.official = false,
   });
 
   static const String waiting = 'waiting';
@@ -226,6 +234,7 @@ class GomokuRoom {
   final List<GomokuPlayer> players;
   final List<GomokuMove> moves;
   final GomokuMe? me;
+  final bool official;
 
   bool get isWaiting => status == waiting;
   bool get isPlaying => status == playing;
@@ -251,8 +260,7 @@ class GomokuRoom {
   factory GomokuRoom.fromJson(Map<String, dynamic> json) {
     final players = <GomokuPlayer>[
       for (final item in (json['players'] as List? ?? const []))
-        if (item is Map)
-          GomokuPlayer.fromJson(Map<String, dynamic>.from(item)),
+        if (item is Map) GomokuPlayer.fromJson(Map<String, dynamic>.from(item)),
     ];
     final moves = <GomokuMove>[
       for (final item in (json['moves'] as List? ?? const []))
@@ -275,6 +283,7 @@ class GomokuRoom {
       hasPassword: json['hasPassword'] == true,
       players: players,
       moves: moves,
+      official: json['official'] == true,
       me: me is Map ? GomokuMe.fromJson(Map<String, dynamic>.from(me)) : null,
     );
   }
