@@ -7,6 +7,143 @@ import '../theme/app_theme.dart';
 import 'course_background.dart';
 import 'entry_dialog.dart';
 
+class CourseSchemeChoices extends StatelessWidget {
+  const CourseSchemeChoices({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+    this.showNumbers = false,
+  });
+
+  final CourseColorScheme? selected;
+  final ValueChanged<CourseColorScheme> onSelected;
+  final bool showNumbers;
+
+  static const _choices = [
+    (CourseColorScheme.soft, '日常', '清透蓝'),
+    (CourseColorScheme.standard, '易读', '暖白纸面'),
+    (CourseColorScheme.vivid, '紧凑', '紧凑青绿'),
+  ];
+
+  static String nameOf(CourseColorScheme scheme) =>
+      _choices.firstWhere((choice) => choice.$1 == scheme).$3;
+
+  static CourseColorScheme? matching(Map<String, dynamic> display) {
+    final appearance = CourseStorage.localAppearanceOf(display);
+    return CourseColorScheme.values.where((scheme) {
+      final preset = CourseStorage.builtInAppearance(scheme);
+      return preset.entries.every((entry) {
+        final actual = appearance[entry.key];
+        if (entry.key == 'cardFieldOrder') {
+          return CourseStorage.cardFieldOrder(actual).join(',') ==
+              CourseStorage.cardFieldOrder(entry.value).join(',');
+        }
+        return actual == entry.value;
+      });
+    }).firstOrNull;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (final (scheme, title, name) in _choices)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(
+                right: scheme == CourseColorScheme.vivid ? 0 : AppTheme.gapSm,
+              ),
+              child: _card(
+                  context, scheme, showNumbers ? scheme.label : title, name),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _card(BuildContext context, CourseColorScheme scheme, String title,
+      String name) {
+    final isSelected = scheme == selected;
+    final appearance = CourseStorage.builtInAppearance(scheme);
+    final ink = isSelected ? AppTheme.primaryColor : context.textPrimary;
+    final radius = AppTheme.radiusMdAll;
+    final colors = [0xFFD2E5F8, 0xFFF8D2D7, 0xFFD2F0E5];
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: Tooltip(
+        message: S.tr(name),
+        child: Material(
+          color: isSelected
+              ? Color.alphaBlend(AppTheme.primaryColor.withValues(alpha: .07),
+                  context.surfaceColor)
+              : context.surfaceColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(
+                color:
+                    isSelected ? AppTheme.primaryColor : context.borderColor),
+          ),
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => onSelected(scheme),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppTheme.gapSm, vertical: AppTheme.gapSm),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    height: 27,
+                    decoration: BoxDecoration(
+                      borderRadius: AppTheme.radiusSmAll,
+                      gradient: CourseBackground.gradientFor(
+                        Color(appearance['backgroundColor'] as int),
+                        (appearance['bgGradientStrength'] as num).toDouble(),
+                        appearance['bgGradientStyle'] as String,
+                      ),
+                    ),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < colors.length; i++)
+                          Expanded(
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 1),
+                              height:
+                                  i == 1 || scheme == CourseColorScheme.vivid
+                                      ? 10
+                                      : 19,
+                              decoration: BoxDecoration(
+                                color: courseColorFor(colors[i], scheme),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(S.tr(title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: ink,
+                          fontSize: AppTheme.fontSmall,
+                          fontWeight:
+                              isSelected ? FontWeight.w600 : FontWeight.w400)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class CourseSchemePicker extends StatefulWidget {
   const CourseSchemePicker({super.key, required this.initial});
 
@@ -29,15 +166,9 @@ class CourseSchemePicker extends StatefulWidget {
 class _CourseSchemePickerState extends State<CourseSchemePicker> {
   late CourseColorScheme _selected = widget.initial;
 
-  static const _names = {
-    CourseColorScheme.soft: '清透蓝',
-    CourseColorScheme.standard: '暖白纸面',
-    CourseColorScheme.vivid: '紧凑青绿',
-  };
-
   @override
   Widget build(BuildContext context) {
-    final title = _names[_selected]!;
+    final title = CourseSchemeChoices.nameOf(_selected);
     final description = switch (_selected) {
       CourseColorScheme.soft => '现有默认外观，浅蓝底配无网格色块。',
       CourseColorScheme.standard => '暖色柔光、轻网格和圆角课程卡。',
@@ -48,16 +179,10 @@ class _CourseSchemePickerState extends State<CourseSchemePicker> {
       action: S.tr('应用此方案'),
       onSave: () => Navigator.of(context).pop(_selected),
       children: [
-        Wrap(
-          spacing: AppTheme.gapSm,
-          children: [
-            for (final scheme in CourseColorScheme.values)
-              ChoiceChip(
-                selected: _selected == scheme,
-                label: Text(S.tr(scheme.label)),
-                onSelected: (_) => setState(() => _selected = scheme),
-              ),
-          ],
+        CourseSchemeChoices(
+          selected: _selected,
+          onSelected: (scheme) => setState(() => _selected = scheme),
+          showNumbers: true,
         ),
         const SizedBox(height: AppTheme.gapMd),
         Text(S.tr(title), style: Theme.of(context).textTheme.titleMedium),
@@ -99,6 +224,7 @@ class _SchemeExample extends StatelessWidget {
         : null;
     final timeWidth = (settings['timeColWidth'] as num).toDouble() * .74;
     final rowHeight = (settings['rowHeight'] as num).toDouble() * .78;
+    final dateHeight = (settings['dateRowHeight'] as num).toDouble() * .74;
     Widget label(String text) => Center(
         child: Text(text, style: const TextStyle(color: ink, fontSize: 11)));
 
@@ -119,9 +245,9 @@ class _SchemeExample extends StatelessWidget {
             children: [
               TableRow(
                 children: [
-                  const SizedBox(height: 28),
+                  SizedBox(height: dateHeight),
                   for (final day in ['一', '二', '三', '四', '五'])
-                    SizedBox(height: 28, child: label(S.tr(day))),
+                    SizedBox(height: dateHeight, child: label(S.tr(day))),
                 ],
               ),
               for (var row = 0; row < 3; row++)
@@ -144,6 +270,7 @@ class _SchemeExample extends StatelessWidget {
     final course =
         _courses.where((c) => c.$1 == row && c.$2 == column).firstOrNull;
     if (course == null) return const SizedBox.shrink();
+    final fontScale = (settings['cardFontScale'] as num).toDouble();
     return Container(
       margin: EdgeInsets.all((settings['blockMargin'] as num).toDouble()),
       padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
@@ -167,8 +294,11 @@ class _SchemeExample extends StatelessWidget {
           children: [
             Text(S.tr(course.$3),
                 style: TextStyle(
-                    color: ink, fontSize: 10, fontWeight: FontWeight.w600)),
-            Text(course.$4, style: TextStyle(color: ink, fontSize: 9)),
+                    color: ink,
+                    fontSize: 10 * fontScale,
+                    fontWeight: FontWeight.w600)),
+            Text(course.$4,
+                style: TextStyle(color: ink, fontSize: 9 * fontScale)),
           ],
         ),
       ),

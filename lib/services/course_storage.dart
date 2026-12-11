@@ -1095,11 +1095,12 @@ class CourseStorage {
       'bgGradientStrength': compact ? 0.62 : 0.83,
       'rowHeight': compact ? 38.0 : 52.0,
       'timeColWidth': compact ? 32.0 : 42.0,
-      'dateRowHeight': compact ? 34.0 : 46.0,
+      'dateRowHeight': compact ? 36.0 : 46.0,
       'blockMargin': compact ? 1.0 : 2.0,
       'blockRadius': compact ? 3.0 : 9.0,
       'blockBorderWidth': compact ? 0.5 : 0.0,
       'gridLineDepth': compact ? 0.36 : 0.19,
+      'cardFontScale': compact ? 1.0 : 1.12,
       'showTeacherOnCard': !compact,
     };
   }
@@ -1285,7 +1286,9 @@ class CourseStorage {
 
   static Future<void> saveDisplaySettings(Map<String, dynamic> s) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kDisplaySettings, jsonEncode(s));
+    if (!await prefs.setString(_kDisplaySettings, jsonEncode(s))) {
+      throw StateError('Could not save display settings');
+    }
   }
 
   // ---------------- 自定义外观方案（2026-10-29）----------------
@@ -1377,22 +1380,34 @@ class CourseStorage {
       {Map<String, dynamic> overrides = const {}}) async {
     final prefs = await SharedPreferences.getInstance();
     final all = await _tableAppearances();
-    if (name == null) {
+    final local = localAppearanceOf(overrides);
+    if (name == null && local.isEmpty) {
       if (all.remove(id) == null) return;
     } else {
-      all[id] = {'name': name, 'overrides': localAppearanceOf(overrides)};
+      all[id] = {'name': name, 'overrides': local};
     }
-    await prefs.setString(_kTableAppearances, jsonEncode(all));
+    if (!await prefs.setString(_kTableAppearances, jsonEncode(all))) {
+      throw StateError('Could not save timetable appearance');
+    }
+  }
+
+  static Map<String, dynamic> resolveTableAppearance(
+    Map<String, dynamic> global,
+    Map<String, dynamic>? preset,
+    Map<String, dynamic> overrides,
+  ) {
+    final base = preset == null ? global : applyAppearance(global, preset);
+    return overrides.isEmpty ? base : applyAppearance(base, overrides);
   }
 
   /// 课表页独立解析外观。全局设置仍供同步和其他入口读取。
   static Future<Map<String, dynamic>> loadDisplayForTable(String id) async {
     final display = await loadDisplaySettings();
     final binding = await loadTableAppearance(id);
-    if (binding.name == null) return display;
-    final preset = (await loadAppearancePresets())[binding.name];
-    if (preset == null) return display;
-    return applyAppearance(applyAppearance(display, preset), binding.overrides);
+    final preset = binding.name == null
+        ? null
+        : (await loadAppearancePresets())[binding.name];
+    return resolveTableAppearance(display, preset, binding.overrides);
   }
 
   static Future<void> renameAppearanceBinding(

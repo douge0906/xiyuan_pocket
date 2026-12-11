@@ -71,12 +71,23 @@ TimetableCourseItem _item(Course course) => TimetableCourseItem(
       weeks: course.weeks,
     );
 
-Future<void> _openSettings(WidgetTester tester) async {
+Future<void> _openSettings(
+  WidgetTester tester, {
+  Size size = const Size(430, 960),
+  bool dark = false,
+  double scale = 1,
+}) async {
   await StorageService.saveGuideSeen('course_export');
-  tester.view.physicalSize = const Size(430, 960);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
+    theme: dark ? ThemeData.dark() : ThemeData.light(),
+    builder: (context, child) => MediaQuery(
+      data:
+          MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
     home: CourseTableSettingsPage(
       onAddCourse: () {},
       onEditTime: () {},
@@ -91,7 +102,8 @@ Future<void> _openSettings(WidgetTester tester) async {
 void main() {
   testWidgets('三套课表方案即时切换，返回时不应用预览', (tester) async {
     CourseColorScheme? applied;
-    await tester.pumpWidget(MaterialApp(home: Builder(
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
       builder: (context) => Scaffold(
         body: TextButton(
           onPressed: () async => applied = await CourseSchemePicker.show(
@@ -132,6 +144,87 @@ void main() {
     CourseStorage.applyDisplayToCache(CourseStorage.defaultDisplaySettings());
   });
 
+  testWidgets('窄屏深色大字可比较方案和切换单卡视图，取消后恢复', (tester) async {
+    final initial = await CourseStorage.loadDisplaySettings();
+    await _openSettings(tester,
+        size: const Size(320, 640), dark: true, scale: 1.4);
+
+    await tester.tap(find.text('易读'));
+    await tester.pumpAndSettle();
+    expect(CourseStorage.schemeCache, CourseColorScheme.standard);
+    expect((await CourseStorage.loadDisplaySettings())['scheme'],
+        initial['scheme']);
+
+    await tester.tap(find.text('紧凑'));
+    await tester.pumpAndSettle();
+    final single = find.text('单张卡片');
+    await tester.ensureVisible(single);
+    await tester.tap(single);
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseCardWidget), findsOneWidget);
+    expect(find.byType(CourseWeekGrid), findsNothing);
+
+    await tester.tap(find.text('取消预览'));
+    await tester.pumpAndSettle();
+    expect(CourseStorage.schemeCache, CourseColorScheme.soft);
+    expect(find.text('应用外观'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('应用范围可独立保存，其他课表继续使用原全局设置', (tester) async {
+    final current =
+        await CourseStorage.createTable(name: '本学期课表', courses: [_course()]);
+    final other = await CourseStorage.createTable(name: '另一个课表');
+    await CourseStorage.switchTable(current);
+    await _openSettings(tester);
+
+    await tester.tap(find.text('紧凑'));
+    await tester.pumpAndSettle();
+    final option = find
+        .ancestor(of: find.text('显示非本周课程'), matching: find.byType(Row))
+        .first;
+    final toggle = find.descendant(of: option, matching: find.byType(Switch));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(CourseStorage.showOtherWeeksCache, isTrue);
+    expect((await CourseStorage.loadDisplayForTable(current))['showOtherWeeks'],
+        isFalse);
+    await tester.tap(find.text('仅用于这份课表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('应用外观'));
+    await tester.pumpAndSettle();
+
+    expect(
+        (await CourseStorage.loadDisplayForTable(current))['scheme'], 'vivid');
+    expect((await CourseStorage.loadDisplayForTable(other))['scheme'], 'soft');
+    expect((await CourseStorage.loadDisplayForTable(current))['showOtherWeeks'],
+        isTrue);
+    expect((await CourseStorage.loadTableAppearance(current)).name, isNull);
+
+    await tester.tap(find.text('易读'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<CheckboxListTile>(
+                find.widgetWithText(CheckboxListTile, '仅用于这份课表'))
+            .value,
+        isTrue);
+    await tester.tap(find.text('仅用于这份课表'));
+    await tester.pumpAndSettle();
+    expect(find.text('本表改为跟随全局外观'), findsOneWidget);
+    await tester.tap(find.text('应用外观'));
+    await tester.pumpAndSettle();
+
+    expect((await CourseStorage.loadDisplayForTable(current))['scheme'],
+        'standard');
+    expect(
+        (await CourseStorage.loadDisplayForTable(other))['scheme'], 'standard');
+    expect(
+        (await CourseStorage.loadTableAppearance(current)).overrides, isEmpty);
+  });
+
   test('日期栏高度按保存值渲染，且恢复外观使用首次安装的默认值', () async {
     final initial = await CourseStorage.loadDisplaySettings();
     expect(CourseStorage.defaultAppearance()['dateRowHeight'],
@@ -150,8 +243,9 @@ void main() {
       'showGridLines': true,
     });
     await _openSettings(tester);
-    await tester.tap(find.text('课程卡'));
+    await tester.tap(find.text('配色与背景'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('方案一').last);
     await tester.tap(find.text('方案一').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('方案三').last);
@@ -181,7 +275,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('恢复默认'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('布局与网格'));
+    await tester.tap(find.text('网格与日期'));
     await tester.pumpAndSettle();
     final toggle = find.byType(Switch).at(1);
     await tester.ensureVisible(toggle);
@@ -287,6 +381,34 @@ void main() {
       throwsA(isA<CourseTransferException>()),
     );
     expect((await CourseStorage.loadDisplaySettings())['rowHeight'], initial);
+  });
+
+  test('导入完整方案保留仅用于指定课表的外观', () async {
+    final originalPicker = FilePicker.platform;
+    addTearDown(() => FilePicker.platform = originalPicker);
+    FilePicker.platform = _JsonPicker({
+      'schema': CourseTransferService.bundleSchema,
+      'version': CourseTransferService.formatVersion,
+      'activeId': 'sample',
+      'tables': [
+        {
+          'id': 'sample',
+          'name': '导入课表',
+          'courses': [_course().toJson()],
+        },
+      ],
+      'tableAppearances': {
+        'sample': {
+          'name': null,
+          'overrides': {'scheme': 'vivid', 'rowHeight': 38}
+        },
+      },
+    });
+    final result = await CourseTransferService.importBundle();
+    final id = await CourseStorage.activeTableId();
+    expect(result.tables, 1);
+    expect((await CourseStorage.loadDisplayForTable(id))['rowHeight'], 38);
+    expect((await CourseStorage.loadDisplaySettings())['scheme'], 'soft');
   });
 
   test('同名但不同时间的课节仅换序时没有变更', () {

@@ -23,20 +23,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('课表设置'), findsOneWidget);
-    expect(find.text('布局与网格'), findsOneWidget);
+    expect(find.text('网格与日期'), findsOneWidget);
+    expect(find.text('选择外观'), findsOneWidget);
     expect(find.byType(CourseStylePreview), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
     expect(find.text('当前课表外观'), findsOneWidget);
 
     for (final (tab, section) in const [
-      ('背景与日期', '界面显示'),
+      ('配色与背景', '配色和背景'),
       ('课程卡', '课程块'),
       ('数据与同步', '课程管理'),
+      ('网格与日期', '课程表网格调节'),
     ]) {
       await tester.tap(find.text(tab));
       await tester.pumpAndSettle();
       expect(find.text(section), findsOneWidget);
-      if (tab == '背景与日期') {
+      if (tab == '网格与日期') {
         final dateHeight = find.text('日期栏高度');
         await tester.scrollUntilVisible(
           dateHeight,

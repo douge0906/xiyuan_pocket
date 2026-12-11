@@ -89,11 +89,10 @@ class CourseTransferService {
     final bindings = <String, dynamic>{};
     for (final table in tables) {
       final binding = await CourseStorage.loadTableAppearance(table.id);
-      if (presets.containsKey(binding.name)) {
-        bindings[table.id] = {
-          'name': binding.name,
-          'overrides': CourseStorage.appearanceOfDisplay(binding.overrides),
-        };
+      final name = presets.containsKey(binding.name) ? binding.name : null;
+      final overrides = CourseStorage.appearanceOfDisplay(binding.overrides);
+      if (name != null || overrides.isNotEmpty) {
+        bindings[table.id] = {'name': name, 'overrides': overrides};
       }
     }
 
@@ -241,11 +240,15 @@ class CourseTransferService {
       final binding = bindings is Map ? bindings[table.id] : null;
       final name = binding is Map ? binding['name'] : null;
       final presetName = imported.presetNames[name] ?? name;
-      if (binding is Map && presetName is String && presets.containsKey(presetName)) {
+      if (binding is Map) {
         final overrides = binding['overrides'];
-        await CourseStorage.saveTableAppearance(newId, presetName,
-          overrides: overrides is Map
-              ? CourseStorage.appearanceOfDisplay(Map<String, dynamic>.from(overrides)) : {});
+        await CourseStorage.saveTableAppearance(
+          newId,
+          presetName is String && presets.containsKey(presetName) ? presetName : null,
+          overrides: overrides is Map<String, dynamic>
+              ? CourseStorage.appearanceOfDisplay(overrides)
+              : const {},
+        );
       }
     }
     final wanted = (map['activeId'] ?? '').toString();
@@ -347,7 +350,8 @@ class CourseTransferService {
     if (patch.isNotEmpty) {
       final id = forActiveTable ? await CourseStorage.activeTableId() : null;
       final binding = id == null ? null : await CourseStorage.loadTableAppearance(id);
-      if (id != null && binding != null && presets.containsKey(binding.name)) {
+      if (id != null && binding != null &&
+          (binding.overrides.isNotEmpty || presets.containsKey(binding.name))) {
         final overrides = CourseStorage.applyAppearance(binding.overrides, patch);
         await CourseStorage.saveTableAppearance(id, binding.name, overrides: overrides);
       } else {

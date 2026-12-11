@@ -74,7 +74,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                   size: 20, color: AppTheme.primaryColor),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(S.tr('色彩方案'),
+                child: Text(S.tr('课程配色'),
                     style:
                         TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary)),
               ),
@@ -94,20 +94,6 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                 if (s != CourseColorScheme.values.last) const SizedBox(width: 8),
               ],
             ],
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () async {
-                final picked = await CourseSchemePicker.show(context, initial: cur);
-                if (picked == null || !mounted) return;
-                await _updateDisplay({
-                  ...CourseStorage.builtInAppearance(picked),
-                  'schemeUserPicked': true,
-                });
-              },
-              child: Text(S.tr('预览并应用完整方案')),
-            ),
           ),
         ],
       ),

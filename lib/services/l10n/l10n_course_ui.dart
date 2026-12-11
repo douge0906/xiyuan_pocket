@@ -1,5 +1,26 @@
 /// 课表设置与课表组件的补充文案。
 const Map<String, String> enCourseUi = {
+  '选择外观': 'Choose appearance',
+  '日常': 'Everyday',
+  '易读': 'Easy to read',
+  '应用外观': 'Apply appearance',
+  '仅用于这份课表': 'Only for this timetable',
+  '本表改为跟随全局外观': 'This timetable will follow the global style',
+  '设为全局外观': 'Set as global appearance',
+  '取消预览': 'Cancel preview',
+  '正在应用…': 'Applying…',
+  '已应用课表外观': 'Timetable appearance applied',
+  '请先应用或取消外观预览': 'Apply or cancel the preview first',
+  '独立外观': 'Custom appearance',
+  '周视图': 'Week view',
+  '单张卡片': 'Single card',
+  '网格与日期': 'Grid & dates',
+  '配色与背景': 'Colors & backdrop',
+  '配色和背景': 'Colors and backdrop',
+  '课程配色': 'Course colors',
+  '收起预览': 'Collapse preview',
+  '展开预览': 'Expand preview',
+
   // ---- 通用按钮 / 标签 ----
   '取消': 'Cancel',
   '确定': 'OK',

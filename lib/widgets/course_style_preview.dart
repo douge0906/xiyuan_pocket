@@ -17,6 +17,7 @@ class CourseStylePreview extends StatelessWidget {
     required this.monday,
     required this.todayWeekday,
     this.blocks = kDefaultCourseBlocks,
+    this.singleCourse = false,
   });
 
   final List<Course> courses;
@@ -24,6 +25,7 @@ class CourseStylePreview extends StatelessWidget {
   final DateTime monday;
   final int todayWeekday;
   final List<CourseBlock> blocks;
+  final bool singleCourse;
 
   static List<Course> _fallback() => const [
         Course(
@@ -90,6 +92,28 @@ class CourseStylePreview extends StatelessWidget {
     final showExample = visible.isEmpty;
     final previewWeek = showExample ? 3 : week;
     final data = showExample ? _fallback() : visible;
+    if (singleCourse) {
+      final course = data.firstWhere((item) => item.isActiveOnWeek(previewWeek),
+          orElse: () => data.first);
+      return ClipRRect(
+        borderRadius: AppTheme.radiusSmAll,
+        child: CourseBackground(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(AppTheme.gapMd),
+              child: SizedBox(
+                width: 180,
+                height: 100,
+                child: CourseCardWidget(
+                  course: course,
+                  dimmed: !course.isActiveOnWeek(previewWeek),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final timeBlocks =
         showExample ? kDefaultCourseBlocks.take(3).toList() : blocks;
     final firstPeriod = timeBlocks
