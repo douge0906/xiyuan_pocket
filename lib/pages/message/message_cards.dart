@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../models/message.dart';
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/tie_dye_patchwork.dart';
 import 'msg_style.dart';
 
 /// 消息列表卡片 —— **所有消息源共用的一种行**。
@@ -41,118 +43,140 @@ class MessageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = context.isDark;
-    // 2026-11-07：卡片样式按最新口径收紧 —— 浅色强制纯白、去掉淡阴影，
-    // 只留 1px 细边框 + 20 圆角；上下内边距与卡间距一并压缩，列表更紧凑。
-    // 深色仍用深色表面色，避免纯白在暗背景上刺眼。
-    final rowBg = isDark ? context.surfaceColor : Colors.white;
+    final t = context.tokens;
+    final rowBg = t.style.isClassic
+        ? (isDark ? context.surfaceColor : Colors.white)
+        : t.surface;
+    final cardRadius = t.style == AppDesignStyle.stompboxGig
+        ? BorderRadius.zero
+        : AppTheme.radiusLgAll;
 
-    return Padding(
-      padding: MsgStyle.card
-          ? const EdgeInsets.only(bottom: AppTheme.gapSm)
-          : EdgeInsets.zero,
-      child: Material(
-        color: rowBg,
-        borderRadius: MsgStyle.card ? AppTheme.radiusLgAll : null,
-        clipBehavior: MsgStyle.card ? Clip.antiAlias : Clip.none,
-        child: InkWell(
-          onTap: onTap,
-          // 圆角裁剪：墨迹沿 20 圆角扩散，不会溢出成方角；无缝行则铺满整行。
-          borderRadius: MsgStyle.card ? AppTheme.radiusLgAll : null,
-          // 按压 / 点击反馈：splash 负责点下扩散、highlight 负责按住态，
-          // 都用主题色低透明，明暗主题一致且不盖住文字。
-          splashColor: AppTheme.primaryColor.withValues(alpha: 0.12),
-          highlightColor: AppTheme.primaryColor.withValues(alpha: 0.08),
-          child: Container(
-            padding: MsgStyle.card
-                ? const EdgeInsets.symmetric(
-                    horizontal: AppTheme.gapLg, vertical: 10)
-                : const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-            decoration: MsgStyle.card
-                ? BoxDecoration(
-                    // ⚠️ 这里**不能再铺不透明底色**（会盖死墨迹）。
-                    //    圆角 / 描边保留，底色交给上层 Material。
-                    borderRadius: AppTheme.radiusLgAll,
-                    // 1px 细边框：浅色 / 深色统一用 context.borderColor，
-                    // 在各自底色上都看得清（对齐 UI_GUIDE「1px 细边框 + 20 圆角」）。
-                    // 刻意不加阴影：浅色淡投影会让白卡「发灰」，不符合纯白要求。
-                    border: Border.all(color: context.borderColor, width: 1),
-                  )
-                : null,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        message.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          // 标题：fontTitle / 主文字色；未读加粗一档，区分更清晰。
-                          fontSize: AppTheme.fontTitle,
-                          fontWeight:
-                              isUnread ? FontWeight.w700 : FontWeight.w600,
-                          height: 1.4,
-                          color: context.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: AppTheme.gapSm),
-                      Row(
-                        children: [
-                          if (showBadge && (message.badge ?? '').isNotEmpty) ...[
-                            _badge(context, message.badge!),
-                            const SizedBox(width: AppTheme.gapSm),
-                          ],
-                          Text(
-                            message.date.isNotEmpty
-                                ? message.date
-                                : S.tr('日期未知'),
-                            style: TextStyle(
-                              // 日期：fontSmall / 次级文字色（与标题主色、
-                              // 箭头弱色形成「主 - 次 - 弱」三层对比）。
-                              fontSize: AppTheme.fontSmall,
-                              color: context.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (isUnread)
-                  // 红点只在「刚出现」时放大一次（0.6→1，220ms），
-                  // 不做无限脉冲 —— 常亮呼吸会让人误以为页面在催他。
-                  TweenAnimationBuilder<double>(
-                    key: ValueKey<String>('dot-${message.key}'),
-                    tween: Tween<double>(begin: 0.6, end: 1),
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutBack,
-                    builder: (context, v, child) =>
-                        Transform.scale(scale: v, child: child),
-                    child: Container(
-                      width: 9,
-                      height: 9,
-                      margin: const EdgeInsets.only(left: AppTheme.gapSm),
-                      decoration: BoxDecoration(
-                        // 未读圆点用 dangerColor 语义红，深色下自动降饱和。
-                        color: context.dangerColor,
-                        shape: BoxShape.circle,
-                      ),
+    final isEven = t.style == AppDesignStyle.evenKeel;
+    final swatch = TieDyePalette.swatchOf(message.key.hashCode);
+
+    final Widget inkBody = Material(
+      color: (MsgStyle.card && !t.style.isClassic)
+          ? Colors.transparent
+          : (isEven
+              ? (isDark
+                  ? swatch.darkBase.withValues(alpha: 0.72)
+                  : swatch.softBase.withValues(alpha: 0.78))
+              : rowBg),
+      borderRadius: MsgStyle.card ? cardRadius : null,
+      clipBehavior: MsgStyle.card ? Clip.antiAlias : Clip.none,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: MsgStyle.card ? cardRadius : null,
+        splashColor: AppTheme.primaryColor.withValues(alpha: 0.12),
+        highlightColor: AppTheme.primaryColor.withValues(alpha: 0.08),
+        child: Container(
+          padding: MsgStyle.card
+              ? const EdgeInsets.symmetric(
+                  horizontal: AppTheme.gapLg, vertical: 10)
+              : const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+          decoration: (MsgStyle.card && t.style.isClassic)
+              ? BoxDecoration(
+                  borderRadius: AppTheme.radiusLgAll,
+                  border: Border.all(color: context.borderColor, width: 1),
+                )
+              : null,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (isEven)
+                Container(
+                  width: 4.5,
+                  height: 36,
+                  margin: const EdgeInsets.only(right: 11),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(99),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [swatch.boldPrimary, swatch.boldAccent],
                     ),
                   ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  // 箭头：最弱层级，不抢标题。
-                  color: context.textTertiary,
-                  size: 22,
                 ),
-              ],
-            ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      message.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        // 标题：fontTitle / 主文字色；未读加粗一档，区分更清晰。
+                        fontSize: AppTheme.fontTitle,
+                        fontWeight: isUnread ? FontWeight.w700 : FontWeight.w600,
+                        height: 1.4,
+                        color: context.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.gapSm),
+                    Row(
+                      children: [
+                        if (showBadge && (message.badge ?? '').isNotEmpty) ...[
+                          _badge(context, message.badge!),
+                          const SizedBox(width: AppTheme.gapSm),
+                        ],
+                        Text(
+                          message.date.isNotEmpty ? message.date : S.tr('日期未知'),
+                          style: TextStyle(
+                            // 日期：fontSmall / 次级文字色（与标题主色、
+                            // 箭头弱色形成「主 - 次 - 弱」三层对比）。
+                            fontSize: AppTheme.fontSmall,
+                            color: context.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (isUnread)
+                // 红点只在「刚出现」时放大一次（0.6→1，220ms），
+                // 不做无限脉冲 —— 常亮呼吸会让人误以为页面在催他。
+                TweenAnimationBuilder<double>(
+                  key: ValueKey<String>('dot-${message.key}'),
+                  tween: Tween<double>(begin: 0.6, end: 1),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutBack,
+                  builder: (context, v, child) =>
+                      Transform.scale(scale: v, child: child),
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    margin: const EdgeInsets.only(left: AppTheme.gapSm),
+                    decoration: BoxDecoration(
+                      // 未读圆点用 dangerColor 语义红，深色下自动降饱和。
+                      color: context.dangerColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              Icon(
+                Icons.chevron_right_rounded,
+                // 箭头：最弱层级，不抢标题。
+                color: context.textTertiary,
+                size: 22,
+              ),
+            ],
           ),
         ),
       ),
+    );
+
+    if (!MsgStyle.card) return inkBody;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTheme.gapSm),
+      child: t.style.isClassic
+          ? inkBody
+          : AppCard(
+              radius: AppTheme.radiusLg,
+              patchIndex: message.key.hashCode,
+              child: inkBody,
+            ),
     );
   }
 

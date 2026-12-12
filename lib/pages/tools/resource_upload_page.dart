@@ -427,7 +427,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
               onPressed: _saving ? null : _submit,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.onPrimaryColor,
               ),
               child: _saving
                   ? const SizedBox(

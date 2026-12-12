@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'liquid_glass.dart';
+import 'tie_dye_patchwork.dart';
 
 /// 统一卡片外壳（2026-11-03，UI P0-2）。
 ///
@@ -44,6 +46,9 @@ class AppCard extends StatelessWidget {
     this.margin,
     this.color,
     this.bordered = false,
+    this.isHero = false,
+    this.isPedal = false,
+    this.patchIndex = 0,
     this.clipBehavior = Clip.none,
   });
 
@@ -63,35 +68,88 @@ class AppCard extends StatelessWidget {
   /// 需要临时换底色的场景才传。
   final Color? color;
 
-  /// 是否**额外**画 1px 实线描边。默认 `false`（轮廓由阴影的第 1 层
-  /// 「隐形描边」提供）；只有高亮实色块这类确实需要硬边的场景才传 true。
+  /// 是否**额外**画 1px 实线描边。默认 `false`。
   final bool bordered;
+
+  /// 是否为主视觉卡（Native 使用清透玻璃 + 28pt 圆角；Even Keel 使用墨紫主卡 + 34pt；
+  /// Stompbox Gig 使用 6pt 粗海报投影）。
+  final bool isHero;
+
+  /// Stompbox Gig 风格下是否按效果器踏板（10pt 圆角）渲染。
+  final bool isPedal;
+
+  /// Even Keel 扎染拼接风格的配色槽位索引（用于同屏多卡错落交替撞色）。
+  final int patchIndex;
 
   /// 裁剪方式。需要内容不溢出圆角时传 [Clip.antiAlias]。
   final Clip clipBehavior;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
+    final t = context.tokens;
+    // 将点击水波纹限制在本卡，避免滚动时在共享 Scaffold 的 Material 上残留。
+    final content = t.style.isClassic
+        ? child
+        : Material(
+            type: MaterialType.transparency,
+            textStyle: DefaultTextStyle.of(context).style,
+            child: child,
+          );
+    if (t.style == AppDesignStyle.native) {
+      final effectiveRadius = isHero ? t.radiusHero : radius;
+      final Color? effectiveTint =
+          color?.withValues(alpha: t.isDark ? 0.56 : 0.62);
+      return LiquidGlassSurface(
+        variant: isHero ? LiquidGlassVariant.clear : LiquidGlassVariant.regular,
+        borderRadius: effectiveRadius,
+        tint: effectiveTint,
+        padding: padding,
+        margin: margin,
+        clipBehavior: clipBehavior == Clip.none ? Clip.antiAlias : clipBehavior,
+        child: content,
+      );
+    }
+
+    if (t.style == AppDesignStyle.evenKeel) {
+      final effectiveRadius = isHero ? t.radiusHero : radius;
+      return TieDyePatchworkCard(
+        radius: effectiveRadius,
+        patchIndex: patchIndex,
+        boldContrast: isHero,
+        tintOverride: color,
+        padding: padding,
+        margin: margin,
+        clipBehavior: clipBehavior == Clip.none ? Clip.antiAlias : clipBehavior,
+        child: content,
+      );
+    }
+
+    // Stompbox Gig 规范：带硬投影的盒子右侧与底部需预留偏移空间，避免投影超出页边距被裁切。
+    EdgeInsetsGeometry? effectiveMargin = margin;
+    if (t.useHardShadow) {
+      final off = isHero ? t.posterShadowOffset : t.hardShadowOffset;
+      final base =
+          margin?.resolve(Directionality.of(context)) ?? EdgeInsets.zero;
+      effectiveMargin = EdgeInsets.fromLTRB(
+        base.left,
+        base.top,
+        base.right + off,
+        base.bottom + off,
+      );
+    }
+
     return Container(
-      // 顺序与改造前逐字一致：decoration 在前，child 在后。
-      decoration: BoxDecoration(
-        color: color ?? context.cardColor,
-        borderRadius: BorderRadius.circular(radius),
-        // 🔴 2026-11-03：轮廓必须用 `Border.all`（画在盒子**内侧**）。
-        //   曾经用 `BoxShadow(spreadRadius: 1)` 做「隐形描边」，它是盒子
-        //   外侧扩 1px —— 一旦父级有裁剪（ListView 默认 Clip.hardEdge、
-        //   ClipRRect）那 1px 就被切掉，表现为「卡片某几条边突然没有」。
-        //   Border.all 永远不会被父级裁掉。
-        border: Border.all(
-          color: bordered ? context.borderColor : AppTheme.cardStrokeColor(isDark),
-        ),
-        boxShadow: AppTheme.cardShadowFor(isDark),
+      decoration: t.cardDecoration(
+        color: color,
+        radius: radius,
+        bordered: bordered,
+        isHero: isHero,
+        isPedal: isPedal,
       ),
       clipBehavior: clipBehavior,
       padding: padding,
-      margin: margin,
-      child: child,
+      margin: effectiveMargin,
+      child: content,
     );
   }
 }

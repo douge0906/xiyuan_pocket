@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
 import '../services/widget_sync_service.dart';
@@ -95,7 +96,7 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                               width: 28,
                               child: Text('${entry.$1 + 1}',
                                   style: TextStyle(
-                                      color: AppTheme.primaryColor,
+                                      color: context.actionColor,
                                       fontWeight: FontWeight.w600))),
                           Expanded(child: Text(S.tr(entry.$2))),
                         ]),
@@ -111,11 +112,12 @@ class _WidgetHubPageState extends State<WidgetHubPage>
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: Text(S.tr('桌面小组件'),
+        title: Text(S.tr('桌面与小组件'),
             style: const TextStyle(fontWeight: FontWeight.w600)),
         actions: [TextButton(onPressed: _guide, child: Text(S.tr('如何添加')))],
       ),
-      body: RefreshIndicator(
+      body: StyleAtmosphereBackdrop(
+          child: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -223,7 +225,7 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                                           child: Icon(
                                               Icons.check_circle_rounded,
                                               size: 16,
-                                              color: AppTheme.primaryColor)),
+                                              color: context.actionColor)),
                                   ]),
                                 ]),
                           ),
@@ -233,7 +235,7 @@ class _WidgetHubPageState extends State<WidgetHubPage>
             }),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -242,7 +244,7 @@ class _WidgetHubPageState extends State<WidgetHubPage>
       WidgetComponent.exam => AppTheme.warning,
       WidgetComponent.card => context.textSecondary,
       WidgetComponent.countdown => context.dangerColor,
-      _ => AppTheme.primaryColor,
+      _ => context.actionColor,
     };
     final lines = size == '4×2'
         ? 4

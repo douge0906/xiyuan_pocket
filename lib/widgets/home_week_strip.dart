@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
+import 'tie_dye_patchwork.dart';
 
 /// 首页周次条：上面星期，下面日期；选中块用滑动指示器。
 /// 支持点按、按住横向拖动；拖到左右边缘自动切上一周/下一周。
@@ -34,6 +35,8 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stripHeight = 52.0 +
+        (MediaQuery.textScalerOf(context).scale(32) - 32).clamp(0.0, 30.0);
     final base = DateTime(
         widget.selected.year, widget.selected.month, widget.selected.day);
     final monday = base.subtract(Duration(days: base.weekday - 1));
@@ -41,8 +44,38 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final ink = isDark ? const Color(0xFFF3F4F6) : const Color(0xFF111827);
-    final sub = Theme.of(context).textTheme.bodySmall?.color ??
-        const Color(0xFF9CA3AF);
+    final sub =
+        Theme.of(context).textTheme.bodySmall?.color ?? const Color(0xFF9CA3AF);
+    final t = context.tokens;
+    final activePillBg = switch (t.style) {
+      AppDesignStyle.native => t.ctaFill,
+      AppDesignStyle.stompboxGig =>
+        t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk,
+      AppDesignStyle.evenKeel => t.accent,
+      AppDesignStyle.classic => ink,
+    };
+    final activeLabelColor = switch (t.style) {
+      AppDesignStyle.native => t.ctaForeground,
+      AppDesignStyle.stompboxGig =>
+        t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow,
+      AppDesignStyle.evenKeel => Colors.white,
+      AppDesignStyle.classic => isDark ? const Color(0xFF111827) : Colors.white,
+    };
+    final activeSubColor = switch (t.style) {
+      AppDesignStyle.native => t.ctaForeground.withValues(alpha: 0.80),
+      AppDesignStyle.stompboxGig => activeLabelColor.withValues(alpha: 0.85),
+      AppDesignStyle.evenKeel => Colors.white70,
+      AppDesignStyle.classic =>
+        isDark ? const Color(0xFF111827) : Colors.white70,
+    };
+    final pillRadius = switch (t.style) {
+      AppDesignStyle.stompboxGig => 0.0,
+      AppDesignStyle.native => 18.0,
+      AppDesignStyle.evenKeel => 18.0,
+      AppDesignStyle.classic => AppTheme.radiusMd,
+    };
+    final todayDotColor =
+        t.style.isClassic ? const Color(0xFF3B82F6) : t.accent;
 
     return LayoutBuilder(
       builder: (_, box) {
@@ -87,7 +120,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
             _dragIndex = null;
           },
           child: SizedBox(
-            height: 52,
+            height: stripHeight,
             child: Stack(
               children: [
                 AnimatedPositioned(
@@ -96,18 +129,57 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
                   left: _arrowW + index * cell + 3,
                   top: 2,
                   width: cell - 6,
-                  height: 48,
+                  height: stripHeight - 4,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: ink,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: isDark ? .18 : .12),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+                      color: t.style == AppDesignStyle.evenKeel
+                          ? null
+                          : activePillBg,
+                      gradient: t.style == AppDesignStyle.evenKeel
+                          ? const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                TieDyePalette.indigo,
+                                TieDyePalette.magenta,
+                              ],
+                            )
+                          : null,
+                      borderRadius: BorderRadius.circular(pillRadius),
+                      border: t.style == AppDesignStyle.stompboxGig
+                          ? Border.all(
+                              color: t.isDark
+                                  ? const Color(0xFFF4F0E4)
+                                  : DesignTokens.stompboxInk,
+                              width: 2,
+                            )
+                          : null,
+                      boxShadow: t.style == AppDesignStyle.stompboxGig
+                          ? [
+                              BoxShadow(
+                                color: t.isDark
+                                    ? const Color(0xFFF4F0E4)
+                                    : DesignTokens.stompboxInk,
+                                offset: const Offset(2.5, 2.5),
+                                blurRadius: 0,
+                              ),
+                            ]
+                          : [
+                              BoxShadow(
+                                color: (t.style == AppDesignStyle.evenKeel
+                                        ? TieDyePalette.magenta
+                                        : Colors.black)
+                                    .withValues(
+                                        alpha:
+                                            t.style == AppDesignStyle.evenKeel
+                                                ? 0.32
+                                                : (isDark ? .18 : .10)),
+                                blurRadius: t.style == AppDesignStyle.evenKeel
+                                    ? 14
+                                    : 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                     ),
                   ),
                 ),
@@ -123,55 +195,48 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
                       final isToday = day == today;
                       return Expanded(
                         child: SizedBox(
-                          height: 52,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                S.tr(_weekLabels[i]),
-                                style: TextStyle(
-                                  fontSize: AppTheme.fontCaption,
-                                  fontWeight: FontWeight.w600,
-                                  color: active
-                                      ? (isDark
-                                          ? const Color(0xFF111827)
-                                          : Colors.white70)
-                                      : sub,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '${day.day}',
-                                style: TextStyle(
-                                  fontSize: AppTheme.fontTitle,
-                                  fontWeight: active
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  height: 1.05,
-                                  color: active
-                                      ? (isDark
-                                          ? const Color(0xFF111827)
-                                          : Colors.white)
-                                      : (isDark
-                                          ? const Color(0xFFE5E7EB)
-                                          : const Color(0xFF374151)),
-                                ),
-                              ),
-                              if (isToday)
-                                Container(
-                                  width: 3,
-                                  height: 3,
-                                  margin: const EdgeInsets.only(top: 3),
-                                  decoration: BoxDecoration(
-                                    color: active
-                                        ? (isDark
-                                            ? const Color(0xFF111827)
-                                            : Colors.white)
-                                        : const Color(0xFF3B82F6),
-                                    shape: BoxShape.circle,
+                          height: stripHeight,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  S.tr(_weekLabels[i]),
+                                  style: TextStyle(
+                                    fontSize: AppTheme.fontCaption,
+                                    fontWeight: FontWeight.w600,
+                                    color: active ? activeSubColor : sub,
                                   ),
                                 ),
-                            ],
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${day.day}',
+                                  style: TextStyle(
+                                    fontSize: AppTheme.fontTitle,
+                                    fontWeight: active
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    height: 1.05,
+                                    color: active
+                                        ? activeLabelColor
+                                        : context.textPrimary,
+                                  ),
+                                ),
+                                if (isToday)
+                                  Container(
+                                    width: 3,
+                                    height: 3,
+                                    margin: const EdgeInsets.only(top: 3),
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? activeLabelColor
+                                          : todayDotColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       );

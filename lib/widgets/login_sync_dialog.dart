@@ -126,7 +126,7 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
                             onPressed: _closeIfOnTop,
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.primaryColor,
-                              foregroundColor: Colors.white,
+                              foregroundColor: AppTheme.onPrimaryColor,
                               shape: RoundedRectangleBorder(
                                 borderRadius:
                                     BorderRadius.circular(AppTheme.radiusMd),

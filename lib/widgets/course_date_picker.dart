@@ -184,7 +184,7 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
                             fontSize: AppTheme.fontSmall,
                             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                             color: isSelected
-                                ? Colors.white
+                                ? Theme.of(context).colorScheme.onPrimary
                                 : enabled
                                     ? (context.textPrimary)
                                     : (isDark ? Colors.grey.shade700 : Colors.grey.shade300),
@@ -215,8 +215,7 @@ class _CourseDatePickerDialogState extends State<_CourseDatePickerDialog> {
                 ElevatedButton(
                   onPressed: () => Navigator.of(context).pop(_selected),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
+
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                   ),

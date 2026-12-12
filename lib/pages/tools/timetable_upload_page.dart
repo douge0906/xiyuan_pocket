@@ -918,7 +918,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                       : (_step == 0 ? _nextFromStep1 : () => setState(() => _step = 2))),
               style: FilledButton.styleFrom(
                 backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.onPrimaryColor,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
@@ -1374,7 +1374,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
                 onPressed: () => _resubmit(u),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppTheme.onPrimaryColor,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   shape: RoundedRectangleBorder(
@@ -1512,7 +1512,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
             onPressed: () => Navigator.of(context).pop(true),
             style: FilledButton.styleFrom(
               backgroundColor: danger ? context.dangerColor : AppTheme.primaryColor,
-              foregroundColor: Colors.white,
+              foregroundColor: danger ? AppTheme.foregroundOn(context.dangerColor) : AppTheme.onPrimaryColor,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
               shape: RoundedRectangleBorder(
@@ -1863,7 +1863,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                     onPressed: _busy || !_agreed ? null : _submit,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppTheme.onPrimaryColor,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(

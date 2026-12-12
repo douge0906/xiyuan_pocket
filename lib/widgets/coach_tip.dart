@@ -252,7 +252,7 @@ class _CoachTipOverlayState extends State<CoachTipOverlay>
                         onPressed: widget.onDismissed,
                         style: FilledButton.styleFrom(
                           backgroundColor: AppTheme.primaryColor,
-                          foregroundColor: Colors.white,
+                          foregroundColor: AppTheme.onPrimaryColor,
                           minimumSize: const Size(0, 32),
                           padding: const EdgeInsets.symmetric(horizontal: 18),
                           elevation: 0,

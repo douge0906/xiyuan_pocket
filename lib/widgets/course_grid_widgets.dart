@@ -6,6 +6,8 @@ import '../../models/course_model.dart';
 import '../../theme/app_theme.dart';
 import '../services/course_storage.dart';
 import '../../widgets/course_day_header.dart';
+import 'liquid_glass.dart';
+import 'tie_dye_patchwork.dart';
 
 /// 网格线颜色（v1.3.0：连续深浅，0 最淡 → 1 最深）。
 ///
@@ -13,6 +15,13 @@ import '../../widgets/course_day_header.dart';
 /// 数值对应关系（亮色）：0 ≈ #F0F0F0、0.5 ≈ #DCDCDC、1 ≈ #C4C4C4。
 Color gridLineColorFor(BuildContext context, double depth) {
   final d = depth.clamp(0.0, 1.0);
+  final t = context.tokens;
+  if (!t.style.isClassic) {
+    if (t.style == AppDesignStyle.stompboxGig) {
+      return t.cardStrokeColor.withValues(alpha: 0.22 + 0.35 * d);
+    }
+    return t.hairline.withValues(alpha: 0.55 + 0.45 * d);
+  }
   final isDark = Theme.of(context).brightness == Brightness.dark;
   return isDark
       ? const Color(0xFF8C8C8C).withValues(alpha: 0.15 + 0.55 * d)
@@ -186,18 +195,15 @@ class CourseTimeCell extends StatelessWidget {
     final times = block.time.split('\n');
     final start = times.isNotEmpty ? times[0] : '';
     final end = times.length > 1 ? times[1] : '';
-    // 对齐参考 App A：节次数字 + 起止时间竖向居中，统一中性灰，无彩色圆点。
-    final fg = isDark ? Colors.grey.shade400 : const Color(0xFF58686F);
-    final subFg = isDark ? Colors.grey.shade600 : Colors.grey.shade400;
-    // v1.4.0（2026-10-13 用户澄清）：关闭「显示网格线」时**不应有任何竖线** ——
-    // 结构线（时间列右边线）也跟随开关；颜色/粗细与贯穿线、横线共用同一套参数。
+    final t = context.tokens;
+    final ink = transparent || !t.style.isClassic ? courseBackgroundInk(context) : null;
+    final fg = ink ?? t.inkSecondary;
+    final subFg = ink?.withValues(alpha: .82) ?? t.inkSecondary;
     final showLines = CourseStorage.showGridLinesCache;
     return Container(
-      // 🔴 v1.6.5 修复：此前写死 kCourseTimeColWidth —— 调「时间列宽度」滑杆时
-      //    只有竖线和课程卡移动了，**灰色时间列区域本身纹丝不动**（用户反馈）。
       width: width ?? activeTimeColWidth,
       decoration: BoxDecoration(
-        color: transparent
+        color: (transparent || !t.style.isClassic)
             ? Colors.transparent
             : (isDark ? const Color(0xFF202020) : Colors.grey.shade50),
         border: showLines
@@ -205,7 +211,9 @@ class CourseTimeCell extends StatelessWidget {
                 right: BorderSide(
                     color: gridLineColorFor(
                         context, CourseStorage.gridLineDepthCache),
-                    width: CourseStorage.gridLineWidthCache))
+                    width: t.style == AppDesignStyle.stompboxGig
+                        ? 1.5
+                        : CourseStorage.gridLineWidthCache))
             : null,
       ),
       child: FittedBox(
@@ -269,8 +277,7 @@ class CourseDayCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // v1.4.0：结构线（格子右边线）跟随「显示网格线」开关与深浅/粗细滑杆
-    // —— 关闭网格线时整张表不该有任何竖线（用户 2026-10-13 澄清）。
+    final t = context.tokens;
     final showLines = CourseStorage.showGridLinesCache;
     return Expanded(
       child: GestureDetector(
@@ -278,12 +285,14 @@ class CourseDayCell extends StatelessWidget {
         behavior: HitTestBehavior.translucent,
         child: Container(
           decoration: BoxDecoration(
-            // 🔴 自定义背景色时格子必须**透明**：
-            // 每个格子原本各自铺 surfaceColor，会把外层背景色整片盖住，
-            // 只剩没格子的地方透色 —— 表现就是「只有一列变色」（2026-10-26 反馈）。
             color: isToday && CourseStorage.highlightTodayCache
-                ? AppTheme.primaryColor.withValues(alpha: 0.05)
-                : (transparent
+                ? (t.style == AppDesignStyle.stompboxGig
+                    ? DesignTokens.stompboxYellow.withValues(alpha: 0.14)
+                    : (t.style.isClassic
+                            ? AppTheme.primaryColor
+                            : t.accent)
+                        .withValues(alpha: 0.05))
+                : ((transparent || !t.style.isClassic)
                     ? Colors.transparent
                     : (CourseStorage.backgroundColorCache != null
                         ? Colors.transparent
@@ -682,58 +691,113 @@ class CourseCardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 复刻参考 App A 的课程卡：浅色背景 + 黑线细边框 + 黑色字体（课程名加粗）+ 内容从顶部开始、完整展示。
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final t = context.tokens;
 
-    // v1.6.9：色彩方案只在**渲染期**转换（不改课程数据）——
-    // 方案一 = 课程原色；方案二 / 三 = 提饱和 + 压明度（2026-10-16 按参考图重定的 S/L）。
-    final bg = courseColorFor(course.colorValue, CourseStorage.schemeCache);
+    final rawBg = courseColorFor(course.colorValue, CourseStorage.schemeCache);
+    final paletteIdx =
+        (course.name.hashCode ^ course.colorValue).abs() % t.accentPalette.length;
 
-    // 2026-10-13 v1.3.0：圆角 / 内边距 / 块间距 / 不透明度 / 边框（粗细·实虚·虚线密度）
-    // 全部读连续滑杆值 —— 课表页与设置页顶部实时预览共用这一份渲染。
-    final radius = CourseStorage.blockRadiusCache;
+    double radius = CourseStorage.blockRadiusCache;
     final pad = CourseStorage.blockPadCache;
     final outerMargin = CourseStorage.blockMarginCache;
     final opacity = CourseStorage.blockOpacityCache;
-    final borderW = CourseStorage.blockBorderWidthCache; // 0 = 无边框
-    final dashed = CourseStorage.blockBorderDashedCache;
-    final dashDensity = CourseStorage.blockDashDensityCache; // 越大越密
-    final borderColor =
-        isDark ? Colors.white.withValues(alpha: 0.25) : Colors.black.withValues(alpha: 0.30);
+    double borderW = CourseStorage.blockBorderWidthCache;
+    bool dashed = CourseStorage.blockBorderDashedCache;
+    final dashDensity = CourseStorage.blockDashDensityCache;
+    Color borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.25)
+        : Colors.black.withValues(alpha: 0.30);
+    List<BoxShadow>? cardShadows;
+    Color surface;
+    Color fg;
+    Color? nativeAccentBar;
 
-    // v1.6.9：非本周课程 = **淡灰**（不再是「向背景色混合」）；
-    // 保留各课原色的明暗差异，滑杆控制整体灰的深浅。文字色按最终底色重算。
-    var surface = dimmed
-        ? otherWeekGrayFor(bg, CourseStorage.otherWeeksDimCache, isDark)
-        : bg;
-    // 🔴 2026-11-04 审查 P2：文字色必须按**实际看到的颜色**选。
-    //    原来直接把带 alpha 的 `surface` 丢给 `textOnColor`，而它只读
-    //    `.r/.g/.b`（忽略 alpha）→ 半透明卡片按「纯色」取字色，实际叠在
-    //    页面背景上可能整体更暗/更亮，出现白字压浅底。
-    //    先按卡片透明度合成到页面底色上，再据此选字色。
-    final pageBg = context.scaffoldColor;
-    final solid = surface.a < 1.0
-        ? Color.alphaBlend(surface, pageBg)
-        : surface;
-    final fg = textOnColor(solid);
-    if (opacity < 1.0) surface = surface.withValues(alpha: opacity);
+    if (t.style == AppDesignStyle.stompboxGig) {
+      radius = 0;
+      dashed = false;
+      borderW = 2.0;
+      borderColor =
+          t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk;
+      final posterColor = t.accentPalette[paletteIdx];
+      surface = dimmed
+          ? (t.isDark ? const Color(0xFF2B2A25) : DesignTokens.stompboxSteel)
+          : posterColor;
+      fg = dimmed
+          ? t.inkSecondary
+          : (posterColor == DesignTokens.stompboxCobalt
+              ? Colors.white
+              : DesignTokens.stompboxInk);
+      cardShadows = [
+        BoxShadow(
+          color: borderColor,
+          offset: const Offset(2.5, 2.5),
+          blurRadius: 0,
+        ),
+      ];
+    } else if (t.style == AppDesignStyle.native) {
+      radius = math.max(radius, 15.0);
+      dashed = false;
+      borderW = 0; // 由 LiquidGlassOpticalSheen 绘制定向镜面高光与细轮廓
+      borderColor = t.rimTop;
+      nativeAccentBar = dimmed ? t.inkTertiary : rawBg;
+      surface = dimmed
+          ? (isDark ? const Color(0x70262A35) : const Color(0x78E5ECF5))
+          : Color.alphaBlend(
+              rawBg.withValues(alpha: isDark ? 0.30 : 0.22),
+              isDark ? const Color(0x9E242938) : const Color(0xADFFFFFF),
+            );
+      fg = dimmed ? t.inkSecondary : t.ink;
+      cardShadows = isDark
+          ? [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.28),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ]
+          : [
+              BoxShadow(
+                color: const Color(0xFF0E1B30).withValues(alpha: 0.075),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ];
+    } else if (t.style == AppDesignStyle.evenKeel) {
+      radius = math.max(radius, 16.0);
+      dashed = false;
+      borderW = 0;
+      final boldTile =
+          TieDyeCourseTile.isBoldContrastTile(paletteIdx, dimmed: dimmed);
+      final swatch = TieDyePalette.swatchOf(paletteIdx);
+      surface = dimmed ? t.well : swatch.washA;
+      fg = dimmed
+          ? t.inkSecondary
+          : (boldTile ? Colors.white : t.ink);
+      cardShadows = [
+        BoxShadow(
+          color: (boldTile ? swatch.boldPrimary : TieDyePalette.deepIndigo)
+              .withValues(alpha: isDark ? 0.32 : (boldTile ? 0.24 : 0.08)),
+          blurRadius: boldTile ? 12 : 9,
+          offset: const Offset(0, 4),
+        ),
+      ];
+    } else {
+      surface = dimmed
+          ? otherWeekGrayFor(rawBg, CourseStorage.otherWeeksDimCache, isDark)
+          : rawBg;
+      final pageBg = context.scaffoldColor;
+      final solid = surface.a < 1.0 ? Color.alphaBlend(surface, pageBg) : surface;
+      fg = textOnColor(solid);
+      if (opacity < 1.0) surface = surface.withValues(alpha: opacity);
+    }
 
-    Widget card = Container(
-      width: double.infinity,
-      height: double.infinity,
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(radius),
-        border: (borderW > 0 && !dashed)
-            ? Border.all(color: borderColor, width: borderW)
-            : null,
-      ),
-      // 2026-10-16（用户：「非本周课程 颜色灰白虚度增加 并且打上多道斜线」）：
-      // 非本周课程在底色上再叠一层 **45° 多道斜线**。
-      // 注意结构：斜线画在 **padding 之外 + ClipRRect 裁到圆角内**，
-      // 且用 `painter`（背景层）而不是 foregroundPainter ⇒ 斜线**在文字下面**，
-      // 不会糊住课程名。
-      child: ClipRRect(
+    // 2026-10-16（用户：「非本周课程 颜色灰白虚度增加 并且打上多道斜线」）：
+    // 非本周课程在底色上再叠一层 **45° 多道斜线**。
+    // 注意结构：斜线画在 **padding 之外 + ClipRRect 裁到圆角内**，
+    // 且用 `painter`（背景层）而不是 foregroundPainter ⇒ 斜线**在文字下面**，
+    // 不会糊住课程名。
+    final Widget cardContent = ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: CustomPaint(
           painter: dimmed
@@ -747,7 +811,7 @@ class CourseCardWidget extends StatelessWidget {
               : null,
           child: Padding(
             padding: EdgeInsets.only(
-                left: pad,
+                left: nativeAccentBar != null ? pad + 3 : pad,
                 right: pad,
                 top: pad,
                 bottom: pad > 1 ? pad - 1 : pad),
@@ -876,8 +940,42 @@ class CourseCardWidget extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
+
+    Widget card = t.style == AppDesignStyle.native
+        ? SizedBox.expand(
+            child: LiquidGlassOpticalSheen(
+              borderRadius: radius,
+              tint: surface,
+              isDark: isDark,
+              shadows: cardShadows,
+              child: cardContent,
+            ),
+          )
+        : (t.style == AppDesignStyle.evenKeel
+            ? SizedBox.expand(
+                child: TieDyeCourseTile(
+                  radius: radius,
+                  paletteIndex: paletteIdx,
+                  dimmed: dimmed,
+                  isDark: isDark,
+                  shadows: cardShadows,
+                  child: cardContent,
+                ),
+              )
+            : Container(
+                width: double.infinity,
+                height: double.infinity,
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(radius),
+                  border: (borderW > 0 && !dashed)
+                      ? Border.all(color: borderColor, width: borderW)
+                      : null,
+                  boxShadow: cardShadows,
+                ),
+                child: cardContent,
+              ));
 
     // 虚线边框（v1.3.0 真正实现 —— 此前只是个没生效的占位选项）：
     // 实线太规矩，虚线更"轻"。用 PathMetric 按段长/间隔自绘，密度越大段越短、越密。
@@ -894,11 +992,38 @@ class CourseCardWidget extends StatelessWidget {
       );
     }
 
+    if (nativeAccentBar != null) {
+      card = Stack(
+        fit: StackFit.expand,
+        children: [
+          card,
+          Positioned(
+            left: 3,
+            top: 8,
+            bottom: 8,
+            child: Container(
+              width: 2.5,
+              decoration: BoxDecoration(
+                color: nativeAccentBar,
+                borderRadius: BorderRadius.circular(99),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final stompCardOff = t.style == AppDesignStyle.stompboxGig ? 2.5 : 0.0;
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
       child: Container(
-        margin: EdgeInsets.all(outerMargin),
+        margin: EdgeInsets.fromLTRB(
+          outerMargin,
+          outerMargin,
+          outerMargin + stompCardOff,
+          outerMargin + stompCardOff,
+        ),
         child: card,
       ),
     );

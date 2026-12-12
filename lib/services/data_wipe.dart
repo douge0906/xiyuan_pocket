@@ -132,6 +132,7 @@ class DataWipe {
 /// 不写盘：调用方 [DataWipe.wipeAll] 已经把 SharedPreferences 清空了，
 /// 这里再写一遍反而会把刚清掉的键又加回去。
 void resetAppearanceInMemory() {
+  AppTheme.setDesignStyle(AppDesignStyle.classic);
   AppTheme.setMode(ThemeMode.light);
   AppTheme.setPrimary(AppTheme.defaultPrimary);
   AppTheme.setBackground(null);

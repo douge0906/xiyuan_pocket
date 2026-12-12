@@ -19,6 +19,7 @@ import 'message/message_detail.dart';
 import 'message/msg_style.dart';
 import 'message_settings_page.dart';
 import '../widgets/coach_tip.dart';
+import '../widgets/style_chrome.dart';
 
 /// 消息页 —— **一个页签 = 一个消息源**，所有源的渲染完全同一套代码。
 ///
@@ -557,25 +558,49 @@ class _NotificationPageState extends State<NotificationPage>
     required VoidCallback onTap,
     required String label,
   }) {
+    final t = context.tokens;
+    final isStomp = t.style == AppDesignStyle.stompboxGig;
+    final evenChipColor =
+        t.accentPalette[label.hashCode.abs() % t.accentPalette.length];
+    final selBg = isStomp
+        ? (t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk)
+        : (t.style == AppDesignStyle.evenKeel
+            ? evenChipColor
+            : (t.style == AppDesignStyle.native
+                ? t.ctaFill
+                : AppTheme.primaryColor));
+    final selFg = t.style == AppDesignStyle.evenKeel
+        ? AppTheme.foregroundOn(selBg)
+        : (t.style.isClassic ? AppTheme.onPrimaryColor : t.ctaForeground);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
       child: FilterChip(
         selected: selected,
         showCheckmark: false,
-        backgroundColor: Theme.of(context).cardColor,
-        selectedColor: AppTheme.primaryColor,
-        side: BorderSide(color: context.borderColor),
+        backgroundColor:
+            context.cardColor,
+        selectedColor: selBg,
+        side: t.style == AppDesignStyle.evenKeel
+            ? BorderSide.none
+            : BorderSide(
+                color: isStomp ? t.cardStrokeColor : context.borderColor,
+                width: isStomp ? 2 : 1,
+              ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          borderRadius: BorderRadius.circular(
+            isStomp ? 0 : (t.style.isClassic ? AppTheme.radiusLg : t.radiusPill),
+          ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 4),
         label: Text(
           label,
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? Colors.white : context.textPrimary,
+            fontWeight: selected
+                ? (isStomp ? FontWeight.w900 : FontWeight.w600)
+                : FontWeight.w500,
+            color: selected ? selFg : context.textPrimary,
           ),
         ),
         onSelected: (_) => onTap(),
@@ -675,7 +700,7 @@ class _NotificationPageState extends State<NotificationPage>
       // 空态也要能下拉。原来这里直接返回空态组件、外面没套 RefreshIndicator，
       // 而空态文案写着「下拉可刷新」—— 用户拉半天毫无反应（审查 A5 P1-1）。
       return RefreshIndicator(
-        color: AppTheme.primaryColor,
+        color: context.actionColor,
         onRefresh: () => _refreshFromEntry(silent: false),
         child: LayoutBuilder(
           builder: (ctx, cons) => ListView(
@@ -693,7 +718,7 @@ class _NotificationPageState extends State<NotificationPage>
     }
 
     return RefreshIndicator(
-      color: AppTheme.primaryColor,
+      color: context.actionColor,
       // 下拉刷新 = **更新全部**（不是只更新当前这一个页签）。
       // 理由：更新条只有一条、进度是「N 个源里的第几个」，单刷一个源时
       // 那条进度只会显示 1/1 —— 与「总的更新」这个概念自相矛盾。
@@ -915,7 +940,7 @@ class _NotificationPageState extends State<NotificationPage>
                 minHeight: 3,
                 backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.12),
                 valueColor:
-                    AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
+                    AlwaysStoppedAnimation<Color>(context.actionColor),
               ),
             ),
           ),
@@ -934,7 +959,7 @@ class _NotificationPageState extends State<NotificationPage>
         height: size,
         child: CircularProgressIndicator(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
+          valueColor: AlwaysStoppedAnimation<Color>(context.actionColor),
           backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
         ),
       );
@@ -952,7 +977,7 @@ class _NotificationPageState extends State<NotificationPage>
           strokeWidth: 2,
           value: v,
           strokeCap: StrokeCap.round,
-          valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
+          valueColor: AlwaysStoppedAnimation<Color>(context.actionColor),
           backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
         ),
       ),
@@ -986,7 +1011,7 @@ class _NotificationPageState extends State<NotificationPage>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.check_rounded, size: 13, color: AppTheme.primaryColor),
+          Icon(Icons.check_rounded, size: 13, color: context.actionColor),
           const SizedBox(width: 5),
           Text(
             data.headline,
@@ -1020,7 +1045,8 @@ class _NotificationPageState extends State<NotificationPage>
     return Scaffold(
       // 无缝白底：消息页整体铺白，行与行之间只靠 1px 灰线分隔。
       backgroundColor: context.scaffoldColor,
-      body: SafeArea(
+      body: StyleAtmosphereBackdrop(
+        child: SafeArea(
         child: Stack(
           children: [
             Column(
@@ -1065,6 +1091,7 @@ class _NotificationPageState extends State<NotificationPage>
               ),
           ],
         ),
+      ),
       ),
     );
   }

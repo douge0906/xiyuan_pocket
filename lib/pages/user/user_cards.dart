@@ -34,7 +34,6 @@ class UserTitleHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: EdgeInsets.fromLTRB(
           20, MediaQuery.of(context).padding.top + 10, 8, 4),
@@ -55,10 +54,10 @@ class UserTitleHeader extends StatelessWidget {
             ),
           ),
           IconButton(
+            key: const ValueKey('profile-settings'),
             onPressed: onOpenSettings,
             tooltip: S.tr('设置'),
-            icon: Icon(Icons.settings_rounded,
-                color: isDark ? Colors.white70 : const Color(0xFF6B7280)),
+            icon: Icon(Icons.settings_rounded, color: context.textPrimary),
           ),
         ],
       ),
@@ -119,19 +118,20 @@ class UserInfoCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: rowPadding),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Text(
               label,
-              style: TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey.shade500),
+              style: TextStyle(
+                  fontSize: AppTheme.fontBody, color: context.textSecondary),
             ),
-            const Spacer(),
-            Flexible(
+            const SizedBox(width: 8),
+            Expanded(
               child: Text(
                 display,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.left,
+                textAlign: TextAlign.end,
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   fontWeight: FontWeight.w500,
@@ -157,29 +157,28 @@ class UserInfoCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: rowPadding),
           child: Row(
             children: [
-              Icon(Icons.bed_outlined, size: 20, color: AppTheme.primaryColor),
+              Icon(Icons.bed_outlined, size: 20, color: context.actionColor),
               const SizedBox(width: 12),
               Text(S.tr('宿舍'),
-                  style:
-                      TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey.shade500)),
-              const Spacer(),
-              Flexible(
+                  style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: context.textSecondary)),
+              const SizedBox(width: 8),
+              Expanded(
                 child: Text(
                   text,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.left,
+                  textAlign: TextAlign.end,
                   style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     fontWeight: FontWeight.w500,
-                    color: empty
-                        ? Colors.grey.shade400
-                        : context.textPrimary,
+                    color: empty ? context.textTertiary : context.textPrimary,
                   ),
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(Icons.chevron_right, size: 18, color: Colors.grey.shade400),
+              Icon(Icons.chevron_right, size: 18, color: context.textTertiary),
             ],
           ),
         ),

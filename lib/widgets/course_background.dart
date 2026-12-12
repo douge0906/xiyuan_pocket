@@ -43,16 +43,28 @@ class CourseBackground extends StatelessWidget {
     };
   }
 
+  /// 夜间压暗浅色底图，保留选色的色相。只影响绘制，不改课表方案的存储值。
+  static Color displayColor(BuildContext context, Color color) {
+    if (!context.isDark ||
+        context.designStyle.isClassic ||
+        color.computeLuminance() < .12) {
+      return color;
+    }
+    return Color.lerp(context.tokens.canvas, color, .20)!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final imageFile = image;
     final argb = CourseStorage.backgroundColorCache;
-    final color = argb == null ? null : Color(argb);
+    final color = argb == null ? null : displayColor(context, Color(argb));
+    final strength = CourseStorage.bgGradientStrengthCache;
+    final darkBase = color != null && color.computeLuminance() < .22;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: color ?? fallbackColor ?? context.surfaceColor,
         gradient: color != null && CourseStorage.bgGradientCache
-            ? gradientFor(color, CourseStorage.bgGradientStrengthCache,
+            ? gradientFor(color, darkBase ? strength * .10 : strength,
                 CourseStorage.bgGradientStyleCache)
             : null,
       ),

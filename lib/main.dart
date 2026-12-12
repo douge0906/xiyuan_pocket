@@ -146,7 +146,7 @@ void main() async {
 /// 代价是启动时多几十毫秒的读盘（全是 SharedPreferences，无网络）。
 Future<void> loadAppearance() async {
   try {
-    final config = await StorageService.loadUserConfig();
+    final config = await StorageService.loadThemePreferences();
     AppTheme.setMode(config.themeMode);
     // v1.8.0：恢复自定义主题色（0 = 未设置，保持默认墨黑）
     if (config.primaryColor != 0) {
@@ -160,12 +160,16 @@ Future<void> loadAppearance() async {
     // 2026-11-04（实验性）：手绘纸纹背景。只存一个稳定 id（默认 none），
     // 读失败 / 遇到未知 id 都回落 none —— 绝不能让一个坏字符串挡住启动。
     await restoreHandDrawnBackground();
+    // UI 设计风格（默认 classic / Native / Stompbox Gig / Even Keel）
+    AppTheme.setDesignStyle(
+      AppDesignStyle.fromId(await StorageService.loadDesignStyle()),
+    );
     // 全局圆角：启动时必须 apply 一次，否则设置页滑杆的值存了、重启却回到默认。
     AppTheme.setRadiusScale(await StorageService.loadUiRadiusScale());
     // 字体缩放 / 动画时长：启动时读出并 apply（否则设置里改了、重启就丢）。
     UiPrefs.setTextScale(await StorageService.loadUiTextScale());
     UiPrefs.setMotion(await StorageService.loadUiMotion());
-    // 振动强度：2026-11-03（1.0.9）由开关升级为四档，老开关值自动迁移。
+    // 振动强度兼容旧开关、四档与当前五档。
     UiPrefs.setHapticLevel(await StorageService.loadUiHapticLevel());
     // 字体族：2026-11-03 新增「通用设置 · 字体设置」，同样要启动恢复。
     UiPrefs.setFontFamily(await StorageService.loadUiFontFamily());
@@ -270,7 +274,9 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     // 主题色可在设置页改动，用 ValueListenableBuilder 驱动 MaterialApp 重建，
     // 使全局（按钮 / 选中态 / 强调色）立即跟随。
     // 圆角同理：设置页一改就整树重建，否则回到别的页面还是旧圆角。
-    return ValueListenableBuilder<double>(
+    return ValueListenableBuilder<AppDesignStyle>(
+      valueListenable: AppTheme.styleNotifier,
+      builder: (context, _, __) => ValueListenableBuilder<double>(
       valueListenable: AppTheme.radiusNotifier,
       builder: (context, _, __) => ValueListenableBuilder<int>(
         valueListenable: UiPrefs.notifier,
@@ -305,7 +311,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
           //    `Scaffold(backgroundColor: …)`，画在它们下面的纹理一行都看不见；
           //    画在 Navigator 之上才是唯一能真正「全局」的位置。
           //    纹理层内部是 `IgnorePointer`，不吃任何点击 / 滚动 / 手势；
-          //    `none` 时 `buildHandDrawnBackground` 直接原样返回 child，零开销。
+          //    固定纸纹层的子树位置，切换风格时保留 Navigator 及页面状态。
           //
           //    用 ValueListenableBuilder 包一层（而不是直接读
           //    `handDrawnBackgroundNotifier.value`）：MaterialApp 本身不会因
@@ -325,8 +331,8 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
             child: TapHapticsScope(
               child: ValueListenableBuilder<HandDrawnBackground>(
                 valueListenable: handDrawnBackgroundNotifier,
-                builder: (ctx, kind, __) => buildHandDrawnBackground(
-                  kind,
+                builder: (ctx, kind, __) => HandDrawnBackgroundLayer(
+                  kind: AppTheme.designStyle.isClassic ? kind : HandDrawnBackground.none,
                   // builder 的 context 在 `AnimatedTheme` 之内（framework
                   // `_materialBuilder` 用 Builder 隔了一层），能读到当前主题。
                   isDark: Theme.of(ctx).brightness == Brightness.dark,
@@ -336,6 +342,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
             ),
           ),
           home: const MainApp(),
+        ),
         ),
         ),
         ),

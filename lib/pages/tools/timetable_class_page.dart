@@ -418,7 +418,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
         onPressed: _importing ? null : () => _import(v),
         style: FilledButton.styleFrom(
           backgroundColor: AppTheme.primaryColor,
-          foregroundColor: Colors.white,
+          foregroundColor: AppTheme.onPrimaryColor,
           elevation: 0,
           padding: const EdgeInsets.symmetric(vertical: 13),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
@@ -583,7 +583,7 @@ class _ImportConfirmDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(true),
           style: FilledButton.styleFrom(
             backgroundColor: hasExisting ? context.dangerColor : AppTheme.primaryColor,
-            foregroundColor: Colors.white,
+            foregroundColor: hasExisting ? AppTheme.foregroundOn(context.dangerColor) : AppTheme.onPrimaryColor,
             elevation: 0,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             shape: RoundedRectangleBorder(

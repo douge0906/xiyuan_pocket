@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -24,7 +25,8 @@ class MessageSettingsSignals {
   /// 自增即代表「每次进入自动更新」这个开关被改过。
   static final ValueNotifier<int> autoRefreshChanged = ValueNotifier<int>(0);
   static final styleChanged = ValueNotifier<int>(0);
-  static final syncCountChanged = ValueNotifier<({int before, int after})?>(null);
+  static final syncCountChanged =
+      ValueNotifier<({int before, int after})?>(null);
 }
 
 /// 消息设置（独立页面）。
@@ -125,7 +127,8 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
 
     final repo = widget.repository;
     if (repo == null) {
-      MessageSettingsSignals.syncCountChanged.value = (before: old, after: picked);
+      MessageSettingsSignals.syncCountChanged.value =
+          (before: old, after: picked);
       return;
     }
     if (!mounted) return;
@@ -159,37 +162,38 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
             style: const TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: _loading
-          ? const LoadingState()
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              children: [
-                _card([
-                  _switchRow(
-                    icon: Icons.sync_rounded,
-                    title: S.tr('每次进入自动更新'),
-                    value: _autoRefresh,
-                    onChanged: _toggleAutoRefresh,
-                  ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
-                    icon: Icons.view_agenda_outlined,
-                    title: S.tr('栏目样式'),
-                    value: _style == StorageService.kMessageStyleCard
-                        ? S.tr('圆角卡片')
-                        : S.tr('纯白列表'),
-                    onTap: _pickStyle,
-                  ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
-                    icon: Icons.download_rounded,
-                    title: S.tr('最多同步条数'),
-                    value: S.trArgs('{n} 条', {'n': _count}),
-                    onTap: _pickSyncCount,
-                  ),
-                ]),
-              ],
-            ),
+      body: StyleAtmosphereBackdrop(
+          child: _loading
+              ? const LoadingState()
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                  children: [
+                    _card([
+                      _switchRow(
+                        icon: Icons.sync_rounded,
+                        title: S.tr('每次进入自动更新'),
+                        value: _autoRefresh,
+                        onChanged: _toggleAutoRefresh,
+                      ),
+                      Divider(height: 1, color: context.borderColor),
+                      _row(
+                        icon: Icons.view_agenda_outlined,
+                        title: S.tr('栏目样式'),
+                        value: _style == StorageService.kMessageStyleCard
+                            ? S.tr('圆角卡片')
+                            : S.tr('纯白列表'),
+                        onTap: _pickStyle,
+                      ),
+                      Divider(height: 1, color: context.borderColor),
+                      _row(
+                        icon: Icons.download_rounded,
+                        title: S.tr('最多同步条数'),
+                        value: S.trArgs('{n} 条', {'n': _count}),
+                        onTap: _pickSyncCount,
+                      ),
+                    ]),
+                  ],
+                )),
     );
   }
 
@@ -213,7 +217,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
@@ -235,6 +239,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
       ),
     );
   }
+
   /// 开关行：与 [_row] 同壳，但右侧是 Switch 而非「值 + 箭头」。
   ///
   /// 为什么不复用 [_row] 弹窗：开关只有两态，为它再弹一层窗是多余的一次点击。
@@ -250,7 +255,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
         padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
@@ -261,10 +266,8 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
             ),
             const SizedBox(width: 8),
             Switch(
-              // Flutter 3.24 只有 activeColor（更新的 SDK 才叫 activeThumbColor）。
               value: value,
               onChanged: onChanged,
-              activeColor: AppTheme.primaryColor,
             ),
           ],
         ),
@@ -290,7 +293,8 @@ class _DialogShell extends StatelessWidget {
     return Dialog(
       backgroundColor: context.cardColor,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Padding(
@@ -375,12 +379,12 @@ class _StyleDialog extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(
-            color: on ? AppTheme.primaryColor : context.borderColor,
+            color: on ? context.actionColor : context.borderColor,
           ),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
@@ -393,7 +397,7 @@ class _StyleDialog extends StatelessWidget {
               width: 24,
               child: on
                   ? Icon(Icons.check_rounded,
-                      size: 20, color: AppTheme.primaryColor)
+                      size: 20, color: context.actionColor)
                   : null,
             ),
           ],
@@ -474,7 +478,8 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
+            style: TextStyle(
+                fontSize: AppTheme.fontBody, color: context.textPrimary),
             decoration: InputDecoration(
               isDense: true,
               labelText: S.tr('自定义条数'),
@@ -492,8 +497,6 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
             child: ElevatedButton(
               onPressed: _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppTheme.radiusMd),
@@ -518,10 +521,11 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: on ? AppTheme.primaryColor : Colors.transparent,
+          color:
+              on ? Theme.of(context).colorScheme.primary : Colors.transparent,
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           border: Border.all(
-            color: on ? AppTheme.primaryColor : context.borderColor,
+            color: on ? context.actionColor : context.borderColor,
           ),
         ),
         child: Text(
@@ -529,7 +533,9 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
             fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-            color: on ? Colors.white : Colors.grey.shade700,
+            color: on
+                ? Theme.of(context).colorScheme.onPrimary
+                : context.textSecondary,
           ),
         ),
       ),

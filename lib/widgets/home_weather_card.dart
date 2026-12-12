@@ -5,6 +5,7 @@ import '../services/app_locale.dart';
 import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
 import 'weather_feed.dart';
+import 'app_card.dart';
 import 'weather_visuals.dart';
 
 /// 首页天气简报卡：当前温度 + 今日高低温，点一下进完整天气页。
@@ -20,7 +21,6 @@ class HomeWeatherCard extends StatefulWidget {
 
 class _HomeWeatherCardState extends State<HomeWeatherCard>
     with WidgetsBindingObserver, WeatherFeed<HomeWeatherCard> {
-
   void _openPage() {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const WeatherPage()),
@@ -32,6 +32,22 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
     final w = weather;
     final tint = weatherTint(context, w?.code ?? 3, isDay: w?.isDay ?? true);
     final isDark = context.isDark;
+    if (!context.designStyle.isClassic) {
+      return AppCard(
+        radius: AppTheme.radiusLg,
+        patchIndex: 3,
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        child: InkWell(
+          onTap: _openPage,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: weatherLoading && w == null
+                ? _skeleton(context)
+                : _content(context, w),
+          ),
+        ),
+      );
+    }
     final radius = BorderRadius.circular(AppTheme.radiusLg);
 
     return Padding(
@@ -132,9 +148,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
               'l': today.low?.round().toString() ?? '—',
               'h': today.high?.round().toString() ?? '—',
             }) +
-            (rain == null
-                ? ''
-                : ' · ${S.trArgs('降水 {n}%', {'n': '$rain'})}');
+            (rain == null ? '' : ' · ${S.trArgs('降水 {n}%', {'n': '$rain'})}');
 
     return Row(
       children: [
@@ -190,7 +204,9 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
               ),
               const SizedBox(height: 4),
               Text(
-                w.isStale ? '${w.updateLabel} · ${S.tr("离线数据")} · $detail' : detail,
+                w.isStale
+                    ? '${w.updateLabel} · ${S.tr("离线数据")} · $detail'
+                    : detail,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

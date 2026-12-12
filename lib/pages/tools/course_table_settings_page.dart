@@ -1,3 +1,4 @@
+import '../../widgets/style_chrome.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -120,7 +121,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   _Section _tab = _Section.layout;
 
   Color get _selectionColor =>
-      context.isDark ? context.textPrimary : AppTheme.primaryColor;
+      context.isDark ? context.textPrimary : context.actionColor;
   bool get _showGridLines => _display['showGridLines'] != false;
   bool get _showOtherWeeks => _display['showOtherWeeks'] == true;
   String get _bgPath => (_display['backgroundImage'] ?? '').toString();
@@ -873,7 +874,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               ),
               bottomNavigationBar:
                   _beforePreview == null ? null : _buildApplyBar(),
-              body: _loading
+              body: StyleAtmosphereBackdrop(child: _loading
                   ? const Center(
                       child: CircularProgressIndicator(strokeWidth: 2.5))
                   : SafeArea(
@@ -900,7 +901,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                           );
                         },
                       ),
-                    ),
+                    )),
             ),
           ),
         ),

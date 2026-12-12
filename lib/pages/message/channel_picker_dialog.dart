@@ -109,7 +109,7 @@ class _ChannelPickerDialogState extends State<_ChannelPickerDialog> {
                   onPressed: () => Navigator.of(context).pop(_sel),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppTheme.onPrimaryColor,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusMd),

@@ -472,9 +472,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
         decoration: BoxDecoration(
           color: strong
               ? Colors.white
-              : (isDark
-                  ? Colors.white.withValues(alpha: 0.10)
-                  : Colors.white.withValues(alpha: 0.92)),
+              : (isDark ? const Color(0xFF262629) : Colors.white),
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(
             color: strong

@@ -501,40 +501,27 @@ class StorageService {
     await prefs.setDouble(_kUiMotion, v);
   }
 
-  static const String _kUiHaptics = 'ui_haptics';
+  static const String _kUiHapticLevel = 'ui_haptic_level_v2';
 
-  /// 振动反馈开关；没调过 → 开。
-  ///
-  /// 2026-11-03（1.0.9）：开关升级成四档强度（关闭/轻/强/极强），
-  /// 新键 [_kUiHapticLevel]。这里保留旧键是为了**老用户迁移**：
-  /// 老版本关过振动的人，升级后不该突然开始震。
-  static Future<bool> loadUiHaptics() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_kUiHaptics) ?? true;
-  }
-
-  static Future<void> saveUiHaptics(bool v) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kUiHaptics, v);
-  }
-
-  static const String _kUiHapticLevel = 'ui_haptic_level';
-
-  /// 振动强度档位（0 关闭 / 1 轻 / 2 强 / 3 极强）。
-  ///
-  /// 迁移规则：如果新键还没写过，就看旧开关 —— 明确关过的读成 0，
-  /// 其余一律默认 2（「强」）。
+  /// 老版本先有开关、后有四档。新加「中」后原来强、极强的编号各后移一位。
+  /// 使用独立键，避免每次启动时把已迁移的「中」误读成旧「强」。
   static Future<int> loadUiHapticLevel() async {
     final prefs = await SharedPreferences.getInstance();
-    final v = prefs.getInt(_kUiHapticLevel);
-    if (v != null) return v.clamp(0, 3);
-    final legacy = prefs.getBool(_kUiHaptics);
-    return legacy == false ? 0 : 2;
+    final current = prefs.getInt(_kUiHapticLevel);
+    if (current != null) return current.clamp(0, 4);
+    final previous = prefs.getInt('ui_haptic_level');
+    final enabled = prefs.getBool('ui_haptics');
+    if (previous == null && enabled == null) return 2;
+    final level = previous == null
+        ? (enabled == false ? 0 : 2)
+        : const [0, 1, 3, 4][previous.clamp(0, 3)];
+    await prefs.setInt(_kUiHapticLevel, level);
+    return level;
   }
 
   static Future<void> saveUiHapticLevel(int v) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kUiHapticLevel, v.clamp(0, 3));
+    await prefs.setInt(_kUiHapticLevel, v.clamp(0, 4));
   }
 
   // ---------------- 字体族（2026-11-03，设置页「字体设置」） ----------------
@@ -618,6 +605,39 @@ class StorageService {
   static Future<void> saveHandDrawnBackground(String id) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHandDrawnBackground, id);
+  }
+
+  /// 外观读写仅使用偏好设置，避免启动或重置主题时依赖账号存储。
+  static Future<({ThemeMode themeMode, int primaryColor})> loadThemePreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    final mode = prefs.get(_kThemeMode);
+    final color = prefs.get(_kPrimaryColor);
+    return (
+      themeMode: parseThemeMode(mode is String ? mode : null),
+      primaryColor: color is int ? color : 0,
+    );
+  }
+
+  static Future<void> saveThemePreferences({ThemeMode? mode, int? primaryColor}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mode != null) await prefs.setString(_kThemeMode, mode.name);
+    if (primaryColor != null) await prefs.setInt(_kPrimaryColor, primaryColor);
+  }
+
+  // ---------------- UI 设计风格（默认经典 / Native / Stompbox Gig / Even Keel） ----------------
+  static const String _kDesignStyle = 'ui_design_style_v1';
+  static const String kDesignStyleClassic = 'classic';
+
+  static Future<String> loadDesignStyle() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.get(_kDesignStyle);
+    if (v is! String || v.isEmpty) return kDesignStyleClassic;
+    return v;
+  }
+
+  static Future<void> saveDesignStyle(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDesignStyle, id);
   }
 
   // ---------------- 消息页栏目样式（v1.1.0） ----------------

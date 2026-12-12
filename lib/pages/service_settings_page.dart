@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
 import '../models/service_group.dart';
@@ -110,7 +111,8 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
   }
 
   Future<void> _toggleFavorite(String id) async {
-    setState(() => _favorites.contains(id) ? _favorites.remove(id) : _favorites.add(id));
+    setState(() =>
+        _favorites.contains(id) ? _favorites.remove(id) : _favorites.add(id));
     await StorageService.saveFavoriteServices(_favorites.toList());
   }
 
@@ -154,7 +156,8 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
             style: TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: ListView(
+      body: StyleAtmosphereBackdrop(
+          child: ListView(
         // 2026-11-03：底部 padding 叠上系统手势条高度。
         // 原来是死值 32，targetSdk 35 强制 edge-to-edge 之后，
         // 末行（例如设置页的备案号）会被导航条压住。
@@ -214,7 +217,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                 fontSize: AppTheme.fontSmall, color: context.textTertiary),
           ),
         ],
-      ),
+      )),
     );
   }
 
@@ -257,7 +260,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
               Icon(
                 on ? Icons.check_circle_rounded : Icons.circle_outlined,
                 size: 19,
-                color: on ? AppTheme.primaryColor : context.textTertiary,
+                color: on ? context.actionColor : context.textTertiary,
               ),
             ],
           ),
@@ -303,9 +306,11 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                         S.tr('按用途分组'),
                         style: TextStyle(
                           fontSize: AppTheme.fontBody,
-                          fontWeight: _grouped ? FontWeight.w600 : FontWeight.w500,
-                          color:
-                              _grouped ? context.textPrimary : context.textSecondary,
+                          fontWeight:
+                              _grouped ? FontWeight.w600 : FontWeight.w500,
+                          color: _grouped
+                              ? context.textPrimary
+                              : context.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -324,8 +329,6 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                   child: Switch(
                     value: _grouped,
                     onChanged: _setGrouped,
-                    activeColor: Colors.white,
-                    activeTrackColor: AppTheme.primaryColor,
                   ),
                 ),
               ],
@@ -341,10 +344,10 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     final fav = _favorites.contains(tool.id);
     return InkWell(
       onTap: () => _toggle(tool.id, !shown),
-      child: SizedBox(
-        height: _rowHeight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: _rowHeight),
         child: Padding(
-          padding: const EdgeInsets.only(left: 4, right: 16),
+          padding: const EdgeInsets.fromLTRB(4, 6, 10, 6),
           child: Row(
             children: [
               // 收藏星：独立点击区，与「点整行切显示」分开。
@@ -362,11 +365,11 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor
+                  color: context.actionColor
                       .withValues(alpha: context.isDark ? 0.20 : 0.10),
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
-                child: Icon(tool.icon, size: 19, color: AppTheme.primaryColor),
+                child: Icon(tool.icon, size: 19, color: context.actionColor),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -379,9 +382,10 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                       style: TextStyle(
                         fontSize: AppTheme.fontTitle,
                         fontWeight: FontWeight.w500,
-                        color: shown ? context.textPrimary : context.textTertiary,
+                        color:
+                            shown ? context.textPrimary : context.textTertiary,
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
@@ -395,7 +399,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           color: context.textTertiary),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
@@ -407,8 +411,6 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                 child: Switch(
                   value: shown,
                   onChanged: (v) => _toggle(tool.id, v),
-                  activeColor: Colors.white,
-                  activeTrackColor: AppTheme.primaryColor,
                 ),
               ),
               // 拖动把手：只有手动模式才给。使用模式下拖动不生效，

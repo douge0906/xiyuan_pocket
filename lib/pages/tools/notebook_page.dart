@@ -120,7 +120,7 @@ class _NotebookPageState extends State<NotebookPage> {
                 shape: const StadiumBorder(),
                 elevation: 1,
                 backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.onPrimaryColor,
                 onPressed: () => _edit(),
                 label: Text(S.tr('新建笔记')),
                 icon: const Icon(Icons.add_rounded)),

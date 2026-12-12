@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
+import 'widgets/course_day_header.dart' show courseBackgroundInk;
 import 'pages/home_page.dart';
 import 'pages/notification_page.dart';
 import 'pages/toolbox_page.dart';
@@ -21,7 +22,9 @@ import 'services/legal_consent.dart';
 import 'services/storage_service.dart';
 import 'services/ui_prefs.dart';
 import 'theme/app_theme.dart';
+import 'widgets/liquid_glass_tab_bar.dart';
 import 'widgets/pressable.dart';
+import 'widgets/tie_dye_patchwork.dart';
 
 /// 小组件点击 → 切 Tab 的全局桥（2026-10-12，v1.7.0 改为按页面身份寻址）。
 ///
@@ -529,18 +532,248 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   }
 
   Color _navBackground(BuildContext context, NavPage current) {
-    // 🔴 2026-11-04 审查 P1：原来写死 `isDark ? 0xFF1E1E1E : Colors.white`。
-    //    用户在深色里选「石墨 1A1A1A / 冷灰 161A1F / 墨蓝 131820 / 松绿 141A16」
-    //    之后，页面和 AppBar 都变了，底部导航栏还是 1E1E1E —— 屏幕最下方
-    //    多出一条明显的色带。浅色选米黄时同理（底部仍是纯白）。
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final base = isDark
-        ? (AppTheme.backgroundDarkNotifier.value ?? AppTheme.surfaceDark)
-        : (AppTheme.backgroundNotifier.value ?? Colors.white);
+    final t = context.tokens;
+    final base = !context.designStyle.isClassic
+        ? t.canvas
+        : (isDark
+            ? (AppTheme.backgroundDarkNotifier.value ?? AppTheme.surfaceDark)
+            : (AppTheme.backgroundNotifier.value ?? Colors.white));
     if (current != NavPage.course) return base;
     final c = CourseStorage.backgroundColorCache;
-    // 半透明背景色叠在底色上，避免导航栏比页面更透、露出内容
     return c == null ? base : Color.alphaBlend(Color(c), base);
+  }
+
+  Widget _buildBottomNav(
+    BuildContext context, {
+    required List<NavPage> visible,
+    required NavPage current,
+    required bool navClear,
+  }) {
+    final t = context.tokens;
+    switch (t.navStyle) {
+      case DesignNavStyle.nativeFloatingGlass:
+        return LiquidGlassTabBar(
+          visible: visible,
+          current: current,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.evenKeelFloatingDock:
+        return TieDyePatchworkDock(
+          visible: visible,
+          current: current,
+          controllers: _controllers,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.stompboxBrutalistSlab:
+        return _buildStompboxNav(
+          context,
+          visible: visible,
+          current: current,
+          navClear: navClear,
+        );
+      case DesignNavStyle.classicDocked:
+        return _buildClassicDockedNav(
+          context,
+          visible: visible,
+          current: current,
+          navClear: navClear,
+        );
+    }
+  }
+
+  /// Stompbox Gig 粗野海报底栏：选中项拉宽为黑底黄字块，其余为黑框白方格。
+  Widget _buildStompboxNav(
+    BuildContext context, {
+    required List<NavPage> visible,
+    required NavPage current,
+    required bool navClear,
+  }) {
+    final t = context.tokens;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final outerBg =
+        navClear ? Colors.transparent : _navBackground(context, current);
+    final borderColor =
+        t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk;
+    final activeBg =
+        t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk;
+    final activeFg =
+        t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow;
+
+    return Container(
+      color: outerBg,
+      padding: EdgeInsets.fromLTRB(14, 6, 14, bottomInset + 10),
+      child: SizedBox(
+        height: 52,
+        child: Row(
+          children: [
+            for (var i = 0; i < visible.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(
+                flex: visible[i] == current ? 2 : 1,
+                child: Semantics(
+                  button: true,
+                  selected: visible[i] == current,
+                  label: S.t('nav_${visible[i].id}'),
+                  excludeSemantics: true,
+                  onTap: () => _onTap(visible[i]),
+                  child: GestureDetector(
+                    onTap: () => _onTap(visible[i]),
+                    behavior: HitTestBehavior.opaque,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                      margin: const EdgeInsets.only(right: 3, bottom: 3),
+                      decoration: BoxDecoration(
+                        color: visible[i] == current ? activeBg : t.surface,
+                        border: Border.all(color: borderColor, width: 2.4),
+                        boxShadow: [
+                          BoxShadow(
+                            color: borderColor,
+                            offset: const Offset(3, 3),
+                            blurRadius: 0,
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: visible[i] == current
+                            ? Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(visible[i].activeIcon,
+                                      size: 20, color: activeFg),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      S.t('nav_${visible[i].id}'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w900,
+                                        color: activeFg,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Icon(
+                                visible[i].icon,
+                                size: 22,
+                                color: t.ink,
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 经典默认底栏（100% 保持原样）。
+  Widget _buildClassicDockedNav(
+    BuildContext context, {
+    required List<NavPage> visible,
+    required NavPage current,
+    required bool navClear,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: navClear ? Colors.transparent : _navBackground(context, current),
+        boxShadow: navClear
+            ? const []
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 20,
+                  offset: const Offset(0, -4),
+                ),
+              ],
+      ),
+      child: SafeArea(
+        child: SizedBox(
+          height: 56,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final itemW = box.maxWidth / visible.length;
+              final index = visible.indexOf(current);
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              final ink = navClear ? courseBackgroundInk(context) : null;
+              final active = ink ?? (isDark ? context.textPrimary : AppTheme.primaryColor);
+              final inactive = ink?.withValues(alpha: .70) ?? context.textSecondary;
+
+              void switchToX(double x) {
+                final target = (x / itemW).floor().clamp(0, visible.length - 1);
+                if (target == _navDragIndex) return;
+                _navDragIndex = target;
+                _onTap(visible[target]);
+              }
+
+              return Listener(
+                onPointerDown: (event) {
+                  _navDragIndex = index;
+                  _navDragStartX = event.localPosition.dx;
+                  _navDragMoved = false;
+                },
+                onPointerMove: (event) {
+                  final dx = event.localPosition.dx - _navDragStartX;
+                  if (!_navDragMoved && dx.abs() < 18) return;
+                  _navDragMoved = true;
+                  switchToX(event.localPosition.dx);
+                },
+                onPointerUp: (_) {
+                  _navDragMoved = false;
+                },
+                onPointerCancel: (_) {
+                  _navDragMoved = false;
+                },
+                child: Stack(
+                  children: [
+                    AnimatedPositioned(
+                      duration: UiPrefs.dur(AppTheme.durSlow),
+                      curve: AppTheme.curveStandard,
+                      left: itemW * index + 6,
+                      top: 5,
+                      bottom: 5,
+                      width: itemW - 12,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: active
+                              .withValues(alpha: isDark ? .14 : .08),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: Row(
+                        children: <Widget>[
+                          for (final p in visible)
+                            Expanded(
+                              child: _NavButton(
+                                page: p,
+                                activeColor: active,
+                                inactiveColor: inactive,
+                                selected: p == current,
+                                controller: _controllers[p]!,
+                                onTap: _onTap,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -557,7 +790,10 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     final navClear = current == NavPage.course &&
         (CourseStorage.backgroundImageCache.isNotEmpty || hasColorBg);
     return Scaffold(
-      extendBody: navClear,
+      // 切换课表背景或导航样式时保持 Scaffold 的布局树不变。
+      // 否则 Flutter 会在布局阶段重新挂载页面和仍在显示的提示浮层。
+      // 各页通过 SafeArea 或列表末尾的 padding 为实际底栏高度留空。
+      extendBody: true,
       // v2.4.0：改用 IndexedStack 保活各 Tab —— 此前 AnimatedSwitcher 会在切换时
       // 销毁旧页 State，导致切回首页/消息页时全部重建（重复请求、滚动位置丢失、
       // 列表闪一下）。IndexedStack 保留每个页面的 State，仅切换可见性。
@@ -605,15 +841,14 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
                       child: AnimatedBuilder(
                       animation: _pageFadeCtrl,
                       builder: (context, child) {
-                        // 非当前页保持完全不透明（视觉上无变化）。
-                        if (p != current) return child!;
+                        // 切页时保留同一层 Opacity，避免重建后台页。
                         // 当前页做一次「落定」淡入。
                         // 下限取 0.55 而不是 0：opacity 为 0 时 RenderOpacity
                         // 会判定 paintsChild==false 而**跳过整棵子树绘制**，
                         // 那一帧是空白 → 反而更闪。
                         final v = Curves.easeOutCubic.transform(_pageFadeCtrl.value);
                         return Opacity(
-                          opacity: 0.55 + 0.45 * v,
+                          opacity: p == current ? 0.55 + 0.45 * v : 1.0,
                           child: child,
                         );
                       },
@@ -624,110 +859,11 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
             ),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          // 课表页的自定义背景色要连导航栏一起染（像 WakeUp 课程表那样整屏一致）；
-          // 半透明色叠在底色上，避免导航栏比页面更透。
-          // 透明态一律用 transparent：0.92 这种「差一点点」的透明度会
-          // 在导航栏上沿形成一条明显色带（2026-10-26 用户反馈）
-          color: navClear
-              ? Colors.transparent
-              : _navBackground(context, current),
-          // 透明态不能留阴影：阴影画在导航栏上方，会变成一条渐变暗带
-          boxShadow: navClear
-              ? const []
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 20,
-                    offset: const Offset(0, -4),
-                  ),
-                ],
-        ),
-        child: SafeArea(
-          child: SizedBox(
-            height: 56,
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final itemW = box.maxWidth / visible.length;
-                final index = visible.indexOf(current);
-                final isDark =
-                    Theme.of(context).brightness == Brightness.dark;
-                // 「按住 → 横向滑动 → 切到那一页」的跟手切换。
-                //
-                // ⚠️ 之前是**按下即切**：onPointerDown 里直接 switchToX，
-                //    结果轻点和拖动没区别 —— 用户按住想拖，系统在按下瞬间
-                //    就跳页了，后面再拖又是另一页，看起来就是「滑动无效」。
-                // 现在：按下只记录起点，横向位移**超过阈值**才跟手切页；
-                //      没超过阈值就当普通点击（交给 _NavButton 的 Pressable）。
-                void switchToX(double x) {
-                  final target = (x / itemW)
-                      .floor()
-                      .clamp(0, visible.length - 1);
-                  if (target == _navDragIndex) return;
-                  _navDragIndex = target;
-                  _onTap(visible[target]);
-                }
-
-                return Listener(
-                  onPointerDown: (event) {
-                    _navDragIndex = index;
-                    _navDragStartX = event.localPosition.dx;
-                    _navDragMoved = false;
-                  },
-                  onPointerMove: (event) {
-                    final dx = event.localPosition.dx - _navDragStartX;
-                    if (!_navDragMoved && dx.abs() < 18) return;
-                    _navDragMoved = true;
-                    switchToX(event.localPosition.dx);
-                  },
-                  onPointerUp: (_) {
-                    _navDragMoved = false;
-                  },
-                  onPointerCancel: (_) {
-                    _navDragMoved = false;
-                  },
-                  child: Stack(
-                    children: [
-                    AnimatedPositioned(
-                      // 与页面淡入共用同一套动效令牌：以前这里是 320ms
-                      // easeOutBack，切页是 180ms，两个节奏各走各的。
-                      duration: UiPrefs.dur(AppTheme.durSlow),
-                      curve: AppTheme.curveStandard,
-                      left: itemW * index + 6,
-                      top: 5,
-                      bottom: 5,
-                      width: itemW - 12,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryColor
-                              .withValues(alpha: isDark ? .14 : .08),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: Row(
-                        children: <Widget>[
-                          for (final p in visible)
-                            Expanded(
-                              child: _NavButton(
-                                page: p,
-                                selected: p == current,
-                                controller: _controllers[p]!,
-                                onTap: _onTap,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
+      bottomNavigationBar: _buildBottomNav(
+        context,
+        visible: visible,
+        current: current,
+        navClear: navClear,
       ),
     );
   }
@@ -736,25 +872,32 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
 class _NavButton extends StatelessWidget {
   final NavPage page;
   final bool selected;
+  final Color activeColor;
+  final Color inactiveColor;
   final AnimationController controller;
   final ValueChanged<NavPage> onTap;
 
   const _NavButton({
     required this.page,
     required this.selected,
+    required this.activeColor,
+    required this.inactiveColor,
     required this.controller,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final t = context.tokens;
+    final labelSize = t.style == AppDesignStyle.native
+        ? 10.0
+        : AppTheme.fontCaption;
     return AnimatedBuilder(
       animation: controller,
       builder: (context, child) {
         // 弹性缩放：overshoot 一下再回落，比线性放大更有弹性。
-        final t = controller.value;
-        final scale = 1.0 + (Curves.easeOutBack.transform(t.clamp(0, 1)) * 0.14);
+        final v = controller.value;
+        final scale = 1.0 + (Curves.easeOutBack.transform(v.clamp(0, 1)) * 0.14);
         return Pressable(
           onTap: () => onTap(page),
           scale: 0.92,
@@ -767,9 +910,7 @@ class _NavButton extends StatelessWidget {
                   scale: scale,
                   child: Icon(
                     selected ? page.activeIcon : page.icon,
-                    color: selected
-                        ? AppTheme.primaryColor
-                        : (isDark ? Colors.grey.shade600 : const Color(0xFF9CA3AF)),
+                    color: selected ? activeColor : inactiveColor,
                     size: 24,
                   ),
                 ),
@@ -780,14 +921,10 @@ class _NavButton extends StatelessWidget {
                     child: Text(
                       S.t('nav_${page.id}'),
                       style: TextStyle(
-                        fontSize: AppTheme.fontCaption,
+                        fontSize: labelSize,
                         fontWeight:
                             selected ? FontWeight.w600 : FontWeight.w500,
-                        color: selected
-                            ? AppTheme.primaryColor
-                            : (isDark
-                                ? Colors.grey.shade600
-                                : const Color(0xFF9CA3AF)),
+                        color: selected ? activeColor : inactiveColor,
                       ),
                     ),
                   ),

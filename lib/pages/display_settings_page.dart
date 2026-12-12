@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../services/app_locale.dart';
 import '../services/storage_service.dart';
-import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import '../widgets/color_wheel_picker.dart';
 import '../widgets/settings_rows.dart';
 import '../widgets/app_card.dart';
 import '../widgets/hand_drawn_backgrounds.dart';
+import '../widgets/style_chrome.dart';
+import '../widgets/design_style_picker.dart';
 
-/// 应用级主题、背景与文字设置。
+/// 应用级风格、主题与背景设置。
 class DisplaySettingsPage extends StatefulWidget {
   const DisplaySettingsPage({super.key});
 
@@ -18,9 +19,8 @@ class DisplaySettingsPage extends StatefulWidget {
 }
 
 class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
-  bool _fontOpen = false;
-
   ThemeMode _mode = ThemeMode.light;
+  AppDesignStyle _designStyle = AppTheme.designStyle;
   Color? _bgColor;
   Color? _bgDark;
   double _radiusScale = AppTheme.radiusScale;
@@ -29,6 +29,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   void initState() {
     super.initState();
     _mode = AppTheme.currentMode;
+    _designStyle = AppTheme.designStyle;
     _radiusScale = AppTheme.radiusScale;
     StorageService.loadUiBackgroundColor().then((v) {
       if (mounted) setState(() => _bgColor = v);
@@ -38,6 +39,12 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     });
   }
 
+  Future<void> _applyDesignStyle(AppDesignStyle style) async {
+    setState(() => _designStyle = style);
+    AppTheme.setDesignStyle(style);
+    await StorageService.saveDesignStyle(style.id);
+  }
+
   Future<void> _applyRadius(double v) async {
     AppTheme.setRadiusScale(v);
     await StorageService.saveUiRadiusScale(v);
@@ -45,16 +52,13 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
 
   Future<void> _applyPrimary(Color c) async {
     AppTheme.setPrimary(c);
-    final cfg = await StorageService.loadUserConfig();
-    await StorageService.saveUserConfig(
-        cfg.copyWith(primaryColor: c.toARGB32()));
+    await StorageService.saveThemePreferences(primaryColor: c.toARGB32());
   }
 
   Future<void> _applyMode(ThemeMode m) async {
     setState(() => _mode = m);
     AppTheme.setMode(m);
-    final cfg = await StorageService.loadUserConfig();
-    await StorageService.saveUserConfig(cfg.copyWith(themeMode: m));
+    await StorageService.saveThemePreferences(mode: m);
   }
 
   Future<void> _applyBackground(Color? c, {bool dark = false}) async {
@@ -76,133 +80,6 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     setState(() => _bgColor = c);
     AppTheme.setBackground(c);
     await StorageService.saveUiBackgroundColor(c);
-  }
-
-  String get _fontLabel {
-    for (final f in UiPrefs.fontChoices) {
-      if (f.$1 == UiPrefs.fontFamily) return f.$2;
-    }
-    return S.tr('系统默认');
-  }
-
-  Future<void> _setFontFamily(String family) async {
-    setState(() {
-      UiPrefs.setFontFamily(family);
-      _fontOpen = false;
-    });
-    await StorageService.saveUiFontFamily(family);
-  }
-
-  /// 字号：连续滑杆 + 真实的三层文字预览。
-  ///
-  /// 以前是 `-_18_+` 步进器，用户看不出 18 和 24 的差别；滑杆 + 预览
-  /// 才能当场判断「这个大小我读起来累不累」。
-  Widget _fontSizeRow() {
-    final scale = UiPrefs.textScale;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.format_size_rounded,
-                  size: 20, color: context.settingsAccent),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  S.t('set_font_size'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody, color: context.textPrimary),
-                ),
-              ),
-              Text(
-                '${(scale * 100).round()}%',
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall, color: context.textTertiary),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 2.5,
-              activeTrackColor: context.settingsAccent,
-              inactiveTrackColor: context.borderColor,
-              thumbColor: context.settingsAccent,
-              overlayColor: context.settingsAccent.withValues(alpha: 0.12),
-              thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 7, elevation: 0),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
-            ),
-            child: Slider(
-              value: scale.clamp(UiPrefs.minTextScale, UiPrefs.maxTextScale),
-              min: UiPrefs.minTextScale,
-              max: UiPrefs.maxTextScale,
-              divisions: 23,
-              label: '${(scale * 100).round()}%',
-              onChanged: (v) => setState(() => UiPrefs.setTextScale(v)),
-              onChangeEnd: (v) async {
-                await StorageService.saveUiTextScale(v);
-              },
-            ),
-          ),
-          Row(
-            children: [
-              Text(S.t('small'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
-              const Spacer(),
-              Text(S.t('standard'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
-              const Spacer(),
-              Text(S.t('large'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: context.surfaceColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(color: context.borderColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  S.tr('高等数学'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  S.tr('周一 08:00 · 教 3-201'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      color: context.textSecondary),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  S.tr('辅助文字：考试还有 5 天'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: context.textTertiary),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   /// 手绘纸纹背景选择（2026-11-04，实验性）。
@@ -389,7 +266,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
               icon: const Icon(Icons.close_rounded),
               onPressed: () => Navigator.of(ctx).pop()),
         ]),
-        content: Text(S.tr('明暗模式、主题色、背景色、手绘背景与圆角都会回到默认值。课表、待办等数据不受影响。')),
+        content: Text(S.tr('界面风格、明暗模式、配色、手绘背景和圆角将恢复默认。课表和待办不受影响。')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -407,10 +284,12 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
 
     setState(() {
       _mode = ThemeMode.light;
+      _designStyle = AppDesignStyle.classic;
       _bgColor = null;
       _bgDark = null;
       _radiusScale = AppTheme.defaultRadiusScale;
     });
+    AppTheme.setDesignStyle(AppDesignStyle.classic);
     AppTheme.setMode(ThemeMode.light);
     AppTheme.setPrimary(AppTheme.defaultPrimary);
     AppTheme.setBackground(null);
@@ -420,14 +299,13 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     // 复位后要再 setState 一次：上面那个 setState 早于本行执行，
     // 不补的话「手绘背景」这一行右侧的文字还停在旧的风格名上。
     await changeHandDrawnBackground(HandDrawnBackground.none);
-    if (!mounted) return;
-    setState(() {});
+    await StorageService.saveDesignStyle(AppDesignStyle.classic.id);
+    if (mounted) setState(() {});
 
-    final cfg = await StorageService.loadUserConfig();
-    await StorageService.saveUserConfig(cfg.copyWith(
-      themeMode: ThemeMode.light,
+    await StorageService.saveThemePreferences(
+      mode: ThemeMode.light,
       primaryColor: AppTheme.defaultPrimary.toARGB32(),
-    ));
+    );
     await StorageService.saveUiBackgroundColor(null);
     await StorageService.saveUiBackgroundColorDark(null);
     await StorageService.saveUiRadiusScale(AppTheme.defaultRadiusScale);
@@ -524,187 +402,166 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: Text(S.tr('外观与字体'),
+        title: Text(S.t('sec_display'),
             style: const TextStyle(
                 fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
       ),
-      body: ListView(
-        // 2026-11-03：底部 padding 叠上系统手势条高度。
-        // 原来是死值 32，targetSdk 35 强制 edge-to-edge 之后，
-        // 末行（例如设置页的备案号）会被导航条压住。
-        padding: EdgeInsets.fromLTRB(
-          20,
-          8,
-          20,
-          MediaQuery.of(context).padding.bottom + 32,
-        ),
-        children: [
-          SettingsSectionLabel(S.tr('主题与背景')),
-          // ---------------- 外观 ----------------
-          _card([
-            // ⚠️ 三个胶囊用 Expanded 等分 → 在无界宽度容器里会抛
-            //    「RenderFlex children have non-zero flex but incoming width
-            //    constraints are unbounded」。这里改为 Expanded 外层 + 内容自适应，
-            //    保证任何容器宽度下都能正常布局。
-            row(
-                S.t('display_mode'),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _modePill(S.t('light'), Icons.light_mode_rounded,
-                          ThemeMode.light,
-                          expand: false),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _modePill(
-                          S.t('dark'), Icons.dark_mode_rounded, ThemeMode.dark,
-                          expand: false),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _modePill(S.t('system'),
-                          Icons.brightness_auto_rounded, ThemeMode.system,
-                          expand: false),
-                    ),
-                  ],
-                )),
-            Divider(height: 1, color: context.borderColor),
-            ValueListenableBuilder<Color>(
-              valueListenable: AppTheme.primaryNotifier,
-              builder: (ctx, current, __) => row(
-                S.tr('主题色'),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: 6,
-                  runSpacing: 8,
-                  children: [
-                    for (final e in AppTheme.primaryPresets)
-                      colorDot(e.$2, e.$2.toARGB32() == current.toARGB32(),
-                          () => _applyPrimary(e.$2)),
-                    _customDot(current),
-                  ],
-                ),
-              ),
-            ),
-            Divider(height: 1, color: context.borderColor),
-            // 2026-11-03：深色模式也给背景色。此前整行被 `if (!isDark)` 藏掉，
-            // 用户以为「深色不能换背景」；现在浅色选 backgroundPresets、
-            // 深色选 backgroundPresetsDark，两组预设一一对应。
-            row(
-                S.t('display_bg'),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: 6,
-                  runSpacing: 8,
-                  children: [
-                    for (final e in (isDark
-                        ? AppTheme.backgroundPresetsDark
-                        : AppTheme.backgroundPresets))
-                      colorDot(
-                        e.$2,
-                        e.$1 == '默认'
-                            ? (isDark ? _bgDark == null : _bgColor == null)
-                            : (isDark
-                                ? _bgDark?.toARGB32() == e.$2.toARGB32()
-                                : _bgColor?.toARGB32() == e.$2.toARGB32()),
-                        () => _applyBackground(
-                          e.$1 == '默认' ? null : e.$2,
-                          dark: isDark,
-                        ),
-                      ),
-                    _customBgDot(dark: isDark),
-                  ],
-                )),
-            Divider(height: 1, color: context.borderColor),
-            // 2026-11-04（实验性）：手绘纸纹背景。
-            // ⚠️ 它是**纹理**不是底色：与上面的「背景色」互斥（设了自定义
-            //    背景色 / 课表背景图时纸纹自动不生效，见 HandDrawnBackgroundLayer），
-            //    这一行只负责挑风格。
-            //
-            // 🔴 用 ValueListenableBuilder 读当前值，不要直接读
-            //    `handDrawnBackgroundNotifier.value`：本页不监听这个 notifier，
-            //    直接读的话，任何不经本页 setState 的改动（如导入外观方案）
-            //    都会让右侧名字停在旧值上。
-            ValueListenableBuilder<HandDrawnBackground>(
-              valueListenable: handDrawnBackgroundNotifier,
-              builder: (ctx, kind, __) => entry(
-                Icons.auto_awesome_outlined,
-                S.tr('手绘背景'),
-                _openHandDrawnPicker,
-                trailing: kind.label,
-              ),
-            ),
-            Divider(height: 1, color: context.borderColor),
-            row(
-                S.t('display_radius'),
-                Column(
-                  children: [
-                    _slider(
-                      value: _radiusScale,
-                      min: AppTheme.minRadiusScale,
-                      max: AppTheme.maxRadiusScale,
-                      divisions: 28,
-                      labels: [S.tr('直角'), S.tr('圆润')],
-                      onChanged: (v) => setState(() => _radiusScale = v),
-                      onChangeEnd: _applyRadius,
-                    ),
-                  ],
-                )),
-          ]),
-          SettingsSectionLabel(S.tr('文字')),
-          _card([
-            InlineSelect(
-              icon: Icons.font_download_outlined,
-              title: S.t('set_font'),
-              currentLabel: _fontLabel,
-              open: _fontOpen,
-              onToggle: () => setState(() {
-                _fontOpen = !_fontOpen;
-              }),
-              options: [
-                for (final f in UiPrefs.fontChoices)
-                  InlineSelectOption(
-                    label: f.$2,
-                    selected: UiPrefs.fontFamily == f.$1,
-                    onTap: () => _setFontFamily(f.$1),
-                  ),
-              ],
-            ),
-            Divider(height: 1, color: context.borderColor),
-            _fontSizeRow(),
-          ]),
-          const SizedBox(height: 12),
-
-          // ---------------- 恢复默认外观 ----------------
-          // 一页 8 个可调项，调花了之后没有回原点的路 —— 课表个性化页
-          // 早就有「恢复默认设置」，这里补齐同一类功能。
-          AppCard(
-            radius: AppTheme.radiusLg,
-            padding: EdgeInsets.zero,
-            child: InkWell(
-              onTap: _resetAppearance,
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              child: SizedBox(
-                height: 50,
-                width: double.infinity,
-                child: Center(
-                  child: Text(
-                    S.tr('恢复默认外观'),
-                    style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.danger,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+      body: StyleAtmosphereBackdrop(
+        child: ListView(
+          // 2026-11-03：底部 padding 叠上系统手势条高度。
+          // 原来是死值 32，targetSdk 35 强制 edge-to-edge 之后，
+          // 末行（例如设置页的备案号）会被导航条压住。
+          padding: EdgeInsets.fromLTRB(
+            20,
+            8,
+            20,
+            MediaQuery.of(context).padding.bottom + 32,
           ),
-        ],
+          children: [
+            SettingsCard(
+                children: settingsWithDividers(context, [
+              SettingsInlineRow(
+                icon: Icons.brightness_4_outlined,
+                title: S.tr('夜间模式跟随系统'),
+                trailing: Switch(
+                  value: _mode == ThemeMode.system,
+                  onChanged: (v) => _applyMode(v
+                      ? ThemeMode.system
+                      : (context.isDark ? ThemeMode.dark : ThemeMode.light)),
+                ),
+              ),
+              _modeRow(ThemeMode.light, Icons.wb_sunny_outlined, S.tr('日间模式')),
+              _modeRow(ThemeMode.dark, Icons.dark_mode_outlined, S.tr('夜间模式')),
+            ])),
+            SettingsSectionLabel(S.t('display_style')),
+            DesignStylePicker(
+                selected: _designStyle, onChanged: _applyDesignStyle),
+            if (!_designStyle.isClassic)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(S.tr('切回默认经典，可继续使用自定义配色、手绘背景和圆角。'),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary)),
+              ),
+            if (_designStyle.isClassic) ...[
+              SettingsSectionLabel(S.tr('主题与背景')),
+              _card([
+                ValueListenableBuilder<Color>(
+                  valueListenable: AppTheme.primaryNotifier,
+                  builder: (ctx, current, __) => row(
+                    S.tr('主题色'),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 6,
+                      runSpacing: 8,
+                      children: [
+                        for (final e in AppTheme.primaryPresets)
+                          colorDot(e.$2, e.$2.toARGB32() == current.toARGB32(),
+                              () => _applyPrimary(e.$2)),
+                        _customDot(current),
+                      ],
+                    ),
+                  ),
+                ),
+                Divider(height: 1, color: context.borderColor),
+                // 2026-11-03：深色模式也给背景色。此前整行被 `if (!isDark)` 藏掉，
+                // 用户以为「深色不能换背景」；现在浅色选 backgroundPresets、
+                // 深色选 backgroundPresetsDark，两组预设一一对应。
+                row(
+                    S.t('display_bg'),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 6,
+                      runSpacing: 8,
+                      children: [
+                        for (final e in (isDark
+                            ? AppTheme.backgroundPresetsDark
+                            : AppTheme.backgroundPresets))
+                          colorDot(
+                            e.$2,
+                            e.$1 == '默认'
+                                ? (isDark ? _bgDark == null : _bgColor == null)
+                                : (isDark
+                                    ? _bgDark?.toARGB32() == e.$2.toARGB32()
+                                    : _bgColor?.toARGB32() == e.$2.toARGB32()),
+                            () => _applyBackground(
+                              e.$1 == '默认' ? null : e.$2,
+                              dark: isDark,
+                            ),
+                          ),
+                        _customBgDot(dark: isDark),
+                      ],
+                    )),
+                Divider(height: 1, color: context.borderColor),
+                // 2026-11-04（实验性）：手绘纸纹背景。
+                // ⚠️ 它是**纹理**不是底色：与上面的「背景色」互斥（设了自定义
+                //    背景色 / 课表背景图时纸纹自动不生效，见 HandDrawnBackgroundLayer），
+                //    这一行只负责挑风格。
+                //
+                // 🔴 用 ValueListenableBuilder 读当前值，不要直接读
+                //    `handDrawnBackgroundNotifier.value`：本页不监听这个 notifier，
+                //    直接读的话，任何不经本页 setState 的改动（如导入外观方案）
+                //    都会让右侧名字停在旧值上。
+                ValueListenableBuilder<HandDrawnBackground>(
+                  valueListenable: handDrawnBackgroundNotifier,
+                  builder: (ctx, kind, __) => entry(
+                    Icons.auto_awesome_outlined,
+                    S.tr('手绘背景'),
+                    _openHandDrawnPicker,
+                    trailing: kind.label,
+                  ),
+                ),
+                Divider(height: 1, color: context.borderColor),
+                row(
+                    S.t('display_radius'),
+                    Column(
+                      children: [
+                        _slider(
+                          value: _radiusScale,
+                          min: AppTheme.minRadiusScale,
+                          max: AppTheme.maxRadiusScale,
+                          divisions: 28,
+                          labels: [S.tr('直角'), S.tr('圆润')],
+                          onChanged: (v) => setState(() => _radiusScale = v),
+                          onChangeEnd: _applyRadius,
+                        ),
+                      ],
+                    )),
+              ]),
+            ],
+            const SizedBox(height: 12),
+
+            // ---------------- 恢复默认外观 ----------------
+            // 一页 8 个可调项，调花了之后没有回原点的路 —— 课表个性化页
+            // 早就有「恢复默认设置」，这里补齐同一类功能。
+            AppCard(
+              radius: AppTheme.radiusLg,
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                onTap: _resetAppearance,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                child: SizedBox(
+                  height: 50,
+                  width: double.infinity,
+                  child: Center(
+                    child: Text(
+                      S.tr('恢复默认外观'),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.danger,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -764,55 +621,25 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
         ],
       );
 
-  /// 明暗模式胶囊（v1.0.9：语言参数已删，语言改走设置首屏的就地下拉）。
-  ///
-  /// ⚠️ 这里返回的是**内容**而不是 [Expanded]：调用方若再套一层
-  /// [Padding]，Expanded 就会跨过 ParentDataWidget 直接挂到 Row 上，
-  /// 违反 Flutter 的 ParentDataWidget 契约 → 运行时抛异常 → 整页灰屏。
-  /// 需要等分时由调用方自己包 Expanded。
-  Widget _modePill(String label, IconData icon, ThemeMode mode,
-      {bool expand = true}) {
-    final selected = _mode == mode;
-    final ink = context.settingsAccent;
-    final content = GestureDetector(
-      onTap: () => _applyMode(mode),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        height: 40,
-        decoration: BoxDecoration(
-          color: selected ? ink.withValues(alpha: 0.10) : Colors.transparent,
-          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-          border: Border.all(
-            color: selected ? ink : context.borderColor,
-            width: selected ? 1.2 : 1,
-          ),
+  Widget _modeRow(ThemeMode mode, IconData icon, String title) {
+    final active = _mode == mode;
+    return Semantics(
+      button: true,
+      selected: active,
+      child: InkWell(
+        onTap: () => _applyMode(mode),
+        child: SettingsInlineRow(
+          icon: icon,
+          title: title,
+          trailing: active
+              ? Icon(Icons.check_rounded,
+                  color: _designStyle.isClassic
+                      ? (context.isDark ? Colors.lightBlueAccent : Colors.blue)
+                      : context.tokens.accent)
+              : const SizedBox.shrink(),
         ),
-        child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon,
-                    size: 16, color: selected ? ink : context.textTertiary),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.clip,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                    color: selected ? ink : context.textSecondary,
-                  ),
-                ),
-              ],
-            )),
       ),
     );
-    // 需要等分时才包 Expanded（调用方决定）。
-    return expand ? Expanded(child: content) : content;
   }
 
   Widget _customDot(Color current) => GestureDetector(

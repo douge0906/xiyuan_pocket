@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -68,6 +69,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
   // ② 后台与权限
   bool _notifOk = false;
   bool _exactOk = false;
+
   /// 「上课提醒」渠道是否开着振动（null = 渠道还没建 / 读不到）。
   bool? _vibrate;
   bool? _batteryIgnoring;
@@ -323,8 +325,8 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
       _toast(todo.failed > 0
           ? S.trArgs('已重排：课程 {c} 条 · 待办 {t} 条，失败 {f} 条',
               {'c': course, 't': todo.scheduled, 'f': todo.failed})
-          : S.trArgs('已重排：课程 {c} 条 · 待办 {t} 条',
-              {'c': course, 't': todo.scheduled}));
+          : S.trArgs(
+              '已重排：课程 {c} 条 · 待办 {t} 条', {'c': course, 't': todo.scheduled}));
       await _refresh();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -344,49 +346,50 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: Text(S.tr('通知与提醒'),
+        title: Text(S.t('item_notifications'),
             style: TextStyle(
                 fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
       ),
-      body: _loading
-          ? const LoadingState()
-          : ListView(
-              padding: EdgeInsets.fromLTRB(
-                  16, 12, 16, MediaQuery.of(context).padding.bottom + 24),
-              children: [
-                _group(S.tr('提醒'), _courseRows()),
-                const SizedBox(height: 14),
-                _group(S.tr('后台与权限'), _permissionRows()),
-                const SizedBox(height: 16),
-                _primaryButton(
-                  icon: Icons.alarm_rounded,
-                  label: S.tr('发送测试提醒'),
-                  onTap: _sendTest,
-                ),
-                const SizedBox(height: 10),
-                _secondaryButton(
-                  icon: Icons.refresh_rounded,
-                  label: S.tr('重新排程全部提醒'),
-                  busy: _busy,
-                  onTap: _rescheduleAll,
-                ),
-                const SizedBox(height: 14),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    _summaryLine(),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontCaption,
-                        height: 1.5,
-                        color: context.textTertiary),
-                  ),
-                ),
-              ],
-            ),
+      body: StyleAtmosphereBackdrop(
+          child: _loading
+              ? const LoadingState()
+              : ListView(
+                  padding: EdgeInsets.fromLTRB(
+                      16, 12, 16, MediaQuery.of(context).padding.bottom + 24),
+                  children: [
+                    _group(S.tr('提醒'), _courseRows()),
+                    const SizedBox(height: 14),
+                    _group(S.tr('后台与权限'), _permissionRows()),
+                    const SizedBox(height: 16),
+                    _primaryButton(
+                      icon: Icons.alarm_rounded,
+                      label: S.tr('发送测试提醒'),
+                      onTap: _sendTest,
+                    ),
+                    const SizedBox(height: 10),
+                    _secondaryButton(
+                      icon: Icons.refresh_rounded,
+                      label: S.tr('重新排程全部提醒'),
+                      busy: _busy,
+                      onTap: _rescheduleAll,
+                    ),
+                    const SizedBox(height: 14),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        _summaryLine(),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            height: 1.5,
+                            color: context.textTertiary),
+                      ),
+                    ),
+                  ],
+                )),
     );
   }
 
@@ -398,8 +401,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     if (!_enabled) return S.tr('课程提醒已关闭，打开后按课表自动预排未来 7 天。');
     final next = _nextText();
     if (count == 0) return S.tr('未来 7 天没有待提醒的课（都已过提醒时间）。');
-    return S.trArgs('未来 7 天已排 {n} 条 · 下一条 {next}',
-        {'n': count, 'next': next});
+    return S.trArgs('未来 7 天已排 {n} 条 · 下一条 {next}', {'n': count, 'next': next});
   }
 
   String _nextText() {
@@ -409,7 +411,8 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
     final hh = at.hour.toString().padLeft(2, '0');
     final mm = at.minute.toString().padLeft(2, '0');
     final now = DateTime.now();
-    final sameDay = at.year == now.year && at.month == now.month && at.day == now.day;
+    final sameDay =
+        at.year == now.year && at.month == now.month && at.day == now.day;
     final day = sameDay
         ? S.tr('今天')
         : S.trArgs('{m}月{d}日', {'m': at.month, 'd': at.day});
@@ -640,7 +643,8 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
                 style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     fontWeight: FontWeight.w500,
-                    color: enabled ? context.textPrimary : context.textTertiary),
+                    color:
+                        enabled ? context.textPrimary : context.textTertiary),
               ),
             ),
             if (trailingText != null)
@@ -654,13 +658,6 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
               child: Switch(
                 value: value,
                 onChanged: onChanged,
-                thumbColor: const WidgetStatePropertyAll<Color>(Colors.white),
-                trackColor: WidgetStateProperty.resolveWith<Color>((states) {
-                  if (states.contains(WidgetState.selected)) {
-                    return AppTheme.primaryColor;
-                  }
-                  return context.borderColor;
-                }),
               ),
             ),
           ],
@@ -700,8 +697,6 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
             style: const TextStyle(
                 fontSize: AppTheme.fontBody, fontWeight: FontWeight.w600)),
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppTheme.primaryColor,
-          foregroundColor: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
@@ -775,8 +770,8 @@ class _LeadDialogState extends State<_LeadDialog> {
     final typed = int.tryParse(_ctl.text.trim());
     final v = typed ?? _value;
     if (v < 1 || v > 180) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(S.tr('请输入 1 ~ 180 之间的分钟数'))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(S.tr('请输入 1 ~ 180 之间的分钟数'))));
       return;
     }
     Navigator.of(context).pop(v);
@@ -803,7 +798,8 @@ class _LeadDialogState extends State<_LeadDialog> {
             runSpacing: 8,
             children: [
               for (final m in _presets)
-                _chip(S.trArgs('{n} 分钟', {'n': m}), _value == m && _ctl.text.isEmpty, () {
+                _chip(S.trArgs('{n} 分钟', {'n': m}),
+                    _value == m && _ctl.text.isEmpty, () {
                   setState(() {
                     _value = m;
                     _ctl.clear();
@@ -851,11 +847,11 @@ class _LeadDialogState extends State<_LeadDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: selected
-              ? AppTheme.primaryColor.withValues(alpha: 0.12)
+              ? context.actionColor.withValues(alpha: 0.12)
               : context.subtleFill,
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
           border: Border.all(
-            color: selected ? AppTheme.primaryColor : context.borderColor,
+            color: selected ? context.actionColor : context.borderColor,
             width: selected ? 1.4 : 1,
           ),
         ),
@@ -864,7 +860,7 @@ class _LeadDialogState extends State<_LeadDialog> {
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? AppTheme.primaryColor : context.textPrimary,
+            color: selected ? context.actionColor : context.textPrimary,
           ),
         ),
       ),

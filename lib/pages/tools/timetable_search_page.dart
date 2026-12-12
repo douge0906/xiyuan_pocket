@@ -467,7 +467,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
             onPressed: primary,
             style: FilledButton.styleFrom(
               backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
+              foregroundColor: AppTheme.onPrimaryColor,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
               shape: RoundedRectangleBorder(

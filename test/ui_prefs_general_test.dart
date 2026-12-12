@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:xiyuan_pocket/services/nav_prefs.dart';
+import 'package:xiyuan_pocket/pages/message_settings_page.dart';
+import 'package:xiyuan_pocket/widgets/tap_haptics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:xiyuan_pocket/pages/display_settings_page.dart';
 import 'package:xiyuan_pocket/pages/general_settings_page.dart';
 import 'package:xiyuan_pocket/pages/settings_page.dart';
 import 'package:xiyuan_pocket/pages/service_settings_page.dart';
@@ -49,17 +52,20 @@ void main() {
     });
   });
 
-  group('振动强度四档（原「动效强度」）', () {
-    test('四档标签固定为 关闭/轻/强/极强', () {
-      expect(UiPrefs.hapticChoices, ['关闭', '轻', '强', '极强']);
-    });
-
-    test('cycleHapticLevel 从当前档转下一档并回绕', () {
-      UiPrefs.setHapticLevel(0);
-      expect(UiPrefs.cycleHapticLevel(), 1);
-      expect(UiPrefs.cycleHapticLevel(), 2);
-      expect(UiPrefs.cycleHapticLevel(), 3);
-      expect(UiPrefs.cycleHapticLevel(), 0, reason: '极强之后回到关闭');
+  group('触感与动效档位', () {
+    test('五档顺序一致，旧动效滑杆读入后就近取档', () {
+      expect(UiPrefs.hapticChoices, ['关闭', '弱', '中', '强', '极强']);
+      for (final (value, level) in [
+        (0.0, 0),
+        (.06, 1),
+        (.45, 2),
+        (.8, 3),
+        (.95, 4)
+      ]) {
+        UiPrefs.setMotion(value);
+        expect(UiPrefs.motionLevel, level);
+        expect(UiPrefs.motion, level / 4);
+      }
     });
 
     test('haptics 开关等价于「档位 > 0」', () {
@@ -70,7 +76,7 @@ void main() {
     });
 
     test('hapticLabel 与档位一一对应', () {
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 5; i++) {
         UiPrefs.setHapticLevel(i);
         expect(UiPrefs.hapticLabel, UiPrefs.hapticChoices[i]);
       }
@@ -89,7 +95,7 @@ void main() {
       expect(UiPrefs.notifier.value, greaterThan(before));
     });
 
-    test('三个候选项的族名与显示名都不为空', () {
+    test('六个字体候选项都有显示名', () {
       expect(UiPrefs.fontChoices.length, 6);
       for (final f in UiPrefs.fontChoices) {
         expect(f.$2, isNotEmpty);
@@ -112,46 +118,118 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('页面布局、交互与提醒优先，低频和清除项靠后', (tester) async {
+    Future<void> openGeneral(WidgetTester tester) async {
+      await tester.tap(find.text('通用'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openLayouts(WidgetTester tester) async {
+      await openGeneral(tester);
+      await tester.tap(find.text('布局管理'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('功能五项按顺序排列，退出在最末，消息设置移到布局管理', (tester) async {
       await pumpSettings(tester);
+      var y = 0.0;
+      for (final name in [
+        '功能',
+        '消息通知',
+        '模式选择',
+        '界面与显示',
+        '桌面与小组件',
+        '通用',
+        '隐私与协议'
+      ]) {
+        final item = find.text(name).hitTestable();
+        expect(item, findsOneWidget);
+        expect(tester.getTopLeft(item).dy, greaterThan(y));
+        y = tester.getBottomLeft(item).dy;
+      }
+      expect(find.text('消息设置'), findsNothing);
       for (final name in [
         '页面布局',
+        '布局管理',
         '首页个性化',
-        '课表个性化',
-        '底部导航',
-        '服务管理',
-        '外观与字体',
-        '触感与动效',
         '语言',
-        '桌面小组件',
-        '通知提醒'
+        '清理缓存',
+        '清除所有数据与登录状态'
       ]) {
-        expect(find.text(name), findsOneWidget);
+        expect(find.text(name), findsNothing);
       }
-      expect(find.text('通用设置'), findsNothing);
-      final entries = ['首页个性化', '课表个性化', '服务管理', '底部导航']
+      await tester.scrollUntilVisible(find.text('退出登录'), 120,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('退出登录')).dy,
+          greaterThan(tester.getBottomLeft(find.text('检查更新')).dy));
+      expect(tester.getTopLeft(find.text('帮助与反馈')).dy,
+          lessThan(tester.getTopLeft(find.text('检查更新')).dy));
+      await tester.drag(find.byType(ListView), const Offset(0, 1400));
+      await tester.pumpAndSettle();
+      await openLayouts(tester);
+      final entries = ['首页个性化', '课表个性化', '服务管理', '底部导航', '消息设置']
           .map((name) => tester.getRect(find.text(name)))
           .toList();
       for (var i = 1; i < entries.length; i++) {
         expect(entries[i].left, entries.first.left);
         expect(entries[i].top, greaterThan(entries[i - 1].bottom));
       }
-      for (final name in ['检查更新', '个人信息收集清单', '清理缓存', '清除所有数据与登录状态']) {
-        await tester.scrollUntilVisible(find.text(name), 120,
-            scrollable: find.byType(Scrollable).first);
-        expect(find.text(name), findsOneWidget);
+      await tester.tap(find.text('消息设置'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MessageSettingsPage), findsOneWidget);
+    });
+
+    testWidgets('模式选择可取消，退出极简恢复用户布局', (tester) async {
+      await NavPrefs.applyPreset(NavPreset.full);
+      await NavPrefs.setHidden(NavPage.message, true);
+      final before = NavPrefs.visible;
+      await pumpSettings(tester);
+      await tester.tap(find.text('模式选择'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(NavPrefs.visible, before);
+      for (final minimal in [true, false]) {
+        await tester.tap(find.text('模式选择'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.descendant(
+            of: find.byType(Dialog),
+            matching: find.text(minimal ? '极简模式' : '普通模式')));
+        await tester.pumpAndSettle();
+        expect(NavPrefs.visible,
+            minimal ? [NavPage.course, NavPage.user] : before);
+        expect(find.text(minimal ? '极简模式' : '普通模式'), findsOneWidget);
+      }
+      await NavPrefs.applyPreset(NavPreset.full);
+    });
+
+    test('自定义两页布局退出极简时同步恢复普通模式状态', () async {
+      await NavPrefs.setVisiblePages({NavPage.course, NavPage.user});
+      await NavPrefs.applyPreset(NavPreset.minimal);
+      NavPreset? notified;
+      void onChanged() => notified = NavPrefs.preset;
+      NavPrefs.notifier.addListener(onChanged);
+      try {
+        await NavPrefs.leaveMinimal();
+        expect(notified, NavPreset.custom);
+        expect(NavPrefs.visible, [NavPage.course, NavPage.user]);
+      } finally {
+        NavPrefs.notifier.removeListener(onChanged);
+        await NavPrefs.reset();
       }
     });
 
-    testWidgets('设置直达课表外观，返回后仍在设置页', (tester) async {
+    testWidgets('布局管理进入课表外观，返回后仍在布局管理', (tester) async {
       await pumpSettings(tester);
+      await openLayouts(tester);
       await tester.tap(find.text('课表个性化'));
       await tester.pumpAndSettle();
       expect(find.text('网格与显示'), findsOneWidget);
       expect(find.text('数据'), findsNothing);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('页面布局'), findsOneWidget);
+      expect(find.text('布局管理'), findsOneWidget);
     });
 
     testWidgets('服务管理完整读取用户的隐藏、收藏、分组与排序', (tester) async {
@@ -161,6 +239,7 @@ void main() {
       await StorageService.saveServicesGrouped(true);
       await StorageService.saveServiceSortMode('usage');
       await pumpSettings(tester);
+      await openLayouts(tester);
       await tester.tap(find.text('服务管理'));
       await tester.pumpAndSettle();
       final service =
@@ -199,19 +278,21 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.text('首页个性化')).height, lessThan(40));
-      await tester.tap(find.text('外观与字体'));
+      expect(tester.getSize(find.text('通用')).height, lessThan(40));
+      await tester.tap(find.text('界面与显示'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('字号'), 100);
+      await tester.scrollUntilVisible(find.text('界面设计风格'), 100);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('设置首屏直接切换语言', (tester) async {
+    testWidgets('通用里直接切换语言', (tester) async {
       await pumpSettings(tester);
+      await openGeneral(tester);
       expect(find.text('English'), findsNothing);
 
       await tester.tap(find.text('语言'));
       await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
       expect(find.text('English'), findsOneWidget);
       expect(find.text('中文'), findsWidgets);
       await tester.tap(find.text('English'));
@@ -225,7 +306,10 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: SettingsPage(
           signedIn: false,
-          onLogout: ({bool wipe = false}) async => calls++,
+          onLogout: ({bool wipe = false}) async {
+            expect(wipe, isTrue);
+            calls++;
+          },
           themeMode: ThemeMode.light,
           onThemeChanged: (_) async {},
           primaryColor: ValueNotifier(Colors.black),
@@ -233,6 +317,7 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      await openGeneral(tester);
       final reset = find.text('清除所有数据与登录状态');
       await tester.scrollUntilVisible(reset, 120,
           scrollable: find.byType(Scrollable).first);
@@ -245,6 +330,12 @@ void main() {
       await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
       expect(calls, 0);
+      await tester.tap(reset.hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清除'));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.byType(GeneralSettingsPage), findsNothing);
     });
 
     testWidgets('页面不抛异常（回归：曾因 containsKey 漏 .id 整页空白）', (tester) async {
@@ -255,58 +346,91 @@ void main() {
 
   group('通用设置页：触感与动效', () {
     Future<void> pumpGeneral(WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: GeneralSettingsPage()));
-      await tester.pump();
+      await tester.pumpWidget(const MaterialApp(
+          home: TapHapticsScope(child: GeneralSettingsPage())));
+      await tester.pumpAndSettle();
     }
 
     testWidgets('两行齐全：振动强度 / 动效强度', (tester) async {
       await pumpGeneral(tester);
       expect(find.text('振动强度'), findsOneWidget);
       expect(find.text('动效强度'), findsOneWidget);
-      expect(find.text('字体'), findsNothing, reason: '字体已搬回外观页');
-      expect(find.text('语言'), findsNothing, reason: '语言已搬回外观页');
+      expect(find.text('字体'), findsOneWidget);
+      expect(find.text('语言'), findsOneWidget);
     });
 
-    testWidgets('动效强度是连续滑杆：拖动后写入 UiPrefs 与存储', (tester) async {
-      UiPrefs.setMotion(1.0);
+    Future<void> tapLevel(WidgetTester tester, String id, int index) async {
+      final target = find.byKey(ValueKey('$id-$index'));
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('动效五档可直接点选，写入设置，只有字号保留滑杆', (tester) async {
       await pumpGeneral(tester);
-      expect(find.text('100%'), findsOneWidget);
-
-      await tester.drag(find.byType(Slider), const Offset(-160, 0));
-      await tester.pumpAndSettle();
-      expect(UiPrefs.motion, lessThan(1.0));
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getDouble('ui_motion'), UiPrefs.motion);
+      expect(find.byType(Slider), findsOneWidget);
+      for (final index in [0, 3, 1, 4, 2]) {
+        await tapLevel(tester, 'motion', index);
+        expect(UiPrefs.motion, index / 4);
+        expect(await StorageService.loadUiMotion(), UiPrefs.motion);
+      }
     });
 
-    testWidgets('振动强度是单按钮：点一下换一档', (tester) async {
-      UiPrefs.setHapticLevel(0);
+    for (final support in ['graded', 'binary', 'unavailable', 'failed']) {
+      testWidgets('根据设备能力显示振动选项并使用新档位试震 $support', (tester) async {
+        const channel = MethodChannel('xiyuan/haptics');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final taps = <int>[];
+        var rejected = false;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'capability') {
+            if (support == 'failed') {
+              throw PlatformException(code: 'unsupported');
+            }
+            return rejected ? 'binary' : support;
+          }
+          taps.add(call.arguments['level'] as int);
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await pumpGeneral(tester);
+        if (support == 'unavailable') {
+          expect(find.byTooltip('此设备不支持振动'), findsOneWidget);
+          expect(find.byKey(const ValueKey('haptic-0')), findsNothing);
+        } else if (support == 'graded') {
+          for (final i in [4, 1, 3, 0, 2]) {
+            await tapLevel(tester, 'haptic', i);
+            expect(UiPrefs.hapticLevel, i);
+            expect(await StorageService.loadUiHapticLevel(), i);
+          }
+          expect(taps, [4, 1, 3, 2]);
+          rejected = true;
+          await tapLevel(tester, 'haptic', 4);
+          expect(find.text('开'), findsOneWidget);
+        } else {
+          expect(find.byKey(const ValueKey('haptic-2')), findsNothing);
+          await tapLevel(tester, 'haptic', 0);
+          expect(taps, isEmpty);
+          await tapLevel(tester, 'haptic', 1);
+          expect(taps, [2]);
+        }
+      });
+    }
+
+    testWidgets('字体使用居中选项，关闭不修改，点选生效并落盘', (tester) async {
       await pumpGeneral(tester);
-      // 「关闭」现在会出现两次：振动档位按钮 + 动效滑杆左端标签。
-      expect(find.text('关闭'), findsWidgets);
-
-      await tester.tap(find.text('关闭').first);
-      await tester.pumpAndSettle();
-      expect(UiPrefs.hapticLevel, 1);
-      expect(find.text('轻'), findsWidgets);
-    });
-
-    testWidgets('外观页字体下拉：点开才出现候选项，选中即收', (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: DisplaySettingsPage()));
-      await tester.pumpAndSettle();
-      expect(find.text('宋体（衬线）'), findsNothing);
-
-      await tester.ensureVisible(find.text('字体'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('字体'));
-      await tester.pumpAndSettle();
-      expect(find.text('宋体（衬线）'), findsOneWidget);
-      expect(find.text('等宽'), findsOneWidget);
-
-      await tester.tap(find.text('等宽'));
-      await tester.pumpAndSettle();
-      expect(UiPrefs.fontFamily, 'monospace');
-      expect(find.text('宋体（衬线）'), findsNothing, reason: '选中后应当自动收起');
+      for (final close in [true, false]) {
+        await tester.tap(find.text('字体'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.text('等宽'), findsOneWidget);
+        await tester.tap(close ? find.byTooltip('关闭') : find.text('等宽'));
+        await tester.pumpAndSettle();
+        expect(UiPrefs.fontFamily, close ? '' : 'monospace');
+        expect(find.byType(Dialog), findsNothing);
+      }
+      expect(await StorageService.loadUiFontFamily(), 'monospace');
     });
   });
 }
