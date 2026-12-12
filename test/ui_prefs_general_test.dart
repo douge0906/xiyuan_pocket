@@ -129,6 +129,13 @@ void main() {
         expect(find.text(name), findsOneWidget);
       }
       expect(find.text('通用设置'), findsNothing);
+      final entries = ['首页个性化', '课表个性化', '服务管理', '底部导航']
+          .map((name) => tester.getRect(find.text(name)))
+          .toList();
+      for (var i = 1; i < entries.length; i++) {
+        expect(entries[i].left, entries.first.left);
+        expect(entries[i].top, greaterThan(entries[i - 1].bottom));
+      }
       for (final name in ['检查更新', '个人信息收集清单', '清理缓存', '清除所有数据与登录状态']) {
         await tester.scrollUntilVisible(find.text(name), 120,
             scrollable: find.byType(Scrollable).first);
@@ -229,7 +236,10 @@ void main() {
       final reset = find.text('清除所有数据与登录状态');
       await tester.scrollUntilVisible(reset, 120,
           scrollable: find.byType(Scrollable).first);
-      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(tester.element(reset), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(reset.hitTestable());
       await tester.pumpAndSettle();
       expect(find.textContaining('已下载资料'), findsOneWidget);
       await tester.tap(find.byTooltip('关闭'));

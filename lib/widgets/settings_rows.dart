@@ -60,7 +60,9 @@ class SettingsCard extends StatelessWidget {
 List<Widget> settingsWithDividers(BuildContext context, List<Widget> rows) {
   final out = <Widget>[];
   for (var i = 0; i < rows.length; i++) {
-    if (i > 0) out.add(Divider(height: 1, color: context.borderColor));
+    if (i > 0) {
+      out.add(Divider(height: 1, indent: 48, color: context.borderColor));
+    }
     out.add(rows[i]);
   }
   return out;

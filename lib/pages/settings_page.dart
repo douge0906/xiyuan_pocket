@@ -62,6 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _working = false;
   bool _languageOpen = false;
   bool _loadingServices = false;
+  bool _checkingUpdate = false;
 
   Future<void> _openServiceManager() async {
     if (_loadingServices) return;
@@ -85,79 +86,36 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Widget _layoutShortcuts() {
-    final items = [
-      (
-        Icons.dashboard_outlined,
-        S.t('display_home'),
-        () => _push(const HomeLayoutSettingsPage())
-      ),
-      (
-        Icons.calendar_month_outlined,
-        S.t('item_course_style'),
-        () => _push(const CourseTableSettingsPage.appearance())
-      ),
-      (Icons.apps_rounded, S.t('item_service_manager'), _openServiceManager),
-      (
-        Icons.view_agenda_outlined,
-        S.t('display_nav'),
-        () => _push(const NavBarSettingsPage())
-      ),
-    ];
-    final ink = context.settingsAccent;
-    final stacked = MediaQuery.sizeOf(context).width /
-                MediaQuery.textScalerOf(context).scale(1) <
-            345 ||
-        AppLocale.current == AppLanguage.en;
-    return SettingsCard(children: [
-      for (var i = 0; i < items.length; i += 2) ...[
-        if (i > 0) Divider(height: 1, color: context.borderColor),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (column, (icon, title, open))
-                  in items.skip(i).take(2).indexed) ...[
-                if (column == 1)
-                  VerticalDivider(width: 1, color: context.borderColor),
-                Expanded(
-                  child: InkWell(
-                    onTap: open,
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 64),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 10),
-                      child: Flex(
-                          direction: stacked ? Axis.vertical : Axis.horizontal,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(icon, color: ink, size: 21),
-                            const SizedBox(width: AppTheme.gapSm, height: 5),
-                            Text(title,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                    color: context.textPrimary,
-                                    fontSize: AppTheme.fontBody,
-                                    fontWeight: FontWeight.w500)),
-                          ]),
-                    ),
-                  ),
-                ),
-              ],
-            ],
+  Widget _layoutEntries() => SettingsCard(
+        children: settingsWithDividers(context, [
+          SettingsEntryRow(
+            icon: Icons.dashboard_outlined,
+            title: S.t('display_home'),
+            onTap: () => _push(const HomeLayoutSettingsPage()),
           ),
-        ),
-      ],
-    ]);
-  }
+          SettingsEntryRow(
+            icon: Icons.calendar_month_outlined,
+            title: S.t('item_course_style'),
+            onTap: () => _push(const CourseTableSettingsPage.appearance()),
+          ),
+          SettingsEntryRow(
+            icon: Icons.apps_rounded,
+            title: S.t('item_service_manager'),
+            onTap: _openServiceManager,
+          ),
+          SettingsEntryRow(
+            icon: Icons.view_agenda_outlined,
+            title: S.t('display_nav'),
+            onTap: () => _push(const NavBarSettingsPage()),
+          ),
+        ]),
+      );
 
   Future<void> _selectLanguage(AppLanguage language) async {
     setState(() => _languageOpen = false);
     await AppLocale.setLanguage(language);
     if (mounted) setState(() {});
   }
-
-  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -212,7 +170,7 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 if (_working) const LinearProgressIndicator(),
                 SettingsSectionLabel(S.tr('页面布局')),
-                _layoutShortcuts(),
+                _layoutEntries(),
                 SettingsSectionLabel(S.tr('显示与交互')),
                 SettingsCard(
                     children: settingsWithDividers(context, [

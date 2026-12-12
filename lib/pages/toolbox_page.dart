@@ -146,7 +146,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
   }
 
   Future<void> _loadAll() async {
-    final hidden = await ServiceSettingsPage.managedHidden();
+    final hidden = await StorageService.loadHiddenServices();
     final order = await StorageService.loadServiceOrder();
     final favorites = await StorageService.loadFavoriteServices();
     final grouped = await StorageService.loadServicesGrouped();
