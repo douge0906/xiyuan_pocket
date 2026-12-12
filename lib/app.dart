@@ -73,19 +73,6 @@ class AppTabs {
     go(NavPage.user);
   }
 
-  /// 「打开课表设置」的一次性请求（2026-11-03）。
-  ///
-  /// 与 [pendingOpenSettings] 同一个套路：`CourseTableSettingsPage` 要的
-  /// 回调（`onAddCourse` / `onEditTime` / `onSyncTodos` / `onClearAll`）
-  /// 全是课表页的私有方法，设置页造不出来。
-  static bool pendingOpenCourseSettings = false;
-
-  /// 请求「切到课表页并打开课表设置」。
-  static void openCourseSettings() {
-    pendingOpenCourseSettings = true;
-    go(NavPage.course);
-  }
-
   /// 「打开倒数日」的一次性请求（2026-11-04）。
   ///
   /// 桌面上倒数日组件被点击时，原生只给一个 `homewidget://countdown`，
@@ -492,12 +479,12 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     _pageFadeCtrl.forward(from: 0);
     // 通知目标页「用户真正进来了」→ 一次性引导在这里弹（而非 initState）。
     //
-    // 🔴 2026-11-03 修「首页设置 / 课表个性化跳转失败」：必须延后一帧广播。
+    // 🔴 2026-11-03 修「首页设置跳转失败」：必须延后一帧广播。
     //   五个 Tab 的 State 是**懒建**的（`_visited` 含某页时 IndexedStack 才
     //   真正 build 它），上面那个 `setState` 只是把页标脏，此刻目标页的
     //   `initState` 还没跑、`CurrentTab.addListener` 也还没注册 —— 同步广播
     //   等于广播给空列表，监听器永远收不到「我进来了」，一次性信号
-    //   （`pendingOpenSettings` / `pendingOpenCourseSettings`）就永久残留。
+    //   （例如 `pendingOpenSettings`）就永久残留。
     //   症状正是「第一次点齿轮没反应，第二次才有」。
     //   延后到 post-frame：那时目标页已 build 完、监听器已就位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -523,7 +510,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
       if (page == _current) {
         setState(() => _visited.add(page));
         // 🔴 2026-11-03：已在当前页时也必须广播一次。
-        //   否则「用户在『我的』页按首页齿轮 / 已在课表页点课表个性化」这条
+        //   否则「用户在『我的』页按首页齿轮」这条
         //   路径永远消费不到一次性信号（监听器只在 notifyEntered 时被调）。
         //   同样延后一帧，理由见 _onTap。
         WidgetsBinding.instance.addPostFrameCallback((_) {

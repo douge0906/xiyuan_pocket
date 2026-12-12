@@ -144,11 +144,13 @@ void main() {
     CourseStorage.applyDisplayToCache(CourseStorage.defaultDisplaySettings());
   });
 
-  testWidgets('窄屏深色大字可比较方案和切换单卡视图，取消后恢复', (tester) async {
+  testWidgets('窄屏深色大字可比较方案并保留周视图，取消后恢复', (tester) async {
     final initial = await CourseStorage.loadDisplaySettings();
     await _openSettings(tester,
         size: const Size(320, 640), dark: true, scale: 1.4);
 
+    await tester.tap(find.text('方案'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('易读'));
     await tester.pumpAndSettle();
     expect(CourseStorage.schemeCache, CourseColorScheme.standard);
@@ -159,17 +161,13 @@ void main() {
 
     await tester.tap(find.text('紧凑'));
     await tester.pumpAndSettle();
-    final single = find.text('单张卡片');
-    await tester.ensureVisible(single);
-    await tester.tap(single);
-    await tester.pumpAndSettle();
-    expect(find.byType(CourseCardWidget), findsOneWidget);
-    expect(find.byType(CourseWeekGrid), findsNothing);
-
+    expect(find.text('单张卡片'), findsNothing);
+    expect(find.byType(CourseWeekGrid), findsOneWidget);
+    expect(tester.getSize(find.byType(ListView)).height, greaterThan(300));
     await tester.tap(find.text('取消预览'));
     await tester.pumpAndSettle();
     expect(CourseStorage.schemeCache, CourseColorScheme.soft);
-    expect(find.text('应用外观'), findsNothing);
+    expect(find.text('应用到全局'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -179,8 +177,11 @@ void main() {
     final other = await CourseStorage.createTable(name: '另一个课表');
     await CourseStorage.switchTable(current);
     await _openSettings(tester);
-
+    await tester.tap(find.text('方案'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('紧凑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('布局'));
     await tester.pumpAndSettle();
     final option = find
         .ancestor(of: find.text('显示非本周课程'), matching: find.byType(Row))
@@ -193,9 +194,11 @@ void main() {
     expect(CourseStorage.showOtherWeeksCache, isTrue);
     expect((await CourseStorage.loadDisplayForTable(current))['showOtherWeeks'],
         isFalse);
+    await tester.tap(find.text('方案'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('仅用于这份课表'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('应用外观'));
+    await tester.tap(find.text('应用到本表'));
     await tester.pumpAndSettle();
 
     expect(
@@ -216,7 +219,7 @@ void main() {
     await tester.tap(find.text('仅用于这份课表'));
     await tester.pumpAndSettle();
     expect(find.text('本表改为跟随全局外观'), findsOneWidget);
-    await tester.tap(find.text('应用外观'));
+    await tester.tap(find.text('应用到全局'));
     await tester.pumpAndSettle();
 
     expect((await CourseStorage.loadDisplayForTable(current))['scheme'],
@@ -245,7 +248,7 @@ void main() {
       'showGridLines': true,
     });
     await _openSettings(tester);
-    await tester.tap(find.text('配色与背景'));
+    await tester.tap(find.text('配色'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('方案一').last);
     await tester.tap(find.text('方案一').last);
@@ -269,15 +272,15 @@ void main() {
       'autoUpdateOnLaunch': true,
     });
     await _openSettings(tester);
-    await tester.tap(find.text('数据与同步'));
+    await tester.tap(find.text('方案'));
     await tester.pumpAndSettle();
-    final reset = find.text('恢复默认设置');
+    final reset = find.text('恢复默认外观');
     await tester.ensureVisible(reset);
     await tester.tap(reset);
     await tester.pumpAndSettle();
     await tester.tap(find.text('恢复默认'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('网格与日期'));
+    await tester.tap(find.text('布局'));
     await tester.pumpAndSettle();
     final toggle = find.byType(Switch).at(1);
     await tester.ensureVisible(toggle);

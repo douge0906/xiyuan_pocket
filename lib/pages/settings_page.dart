@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/storage_service.dart';
+import 'home_layout_settings_page.dart';
+import 'nav_bar_settings_page.dart';
+import 'service_settings_page.dart';
+import 'tools/course_table_settings_page.dart';
 import 'contributors_page.dart';
 import 'display_settings_page.dart';
 import 'general_settings_page.dart';
@@ -22,26 +27,7 @@ import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
 import 'feedback_dialog.dart';
 
-/// App 设置页（唯一入口，v1.0.9 极简版）。
-///
-/// ## 这一版改了什么
-///
-/// 用户第二次口径：「设置页怎么还是小字长篇大论，极简化。」
-/// 上一版虽然把平铺改成了容器，但每一行右边仍挂着一串灰色小字
-/// （「已开启」「18 号 · 系统默认」「3 / 9」），一行里塞了两层信息，
-/// 读起来像说明书。这一版的做法是**把右侧小字全部删掉**：
-///
-///  · 每一行只留「图标 + 名称 + 箭头」，当前值进二级页里看；
-///  · 分组不再用大标题，靠卡片间距分组（少一层字就是少一层噪音）；
-///  · 版本号与备案号合并成页面底部一行灰字。
-///
-/// ## 首屏
-///
-/// 一张卡一件事：通知与提醒 / 界面与显示 / 数据与存储 / 帮助与关于，
-/// 之后是退出登录，最后一行是「v1.0.9 · ICP 备案号」。
-///
-/// 语言搬进「通用设置」，服务管理搬进「外观与个性化」——
-/// 这两条是用户点名的，「界面与显示」只剩两个入口。
+/// 页面布局直接打开对应编辑器。通用偏好、消息、支持与数据分别分组。
 class SettingsPage extends StatefulWidget {
   /// [wipe] = false 只退出账号；true 连本机数据一起清空。
   final Future<void> Function({bool wipe}) onLogout;
@@ -74,6 +60,103 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 版本号。
   String _version = '';
   bool _working = false;
+  bool _languageOpen = false;
+  bool _loadingServices = false;
+
+  Future<void> _openServiceManager() async {
+    if (_loadingServices) return;
+    _loadingServices = true;
+    try {
+      final hidden = await ServiceSettingsPage.managedHidden();
+      final favorites = await StorageService.loadFavoriteServices();
+      final grouped = await StorageService.loadServicesGrouped();
+      final sortMode = await StorageService.loadServiceSortMode();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      _push(ServiceSettingsPage(
+        hidden: hidden,
+        favorites: favorites,
+        grouped: grouped,
+        sortMode: sortMode,
+      ));
+    } catch (_) {
+      if (mounted) _status(S.tr('操作失败，请重试'));
+    } finally {
+      _loadingServices = false;
+    }
+  }
+
+  Widget _layoutShortcuts() {
+    final items = [
+      (
+        Icons.dashboard_outlined,
+        S.t('display_home'),
+        () => _push(const HomeLayoutSettingsPage())
+      ),
+      (
+        Icons.calendar_month_outlined,
+        S.t('item_course_style'),
+        () => _push(const CourseTableSettingsPage.appearance())
+      ),
+      (Icons.apps_rounded, S.t('item_service_manager'), _openServiceManager),
+      (
+        Icons.view_agenda_outlined,
+        S.t('display_nav'),
+        () => _push(const NavBarSettingsPage())
+      ),
+    ];
+    final ink = context.settingsAccent;
+    final stacked = MediaQuery.sizeOf(context).width /
+                MediaQuery.textScalerOf(context).scale(1) <
+            345 ||
+        AppLocale.current == AppLanguage.en;
+    return SettingsCard(children: [
+      for (var i = 0; i < items.length; i += 2) ...[
+        if (i > 0) Divider(height: 1, color: context.borderColor),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (column, (icon, title, open))
+                  in items.skip(i).take(2).indexed) ...[
+                if (column == 1)
+                  VerticalDivider(width: 1, color: context.borderColor),
+                Expanded(
+                  child: InkWell(
+                    onTap: open,
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 64),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 10),
+                      child: Flex(
+                          direction: stacked ? Axis.vertical : Axis.horizontal,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(icon, color: ink, size: 21),
+                            const SizedBox(width: AppTheme.gapSm, height: 5),
+                            Text(title,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: context.textPrimary,
+                                    fontSize: AppTheme.fontBody,
+                                    fontWeight: FontWeight.w500)),
+                          ]),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ]);
+  }
+
+  Future<void> _selectLanguage(AppLanguage language) async {
+    setState(() => _languageOpen = false);
+    await AppLocale.setLanguage(language);
+    if (mounted) setState(() {});
+  }
+
   bool _checkingUpdate = false;
 
   @override
@@ -125,38 +208,42 @@ class _SettingsPageState extends State<SettingsPage> {
           child: IgnorePointer(
             ignoring: _working,
             child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                6,
-                20,
-                MediaQuery.of(context).padding.bottom + 20,
-              ),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               children: [
                 if (_working) const LinearProgressIndicator(),
-                // ==================== 通用 ====================
-                //
-                // 2026-11-03 用户口径（第三次）：「按照 通用 功能 帮助与反馈
-                // 直接划分设置页」。所以恢复三个分区小字标题 —— 上一版把它们
-                // 一起删掉是误读：用户要简化的是「通知消息页里的注释小字」，
-                // 不是设置页的分类。
-                SettingsSectionLabel(S.t('sec_general')),
+                SettingsSectionLabel(S.tr('页面布局')),
+                _layoutShortcuts(),
+                SettingsSectionLabel(S.tr('显示与交互')),
                 SettingsCard(
-                  children: settingsWithDividers(context, [
-                    SettingsEntryRow(
-                      icon: Icons.palette_outlined,
-                      title: S.t('item_appearance'),
-                      onTap: () => _push(const DisplaySettingsPage()),
-                    ),
-                    SettingsEntryRow(
-                      icon: Icons.tune_rounded,
-                      title: S.t('set_general'),
-                      onTap: () => _push(const GeneralSettingsPage()),
-                    ),
-                  ]),
-                ),
-
-                // ==================== 功能 ====================
-                SettingsSectionLabel(S.t('sec_function')),
+                    children: settingsWithDividers(context, [
+                  SettingsEntryRow(
+                    icon: Icons.palette_outlined,
+                    title: S.tr('外观与字体'),
+                    onTap: () => _push(const DisplaySettingsPage()),
+                  ),
+                  SettingsEntryRow(
+                    icon: Icons.vibration_rounded,
+                    title: S.tr('触感与动效'),
+                    onTap: () => _push(const GeneralSettingsPage()),
+                  ),
+                  InlineSelect(
+                    icon: Icons.language_rounded,
+                    title: S.t('set_language'),
+                    currentLabel: AppLocale.current.label,
+                    open: _languageOpen,
+                    onToggle: () =>
+                        setState(() => _languageOpen = !_languageOpen),
+                    options: [
+                      for (final language in AppLanguage.values)
+                        InlineSelectOption(
+                          label: language.label,
+                          selected: AppLocale.current == language,
+                          onTap: () => _selectLanguage(language),
+                        ),
+                    ],
+                  ),
+                ])),
+                SettingsSectionLabel(S.tr('消息与桌面')),
                 SettingsCard(
                   children: settingsWithDividers(context, [
                     SettingsEntryRow(
@@ -176,6 +263,63 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ]),
                 ),
+                // ==================== 帮助与反馈 ====================
+                SettingsSectionLabel(S.tr('帮助与关于')),
+                SettingsCard(
+                  children: settingsWithDividers(context, [
+                    SettingsEntryRow(
+                      icon: Icons.feedback_outlined,
+                      title: S.t('item_feedback'),
+                      onTap: () => showFeedbackDialog(context),
+                    ),
+                    if (kLegalContactEmail.isNotEmpty)
+                      SettingsEntryRow(
+                        icon: Icons.mail_outline_rounded,
+                        title: S.t('item_contact'),
+                        onTap: _contactEmail,
+                      ),
+                    SettingsEntryRow(
+                      icon: Icons.movie_filter_outlined,
+                      title: S.tr('贡献者'),
+                      onTap: () => _push(const ContributorsPage()),
+                    ),
+                    SettingsEntryRow(
+                      icon: Icons.system_update_outlined,
+                      title: S.t('item_check_update'),
+                      value: _checkingUpdate
+                          ? S.tr('正在检查…')
+                          : _version.isEmpty
+                              ? null
+                              : 'v$_version',
+                      onTap: _checkingUpdate || _working ? null : _checkUpdate,
+                    ),
+                  ]),
+                ),
+
+                SettingsSectionLabel(S.tr('隐私与协议')),
+                SettingsCard(
+                    children: settingsWithDividers(context, [
+                  SettingsEntryRow(
+                    icon: Icons.privacy_tip_outlined,
+                    title: S.t('item_privacy'),
+                    onTap: () => _openLegal(
+                        S.t('item_privacy'), 'assets/legal/privacy_policy.md'),
+                  ),
+                  // 2026-12-07：个人信息收集清单单独给一页。
+                  // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
+                  SettingsEntryRow(
+                    icon: Icons.checklist_rtl_rounded,
+                    title: S.tr('个人信息收集清单'),
+                    onTap: () => _openLegal(S.tr('个人信息收集清单'),
+                        'assets/legal/data_and_permissions.md'),
+                  ),
+                  SettingsEntryRow(
+                    icon: Icons.description_outlined,
+                    title: S.t('item_terms'),
+                    onTap: () => _openLegal(
+                        S.t('item_terms'), 'assets/legal/user_agreement.md'),
+                  ),
+                ])),
                 SettingsSectionLabel(S.tr('本机数据')),
 
                 SettingsCard(
@@ -196,71 +340,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ]),
                 ),
 
-                // ==================== 帮助与反馈 ====================
-                SettingsSectionLabel(S.t('sec_help')),
-                SettingsCard(
-                  children: settingsWithDividers(context, [
-                    SettingsEntryRow(
-                      icon: Icons.feedback_outlined,
-                      title: S.t('item_feedback'),
-                      onTap: () => showFeedbackDialog(context),
-                    ),
-                    SettingsEntryRow(
-                      icon: Icons.privacy_tip_outlined,
-                      title: S.t('item_privacy'),
-                      onTap: () => _openLegal(S.t('item_privacy'),
-                          'assets/legal/privacy_policy.md'),
-                    ),
-                    // 2026-12-07：个人信息收集清单单独给一页。
-                    // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
-                    SettingsEntryRow(
-                      icon: Icons.checklist_rtl_rounded,
-                      title: S.tr('个人信息收集清单'),
-                      onTap: () => _openLegal(S.tr('个人信息收集清单'),
-                          'assets/legal/data_and_permissions.md'),
-                    ),
-                    SettingsEntryRow(
-                      icon: Icons.description_outlined,
-                      title: S.t('item_terms'),
-                      onTap: () => _openLegal(
-                          S.t('item_terms'), 'assets/legal/user_agreement.md'),
-                    ),
-                    SettingsEntryRow(
-                      icon: Icons.mail_outline_rounded,
-                      title: S.t('item_contact'),
-                      onTap: _contactEmail,
-                    ),
-                    SettingsEntryRow(
-                      icon: Icons.movie_filter_outlined,
-                      title: S.tr('贡献者'),
-                      onTap: () => _push(const ContributorsPage()),
-                    ),
-                    SettingsEntryRow(
-                      icon: Icons.system_update_outlined,
-                      title: S.t('item_check_update'),
-                      value: _checkingUpdate
-                          ? S.tr('正在检查…')
-                          : _version.isEmpty
-                              ? null
-                              : 'v$_version',
-                      onTap: _checkingUpdate || _working ? null : _checkUpdate,
-                    ),
-                  ]),
-                ),
-
                 const SizedBox(height: 20),
-                // 退出登录：与全 App 一致的卡片外壳 + 危险色文字。
-                //
-                // 🔴 2026-11-03 修「退出登录按钮外观缺失」：原来是一个裸
-                // `TextButton(foregroundColor: danger)` —— 只有一段红字，没有
-                // 背景、没有边框、没有圆角，看起来就像没加载完。全局也**没有**
-                // `textButtonTheme` 兜底，所以它在真机上就是「一段悬空的文字」。
-                //
-                // 🔴 2026-11-03 再修「边框怎么又没了」：上一版只给了
-                // `boxShadow: cardShadowFor(...)`，而 cardShadowFor 从那天起
-                // **只做纵深、不做描边**（描边统一走 Border.all + cardStrokeColor，
-                // 因为外扩 1px 的假描边会被 ListView 的硬裁剪切掉）。这里漏了
-                // Border.all，于是它就是一块没有轮廓的白片 —— 和卡片对不上。
                 if (widget.signedIn)
                   Material(
                     color: Colors.transparent,
@@ -276,9 +356,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                         onTap: _working ? null : _confirmLogout,
-                        child: SizedBox(
-                          height: 46,
-                          width: double.infinity,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
                           child: Center(
                             child: Text(
                               S.t('item_logout'),

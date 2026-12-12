@@ -24,7 +24,6 @@ import '../services/widget_sync_service.dart';
 import '../providers/course_provider.dart';
 import '../services/course_todo_service.dart';
 import '../services/current_tab.dart';
-import '../app.dart';
 import 'notification_reminder_page.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -1826,24 +1825,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (_countedThisVisit) return;
     _countedThisVisit = true;
     unawaited(_onEnterCoursePage());
-    _consumePendingSettings();
-  }
-
-  /// 设置页请求「打开课表设置」→ 本页被切到前台时消费这个信号（2026-11-03）。
-  ///
-  /// 为什么由课表页接：`CourseTableSettingsPage` 要的四个回调
-  /// （`onAddCourse` / `onEditTime` / `onSyncTodos` / `onClearAll`）
-  /// 全是本页私有方法，设置页造不出来。与「首页齿轮 → 我的页 → 设置」同一套路。
-  ///
-  /// 延后一帧再开：触发时机正是 Tab 切换那一帧，此时本页可能刚被建出来，
-  /// 直接 push 会和 `setState` 打架。
-  void _consumePendingSettings() {
-    if (!AppTabs.pendingOpenCourseSettings) return;
-    AppTabs.pendingOpenCourseSettings = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(_openCourseSettings());
-    });
+    // 应用设置也可直接改外观，切回已缓存的课表时重建网格。
+    setState(() {});
   }
 
   Future<void> _maybeShowWelcome() async {

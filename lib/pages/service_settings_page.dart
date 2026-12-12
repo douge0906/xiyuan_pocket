@@ -30,6 +30,18 @@ class ServiceSettingsPage extends StatefulWidget {
     this.grouped = false,
   });
 
+  /// 尚未进入过服务页时，未决定的服务与首次引导一致，默认隐藏。
+  static Future<List<String>> managedHidden() async {
+    final hidden = await StorageService.loadHiddenServices();
+    if (await StorageService.loadServiceDecidedSeeded()) return hidden;
+    final decided = await StorageService.loadServiceDecided();
+    return {
+      ...hidden,
+      for (final tool in mainServices)
+        if (!decided.contains(tool.id)) tool.id,
+    }.toList();
+  }
+
   /// 进入时的隐藏服务 id（服务页传入，避免重复读存储）。
   final List<String> hidden;
 
@@ -93,6 +105,8 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
   Future<void> _toggle(String id, bool show) async {
     setState(() => show ? _hidden.remove(id) : _hidden.add(id));
     await StorageService.saveHiddenServices(_hidden.toList());
+    final decided = await StorageService.loadServiceDecided();
+    if (decided.add(id)) await StorageService.saveServiceDecided(decided);
   }
 
   Future<void> _toggleFavorite(String id) async {
@@ -110,6 +124,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     if (_grouped == value) return;
     setState(() => _grouped = value);
     await StorageService.saveServicesGrouped(value);
+    await StorageService.saveServiceLayoutChosen();
   }
 
   Future<void> _onReorder(int oldIndex, int newIndex) async {

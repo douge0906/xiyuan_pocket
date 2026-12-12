@@ -8,7 +8,7 @@ import 'package:xiyuan_pocket/widgets/course_bg_color_picker.dart';
 import 'package:xiyuan_pocket/widgets/course_style_preview.dart';
 
 void main() {
-  testWidgets('课表设置四个分组可切换且无布局异常', (tester) async {
+  testWidgets('课表设置五个分组可切换且无布局异常', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await StorageService.saveGuideSeen('course_export');
     await tester.pumpWidget(MaterialApp(
@@ -23,22 +23,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('课表设置'), findsOneWidget);
-    expect(find.text('网格与日期'), findsOneWidget);
-    expect(find.text('选择外观'), findsOneWidget);
+    expect(find.text('布局'), findsOneWidget);
+    expect(find.text('预置方案'), findsNothing);
     expect(find.byType(CourseStylePreview), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
-    expect(find.text('当前课表外观'), findsOneWidget);
+    expect(find.text('当前课表外观'), findsNothing);
+    expect(tester.getSize(find.byType(ListView)).height, greaterThan(330));
+    await tester.tap(find.byTooltip('收起预览'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CourseStylePreview), findsNothing);
+    expect(tester.getSize(find.byType(ListView)).height, greaterThan(480));
+    await tester.tap(find.byTooltip('展开预览'));
+    await tester.pumpAndSettle();
 
     for (final (tab, section) in const [
-      ('配色与背景', '配色和背景'),
-      ('课程卡', '课程块'),
-      ('数据与同步', '课程管理'),
-      ('网格与日期', '课程表网格调节'),
+      ('配色', '配色和背景'),
+      ('方案', '当前课表外观'),
+      ('课程卡', '形状与间距'),
+      ('数据', '课程管理'),
+      ('布局', '网格与显示'),
     ]) {
       await tester.tap(find.text(tab));
       await tester.pumpAndSettle();
       expect(find.text(section), findsOneWidget);
-      if (tab == '网格与日期') {
+      if (tab == '布局') {
         final dateHeight = find.text('日期栏高度');
         await tester.scrollUntilVisible(
           dateHeight,

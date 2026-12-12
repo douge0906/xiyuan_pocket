@@ -17,7 +17,7 @@ class CourseStylePreview extends StatelessWidget {
     required this.monday,
     required this.todayWeekday,
     this.blocks = kDefaultCourseBlocks,
-    this.singleCourse = false,
+    this.maxHeight = double.infinity,
   });
 
   final List<Course> courses;
@@ -25,12 +25,12 @@ class CourseStylePreview extends StatelessWidget {
   final DateTime monday;
   final int todayWeekday;
   final List<CourseBlock> blocks;
-  final bool singleCourse;
+  final double maxHeight;
 
   static List<Course> _fallback() => const [
         Course(
             id: '_pv1',
-            name: '高等数学',
+            name: '高数',
             teacher: '张老师',
             classroom: 'A101',
             weekday: 1,
@@ -40,9 +40,9 @@ class CourseStylePreview extends StatelessWidget {
             colorValue: 0xFFD2E5F8),
         Course(
             id: '_pv2',
-            name: '大学英语',
+            name: '英语',
             teacher: '李老师',
-            classroom: '外语楼203',
+            classroom: 'B203',
             weekday: 3,
             startSlot: 1,
             endSlot: 1,
@@ -50,20 +50,20 @@ class CourseStylePreview extends StatelessWidget {
             colorValue: 0xFFF8D2D7),
         Course(
             id: '_pv3',
-            name: '计算机程序设计实验',
-            classroom: '实验实训中心305',
-            weekday: 4,
-            startSlot: 2,
-            endSlot: 3,
+            name: '编程',
+            classroom: 'C305',
+            weekday: 5,
+            startSlot: 1,
+            endSlot: 2,
             weeks: '',
             colorValue: 0xFFE5D2F8),
         Course(
             id: '_pv4',
-            name: '大学物理',
+            name: '物理',
             teacher: '王老师',
-            weekday: 1,
+            weekday: 4,
             startSlot: 2,
-            endSlot: 3,
+            endSlot: 2,
             weeks: '',
             colorValue: 0xFFD2F0E5),
         // 一门只上前几周的：开「显示非本周课程」时能看到它淡化显示。
@@ -72,8 +72,8 @@ class CourseStylePreview extends StatelessWidget {
             name: '体育',
             classroom: '东操场',
             weekday: 2,
-            startSlot: 3,
-            endSlot: 3,
+            startSlot: 1,
+            endSlot: 2,
             weeks: '1-2周',
             colorValue: 0xFFF8E5D2),
       ];
@@ -92,30 +92,8 @@ class CourseStylePreview extends StatelessWidget {
     final showExample = visible.isEmpty;
     final previewWeek = showExample ? 3 : week;
     final data = showExample ? _fallback() : visible;
-    if (singleCourse) {
-      final course = data.firstWhere((item) => item.isActiveOnWeek(previewWeek),
-          orElse: () => data.first);
-      return ClipRRect(
-        borderRadius: AppTheme.radiusSmAll,
-        child: CourseBackground(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.gapMd),
-              child: SizedBox(
-                width: 180,
-                height: 100,
-                child: CourseCardWidget(
-                  course: course,
-                  dimmed: !course.isActiveOnWeek(previewWeek),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
     final timeBlocks =
-        showExample ? kDefaultCourseBlocks.take(3).toList() : blocks;
+        showExample ? kDefaultCourseBlocks.take(2).toList() : blocks;
     final firstPeriod = timeBlocks
         .where((block) => data.any((course) => _overlaps(course, block)))
         .firstOrNull
@@ -139,9 +117,18 @@ class CourseStylePreview extends StatelessWidget {
         ? CourseStorage.gridLineWidthCache
         : 0.0;
     final row = CourseStorage.rowHeightCache;
-    final desired = row > 0
+    final gridHeight =
+        (maxHeight - CourseStorage.dateRowHeightCache).clamp(40.0, 156.0);
+    final contentHeight = row >= 12
         ? row * shownBlocks.length + lines * (shownBlocks.length - 1)
-        : 150.0;
+        : gridHeight;
+    // 固定行高时尽可能停在完整节次的下边缘，仍可上下滑动查看余下的课。
+    final count =
+        ((gridHeight + lines) / (row + lines).clamp(1.0, double.infinity))
+            .floor();
+    final viewport = row >= 12 && count > 0 && gridHeight < contentHeight
+        ? count * (row + lines) - lines
+        : contentHeight.clamp(0.0, gridHeight);
     return ClipRRect(
       borderRadius: AppTheme.radiusSmAll,
       child: CourseBackground(
@@ -168,14 +155,14 @@ class CourseStylePreview extends StatelessWidget {
                 )
               else
                 SizedBox(
-                  height: desired.clamp(78.0, 156.0),
+                  height: viewport,
                   child: SingleChildScrollView(
                     primary: false,
-                    physics: desired > 156
+                    physics: contentHeight > viewport
                         ? null
                         : const NeverScrollableScrollPhysics(),
                     child: SizedBox(
-                      height: desired.clamp(78.0, double.infinity),
+                      height: contentHeight,
                       child: IgnorePointer(
                         child: CourseWeekGrid(
                           blocks: shownBlocks,

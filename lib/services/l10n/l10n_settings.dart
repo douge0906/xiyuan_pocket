@@ -16,6 +16,13 @@ const Map<String, String> enSettings = {
   '去设置': 'Open Settings',
 
   // ---------------- 设置首页 ----------------
+  '页面布局': 'Page layout',
+  '显示与交互': 'Display and interaction',
+  '外观与字体': 'Appearance and fonts',
+  '消息与桌面': 'Messages and widgets',
+  '隐私与协议': 'Privacy and terms',
+  '帮助与关于': 'Help and about',
+  '主题与背景': 'Theme and background',
   '个人信息收集清单': 'Personal Information Collected',
   '确定要退出登录吗？\n\n只退出账号：本机的课表、待办、成绩和外观设置都会保留。如果你想连本机数据一起清掉，请用上面的「清除所有数据与登录状态」。':
       'Log out?\n\nLogging out only: your timetable, tasks, grades and appearance settings stay on this device. To also erase local data, use "Clear All Data & Sign Out" above.',

@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import 'app_card.dart';
 
+extension SettingsInk on BuildContext {
+  Color get settingsAccent => isDark ? textPrimary : AppTheme.primaryColor;
+}
+
 /// 设置类页面共用的行组件（v1.0.9 收口）。
 ///
 /// 为什么单独抽出来：设置页 / 通用设置页 / 外观与个性化页以前各写一套
@@ -91,7 +95,7 @@ class SettingsEntryRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: AppTheme.primaryColor),
+              Icon(icon, size: 20, color: context.settingsAccent),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -138,7 +142,7 @@ class SettingsInlineRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.settingsAccent),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -273,15 +277,14 @@ class _SelectItem extends StatelessWidget {
                   style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected
-                        ? AppTheme.primaryColor
-                        : context.textPrimary,
+                    color:
+                        selected ? context.settingsAccent : context.textPrimary,
                   ),
                 ),
               ),
               if (selected)
                 Icon(Icons.check_rounded,
-                    size: 18, color: AppTheme.primaryColor),
+                    size: 18, color: context.settingsAccent),
             ],
           ),
         ),
@@ -322,7 +325,7 @@ class SettingsStepper extends StatelessWidget {
           padding: const EdgeInsets.all(6),
           child: Icon(icon,
               size: 20,
-              color: enabled ? AppTheme.primaryColor : context.textTertiary),
+              color: enabled ? context.settingsAccent : context.textTertiary),
         ),
       );
     }
@@ -379,11 +382,11 @@ class SettingsCycleChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: active
-                ? AppTheme.primaryColor.withValues(alpha: 0.12)
+                ? context.settingsAccent.withValues(alpha: 0.12)
                 : context.surfaceColor,
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
             border: Border.all(
-              color: active ? AppTheme.primaryColor : context.borderColor,
+              color: active ? context.settingsAccent : context.borderColor,
             ),
           ),
           child: Text(
@@ -391,7 +394,7 @@ class SettingsCycleChip extends StatelessWidget {
             style: TextStyle(
               fontSize: AppTheme.fontSmall,
               fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-              color: active ? AppTheme.primaryColor : context.textSecondary,
+              color: active ? context.settingsAccent : context.textSecondary,
             ),
           ),
         ),

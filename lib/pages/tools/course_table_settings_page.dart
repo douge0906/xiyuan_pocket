@@ -24,21 +24,18 @@ import '../user/user_cards.dart';
 
 part 'course_table_settings_rows.dart';
 
-/// 课表设置页（v1.3.0，2026-10-13 全滑杆版）。
-///
-/// 结构：**顶部实时预览**（固定）+ 下方可折叠板块 ——
-///   ① 课程表网格调节：网格线开关 / **粗细** / **深浅** / 非本周课程 / 隐藏节次时间
-///   ② 课程块：**色彩方案（方案一 / 方案二 / 方案三）** / **圆角 / 内边距 / 块间距 /
-///      不透明度 / 边框粗细 / 虚线 / 虚线密度** / 显示老师 / 显示教室
-///      —— 除色彩方案外全部连续滑杆（用户要求：不再给几档预设）
-///   ③ 界面显示：背景图 / 隐藏日期
-///   ④ 同步：进入 App 自动更新课表
-///   ⑤ 课程管理：添加 / 调时间 / 同步待办 / 清空
-///
-/// 交互约定（v1.3.0）：
-///   · 拖滑杆的过程中**实时更新内存缓存并重绘预览**（不落盘，避免高频 IO）；
-///   · 松手（onChangeEnd）才写入存储；
-///   · 开关同样即时生效（缓存 + 存储）。
+enum _Section {
+  layout('布局'),
+  cards('课程卡'),
+  colors('配色'),
+  schemes('方案'),
+  data('数据');
+
+  const _Section(this.title);
+  final String title;
+}
+
+/// 调节项即时生效。试用整套方案时，所有外观调节都先保留在预览中。
 class CourseTableSettingsPage extends StatefulWidget {
   const CourseTableSettingsPage({
     super.key,
@@ -49,17 +46,27 @@ class CourseTableSettingsPage extends StatefulWidget {
     this.onTablesChanged,
   });
 
+  /// 从应用设置进入时无需切换底部导航，课表即使隐藏也能改外观。
+  const CourseTableSettingsPage.appearance({super.key})
+      : onAddCourse = null,
+        onEditTime = null,
+        onSyncTodos = null,
+        onClearAll = null,
+        onTablesChanged = null;
+
+  bool get appearanceOnly => onAddCourse == null;
+
   /// 添加课程（课表页弹添加表单）。
-  final VoidCallback onAddCourse;
+  final VoidCallback? onAddCourse;
 
   /// 调整上课时间（课表页的时间编辑弹窗）。
-  final FutureOr<void> Function() onEditTime;
+  final FutureOr<void> Function()? onEditTime;
 
   /// 同步今日课程到待办。
-  final VoidCallback onSyncTodos;
+  final VoidCallback? onSyncTodos;
 
   /// 清空全部课程（课表页内部会二次确认）。
-  final VoidCallback onClearAll;
+  final VoidCallback? onClearAll;
 
   /// 导入课表方案后通知课表页重新加载。
   final VoidCallback? onTablesChanged;
@@ -89,7 +96,6 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   File? _draftImage;
   bool _onlyThisTable = false;
   bool _applyingPreview = false;
-  bool _singleCoursePreview = false;
 
   bool get _hasTableAppearance =>
       _boundPreset != null || _tableOverrides.isNotEmpty;
@@ -100,19 +106,18 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   DateTime _previewMonday = CourseStorage.mondayOf(DateTime.now());
   int _previewToday = DateTime.now().weekday;
 
-  /// 哪些板块是展开的（2026-10-13 v1.3.0：外观两组默认展开 —— 常调的就是它们；
-  /// 其余默认收起，点标题可以随时展开/折叠）。
-  ///
-  /// 2026-12-08：只默认展开最常用的两组。布局、课程卡内容、边框虚线都算
-  /// 「高级」—— 大多数人进来只调网格与课程块，全展开会把页面拉得很长。
-  final Set<String> _expanded = {'grid', 'blocks', 'dates'};
-
-  /// 课程预览默认收起，点标题或下滑展开。
+  final Set<String> _expanded = {
+    'grid',
+    'blocks',
+    'dates',
+    'display',
+    'courses',
+    'transfer',
+    'presets'
+  };
   bool _previewExpanded = true;
   Map<String, Map<String, dynamic>> _presets = {};
-
-  /// 设置栏目：外观 / 课程 / 方案。
-  int _tab = 0;
+  _Section _tab = _Section.layout;
 
   Color get _selectionColor =>
       context.isDark ? context.textPrimary : AppTheme.primaryColor;
@@ -171,7 +176,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     return value != null && value.isFinite ? value : fallback;
   }
 
-  /// 第 9 条 B：首次进设置页，指一下右上角的导出/上传。
+  /// 首次进入完整课表设置页时提示分享入口。
   bool _showExportTip = false;
 
   @override
@@ -179,7 +184,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     super.initState();
     unawaited(_reloadAppearance());
     unawaited(StorageService.loadGuideSeen('course_export').then((seen) {
-      if (!mounted || seen) return;
+      if (!mounted || seen || widget.appearanceOnly) return;
       setState(() => _showExportTip = true);
     }));
     // v1.6.0：已忽略的冲突课程（用于设置页的恢复入口）
@@ -198,7 +203,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     final display =
         CourseStorage.resolveTableAppearance(global, preset, binding.overrides);
     final now = DateTime.now();
-    final start = snapshot.semesterStart ?? CourseStorage.defaultSemesterStart(now);
+    final start =
+        snapshot.semesterStart ?? CourseStorage.defaultSemesterStart(now);
     final week = CourseStorage.teachingWeek(now, start).clamp(1, 25);
     if (!mounted) return;
     CourseStorage.applyDisplayToCache(display);
@@ -220,7 +226,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   }
 
   Future<void> _editPreviewTime() async {
-    await widget.onEditTime();
+    await widget.onEditTime!();
     final blocks = mergeCourseBlocks(await CourseStorage.loadTimeBlocks());
     if (mounted) setState(() => _previewBlocks = blocks);
   }
@@ -238,7 +244,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     for (final key in keys) {
       final isAppearance = key == 'backgroundImage' ||
           CourseStorage.appearanceKeys.contains(key);
-      if (_beforePreview != null && (isAppearance || key == 'schemeUserPicked')) {
+      if (_beforePreview != null &&
+          (isAppearance || key == 'schemeUserPicked')) {
         continue;
       }
       (_hasTableAppearance && isAppearance ? localPatch : globalPatch)[key] =
@@ -251,7 +258,9 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     final global = _globalDisplay = {..._globalDisplay, ...globalPatch};
     final local = _tableOverrides = {..._tableOverrides, ...localPatch};
     final write = _displayWrites.then((_) async {
-      if (globalPatch.isNotEmpty) await CourseStorage.saveDisplaySettings(global);
+      if (globalPatch.isNotEmpty) {
+        await CourseStorage.saveDisplaySettings(global);
+      }
       if (localPatch.isNotEmpty) {
         await CourseStorage.saveTableAppearance(id, name, overrides: local);
       }
@@ -340,11 +349,15 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     try {
       await _displayWrites;
       if (onlyThisTable) {
-        await CourseStorage.saveTableAppearance(id, null, overrides: appearance);
+        await CourseStorage.saveTableAppearance(id, null,
+            overrides: appearance);
       } else {
-        final global = CourseStorage.applyAppearance(_globalDisplay, appearance);
+        final global =
+            CourseStorage.applyAppearance(_globalDisplay, appearance);
         await CourseStorage.saveDisplaySettings(global);
-        if (_hasTableAppearance) await CourseStorage.saveTableAppearance(id, null);
+        if (_hasTableAppearance) {
+          await CourseStorage.saveTableAppearance(id, null);
+        }
       }
       _removeDraftImage(keep: appearance['backgroundImage'] as String?);
       _beforePreview = null;
@@ -378,13 +391,23 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   }
 
   static const _backgroundKeys = {
-    'backgroundImage', 'backgroundColor', 'bgGradient',
-    'bgGradientStrength', 'bgGradientStyle', 'backgroundDim',
+    'backgroundImage',
+    'backgroundColor',
+    'bgGradient',
+    'bgGradientStrength',
+    'bgGradientStyle',
+    'backgroundDim',
   };
   static const _dateKeys = {'dateRowHeight', 'hideDateRow', 'highlightToday'};
   static const _gridKeys = {
-    'showGridLines', 'gridLineWidth', 'gridLineDepth', 'showOtherWeeks',
-    'otherWeeksDim', 'rowHeight', 'timeColWidth', 'hideSectionTime',
+    'showGridLines',
+    'gridLineWidth',
+    'gridLineDepth',
+    'showOtherWeeks',
+    'otherWeeksDim',
+    'rowHeight',
+    'timeColWidth',
+    'hideSectionTime',
   };
 
   Future<T?> _appearanceDialog<T>(
@@ -403,8 +426,9 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         ),
         title: Row(
           children: [
-            Expanded(child: Text(S.tr(title),
-                style: const TextStyle(fontSize: AppTheme.fontTitle))),
+            Expanded(
+                child: Text(S.tr(title),
+                    style: const TextStyle(fontSize: AppTheme.fontTitle))),
             IconButton(
               tooltip: S.tr('关闭'),
               icon: const Icon(Icons.close_rounded),
@@ -419,15 +443,20 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     );
   }
 
-  Future<bool> _confirmAppearance(String title, String message, String button) async {
+  Future<bool> _confirmAppearance(
+      String title, String message, String button) async {
     return await _appearanceDialog<bool>(
-      title,
-      (_) => Text(message),
-      (ctx) => [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(S.tr('取消'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(S.tr(button))),
-      ],
-    ) == true;
+          title,
+          (_) => Text(message),
+          (ctx) => [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx), child: Text(S.tr('取消'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(S.tr(button))),
+          ],
+        ) ==
+        true;
   }
 
   Future<void> _applyAppearancePreset(String name,
@@ -439,7 +468,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     final asset = preset['backgroundImage'];
     final path = asset is String ? asset : '';
     final hasImage = path.isNotEmpty && File(path).existsSync();
-    var applyBackground = hasImage || color is num || preset['backgroundImage'] == '';
+    var applyBackground =
+        hasImage || color is num || preset['backgroundImage'] == '';
     final hasBackgroundSettings = applyBackground;
     final confirmed = await _appearanceDialog<bool>(
       bindToTable ? '绑定课表外观' : '应用外观方案',
@@ -452,9 +482,11 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             if (bindToTable) Text(_tableName),
             const SizedBox(height: AppTheme.gapSm),
             if (preset.containsKey('scheme'))
-              Text(S.trArgs('配色 · {name}', {'name': CourseColorScheme.parse(preset['scheme']).label})),
+              Text(S.trArgs('配色 · {name}',
+                  {'name': CourseColorScheme.parse(preset['scheme']).label})),
             if (preset.containsKey('showGridLines'))
-              Text(S.tr(preset['showGridLines'] == false ? '网格线 · 隐藏' : '网格线 · 显示')),
+              Text(S.tr(
+                  preset['showGridLines'] == false ? '网格线 · 隐藏' : '网格线 · 显示')),
             if (preset['dateRowHeight'] case final num height)
               Text(S.trArgs('日期栏 · {n} dp', {'n': height.round()})),
             if (hasBackgroundSettings)
@@ -462,21 +494,30 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(S.tr('同时应用背景')),
-                subtitle: Text(S.tr(hasImage ? '背景图' : color is num ? '背景色' : '默认背景')),
-                secondary: hasImage
-                    ? Image.file(File(path), width: 32, height: 32, fit: BoxFit.cover)
+                subtitle: Text(S.tr(hasImage
+                    ? '背景图'
                     : color is num
-                        ? Icon(Icons.circle, color: Color(color.toInt()), size: 20)
+                        ? '背景色'
+                        : '默认背景')),
+                secondary: hasImage
+                    ? Image.file(File(path),
+                        width: 32, height: 32, fit: BoxFit.cover)
+                    : color is num
+                        ? Icon(Icons.circle,
+                            color: Color(color.toInt()), size: 20)
                         : null,
                 value: applyBackground,
-                onChanged: (value) => refresh(() => applyBackground = value == true),
+                onChanged: (value) =>
+                    refresh(() => applyBackground = value == true),
               ),
           ],
         ),
       ),
       (ctx) => [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(S.tr('取消'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(S.tr('应用'))),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: Text(S.tr('取消'))),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, true), child: Text(S.tr('应用'))),
       ],
     );
     if (confirmed != true || !mounted) return;
@@ -500,7 +541,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     await _updateDisplay({
       for (final key in patch.keys)
         if (next.containsKey(key)) key: next[key],
-      if (patch.containsKey('backgroundColor') || patch.containsKey('backgroundImage'))
+      if (patch.containsKey('backgroundColor') ||
+          patch.containsKey('backgroundImage'))
         'backgroundImage': next['backgroundImage'],
       'schemeUserPicked': true,
     });
@@ -509,7 +551,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   Future<void> _setBinding(String? name,
       {Map<String, dynamic> overrides = const {}}) async {
     await _displayWrites;
-    await CourseStorage.saveTableAppearance(_tableId, name, overrides: overrides);
+    await CourseStorage.saveTableAppearance(_tableId, name,
+        overrides: overrides);
     await _reloadAppearance();
   }
 
@@ -522,13 +565,15 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         children: [
           ListTile(
             title: Text(S.tr('跟随全局外观')),
-            trailing: !_hasTableAppearance ? const Icon(Icons.check_rounded) : null,
+            trailing:
+                !_hasTableAppearance ? const Icon(Icons.check_rounded) : null,
             onTap: () => Navigator.pop(ctx, ''),
           ),
           for (final name in _presets.keys)
             ListTile(
               title: Text(name),
-              trailing: _boundPreset == name ? const Icon(Icons.check_rounded) : null,
+              trailing:
+                  _boundPreset == name ? const Icon(Icons.check_rounded) : null,
               onTap: () => Navigator.pop(ctx, name),
             ),
         ],
@@ -547,7 +592,11 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     if (!_canManageAppearance()) return;
     var input = rename ?? S.trArgs('我的方案 {n}', {'n': _presets.length + 1});
     final name = await _appearanceDialog<String>(
-      rename != null ? '重命名方案' : copyOf != null ? '另存为' : '保存外观方案',
+      rename != null
+          ? '重命名方案'
+          : copyOf != null
+              ? '另存为'
+              : '保存外观方案',
       (_) => TextFormField(
         initialValue: input,
         autofocus: true,
@@ -556,7 +605,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         decoration: InputDecoration(labelText: S.tr('方案名称')),
       ),
       (ctx) => [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(S.tr('取消'))),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: Text(S.tr('取消'))),
         FilledButton(
           onPressed: () {
             final value = input.trim();
@@ -582,7 +632,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     await _displayWrites;
     final next = <String, Map<String, dynamic>>{
       ..._presets,
-      name: _presets[rename ?? copyOf] ?? CourseStorage.localAppearanceOf(_display),
+      name: _presets[rename ?? copyOf] ??
+          CourseStorage.localAppearanceOf(_display),
     };
     if (rename != null) {
       await CourseStorage.saveAppearancePresets(next);
@@ -615,7 +666,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(msg, style: const TextStyle(fontSize: AppTheme.fontSmall)),
+        content:
+            Text(msg, style: const TextStyle(fontSize: AppTheme.fontSmall)),
         duration: const Duration(seconds: 2),
       ));
   }
@@ -673,8 +725,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           ? S.tr('已导入外观设置')
           : (r.appearance
               ? S.trArgs('已导入 {n} 份课表与外观设置', {'n': r.tables})
-              : S.trArgs(
-                  '已导入 {n} 份课表（文件里没有外观设置）', {'n': r.tables})));
+              : S.trArgs('已导入 {n} 份课表（文件里没有外观设置）', {'n': r.tables})));
       widget.onTablesChanged?.call();
     } catch (e) {
       debugPrint('[CourseTableSettings] 导入完整方案失败: $e');
@@ -704,7 +755,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     try {
       final docs = await getApplicationDocumentsDirectory();
       // 使用独立文件，让图片缓存和已保存方案各自指向正确的照片。
-      image = File('${docs.path}/course_background_${DateTime.now().microsecondsSinceEpoch}.png');
+      image = File(
+          '${docs.path}/course_background_${DateTime.now().microsecondsSinceEpoch}.png');
       final source = File(croppedPath);
       if (await source.length() == 0) throw FileSystemException('背景图为空');
       await source.copy(image.path);
@@ -716,7 +768,11 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         _removeDraftImage();
         _draftImage = image;
       }
-      _showDisplay({..._display, 'backgroundImage': image.path, 'backgroundColor': null});
+      _showDisplay({
+        ..._display,
+        'backgroundImage': image.path,
+        'backgroundColor': null
+      });
       await _persistDisplay({'backgroundImage', 'backgroundColor'});
       if (mounted && _beforePreview == null) {
         _toast(S.tr('背景图已设置，上方预览可见'));
@@ -758,531 +814,94 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           child: AbsorbPointer(
             absorbing: _applyingPreview,
             child: Scaffold(
-      backgroundColor: context.scaffoldColor,
-      appBar: AppBar(
-        title: Text(S.tr('课表设置'),
-            style: const TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
-        // 用户 m06905 第 2 条：右上角导出按钮，向左下方弹三种导出方式。
-        // 页内「完整方案」板块原样保留，两处入口等价（用户要求「做好适配」）。
-        actions: [
-          IconButton(
-            tooltip: S.tr('上传至班级课表'),
-            icon: const Icon(Icons.cloud_upload_outlined),
-            onPressed: _openUploadToClass,
-          ),
-          PopupMenuButton<_ExportKind>(
-            tooltip: S.tr('导出方案'),
-            icon: const Icon(Icons.ios_share_rounded),
-            // under = 菜单挂在按钮下方、右边缘对齐 → 视觉上向左下方展开
-            position: PopupMenuPosition.under,
-            onSelected: (kind) {
-              switch (kind) {
-                case _ExportKind.tables:
-                  _exportTablesOnly();
-                case _ExportKind.appearance:
-                  _exportAppearanceOnly();
-                case _ExportKind.all:
-                  _exportBundle();
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: _ExportKind.tables,
-                child: Text(S.tr('导出课程方案')),
+              backgroundColor: context.scaffoldColor,
+              appBar: AppBar(
+                title: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                        widget.appearanceOnly
+                            ? S.t('item_course_style')
+                            : S.tr('课表设置'),
+                        style: const TextStyle(
+                            fontSize: AppTheme.fontHeading,
+                            fontWeight: FontWeight.w600))),
+                // 用户 m06905 第 2 条：右上角导出按钮，向左下方弹三种导出方式。
+                // 页内「完整方案」板块原样保留，两处入口等价（用户要求「做好适配」）。
+                actions: [
+                  if (_tab != _Section.data)
+                    IconButton(
+                      tooltip: S.tr(_previewExpanded ? '收起预览' : '展开预览'),
+                      icon: Icon(_previewExpanded
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined),
+                      onPressed: () =>
+                          setState(() => _previewExpanded = !_previewExpanded),
+                    ),
+                  if (!widget.appearanceOnly)
+                    PopupMenuButton<_ExportKind>(
+                      tooltip: S.tr('导出方案'),
+                      icon: const Icon(Icons.ios_share_rounded),
+                      // under = 菜单挂在按钮下方、右边缘对齐 → 视觉上向左下方展开
+                      position: PopupMenuPosition.under,
+                      onSelected: (kind) {
+                        switch (kind) {
+                          case _ExportKind.tables:
+                            _exportTablesOnly();
+                          case _ExportKind.appearance:
+                            _exportAppearanceOnly();
+                          case _ExportKind.all:
+                            _exportBundle();
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: _ExportKind.tables,
+                          child: Text(S.tr('导出课程方案')),
+                        ),
+                        PopupMenuItem(
+                          value: _ExportKind.appearance,
+                          child: Text(S.tr('导出个性化外观方案')),
+                        ),
+                        PopupMenuItem(
+                          value: _ExportKind.all,
+                          child: Text(S.tr('导出课表整体方案')),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(width: 4),
+                ],
               ),
-              PopupMenuItem(
-                value: _ExportKind.appearance,
-                child: Text(S.tr('导出个性化外观方案')),
-              ),
-              PopupMenuItem(
-                value: _ExportKind.all,
-                child: Text(S.tr('导出课表整体方案')),
-              ),
-            ],
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      bottomNavigationBar: _beforePreview == null ? null : _buildApplyBar(),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
-          : LayoutBuilder(
-            builder: (context, constraints) => Column(
-            children: [
-              if (_tab < 3)
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: constraints.maxHeight * 0.61,
-                  ),
-                  child: SingleChildScrollView(
-                    primary: false,
-                    child: Column(
-                      children: [
-                        _buildSchemeChoices(),
-                        _buildPreviewCollapse(),
-                      ],
-                    ),
-                  ),
-                ),
-              // ---- 设置板块（可滚动 + 可折叠）----
-              Expanded(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: _buildSettingsNav(),
-                    ),
-                    Expanded(
-                      child: ListView(
-                        key: PageStorageKey('course-settings-tab-$_tab'),
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                        children: [
-                          if (_tab == 0) _appearanceScopeCard(),
-                          if (_tab == 2) _appearancePresetCard(),
-                          if (_tab == 0)
-                      _collapsible(
-                        key: 'grid',
-                        icon: Icons.grid_on_rounded,
-                        title: S.tr('课程表网格调节'),
-                        children: [
-                        _switchTile(
-                          icon: Icons.grid_on_rounded,
-                          title: S.tr('显示网格线'),
-                          value: _showGridLines,
-                          onChanged: (v) => _set('showGridLines', v),
-                        ),
-                        if (_showGridLines)
-                        _sliderTile(
-                          icon: Icons.line_weight_rounded,
-                          title: S.tr('网格线粗细'),
-                          value: _gridLineWidth,
-                          min: 0.5,
-                          max: 2.5,
-                          divisions: 20,
-                          format: (v) => '${v.toStringAsFixed(1)}px',
-                          onChanged: (v) => _liveSlider('gridLineWidth', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        if (_showGridLines)
-                        _sliderTile(
-                          icon: Icons.opacity_rounded,
-                          title: S.tr('网格线深浅'),
-                          value: _gridLineDepth,
-                          min: 0,
-                          max: 1,
-                          divisions: 20,
-                          format: (v) => '${(v * 100).round()}%',
-                          onChanged: (v) => _liveSlider('gridLineDepth', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        _switchTile(
-                          icon: Icons.calendar_view_week_rounded,
-                          title: S.tr('显示非本周课程'),
-                          value: _showOtherWeeks,
-                          onChanged: (v) => _set('showOtherWeeks', v),
-                        ),
-                        if (_showOtherWeeks)
-                        _sliderTile(
-                          icon: Icons.opacity_rounded,
-                          // v1.6.9：非本周课程统一转成**淡灰**（保留各课原色明暗差异），
-                          // 这根滑杆控制整体灰的深浅 —— 越大越淡。
-                          title: S.tr('非本周课程淡化'),
-                          value: _otherWeeksDim,
-                          min: 0.5,
-                          max: 0.85,
-                          divisions: 7,
-                          format: (v) => '${(v * 100).round()}%',
-                          // 开关关着时置灰（与「显示网格线」↔粗细/深浅同一模式）
-                          onChanged: (v) => _liveSlider('otherWeeksDim', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        // v1.6.0：冲突弹窗里删掉的教务课在这里恢复
-                        if (_dropped.isNotEmpty) ...[
-                          Divider(height: 1, color: context.borderColor),
-                          _entryTile(
-                            icon: Icons.delete_sweep_rounded,
-                            title: S.tr('已忽略的冲突课程'),
-                            value: S.trArgs('{n} 门', {'n': _dropped.length}),
-                            onTap: _showRestoreDialog,
-                          ),
-                        ],
-                      ],
-                    ),
-                    // v1.6.4：「课表布局」（仿掌上徐工的「课表网格」组）——
-                    // 课节高度与左侧时间列。
-                    if (_tab == 0)
-                      _collapsible(
-                        key: 'layout',
-                      icon: Icons.dashboard_customize_rounded,
-                      title: S.tr('课表布局'),
-                      advanced: true,
-                      children: [
-                        _sliderTile(
-                          icon: Icons.height_rounded,
-                          title: S.tr('课节高度'),
-                          value: _rowHeight,
-                          min: 0,
-                          max: 120,
-                          divisions: 24,
-                          // 0 = 自动：按屏幕可用高度均分（默认，与改造前一致）
-                          format: (v) =>
-                              v <= 0 ? S.tr('自动') : '${v.round()}',
-                          onChanged: (v) => _liveSlider('rowHeight', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        _switchTile(
-                          icon: Icons.schedule_rounded,
-                          title: S.tr('隐藏节次时间'),
-                          value: _hideSectionTime,
-                          onChanged: (v) => _set('hideSectionTime', v),
-                        ),
-                        if (!_hideSectionTime)
-                        _sliderTile(
-                          icon: Icons.view_sidebar_rounded,
-                          title: S.tr('时间列宽度'),
-                          value: _timeColWidth,
-                          min: 28,
-                          max: 72,
-                          divisions: 22,
-                          format: (v) => '${v.round()}',
-                          // 「隐藏节次时间」开着时时间列不存在 → 置灰
-                          onChanged: (v) => _liveSlider('timeColWidth', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        _sliderTile(
-                          icon: Icons.date_range_rounded,
-                          title: S.tr('显示周数'),
-                          value: _weekCount.toDouble(),
-                          min: CourseStorage.minWeekCount.toDouble(),
-                          max: CourseStorage.maxWeekCount.toDouble(),
-                          divisions: CourseStorage.maxWeekCount -
-                              CourseStorage.minWeekCount,
-                          format: (v) =>
-                              S.trArgs('{n} 周', {'n': v.round()}),
-                          onChanged: (v) => _liveSlider(
-                              'weekCount', v.roundToDouble()),
-                          onChangeEnd: () async {
-                            await _commitSliders();
-                            // 周数变了，桌面组件里「今天第几周」与课程可见性
-                            // 都要跟着重算一次。
-                            unawaited(WidgetSyncService.syncTodayCourses());
-                          },
-                        ),
-                      ],
-                    ),
-                    if (_tab == 2)
-                      _collapsible(
-                        key: 'blocks',
-                      icon: Icons.crop_square_rounded,
-                      title: S.tr('课程块'),
-                      children: [
-                        _sliderTile(
-                          icon: Icons.rounded_corner_rounded,
-                          title: S.tr('圆角'),
-                          value: _blockRadius,
-                          min: 0,
-                          max: 24,
-                          divisions: 24,
-                          format: (v) => '${v.round()}px',
-                          onChanged: (v) => _liveSlider('blockRadius', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        _sliderTile(
-                          icon: Icons.padding_rounded,
-                          title: S.tr('内边距'),
-                          value: _blockPad,
-                          min: 0,
-                          max: 8,
-                          divisions: 16,
-                          format: (v) => '${_fmtNum(v)}px',
-                          onChanged: (v) => _liveSlider('blockPad', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        _sliderTile(
-                          icon: Icons.space_bar_rounded,
-                          title: S.tr('块间距'),
-                          value: _blockMargin,
-                          min: 0,
-                          max: 6,
-                          divisions: 12,
-                          format: (v) => '${_fmtNum(v)}px',
-                          onChanged: (v) => _liveSlider('blockMargin', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        _sliderTile(
-                          icon: Icons.gradient_rounded,
-                          title: S.tr('不透明度'),
-                          value: _blockOpacity,
-                          min: 0.35,
-                          max: 1,
-                          divisions: 13,
-                          format: (v) => '${(v * 100).round()}%',
-                          onChanged: (v) => _liveSlider('blockOpacity', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                      ],
-                    ),
-                    // 边框/虚线单独成组并默认折叠：它们属于「调细节」，
-                    // 不该和圆角、间距抢同一屏。
-                    if (_tab == 2)
-                      _collapsible(
-                        key: 'border',
-                        icon: Icons.border_style_rounded,
-                        title: S.tr('边框与虚线'),
-                        advanced: true,
-                        children: [
-                          _sliderTile(
-                            icon: Icons.border_style_rounded,
-                            title: S.tr('边框粗细'),
-                            value: _blockBorderWidth,
-                            min: 0,
-                            max: 2,
-                            divisions: 20,
-                            format: (v) =>
-                                v < 0.05 ? S.tr('无') : '${v.toStringAsFixed(1)}px',
-                            onChanged: (v) => _liveSlider('blockBorderWidth', v),
-                            onChangeEnd: _commitSliders,
-                          ),
-                          _switchTile(
-                            icon: Icons.more_horiz_rounded,
-                            title: S.tr('虚线边框'),
-                            value: _blockBorderDashed,
-                            enabled: _blockBorderWidth > 0.05,
-                            onChanged: (v) => _set('blockBorderDashed', v),
-                          ),
-                          _sliderTile(
-                            icon: Icons.density_small_rounded,
-                            title: S.tr('虚线密度'),
-                            value: _blockDashDensity,
-                            min: 0.5,
-                            max: 2,
-                            divisions: 15,
-                            format: (v) => '${v.toStringAsFixed(1)}×',
-                            enabled:
-                                _blockBorderWidth > 0.05 && _blockBorderDashed,
-                            onChanged: (v) => _liveSlider('blockDashDensity', v),
-                            onChangeEnd: _commitSliders,
-                          ),
-                        ],
-                      ),
-                    if (_tab == 2)
-                      _collapsible(
-                        key: 'card',
-                        advanced: true,
-                        icon: Icons.view_agenda_outlined,
-                        title: S.tr('课程卡内容'),
-                        children: [
-                          _switchTile(
-                            icon: Icons.title_rounded,
-                            title: S.tr('显示课程名'),
-                            value: _display['showNameOnCard'] != false,
-                            onChanged: (v) => _set('showNameOnCard', v),
-                          ),
-                          _switchTile(
-                            icon: Icons.person_outline_rounded,
-                            title: S.tr('显示任课老师'),
-                            value: _showTeacherOnCard,
-                            onChanged: (v) => _set('showTeacherOnCard', v),
-                          ),
-                          _switchTile(
-                            icon: Icons.meeting_room_outlined,
-                            title: S.tr('显示教室'),
-                            value: _showClassroomOnCard,
-                            onChanged: (v) => _set('showClassroomOnCard', v),
-                          ),
-                          _sliderTile(
-                            icon: Icons.format_size_rounded,
-                            title: S.tr('课程卡字号'),
-                            value: CourseStorage.cardFontScaleCache,
-                            min: 0.85,
-                            max: 1.3,
-                            divisions: 9,
-                            format: (v) => '${(v * 100).round()}%',
-                            onChanged: (v) => _liveSlider('cardFontScale', v),
-                            onChangeEnd: _commitSliders,
-                          ),
-                          if (_display['showNameOnCard'] != false)
-                          _choiceRow<int>(
-                            icon: Icons.notes_rounded,
-                            title: S.tr('课程名最大行数'),
-                            value: CourseStorage.cardMaxLinesCache,
-                            options: const [
-                              (1, '1 行'),
-                              (2, '2 行'),
-                              (3, '3 行'),
+              bottomNavigationBar:
+                  _beforePreview == null ? null : _buildApplyBar(),
+              body: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : SafeArea(
+                      top: false,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final previewHeight =
+                              (constraints.maxHeight * .27).clamp(0.0, 202.0);
+                          return Column(
+                            children: [
+                              if (_tab != _Section.data && _previewExpanded)
+                                _weekPreview(previewHeight),
+                              _buildSettingsNav(),
+                              Expanded(
+                                child: ListView(
+                                  key: PageStorageKey(
+                                      'course-settings-tab-$_tab'),
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                                  children: _sectionItems(),
+                                ),
+                              ),
                             ],
-                            onChanged: (v) => _set('cardMaxLines', v),
-                          ),
-                          _choiceRow<String>(
-                            icon: Icons.short_text_rounded,
-                            title: S.tr('超出宽度时'),
-                            value: CourseStorage.cardOverflowCache,
-                            options: const [
-                              ('ellipsis', '省略号'),
-                              ('clip', '直接裁剪'),
-                              ('fade', '渐隐'),
-                            ],
-                            onChanged: (v) => _set('cardOverflow', v),
-                          ),
-                          if (_display['showNameOnCard'] != false && _showClassroomOnCard)
-                          _choiceRow<String>(
-                            icon: Icons.low_priority_rounded,
-                            title: S.tr('空间不足时优先显示'),
-                            value: CourseStorage.classroomFirstOnCardCache ? 'classroom' : 'name',
-                            options: const [('name', '课程名'), ('classroom', '教室')],
-                            onChanged: (value) => _set('cardPriority', value),
-                          ),
-                          if ([
-                            _display['showNameOnCard'] != false,
-                            _showClassroomOnCard,
-                            _showTeacherOnCard,
-                          ].where((visible) => visible).length > 1)
-                            _cardOrderTile(),
-                        ],
-                      ),
-                    if (_tab == 1)
-                      _collapsible(
-                        key: 'display',
-                      icon: Icons.wallpaper_rounded,
-                      title: S.tr('配色和背景'),
-                      children: [
-                        _schemeTile(),
-                        _imageTile(),
-                        if (_hasBg) _imageIntensityTile(),
-                        _colorTile(),
-                      ],
-                    ),
-                    if (_tab == 0)
-                      _collapsible(
-                        key: 'dates',
-                        icon: Icons.calendar_today_rounded,
-                        title: S.tr('日期与今天'),
-                        children: [
-                        _sliderTile(
-                          icon: Icons.calendar_today_rounded,
-                          title: S.tr('日期栏高度'),
-                          value: _dateRowHeight,
-                          min: 36,
-                          max: 88,
-                          divisions: 26,
-                          format: (v) => '${v.round()}',
-                          onChanged: (v) => _liveSlider('dateRowHeight', v),
-                          onChangeEnd: _commitSliders,
-                        ),
-                        _switchTile(
-                          icon: Icons.today_rounded,
-                          title: S.tr('隐藏日期'),
-                          value: _hideDateRow,
-                          onChanged: (v) => _set('hideDateRow', v),
-                        ),
-                        _switchTile(
-                          icon: Icons.highlight_rounded,
-                          title: S.tr('高亮今天列'),
-                          value: _display['highlightToday'] != false,
-                          onChanged: (v) => _set('highlightToday', v),
-                        ),
-                      ],
-                    ),
-                    if (_tab < 3)
-                      _actionTile(
-                        icon: Icons.restore_rounded,
-                        title: S.tr('恢复本组默认设置'),
-                        onTap: () => _resetDisplaySettings(keys: _appearanceGroupKeys),
-                      ),
-                    if (_tab == 3)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: userCard(
-                          context,
-                          padding: EdgeInsets.zero,
-                          child: _switchTile(
-                            icon: Icons.sync_rounded,
-                            title: S.tr('进入 App 自动更新课表'),
-                            value: _autoUpdateOnLaunch,
-                            onChanged: (v) => _set('autoUpdateOnLaunch', v),
-                          ),
-                        ),
-                      ),
-                    if (_tab == 3)
-                      _collapsible(
-                        key: 'courses',
-                      icon: Icons.playlist_add_check_rounded,
-                      title: S.tr('课程管理'),
-                      children: [
-                        _actionTile(
-                          icon: Icons.add_circle_outline_rounded,
-                          title: S.tr('添加课程'),
-                          // v1.1.1：不再自动返回课表（用户反馈「点设置就跳回主页」很突兀）
-                          onTap: widget.onAddCourse,
-                        ),
-                        _actionTile(
-                          icon: Icons.schedule_rounded,
-                          title: S.tr('调整上课时间'),
-                          onTap: _editPreviewTime,
-                        ),
-                        _actionTile(
-                          icon: Icons.playlist_add_check_rounded,
-                          title: S.tr('同步今日课程到待办'),
-                          onTap: widget.onSyncTodos,
-                        ),
-                        _actionTile(
-                          icon: Icons.delete_sweep_rounded,
-                          title: S.tr('清空全部课程'),
-                          danger: true,
-                          onTap: widget.onClearAll,
-                        ),
-                      ],
-                    ),
-                    // 2026-11-04（用户 m20128 #2）：**课表方案与外观方案合并成一份**。
-                    // 原先是两组、两个文件、两次操作，各带走一半 —— 用户换手机
-                    // 得导两次，还容易只导一半。现在统一到「完整方案」：一个文件
-                    // 同时带课表、当前外观、已存外观方案。
-                    if (_tab == 3)
-                      _collapsible(
-                        key: 'transfer',
-                        icon: Icons.swap_vert_rounded,
-                        title: S.tr('完整方案（课表 + 外观）'),
-                        children: [
-                          // 2026-11-04（用户 m20455 #3）：「导出方案功能改为
-                          // 导出课表 / 仅导出外观」——导出侧拆成两路，
-                          // 导入侧仍是一路（三种 schema 全认，用户不用先判断文件类型）。
-                          _actionTile(
-                            icon: Icons.table_chart_rounded,
-                            title: S.tr('导出课表'),
-                            onTap: _exportTablesOnly,
-                          ),
-                          _actionTile(
-                            icon: Icons.palette_outlined,
-                            title: S.tr('仅导出外观'),
-                            onTap: _exportAppearanceOnly,
-                          ),
-                          _actionTile(
-                            icon: Icons.download_rounded,
-                            title: S.tr('导入方案'),
-                            onTap: _importBundle,
-                          ),
-                        ],
-                      ),
-                    if (_tab == 3)
-                      userCard(
-                        context,
-                        padding: EdgeInsets.zero,
-                        child: _actionTile(
-                          icon: Icons.settings_backup_restore_rounded,
-                          title: S.tr('恢复默认设置'),
-                          onTap: _resetDisplaySettings,
-                        ),
-                      ),
-                        ],
+                          );
+                        },
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          ),
-    ),
+            ),
           ),
         ),
         if (_showExportTip)
@@ -1297,6 +916,467 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
       ],
     );
   }
+
+  List<Widget> _sectionItems() => switch (_tab) {
+        _Section.layout => _layoutItems(),
+        _Section.cards => _cardItems(),
+        _Section.colors => _colorItems(),
+        _Section.schemes => _schemeItems(),
+        _Section.data => _dataItems(),
+      };
+
+  Widget _resetGroup() => _actionTile(
+        icon: Icons.restore_rounded,
+        title: S.tr('恢复本组默认设置'),
+        onTap: () => _resetDisplaySettings(keys: _appearanceGroupKeys),
+      );
+
+  List<Widget> _layoutItems() => [
+        _collapsible(
+          key: 'grid',
+          icon: Icons.grid_on_rounded,
+          title: S.tr('网格与显示'),
+          children: [
+            _switchTile(
+              icon: Icons.grid_on_rounded,
+              title: S.tr('显示网格线'),
+              value: _showGridLines,
+              onChanged: (v) => _set('showGridLines', v),
+            ),
+            if (_showGridLines)
+              _sliderTile(
+                icon: Icons.line_weight_rounded,
+                title: S.tr('网格线粗细'),
+                value: _gridLineWidth,
+                min: 0.5,
+                max: 2.5,
+                divisions: 20,
+                format: (v) => '${v.toStringAsFixed(1)}px',
+                onChanged: (v) => _liveSlider('gridLineWidth', v),
+                onChangeEnd: _commitSliders,
+              ),
+            if (_showGridLines)
+              _sliderTile(
+                icon: Icons.opacity_rounded,
+                title: S.tr('网格线深浅'),
+                value: _gridLineDepth,
+                min: 0,
+                max: 1,
+                divisions: 20,
+                format: (v) => '${(v * 100).round()}%',
+                onChanged: (v) => _liveSlider('gridLineDepth', v),
+                onChangeEnd: _commitSliders,
+              ),
+            _switchTile(
+              icon: Icons.calendar_view_week_rounded,
+              title: S.tr('显示非本周课程'),
+              value: _showOtherWeeks,
+              onChanged: (v) => _set('showOtherWeeks', v),
+            ),
+            if (_showOtherWeeks)
+              _sliderTile(
+                icon: Icons.opacity_rounded,
+                // v1.6.9：非本周课程统一转成**淡灰**（保留各课原色明暗差异），
+                // 这根滑杆控制整体灰的深浅 —— 越大越淡。
+                title: S.tr('非本周课程淡化'),
+                value: _otherWeeksDim,
+                min: 0.5,
+                max: 0.85,
+                divisions: 7,
+                format: (v) => '${(v * 100).round()}%',
+                // 开关关着时置灰（与「显示网格线」↔粗细/深浅同一模式）
+                onChanged: (v) => _liveSlider('otherWeeksDim', v),
+                onChangeEnd: _commitSliders,
+              ),
+            // v1.6.0：冲突弹窗里删掉的教务课在这里恢复
+            if (_dropped.isNotEmpty) ...[
+              Divider(height: 1, color: context.borderColor),
+              _entryTile(
+                icon: Icons.delete_sweep_rounded,
+                title: S.tr('已忽略的冲突课程'),
+                value: S.trArgs('{n} 门', {'n': _dropped.length}),
+                onTap: _showRestoreDialog,
+              ),
+            ],
+          ],
+        ),
+        // v1.6.4：「课表布局」（仿掌上徐工的「课表网格」组）——
+        // 课节高度与左侧时间列。
+        _collapsible(
+          key: 'layout',
+          icon: Icons.dashboard_customize_rounded,
+          title: S.tr('节次与时间'),
+          advanced: true,
+          children: [
+            _sliderTile(
+              icon: Icons.height_rounded,
+              title: S.tr('课节高度'),
+              value: _rowHeight,
+              min: 0,
+              max: 120,
+              divisions: 24,
+              // 0 = 自动：按屏幕可用高度均分（默认，与改造前一致）
+              format: (v) => v <= 0 ? S.tr('自动') : '${v.round()}',
+              onChanged: (v) => _liveSlider('rowHeight', v),
+              onChangeEnd: _commitSliders,
+            ),
+            _switchTile(
+              icon: Icons.schedule_rounded,
+              title: S.tr('隐藏节次时间'),
+              value: _hideSectionTime,
+              onChanged: (v) => _set('hideSectionTime', v),
+            ),
+            if (!_hideSectionTime)
+              _sliderTile(
+                icon: Icons.view_sidebar_rounded,
+                title: S.tr('时间列宽度'),
+                value: _timeColWidth,
+                min: 28,
+                max: 72,
+                divisions: 22,
+                format: (v) => '${v.round()}',
+                // 「隐藏节次时间」开着时时间列不存在 → 置灰
+                onChanged: (v) => _liveSlider('timeColWidth', v),
+                onChangeEnd: _commitSliders,
+              ),
+            _sliderTile(
+              icon: Icons.date_range_rounded,
+              title: S.tr('显示周数'),
+              value: _weekCount.toDouble(),
+              min: CourseStorage.minWeekCount.toDouble(),
+              max: CourseStorage.maxWeekCount.toDouble(),
+              divisions:
+                  CourseStorage.maxWeekCount - CourseStorage.minWeekCount,
+              format: (v) => S.trArgs('{n} 周', {'n': v.round()}),
+              onChanged: (v) => _liveSlider('weekCount', v.roundToDouble()),
+              onChangeEnd: () async {
+                await _commitSliders();
+                // 周数变了，桌面组件里「今天第几周」与课程可见性
+                // 都要跟着重算一次。
+                unawaited(WidgetSyncService.syncTodayCourses());
+              },
+            ),
+          ],
+        ),
+        _collapsible(
+          key: 'dates',
+          icon: Icons.calendar_today_rounded,
+          title: S.tr('日期与今天'),
+          children: [
+            _sliderTile(
+              icon: Icons.calendar_today_rounded,
+              title: S.tr('日期栏高度'),
+              value: _dateRowHeight,
+              min: 36,
+              max: 88,
+              divisions: 26,
+              format: (v) => '${v.round()}',
+              onChanged: (v) => _liveSlider('dateRowHeight', v),
+              onChangeEnd: _commitSliders,
+            ),
+            _switchTile(
+              icon: Icons.today_rounded,
+              title: S.tr('隐藏日期'),
+              value: _hideDateRow,
+              onChanged: (v) => _set('hideDateRow', v),
+            ),
+            _switchTile(
+              icon: Icons.highlight_rounded,
+              title: S.tr('高亮今天列'),
+              value: _display['highlightToday'] != false,
+              onChanged: (v) => _set('highlightToday', v),
+            ),
+          ],
+        ),
+
+        _resetGroup(),
+      ];
+
+  List<Widget> _cardItems() => [
+        _collapsible(
+          key: 'blocks',
+          icon: Icons.crop_square_rounded,
+          title: S.tr('形状与间距'),
+          children: [
+            _sliderTile(
+              icon: Icons.rounded_corner_rounded,
+              title: S.tr('圆角'),
+              value: _blockRadius,
+              min: 0,
+              max: 24,
+              divisions: 24,
+              format: (v) => '${v.round()}px',
+              onChanged: (v) => _liveSlider('blockRadius', v),
+              onChangeEnd: _commitSliders,
+            ),
+            _sliderTile(
+              icon: Icons.padding_rounded,
+              title: S.tr('内边距'),
+              value: _blockPad,
+              min: 0,
+              max: 8,
+              divisions: 16,
+              format: (v) => '${_fmtNum(v)}px',
+              onChanged: (v) => _liveSlider('blockPad', v),
+              onChangeEnd: _commitSliders,
+            ),
+            _sliderTile(
+              icon: Icons.space_bar_rounded,
+              title: S.tr('块间距'),
+              value: _blockMargin,
+              min: 0,
+              max: 6,
+              divisions: 12,
+              format: (v) => '${_fmtNum(v)}px',
+              onChanged: (v) => _liveSlider('blockMargin', v),
+              onChangeEnd: _commitSliders,
+            ),
+            _sliderTile(
+              icon: Icons.gradient_rounded,
+              title: S.tr('不透明度'),
+              value: _blockOpacity,
+              min: 0.35,
+              max: 1,
+              divisions: 13,
+              format: (v) => '${(v * 100).round()}%',
+              onChanged: (v) => _liveSlider('blockOpacity', v),
+              onChangeEnd: _commitSliders,
+            ),
+          ],
+        ),
+        // 边框/虚线单独成组并默认折叠：它们属于「调细节」，
+        // 不该和圆角、间距抢同一屏。
+        _collapsible(
+          key: 'border',
+          icon: Icons.border_style_rounded,
+          title: S.tr('边框与虚线'),
+          advanced: true,
+          children: [
+            _sliderTile(
+              icon: Icons.border_style_rounded,
+              title: S.tr('边框粗细'),
+              value: _blockBorderWidth,
+              min: 0,
+              max: 2,
+              divisions: 20,
+              format: (v) => v < 0.05 ? S.tr('无') : '${v.toStringAsFixed(1)}px',
+              onChanged: (v) => _liveSlider('blockBorderWidth', v),
+              onChangeEnd: _commitSliders,
+            ),
+            _switchTile(
+              icon: Icons.more_horiz_rounded,
+              title: S.tr('虚线边框'),
+              value: _blockBorderDashed,
+              enabled: _blockBorderWidth > 0.05,
+              onChanged: (v) => _set('blockBorderDashed', v),
+            ),
+            _sliderTile(
+              icon: Icons.density_small_rounded,
+              title: S.tr('虚线密度'),
+              value: _blockDashDensity,
+              min: 0.5,
+              max: 2,
+              divisions: 15,
+              format: (v) => '${v.toStringAsFixed(1)}×',
+              enabled: _blockBorderWidth > 0.05 && _blockBorderDashed,
+              onChanged: (v) => _liveSlider('blockDashDensity', v),
+              onChangeEnd: _commitSliders,
+            ),
+          ],
+        ),
+        _collapsible(
+          key: 'card',
+          advanced: true,
+          icon: Icons.view_agenda_outlined,
+          title: S.tr('课程卡内容'),
+          children: [
+            _switchTile(
+              icon: Icons.title_rounded,
+              title: S.tr('显示课程名'),
+              value: _display['showNameOnCard'] != false,
+              onChanged: (v) => _set('showNameOnCard', v),
+            ),
+            _switchTile(
+              icon: Icons.person_outline_rounded,
+              title: S.tr('显示任课老师'),
+              value: _showTeacherOnCard,
+              onChanged: (v) => _set('showTeacherOnCard', v),
+            ),
+            _switchTile(
+              icon: Icons.meeting_room_outlined,
+              title: S.tr('显示教室'),
+              value: _showClassroomOnCard,
+              onChanged: (v) => _set('showClassroomOnCard', v),
+            ),
+            _sliderTile(
+              icon: Icons.format_size_rounded,
+              title: S.tr('课程卡字号'),
+              value: CourseStorage.cardFontScaleCache,
+              min: 0.85,
+              max: 1.3,
+              divisions: 9,
+              format: (v) => '${(v * 100).round()}%',
+              onChanged: (v) => _liveSlider('cardFontScale', v),
+              onChangeEnd: _commitSliders,
+            ),
+            if (_display['showNameOnCard'] != false)
+              _choiceRow<int>(
+                icon: Icons.notes_rounded,
+                title: S.tr('课程名最大行数'),
+                value: CourseStorage.cardMaxLinesCache,
+                options: const [
+                  (1, '1 行'),
+                  (2, '2 行'),
+                  (3, '3 行'),
+                ],
+                onChanged: (v) => _set('cardMaxLines', v),
+              ),
+            _choiceRow<String>(
+              icon: Icons.short_text_rounded,
+              title: S.tr('超出宽度时'),
+              value: CourseStorage.cardOverflowCache,
+              options: const [
+                ('ellipsis', '省略号'),
+                ('clip', '直接裁剪'),
+                ('fade', '渐隐'),
+              ],
+              onChanged: (v) => _set('cardOverflow', v),
+            ),
+            if (_display['showNameOnCard'] != false && _showClassroomOnCard)
+              _choiceRow<String>(
+                icon: Icons.low_priority_rounded,
+                title: S.tr('空间不足时优先显示'),
+                value: CourseStorage.classroomFirstOnCardCache
+                    ? 'classroom'
+                    : 'name',
+                options: const [('name', '课程名'), ('classroom', '教室')],
+                onChanged: (value) => _set('cardPriority', value),
+              ),
+            if ([
+                  _display['showNameOnCard'] != false,
+                  _showClassroomOnCard,
+                  _showTeacherOnCard,
+                ].where((visible) => visible).length >
+                1)
+              _cardOrderTile(),
+          ],
+        ),
+
+        _resetGroup(),
+      ];
+
+  List<Widget> _colorItems() => [
+        _collapsible(
+          key: 'display',
+          icon: Icons.wallpaper_rounded,
+          title: S.tr('配色和背景'),
+          children: [
+            _schemeTile(),
+            _imageTile(),
+            if (_hasBg) _imageIntensityTile(),
+            _colorTile(),
+          ],
+        ),
+        _resetGroup(),
+      ];
+
+  List<Widget> _schemeItems() => [
+        _buildSchemeChoices(),
+        if (_beforePreview == null) ...[
+          _appearanceScopeCard(),
+          _appearancePresetCard(),
+        ] else
+          _scopePicker(),
+        if (_beforePreview == null)
+          userCard(
+            context,
+            padding: EdgeInsets.zero,
+            child: _actionTile(
+              icon: Icons.settings_backup_restore_rounded,
+              title: S.tr('恢复默认外观'),
+              onTap: _resetDisplaySettings,
+            ),
+          ),
+      ];
+
+  List<Widget> _dataItems() => [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: userCard(
+            context,
+            padding: EdgeInsets.zero,
+            child: _switchTile(
+              icon: Icons.sync_rounded,
+              title: S.tr('进入 App 自动更新课表'),
+              value: _autoUpdateOnLaunch,
+              onChanged: (v) => _set('autoUpdateOnLaunch', v),
+            ),
+          ),
+        ),
+        _collapsible(
+          key: 'courses',
+          icon: Icons.playlist_add_check_rounded,
+          title: S.tr('课程管理'),
+          children: [
+            _actionTile(
+              icon: Icons.add_circle_outline_rounded,
+              title: S.tr('添加课程'),
+              // v1.1.1：不再自动返回课表（用户反馈「点设置就跳回主页」很突兀）
+              onTap: widget.onAddCourse!,
+            ),
+            _actionTile(
+              icon: Icons.schedule_rounded,
+              title: S.tr('调整上课时间'),
+              onTap: _editPreviewTime,
+            ),
+            _actionTile(
+              icon: Icons.playlist_add_check_rounded,
+              title: S.tr('同步今日课程到待办'),
+              onTap: widget.onSyncTodos!,
+            ),
+            _actionTile(
+              icon: Icons.delete_sweep_rounded,
+              title: S.tr('清空全部课程'),
+              danger: true,
+              onTap: widget.onClearAll!,
+            ),
+          ],
+        ),
+        // 2026-11-04（用户 m20128 #2）：**课表方案与外观方案合并成一份**。
+        // 原先是两组、两个文件、两次操作，各带走一半 —— 用户换手机
+        // 得导两次，还容易只导一半。现在统一到「完整方案」：一个文件
+        // 同时带课表、当前外观、已存外观方案。
+        _collapsible(
+          key: 'transfer',
+          icon: Icons.swap_vert_rounded,
+          title: S.tr('完整方案（课表 + 外观）'),
+          children: [
+            _actionTile(
+              icon: Icons.cloud_upload_outlined,
+              title: S.tr('上传至班级课表'),
+              onTap: _openUploadToClass,
+            ),
+            // 2026-11-04（用户 m20455 #3）：「导出方案功能改为
+            // 导出课表 / 仅导出外观」——导出侧拆成两路，
+            // 导入侧仍是一路（三种 schema 全认，用户不用先判断文件类型）。
+            _actionTile(
+              icon: Icons.table_chart_rounded,
+              title: S.tr('导出课表'),
+              onTap: _exportTablesOnly,
+            ),
+            _actionTile(
+              icon: Icons.palette_outlined,
+              title: S.tr('仅导出外观'),
+              onTap: _exportAppearanceOnly,
+            ),
+            _actionTile(
+              icon: Icons.download_rounded,
+              title: S.tr('导入方案'),
+              onTap: _importBundle,
+            ),
+          ],
+        ),
+      ];
 
   /// 恢复默认设置（v1.6.2）：外观/显示类设置全部回到出厂默认
   /// （网格线、线宽深浅、非本周课程颜色、背景图、圆角、内边距、边框…）。
@@ -1317,18 +1397,20 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   }
 
   Set<String> get _appearanceGroupKeys => switch (_tab) {
-        0 => {..._gridKeys, ..._dateKeys},
-        1 => {..._backgroundKeys, 'scheme'},
+        _Section.layout => {..._gridKeys, ..._dateKeys},
+        _Section.colors => {..._backgroundKeys, 'scheme'},
         _ => CourseStorage.appearanceKeys
-            .where((key) => key != 'scheme' && !_gridKeys.contains(key) &&
-                !_backgroundKeys.contains(key) && !_dateKeys.contains(key))
+            .where((key) =>
+                key != 'scheme' &&
+                !_gridKeys.contains(key) &&
+                !_backgroundKeys.contains(key) &&
+                !_dateKeys.contains(key))
             .toSet(),
       };
 
-  String _fmtNum(double v) =>
-      (v - v.roundToDouble()).abs() < 0.001
-          ? v.round().toString()
-          : v.toStringAsFixed(1);
+  String _fmtNum(double v) => (v - v.roundToDouble()).abs() < 0.001
+      ? v.round().toString()
+      : v.toStringAsFixed(1);
 
   /// 第 4 条：把当前学期的课表传成「班级课表」，别人就能搜到。
   ///
@@ -1353,21 +1435,47 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   }
 
   Widget _buildSchemeChoices() => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        padding: const EdgeInsets.only(bottom: AppTheme.gapMd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
               padding: const EdgeInsets.only(bottom: AppTheme.gapSm),
-              child: Text(S.tr('选择外观'),
+              child: Text(S.tr('预置方案'),
                   style: const TextStyle(
-                      fontSize: AppTheme.fontBody, fontWeight: FontWeight.w600)),
+                      fontSize: AppTheme.fontBody,
+                      fontWeight: FontWeight.w600)),
             ),
             CourseSchemeChoices(
-              selected: _previewScheme ?? CourseSchemeChoices.matching(_display),
+              selected:
+                  _previewScheme ?? CourseSchemeChoices.matching(_display),
               onSelected: _selectPreviewScheme,
             ),
           ],
+        ),
+      );
+
+  Widget _scopePicker() => userCard(
+        context,
+        padding: const EdgeInsets.symmetric(horizontal: AppTheme.gapSm),
+        child: CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(S.tr('仅用于这份课表'),
+              style: const TextStyle(fontSize: AppTheme.fontSmall)),
+          subtitle: Text(
+              _onlyThisTable
+                  ? _tableName
+                  : S.tr(_hasTableAppearance ? '本表改为跟随全局外观' : '设为全局外观'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+          dense: true,
+          activeColor: _selectionColor,
+          checkColor: context.isDark ? context.surfaceColor : Colors.white,
+          value: _onlyThisTable,
+          onChanged: _applyingPreview
+              ? null
+              : (value) => setState(() => _onlyThisTable = value == true),
         ),
       );
 
@@ -1381,37 +1489,37 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Divider(height: 1, color: context.borderColor),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text(S.tr('仅用于这份课表'),
-                  style: const TextStyle(fontSize: AppTheme.fontSmall)),
-              subtitle: Text(
-                  _onlyThisTable
-                      ? _tableName
-                      : S.tr(_hasTableAppearance ? '本表改为跟随全局外观' : '设为全局外观'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              dense: true,
-              activeColor: _selectionColor,
-              checkColor: context.isDark ? context.surfaceColor : Colors.white,
-              value: _onlyThisTable,
-              onChanged: _applyingPreview
-                  ? null
-                  : (value) => setState(() => _onlyThisTable = value == true),
-            ),
             Row(
               children: [
-                TextButton(
+                Flexible(
+                    child: TextButton(
                   onPressed: _applyingPreview ? null : _cancelPreview,
-                  style: TextButton.styleFrom(foregroundColor: context.textSecondary),
-                  child: Text(S.tr('取消预览')),
-                ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.textSecondary,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown, child: Text(S.tr('取消预览'))),
+                )),
                 const SizedBox(width: AppTheme.gapSm),
                 Expanded(
+                  flex: 2,
                   child: FilledButton(
                     onPressed: _applyingPreview ? null : _applyPreview,
-                    child: Text(S.tr(_applyingPreview ? '正在应用…' : '应用外观')),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 10),
+                      backgroundColor: _selectionColor,
+                      foregroundColor:
+                          context.isDark ? context.surfaceColor : Colors.white,
+                    ),
+                    child: Text(
+                        S.tr(_applyingPreview
+                            ? '正在应用…'
+                            : _onlyThisTable
+                                ? '应用到本表'
+                                : '应用到全局'),
+                        textAlign: TextAlign.center),
                   ),
                 ),
               ],
@@ -1422,138 +1530,76 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     );
   }
 
-  Widget _buildPreviewCollapse() {
+  Widget _weekPreview(double height) {
+    if (height < 60) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: userCard(
         context,
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(S.tr('课程预览'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          fontWeight: FontWeight.w600)),
-                ),
-                if (_previewExpanded)
-                  Flexible(
-                    flex: 2,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: AppTheme.radiusSmAll,
-                        border: Border.all(color: context.borderColor),
-                      ),
-                      child: Row(
-                        children: [
-                          _previewModeButton('周视图', single: false),
-                          _previewModeButton('单张卡片', single: true),
-                        ],
-                      ),
-                    ),
-                  ),
-                IconButton(
-                  tooltip: S.tr(_previewExpanded ? '收起预览' : '展开预览'),
-                  onPressed: () => setState(() => _previewExpanded = !_previewExpanded),
-                  icon: Icon(_previewExpanded
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded),
-                ),
-              ],
-            ),
-            if (_previewExpanded)
-              CourseStylePreview(
+        padding: const EdgeInsets.all(4),
+        child: LayoutBuilder(builder: (_, constraints) {
+          // 以正常课表宽度排版后整体缩小，避免窄屏日期和课程名互相挤压。
+          final width = constraints.maxWidth;
+          final logicalWidth = width.clamp(440.0, double.infinity);
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              width: logicalWidth,
+              child: CourseStylePreview(
+                maxHeight: height * logicalWidth / width,
                 courses: _previewCourses,
                 week: _previewWeek,
                 monday: _previewMonday,
                 todayWeekday: _previewToday,
                 blocks: _previewBlocks,
-                singleCourse: _singleCoursePreview,
               ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _previewModeButton(String label, {required bool single}) {
-    final selected = single == _singleCoursePreview;
-    return Expanded(
-      child: Semantics(
-        selected: selected,
-        child: TextButton(
-          onPressed: selected
-              ? null
-              : () => setState(() => _singleCoursePreview = single),
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            minimumSize: const Size(0, 32),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            disabledForegroundColor: _selectionColor,
-            foregroundColor: context.textSecondary,
-            disabledBackgroundColor: _selectionColor.withValues(alpha: .08),
-            shape: RoundedRectangleBorder(borderRadius: AppTheme.radiusSmAll),
-          ),
-          child: Text(S.tr(label),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: AppTheme.fontCaption)),
-        ),
+            ),
+          );
+        }),
       ),
     );
   }
 
   Widget _buildSettingsNav() {
-    const tabs = ['网格与日期', '配色与背景', '课程卡', '数据与同步'];
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.borderColor)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.gapMd),
       child: Row(
         children: [
-          for (var i = 0; i < tabs.length; i++)
-            Expanded(
-              child: InkWell(
-                onTap: () {
-                  setState(() {
-                    _tab = i;
-                    // 只展开该栏最常用的一组；高级项保持折叠，用户自己点开。
-                    if (i == 0) _expanded.addAll(['grid', 'dates']);
-                    if (i == 1) _expanded.add('display');
-                    if (i == 2) _expanded.add('blocks');
-                    if (i == 3) _expanded.add('courses');
-                  });
-                },
-                child: Container(
-                  height: 42,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: _tab == i ? _selectionColor : Colors.transparent,
-                        width: 2,
+          for (final section in _Section.values)
+            if (!widget.appearanceOnly || section != _Section.data)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: _tab == section,
+                  child: InkWell(
+                    onTap: () => setState(() => _tab = section),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 46),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(
+                            bottom: BorderSide(
+                          width: _tab == section ? 2 : 1,
+                          color: _tab == section
+                              ? _selectionColor
+                              : context.borderColor,
+                        )),
                       ),
-                    ),
-                  ),
-                  child: Text(
-                    S.tr(tabs[i]),
-                    maxLines: 2,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      fontWeight:
-                          _tab == i ? FontWeight.w700 : FontWeight.w400,
-                      color: _tab == i ? _selectionColor : context.textSecondary,
+                      child: Text(S.tr(section.title),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            fontWeight: _tab == section
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: _tab == section
+                                ? _selectionColor
+                                : context.textSecondary,
+                          )),
                     ),
                   ),
                 ),
               ),
-            ),
         ],
       ),
     );
@@ -1575,76 +1621,79 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: userCard(
-      context,
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          InkWell(
-            onTap: () => setState(() {
-              if (open) {
-                _expanded.remove(key);
-              } else {
-                _expanded.add(key);
-              }
-            }),
-            // 头部底色比组内选项稍暗：把「分组标题」与「选项」区分开
-            child: Container(
-              height: 52,
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? Colors.white.withValues(alpha: 0.035)
-                  : Colors.black.withValues(alpha: 0.025),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Icon(icon, size: 20, color: _selectionColor),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(title,
-                          style: TextStyle(
-                            fontSize: AppTheme.fontBody,
-                            fontWeight: FontWeight.w600,
-                            color: context.textPrimary,
-                          )),
-                    ),
-                    // 高级项标一下，避免用户以为「藏起来的是必需设置」。
-                    if (advanced) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: context.textTertiary.withValues(alpha: 0.10),
-                          borderRadius:
-                              BorderRadius.circular(AppTheme.radiusSm),
-                        ),
-                        child: Text(S.tr('高级'),
+        context,
+        padding: EdgeInsets.zero,
+        child: Column(
+          children: [
+            InkWell(
+              onTap: () => setState(() {
+                if (open) {
+                  _expanded.remove(key);
+                } else {
+                  _expanded.add(key);
+                }
+              }),
+              // 头部底色比组内选项稍暗：把「分组标题」与「选项」区分开
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                decoration: BoxDecoration(
+                  borderRadius: open
+                      ? BorderRadius.vertical(
+                          top: Radius.circular(AppTheme.radiusLg))
+                      : AppTheme.radiusLgAll,
+                  color: context.textPrimary.withValues(alpha: .035),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Icon(icon, size: 20, color: _selectionColor),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(title,
                             style: TextStyle(
-                                fontSize: AppTheme.fontCaption,
-                                color: context.textTertiary)),
+                              fontSize: AppTheme.fontBody,
+                              fontWeight: FontWeight.w600,
+                              color: context.textPrimary,
+                            )),
                       ),
-                      const SizedBox(width: 8),
+                      // 高级项标一下，避免用户以为「藏起来的是必需设置」。
+                      if (advanced) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: context.textTertiary.withValues(alpha: 0.10),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSm),
+                          ),
+                          child: Text(S.tr('高级'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontCaption,
+                                  color: context.textTertiary)),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      AnimatedRotation(
+                        turns: open ? 0.5 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: Icon(Icons.keyboard_arrow_down_rounded,
+                            size: 20, color: context.textTertiary),
+                      ),
                     ],
-                    AnimatedRotation(
-                      turns: open ? 0.5 : 0,
-                      duration: const Duration(milliseconds: 180),
-                      child: Icon(Icons.keyboard_arrow_down_rounded,
-                          size: 20, color: context.textTertiary),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-          if (open) ...[
-            Divider(height: 1, color: context.borderColor),
-            ...rows,
+            if (open) ...[
+              Divider(height: 1, color: context.borderColor),
+              ...rows,
+            ],
           ],
-        ],
-      ),
+        ),
       ),
     );
   }
-
 
   /// 恢复已忽略的冲突课程（v1.6.0）：单个恢复或全部恢复 ——
   /// 移出忽略名单后，下次同步这些课会重新出现。
@@ -1654,13 +1703,17 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setModal) {
         return AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
           title: Text(S.tr('已忽略的冲突课程'),
-              style: const TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold)),
+              style: const TextStyle(
+                  fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold)),
           content: SizedBox(
-            width: (MediaQuery.of(context).size.width - 80).clamp(0.0, 320.0).toDouble(),
+            width: (MediaQuery.of(context).size.width - 80)
+                .clamp(0.0, 320.0)
+                .toDouble(),
             child: keys.isEmpty
                 ? Text(S.tr('没有已忽略的课程'),
                     style: const TextStyle(fontSize: AppTheme.fontBody))
@@ -1673,11 +1726,11 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text(_droppedLabel(k),
-                                style: const TextStyle(fontSize: AppTheme.fontSmall)),
+                                style: const TextStyle(
+                                    fontSize: AppTheme.fontSmall)),
                             trailing: TextButton(
                               onPressed: () async {
-                                final next = List<String>.from(keys)
-                                  ..remove(k);
+                                final next = List<String>.from(keys)..remove(k);
                                 await StorageService.saveDroppedCourseKeys(
                                     next);
                                 // 恢复的课可能又是一处冲突 → 让冲突提醒重新对它生效
@@ -1699,8 +1752,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                 onPressed: () async {
                   await StorageService.saveDroppedCourseKeys(const <String>[]);
                   // 同上：恢复后让冲突提醒重新生效
-                  await StorageService
-                      .saveAcknowledgedConflicts(const <String>[]);
+                  await StorageService.saveAcknowledgedConflicts(
+                      const <String>[]);
                   setModal(() => keys = <String>[]);
                   if (mounted) setState(() => _dropped = const <String>[]);
                 },
@@ -1708,15 +1761,12 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                     style: const TextStyle(color: Colors.grey)),
               ),
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(S.tr('完成'))),
+                onPressed: () => Navigator.pop(ctx), child: Text(S.tr('完成'))),
           ],
         );
       }),
     );
   }
-
-
 
   Widget _schemeChip(CourseColorScheme s, CourseColorScheme cur) {
     final selected = s == cur;
@@ -1788,7 +1838,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               Expanded(
                 child: Text(title,
                     style: TextStyle(
-                        fontSize: AppTheme.fontBody, color: context.textPrimary)),
+                        fontSize: AppTheme.fontBody,
+                        color: context.textPrimary)),
               ),
             ],
           ),
@@ -1811,7 +1862,6 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
       ),
     );
   }
-
 
   Widget _appearanceScopeCard() => Padding(
         padding: const EdgeInsets.only(bottom: AppTheme.gapMd),
@@ -1857,8 +1907,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           for (final name in _presets.keys)
             ListTile(
               dense: true,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
               leading: Icon(Icons.bookmark_outline_rounded,
                   size: 20, color: context.textTertiary),
               title: Text(name,
@@ -1889,8 +1938,6 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     );
   }
 
-
-
   /// 背景图行：单行（缩略图 + 清除 / 选择按钮）。
   /// 课表背景色（与背景图**二选一**）。
   Widget _colorTile() {
@@ -1906,8 +1953,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
               child: Row(
                 children: [
-                  Icon(Icons.palette_rounded,
-                      size: 20, color: _selectionColor),
+                  Icon(Icons.palette_rounded, size: 20, color: _selectionColor),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -1916,11 +1962,13 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                       children: [
                         Text(S.tr('课表背景色'),
                             style: TextStyle(
-                                fontSize: AppTheme.fontBody, color: context.textPrimary)),
+                                fontSize: AppTheme.fontBody,
+                                color: context.textPrimary)),
                         if (imgOn)
                           Text(S.tr('已设背景图，选色会清掉图片'),
                               style: TextStyle(
-                                  fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+                                  fontSize: AppTheme.fontCaption,
+                                  color: context.textTertiary)),
                       ],
                     ),
                   ),
@@ -1959,15 +2007,19 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                   onGradientStrengthChanged: (v) =>
                       _liveSlider('bgGradientStrength', v),
                   onGradientStrengthCommitted: _commitSliders,
-                  onChanged: (v) =>
-                      _showDisplay({..._display, 'backgroundColor': v, 'backgroundImage': ''}),
+                  onChanged: (v) => _showDisplay({
+                    ..._display,
+                    'backgroundColor': v,
+                    'backgroundImage': ''
+                  }),
                   onColorCommitted: _commitBackgroundColor,
                 ),
                 if (_display['bgGradient'] != false)
                   _choiceRow<String>(
                     icon: Icons.gradient_rounded,
                     title: S.tr('渐变样式'),
-                    value: _display['bgGradientStyle']?.toString() ?? 'vertical',
+                    value:
+                        _display['bgGradientStyle']?.toString() ?? 'vertical',
                     options: const [
                       ('vertical', '纵向'),
                       ('diagonal', '斜向'),
@@ -1978,9 +2030,11 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed:
-                        argb == null ? null : () => _set('backgroundColor', null),
-                    child: Text(S.tr('恢复默认'), style: const TextStyle(fontSize: AppTheme.fontSmall)),
+                    onPressed: argb == null
+                        ? null
+                        : () => _set('backgroundColor', null),
+                    child: Text(S.tr('恢复默认'),
+                        style: const TextStyle(fontSize: AppTheme.fontSmall)),
                   ),
                 ),
               ],
@@ -2009,13 +2063,13 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
           child: Row(
             children: [
-              Icon(Icons.wallpaper_rounded,
-                  size: 20, color: _selectionColor),
+              Icon(Icons.wallpaper_rounded, size: 20, color: _selectionColor),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(S.tr('课表背景图'),
-                    style:
-                        TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary)),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        color: context.textPrimary)),
               ),
               if (_hasBg)
                 ClipRRect(
@@ -2045,7 +2099,6 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           ),
         ),
       );
-
 }
 
 /// 右上角导出菜单的三个选项。

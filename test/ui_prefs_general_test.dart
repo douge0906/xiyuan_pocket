@@ -5,24 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xiyuan_pocket/pages/display_settings_page.dart';
 import 'package:xiyuan_pocket/pages/general_settings_page.dart';
 import 'package:xiyuan_pocket/pages/settings_page.dart';
+import 'package:xiyuan_pocket/pages/service_settings_page.dart';
+import 'package:xiyuan_pocket/services/storage_service.dart';
+import 'package:xiyuan_pocket/services/service_catalog.dart';
 import 'package:xiyuan_pocket/services/app_locale.dart';
 import 'package:xiyuan_pocket/services/ui_prefs.dart';
 
-/// 设置页 IA（2026-11-03 v1.0.9 重排，同日按用户驳回意见二次收敛）。
-///
-/// 用户原话：「设置页怎么还是小字长篇大论，极简化」，以及
-/// 「语言没有放到通用设置里，服务管理应该也并入外观与个性化」。
-///
-/// 最终结构：**首屏只剩四张卡，不写区块大标题**
-///   1. 通知提醒 / 课程提醒 / 消息设置
-///   2. 外观与个性化 / 通用设置（语言与服务管理分别收进这两个子页）
-///   3. 清理缓存 / 清除所有数据与登录状态
-///   4. 意见反馈 / 隐私政策 / 用户协议 / 联系投诉邮箱 / 检查更新
-///
-/// 这不是像素测试，锁的是三条容易回退的行为：
-///   1. 首屏不得再出现「通知与提醒 / 界面与显示 / …」分区大字；
-///   2. 字体 / 字号 / 语言在「外观与个性化」里就地展开，同时只允许一个下拉展开；
-///   3. 振动强度是单按钮循环档，动效强度是连续滑杆，改动即写盘。
+/// 设置入口、排序与落盘回归。
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -109,7 +98,7 @@ void main() {
     });
   });
 
-  group('设置首屏：四块 IA', () {
+  group('应用设置', () {
     Future<void> pumpSettings(WidgetTester tester) async {
       await tester.pumpWidget(MaterialApp(
         home: SettingsPage(
@@ -123,61 +112,101 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('四个设置分区保留原入口并增加本机数据和小组件', (tester) async {
+    testWidgets('页面布局、交互与提醒优先，低频和清除项靠后', (tester) async {
       await pumpSettings(tester);
-      expect(find.text('通用'), findsOneWidget);
-      expect(find.text('功能'), findsOneWidget);
-      expect(find.text('外观与个性化'), findsOneWidget);
-      expect(find.text('通知提醒'), findsOneWidget);
-      expect(find.text('桌面小组件'), findsOneWidget);
-
-      final scroll = find.byType(Scrollable).first;
-      await tester.scrollUntilVisible(find.text('清理缓存'), 120,
-          scrollable: scroll);
-      expect(find.text('本机数据'), findsOneWidget);
-
-      await tester.scrollUntilVisible(find.text('检查更新'), 120,
-          scrollable: scroll);
-      expect(find.text('检查更新'), findsOneWidget);
-      expect(find.text('帮助与反馈'), findsOneWidget);
-
-      // 旧的四个分区名一律不再出现（已被三块划分取代）。
-      expect(find.text('界面与显示'), findsNothing);
-      expect(find.text('数据与存储'), findsNothing);
-      expect(find.text('帮助与关于'), findsNothing);
+      for (final name in [
+        '页面布局',
+        '首页个性化',
+        '课表个性化',
+        '底部导航',
+        '服务管理',
+        '外观与字体',
+        '触感与动效',
+        '语言',
+        '桌面小组件',
+        '通知提醒'
+      ]) {
+        expect(find.text(name), findsOneWidget);
+      }
+      expect(find.text('通用设置'), findsNothing);
+      for (final name in ['检查更新', '个人信息收集清单', '清理缓存', '清除所有数据与登录状态']) {
+        await tester.scrollUntilVisible(find.text(name), 120,
+            scrollable: find.byType(Scrollable).first);
+        expect(find.text(name), findsOneWidget);
+      }
     });
 
-    testWidgets('「界面与显示」卡只剩 外观与个性化 / 通用设置 两个入口', (tester) async {
+    testWidgets('设置直达课表外观，返回后仍在设置页', (tester) async {
       await pumpSettings(tester);
-      // 语言已搬进「通用设置」，服务管理已搬进「外观与个性化」。
-      expect(find.text('外观与个性化'), findsOneWidget);
-      expect(find.text('通用设置'), findsOneWidget);
-      expect(find.text('语言'), findsNothing,
-          reason: '语言现在在「通用设置」页里');
-      expect(find.text('服务管理'), findsNothing,
-          reason: '服务管理现在在「外观与个性化」页里');
-    });
-
-    testWidgets('字体/字号/振动强度不再出现在首屏（已收进通用设置）', (tester) async {
-      await pumpSettings(tester);
-      expect(find.text('字体设置'), findsNothing);
-      expect(find.text('字号'), findsNothing);
-      expect(find.text('振动强度'), findsNothing);
-      expect(find.text('动效强度'), findsNothing, reason: '旧名必须彻底消失');
-    });
-
-    testWidgets('语言在外观页就地下拉（不跳页），可直接切英文', (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: DisplaySettingsPage()));
+      await tester.tap(find.text('课表个性化'));
       await tester.pumpAndSettle();
+      expect(find.text('网格与显示'), findsOneWidget);
+      expect(find.text('数据'), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('页面布局'), findsOneWidget);
+    });
+
+    testWidgets('服务管理完整读取用户的隐藏、收藏、分组与排序', (tester) async {
+      await StorageService.saveServiceDecidedSeeded();
+      await StorageService.saveFavoriteServices([mainServices.first.id]);
+      await StorageService.saveHiddenServices([mainServices.last.id]);
+      await StorageService.saveServicesGrouped(true);
+      await StorageService.saveServiceSortMode('usage');
+      await pumpSettings(tester);
+      await tester.tap(find.text('服务管理'));
+      await tester.pumpAndSettle();
+      final service =
+          tester.widget<ServiceSettingsPage>(find.byType(ServiceSettingsPage));
+      expect(service.favorites, [mainServices.first.id]);
+      expect(service.hidden, [mainServices.last.id]);
+      expect(service.grouped, isTrue);
+      expect(service.sortMode, 'usage');
+    });
+
+    test('未完成引导时只预先隐藏未处理的服务，查看不改数据', () async {
+      await StorageService.saveServiceDecided({mainServices.first.id});
+      final hidden = await ServiceSettingsPage.managedHidden();
+      expect(hidden, isNot(contains(mainServices.first.id)));
+      expect(hidden, contains(mainServices.last.id));
+      expect(await StorageService.loadServiceDecidedSeeded(), isFalse);
+    });
+
+    testWidgets('窄屏大字和深色下设置分组与外观页均可操作', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.4)),
+          child: child!,
+        ),
+        home: SettingsPage(
+          onLogout: ({bool wipe = false}) async {},
+          themeMode: ThemeMode.dark,
+          onThemeChanged: (_) async {},
+          primaryColor: ValueNotifier(Colors.black),
+          onPrimaryChanged: (_) async {},
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.text('首页个性化')).height, lessThan(40));
+      await tester.tap(find.text('外观与字体'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('字号'), 100);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('设置首屏直接切换语言', (tester) async {
+      await pumpSettings(tester);
       expect(find.text('English'), findsNothing);
 
       await tester.tap(find.text('语言'));
       await tester.pumpAndSettle();
       expect(find.text('English'), findsOneWidget);
       expect(find.text('中文'), findsWidgets);
-      // 还在外观页 —— 没有 push 新页面。
-      expect(find.text('字体'), findsOneWidget);
-
       await tester.tap(find.text('English'));
       await tester.pumpAndSettle();
       expect(AppLocale.current, AppLanguage.en);
@@ -208,8 +237,7 @@ void main() {
       expect(calls, 0);
     });
 
-    testWidgets('页面不抛异常（回归：曾因 containsKey 漏 .id 整页空白）',
-        (tester) async {
+    testWidgets('页面不抛异常（回归：曾因 containsKey 漏 .id 整页空白）', (tester) async {
       await pumpSettings(tester);
       expect(tester.takeException(), isNull);
     });
@@ -258,6 +286,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('宋体（衬线）'), findsNothing);
 
+      await tester.ensureVisible(find.text('字体'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('字体'));
       await tester.pumpAndSettle();
       expect(find.text('宋体（衬线）'), findsOneWidget);

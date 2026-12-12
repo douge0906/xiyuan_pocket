@@ -7,13 +7,7 @@ import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
 
-/// 通用设置（子页，v1.0.9 新增；2026-12-08 收窄为「触感与动效」）。
-///
-/// 字体 / 字号 / 语言已并入「外观与个性化」：它们改的都是看得见的外观，
-/// 和主题色、圆角放在一起才找得到。本页只留两类「体感」偏好：
-///
-///  · 振动强度（单按钮循环档，每切一档立刻试震）
-///  · 动效强度（连续滑杆 + 可播放的小预览）
+/// 触感与动效的调整和即时预览。
 class GeneralSettingsPage extends StatefulWidget {
   const GeneralSettingsPage({super.key});
 
@@ -30,7 +24,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: Text(S.t('set_general'),
+        title: Text(S.tr('触感与动效'),
             style: const TextStyle(
                 fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         backgroundColor: Colors.transparent,
@@ -40,14 +34,8 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
       body: SafeArea(
         top: false,
         child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            4,
-            20,
-            MediaQuery.of(context).padding.bottom + 24,
-          ),
+          padding: const EdgeInsets.all(16),
           children: [
-            SettingsSectionLabel(S.tr('触感与动效')),
             SettingsCard(
               children: settingsWithDividers(context, [
                 SettingsInlineRow(
@@ -78,7 +66,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
           Row(
             children: [
               Icon(Icons.animation_rounded,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: context.settingsAccent),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -99,10 +87,10 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 2.5,
-              activeTrackColor: AppTheme.primaryColor,
+              activeTrackColor: context.settingsAccent,
               inactiveTrackColor: context.borderColor,
-              thumbColor: AppTheme.primaryColor,
-              overlayColor: AppTheme.primaryColor.withValues(alpha: 0.12),
+              thumbColor: context.settingsAccent,
+              overlayColor: context.settingsAccent.withValues(alpha: 0.12),
               thumbShape: const RoundSliderThumbShape(
                   enabledThumbRadius: 7, elevation: 0),
               overlayShape:
@@ -158,7 +146,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                       width: 18,
                       height: 18,
                       decoration: BoxDecoration(
-                        color: AppTheme.primaryColor,
+                        color: context.settingsAccent,
                         shape: BoxShape.circle,
                       ),
                     ),

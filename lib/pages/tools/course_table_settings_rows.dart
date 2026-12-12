@@ -178,8 +178,8 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
     required ValueChanged<bool> onChanged,
     bool enabled = true,
   }) =>
-      SizedBox(
-        height: 48,
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
           child: Row(
@@ -303,8 +303,8 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
     required VoidCallback onTap,
     bool danger = false,
   }) =>
-      SizedBox(
-        height: 48,
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
         child: InkWell(
           onTap: onTap,
           child: Padding(
@@ -313,7 +313,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
               children: [
                 Icon(icon,
                     size: 20,
-                    color: danger ? AppTheme.danger : AppTheme.primaryColor),
+                    color: danger ? AppTheme.danger : _selectionColor),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(title,

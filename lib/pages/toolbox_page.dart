@@ -104,11 +104,13 @@ class _ToolboxPageState extends State<ToolboxPage> {
   /// 优先级按 exam > card > countdown（同一次点击只会置一个）。
   void _onEntered(NavPageRef page) {
     if (page != NavPageRef.service || !mounted) return;
+    // 服务管理也可从应用设置进入，保活的服务页需要读取最新的排序与收藏。
+    final refresh = _loadAll();
     final openExam = AppTabs.pendingOpenExam;
     final openCard = AppTabs.pendingOpenCard;
     final openCountdown = AppTabs.pendingOpenCountdown;
     if (!openExam && !openCard && !openCountdown) {
-      _maybeShowIntro();
+      refresh.then((_) => _maybeShowIntro());
       return;
     }
     _openingWidget = true;
@@ -118,7 +120,6 @@ class _ToolboxPageState extends State<ToolboxPage> {
     AppTabs.pendingOpenCountdown = false;
     AppTabs.pendingCountdownSlot = -1;
     // 延后一帧：此刻正是 Tab 切换那一帧，直接 push 会和 setState 打架
-    // （与课表页 _consumePendingSettings 同一处理）。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       try {
@@ -145,7 +146,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
   }
 
   Future<void> _loadAll() async {
-    final hidden = await StorageService.loadHiddenServices();
+    final hidden = await ServiceSettingsPage.managedHidden();
     final order = await StorageService.loadServiceOrder();
     final favorites = await StorageService.loadFavoriteServices();
     final grouped = await StorageService.loadServicesGrouped();
@@ -292,10 +293,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
     // 全部当成「未处理」并默认隐藏；卡片里选一个才启用一个，
     // 「一键加入全部」则一次全启用。
     if (!await StorageService.loadServiceDecidedSeeded()) {
-      final hidden = await StorageService.loadHiddenServices();
-      for (final t in mainServices) {
-        if (!decided.contains(t.id) && !hidden.contains(t.id)) hidden.add(t.id);
-      }
+      final hidden = await ServiceSettingsPage.managedHidden();
       await StorageService.saveHiddenServices(hidden);
       await StorageService.saveServiceDecidedSeeded();
       if (!mounted) return;

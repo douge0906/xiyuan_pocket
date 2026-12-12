@@ -60,6 +60,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('引导前从应用设置主动启用服务，后续不再默认隐藏', (tester) async {
+    final hidden = await ServiceSettingsPage.managedHidden();
+    await tester
+        .pumpWidget(MaterialApp(home: ServiceSettingsPage(hidden: hidden)));
+    await tester.pumpAndSettle();
+    final toggle = find
+        .descendant(
+            of: find.byType(ReorderableListView), matching: find.byType(Switch))
+        .first;
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(await StorageService.loadServiceDecided(),
+        contains(mainServices.first.id));
+    expect(await ServiceSettingsPage.managedHidden(),
+        isNot(contains(mainServices.first.id)));
+  });
+
   testWidgets('已收藏的服务显示实心星', (tester) async {
     final favId = mainServices.first.id;
     await tester.pumpWidget(MaterialApp(
@@ -126,6 +144,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(await StorageService.loadServicesGrouped(), isTrue);
+    expect(await StorageService.loadServiceLayoutChosen(), isTrue);
     expect(tester.takeException(), isNull);
   });
 
@@ -159,7 +178,8 @@ void main() {
     test('各组都有服务，分组标题不会是空的', () {
       for (final g in ServiceGroup.order) {
         final count = mainServices.where((t) => t.group == g).length;
-        expect(count, greaterThan(0), reason: '分组「${ServiceGroup.titleOf(g)}」一个服务都没有');
+        expect(count, greaterThan(0),
+            reason: '分组「${ServiceGroup.titleOf(g)}」一个服务都没有');
         expect(ServiceGroup.titleOf(g).isNotEmpty, isTrue);
       }
     });
