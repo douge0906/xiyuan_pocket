@@ -8,6 +8,7 @@ import '../../services/campus/cprint_client.dart';
 import '../../services/campus/webvpn.dart';
 import '../../services/net_mode.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import 'cprint_jobs_tab.dart';
 import 'cprint_records_tab.dart';
@@ -172,8 +173,7 @@ class _CprintPageState extends State<CprintPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(
           S.tr('图书馆云打印'),
@@ -242,14 +242,20 @@ class _CprintPageState extends State<CprintPage>
               Row(
                 children: [
                   Icon(Icons.lock_outline_rounded,
-                      size: 18, color: AppTheme.primaryColor),
+                      size: 18, color: context.actionColor),
                   const SizedBox(width: 8),
-                  Text(
-                    S.tr('登录一次图书馆云打印'),
-                    style: TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary,
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        S.tr('登录一次图书馆云打印'),
+                        style: TextStyle(
+                          fontSize: AppTheme.fontTitle,
+                          fontWeight: FontWeight.w600,
+                          color: context.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
                 ],

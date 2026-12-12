@@ -9,6 +9,7 @@ import '../../services/control_service.dart';
 import '../../services/resource_download_service.dart';
 import '../../services/resource_store.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/empty_state_art.dart' show EmptyArtVariant;
 import '../../widgets/state_views.dart';
 import 'my_resource_downloads_page.dart';
@@ -142,13 +143,11 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
-    return Scaffold(
-      backgroundColor: isDark ? context.scaffoldColor : Colors.white,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('资源中心'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
+        backgroundColor: context.styledBarColor,
         elevation: 0,
         actions: [
           IconButton(
@@ -423,14 +422,14 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                 width: 46,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: .07),
+                  color: context.actionColor.withValues(alpha: .07),
                   borderRadius: AppTheme.radiusSmAll,
                   border: Border.all(
-                    color: AppTheme.primaryColor.withValues(alpha: .14),
+                    color: context.actionColor.withValues(alpha: .14),
                   ),
                 ),
                 child: Icon(Icons.menu_book_rounded,
-                    size: 22, color: AppTheme.primaryColor),
+                    size: 22, color: context.actionColor),
               ),
               const SizedBox(width: AppTheme.gapMd),
               Expanded(
@@ -459,9 +458,9 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                       children: [
                         if (textbookCount > 0)
                           _tag(S.trArgs('教材 {n}', {'n': textbookCount}),
-                              AppTheme.primaryColor)
+                              context.actionColor)
                         else if (course.hasBook)
-                          _tag(S.tr('教材'), AppTheme.primaryColor),
+                          _tag(S.tr('教材'), context.actionColor),
                         if (paperCount > 0)
                           _tag(S.trArgs('试卷 {n}', {'n': paperCount}),
                               Colors.blueGrey),
@@ -914,15 +913,13 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
-    return Scaffold(
-      backgroundColor: isDark ? context.scaffoldColor : Colors.white,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(_course.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
+        backgroundColor: context.styledBarColor,
         elevation: 0,
       ),
       body: ListView(
@@ -950,7 +947,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: .07),
+                  color: context.actionColor.withValues(alpha: .07),
                   borderRadius: AppTheme.radiusSmAll,
                 ),
                 child: Text(
@@ -972,7 +969,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
                   ),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
-                      color: AppTheme.primaryColor),
+                      color: context.actionColor),
                 ),
               ),
             ),

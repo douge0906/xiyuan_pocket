@@ -13,6 +13,7 @@ import '../../services/campus/jwgl_client.dart';
 import '../../services/course_storage.dart';
 import '../../services/study_store.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/empty_state_art.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../widgets/state_views.dart';
@@ -218,14 +219,13 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title:
             Text(S.tr('我的学业'),
                 style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
         actions: [
           IconButton(
@@ -533,7 +533,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                     ? Colors.white.withValues(alpha: 0.08)
                     : const Color(0xFFF1F3F5),
                 valueColor: AlwaysStoppedAnimation<Color>(
-                    AppTheme.primaryColor.withValues(alpha: 0.55)),
+                    context.actionColor.withValues(alpha: 0.55)),
               ),
             ),
             const SizedBox(height: 6),
@@ -837,7 +837,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
         color = AppTheme.danger;
         break;
       case StudyState.studying:
-        color = AppTheme.primaryColor;
+        color = context.actionColor;
         break;
       case StudyState.notStarted:
         color = context.textTertiary;

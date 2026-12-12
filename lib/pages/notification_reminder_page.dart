@@ -343,8 +343,7 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.t('item_notifications'),
             style: TextStyle(
@@ -353,43 +352,42 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
       ),
-      body: StyleAtmosphereBackdrop(
-          child: _loading
-              ? const LoadingState()
-              : ListView(
-                  padding: EdgeInsets.fromLTRB(
-                      16, 12, 16, MediaQuery.of(context).padding.bottom + 24),
-                  children: [
-                    _group(S.tr('提醒'), _courseRows()),
-                    const SizedBox(height: 14),
-                    _group(S.tr('后台与权限'), _permissionRows()),
-                    const SizedBox(height: 16),
-                    _primaryButton(
-                      icon: Icons.alarm_rounded,
-                      label: S.tr('发送测试提醒'),
-                      onTap: _sendTest,
-                    ),
-                    const SizedBox(height: 10),
-                    _secondaryButton(
-                      icon: Icons.refresh_rounded,
-                      label: S.tr('重新排程全部提醒'),
-                      busy: _busy,
-                      onTap: _rescheduleAll,
-                    ),
-                    const SizedBox(height: 14),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        _summaryLine(),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            height: 1.5,
-                            color: context.textTertiary),
-                      ),
-                    ),
-                  ],
-                )),
+      body: _loading
+          ? const LoadingState()
+          : ListView(
+              padding: EdgeInsets.fromLTRB(
+                  16, 12, 16, MediaQuery.of(context).padding.bottom + 24),
+              children: [
+                _group(S.tr('提醒'), _courseRows()),
+                const SizedBox(height: 14),
+                _group(S.tr('后台与权限'), _permissionRows()),
+                const SizedBox(height: 16),
+                _primaryButton(
+                  icon: Icons.alarm_rounded,
+                  label: S.tr('发送测试提醒'),
+                  onTap: _sendTest,
+                ),
+                const SizedBox(height: 10),
+                _secondaryButton(
+                  icon: Icons.refresh_rounded,
+                  label: S.tr('重新排程全部提醒'),
+                  busy: _busy,
+                  onTap: _rescheduleAll,
+                ),
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    _summaryLine(),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontCaption,
+                        height: 1.5,
+                        color: context.textTertiary),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 

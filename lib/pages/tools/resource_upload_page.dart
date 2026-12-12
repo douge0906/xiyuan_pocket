@@ -6,6 +6,7 @@ import '../../services/cancel_token.dart';
 import '../../services/control_service.dart';
 import '../../services/resource_store.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 
 /// 上传资源：搜索教材 → 选区域 → 教材 PDF 或「试卷 + 答案」一次提交。
 class ResourceUploadPage extends StatefulWidget {
@@ -119,7 +120,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                                   final selected = _selected?.key == c.key;
                                   return Material(
                                     color: selected
-                                        ? AppTheme.primaryColor
+                                        ? context.actionColor
                                             .withValues(alpha: .07)
                                         : context.surfaceColor,
                                     borderRadius: AppTheme.radiusSmAll,
@@ -137,7 +138,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                                               AppTheme.radiusSmAll,
                                           border: Border.all(
                                               color: selected
-                                                  ? AppTheme.primaryColor
+                                                  ? context.actionColor
                                                       .withValues(alpha: .4)
                                                   : context.borderColor),
                                         ),
@@ -283,13 +284,11 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
-    return Scaffold(
-      backgroundColor: isDark ? context.scaffoldColor : Colors.white,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('上传资源'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
+        backgroundColor: context.styledBarColor,
         elevation: 0,
       ),
       body: ListView(
@@ -430,11 +429,11 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                 foregroundColor: AppTheme.onPrimaryColor,
               ),
               child: _saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                          strokeWidth: 2, color: AppTheme.onPrimaryColor),
                     )
                   : Text(_allFiles.isEmpty
                       ? S.tr('提交审核')
@@ -467,7 +466,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
         child: Row(
           children: [
             Icon(Icons.menu_book_rounded,
-                size: 18, color: AppTheme.primaryColor),
+                size: 18, color: context.actionColor),
             const SizedBox(width: 8),
             Expanded(
               child: _selected == null
@@ -521,12 +520,12 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
               color: context.surfaceColor,
               borderRadius: AppTheme.radiusMdAll,
               border: Border.all(
-                  color: AppTheme.primaryColor.withValues(alpha: .35)),
+                  color: context.actionColor.withValues(alpha: .35)),
             ),
             child: Column(
               children: [
                 Icon(Icons.upload_rounded,
-                    size: 24, color: AppTheme.primaryColor),
+                    size: 24, color: context.actionColor),
                 const SizedBox(height: 5),
                 Text(
                     files.isEmpty
@@ -594,12 +593,12 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
         padding: const EdgeInsets.symmetric(vertical: 15),
         decoration: BoxDecoration(
           color: selected
-              ? AppTheme.primaryColor.withValues(alpha: .07)
+              ? context.actionColor.withValues(alpha: .07)
               : context.surfaceColor,
           borderRadius: AppTheme.radiusMdAll,
           border: Border.all(
             color: selected
-                ? AppTheme.primaryColor.withValues(alpha: .45)
+                ? context.actionColor.withValues(alpha: .45)
                 : context.borderColor,
           ),
         ),
@@ -608,7 +607,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
             Icon(icon,
                 size: 20,
                 color: selected
-                    ? AppTheme.primaryColor
+                    ? context.actionColor
                     : context.textSecondary),
             const SizedBox(height: 5),
             Text(S.tr(label),
@@ -616,7 +615,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                   fontSize: AppTheme.fontSmall,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   color: selected
-                      ? AppTheme.primaryColor
+                      ? context.actionColor
                       : context.textPrimary,
                 )),
           ],

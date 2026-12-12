@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../models/message.dart';
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/markdown_body.dart';
 
 import '../../widgets/state_views.dart';
@@ -89,9 +91,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final mainText = context.textPrimary;
-    final subText = isDark ? Colors.grey.shade600 : Colors.grey.shade400;
+    final subText = context.textSecondary;
 
     // 标题/日期/链接都以**列表项**为准：详情抓失败时它们照样在，
     // 用户不会看到一个空白页。详情抓到了就用详情里的更新值。
@@ -108,10 +109,9 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
     final content = (_detail?.content ?? '').trim();
     final attachments = _detail?.attachments ?? const [];
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        backgroundColor: context.scaffoldColor,
+        backgroundColor: context.designStyle.isClassic ? context.scaffoldColor : Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         title: Text(widget.sourceName,
@@ -174,10 +174,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                   if (content.isNotEmpty)
                     MarkdownBody(
                       data: content,
-                      textColor: isDark
-                          ? Colors.grey.shade200
-                          : const Color(0xFF374151),
-                      linkColor: AppTheme.primaryColor,
+                      textColor: context.textPrimary,
+                      linkColor: context.actionColor,
                     )
                   else
                     Column(
@@ -190,7 +188,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                           style: TextStyle(
                             fontSize: AppTheme.fontBody,
                             height: 1.7,
-                            color: Colors.grey.shade500,
+                            color: context.textSecondary,
                           ),
                         ),
                         if (_failed) ...[
@@ -213,7 +211,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                             fontWeight: FontWeight.w600,
                             color: mainText)),
                     const SizedBox(height: 10),
-                    ...attachments.map((a) => _attachmentRow(a, isDark)),
+                    ...attachments.map(_attachmentRow),
                   ],
 
                   // 查看原文
@@ -242,44 +240,39 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
     );
   }
 
-  /// 附件行（圆角卡片 + 1px 灰线，与全局卡片语言一致）。
-  Widget _attachmentRow(Map<String, dynamic> a, bool isDark) {
+  /// 附件行复用当前风格的卡片和点击反馈。
+  Widget _attachmentRow(Map<String, dynamic> a) {
     final name = (a['name'] ?? a['url'] ?? S.tr('附件')).toString();
     final url = (a['url'] ?? '').toString();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      radius: AppTheme.radiusMd,
+      bordered: true,
+      clipBehavior: Clip.antiAlias,
       child: Material(
-        color: context.cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        clipBehavior: Clip.antiAlias,
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: url.isNotEmpty ? () => _openLink(url) : null,
-          child: Container(
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(color: context.borderColor),
-            ),
             child: Row(
               children: [
                 Icon(Icons.attachment_rounded,
-                    size: 20, color: Colors.grey.shade500),
+                    size: 20, color: context.textSecondary),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     name,
                     style: TextStyle(
                       fontSize: AppTheme.fontBody,
-                      color: isDark
-                          ? Colors.grey.shade200
-                          : const Color(0xFF374151),
+                      color: context.textPrimary,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 Icon(Icons.open_in_new_rounded,
-                    size: 18, color: Colors.grey.shade500),
+                    size: 18, color: context.textSecondary),
               ],
             ),
           ),

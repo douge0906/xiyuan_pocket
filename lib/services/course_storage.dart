@@ -879,13 +879,10 @@ class CourseStorage {
   /// 课表背景图路径的内存缓存（空串 = 无背景图）。理由同上。
   static String backgroundImageCache = '';
 
-  /// 背景色是否走**同色系渐变**（上浅下深）。
-  ///
-  /// 纯色背景容易显得平、像一块色纸；渐变让上沿发白、往下逐渐饱和，
-  /// 观感接近「白蓝 → 淡蓝」（2026-10-26 用户提议）。
+  /// 课表背景渐变。仅在已选择背景颜色时生效。
   static bool bgGradientCache = true;
 
-  /// 渐变强度（0~1）：上沿混多少白。1 = 上沿几乎白，0 = 无渐变。
+  /// 0 为纯色，1 为当前样式在可读范围内的最大强度。
   static double bgGradientStrengthCache = 0.78;
   static String bgGradientStyleCache = 'vertical';
 

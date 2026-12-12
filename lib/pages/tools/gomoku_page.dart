@@ -5,6 +5,7 @@ import '../../widgets/gomoku_board_view.dart';
 import '../../services/app_locale.dart';
 import '../../services/gomoku_ai.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import 'gomoku_game_page.dart';
 import 'gomoku_online_page.dart';
@@ -61,8 +62,7 @@ class GomokuPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('五子棋')),
@@ -77,7 +77,7 @@ class GomokuPage extends StatelessWidget {
               icon: Icons.smart_toy_rounded,
               title: S.tr('单人模式'),
               subtitle: S.tr('和电脑下一局，不需要联网'),
-              color: AppTheme.primaryColor,
+              color: context.actionColor,
               onTap: () => _startSinglePlayer(context),
             ),
             const SizedBox(height: 12),

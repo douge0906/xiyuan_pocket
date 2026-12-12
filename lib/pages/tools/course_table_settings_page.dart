@@ -814,8 +814,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           canPop: !_applyingPreview,
           child: AbsorbPointer(
             absorbing: _applyingPreview,
-            child: Scaffold(
-              backgroundColor: context.scaffoldColor,
+            child: StyledPageScaffold(
               appBar: AppBar(
                 title: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -874,7 +873,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               ),
               bottomNavigationBar:
                   _beforePreview == null ? null : _buildApplyBar(),
-              body: StyleAtmosphereBackdrop(child: _loading
+              body: _loading
                   ? const Center(
                       child: CircularProgressIndicator(strokeWidth: 2.5))
                   : SafeArea(
@@ -901,7 +900,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                           );
                         },
                       ),
-                    )),
+                    ),
             ),
           ),
         ),

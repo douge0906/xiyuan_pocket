@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../services/course_storage.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
@@ -16,10 +15,8 @@ import '../theme/app_theme.dart';
 ///     `#FFFFFF` alpha 0.025~0.05，线宽 1.0~1.2。目标是「一打眼是纸，
 ///     看内容时完全忽略它」。
 ///
-/// 🔴 为什么必须叠在**最上层**（见 [buildHandDrawnBackground] 与 main.dart）：
-///    五个 Tab 的页面各自带不透明 `Scaffold` 底色，任何画在 Navigator
-///    **下面**的纹理都会被整块盖住，一行都看不见。所以这里做成
-///    「Navigator 之上 + IgnorePointer 的不拦截点击的纹理层」。
+/// 纸纹画在 Scaffold 底色和页面内容之间。它与普通底色可以共存，
+/// 课表选择独立背景后则由课表接管底图。
 enum HandDrawnBackground {
   none('none', '不启用'),
   ruled('ruled', '横线笔记'),
@@ -65,109 +62,23 @@ Future<void> changeHandDrawnBackground(HandDrawnBackground kind) async {
   await StorageService.saveHandDrawnBackground(kind.id);
 }
 
-/// 给整棵树套上手绘纸纹；[HandDrawnBackground.none] 时原样返回 [child]
-/// （不额外插任何 Widget，零开销）。
-Widget buildHandDrawnBackground(
-  HandDrawnBackground kind, {
-  required bool isDark,
-  required Widget child,
-}) {
-  if (!kind.isHandDrawn) return child;
-  return HandDrawnBackgroundLayer(kind: kind, isDark: isDark, child: child);
-}
+/// 只刷新纸纹这一层，选择、关闭或恢复纸纹都不会重新挂载页面。
+class HandDrawnBackgroundLayer extends StatelessWidget {
+  const HandDrawnBackgroundLayer({super.key, required this.isDark});
 
-/// 纸纹层：叠在 [child] 之上，且**不拦任何点击**。
-///
-/// 这里自己监听背景相关的通知，判断「用户是否设了自定义背景」：
-/// 设了背景图或自定义背景色时纸纹不生效 —— 两者都属于「整屏铺底」的
-/// 强视觉，再叠一层纸纹只会互相打架、还白白多一层绘制。
-class HandDrawnBackgroundLayer extends StatefulWidget {
-  const HandDrawnBackgroundLayer({
-    super.key,
-    required this.kind,
-    required this.isDark,
-    required this.child,
-  });
-
-  final HandDrawnBackground kind;
   final bool isDark;
-  final Widget child;
-
-  @override
-  State<HandDrawnBackgroundLayer> createState() =>
-      _HandDrawnBackgroundLayerState();
-}
-
-class _HandDrawnBackgroundLayerState extends State<HandDrawnBackgroundLayer> {
-  @override
-  void initState() {
-    super.initState();
-    AppTheme.backgroundNotifier.addListener(_onChanged);
-    AppTheme.backgroundDarkNotifier.addListener(_onChanged);
-    // 背景图是异步读出来的（课表显示设置），读完才会通知，所以要跟着刷新。
-    CourseStorage.bgRevision.addListener(_onChanged);
-  }
-
-  @override
-  void dispose() {
-    AppTheme.backgroundNotifier.removeListener(_onChanged);
-    AppTheme.backgroundDarkNotifier.removeListener(_onChanged);
-    CourseStorage.bgRevision.removeListener(_onChanged);
-    super.dispose();
-  }
-
-  void _onChanged() {
-    if (mounted) setState(() {});
-  }
-
-  /// 用户是否已经设了「会盖住整屏」的自定义背景。
-  ///
-  /// 🔴 2026-11-04（m19335 #5）修：这里原来还判 `CourseStorage.backgroundColorCache != null`，
-  ///    而那是**课表页自己的纯色底** —— 课表「方案二」的默认 patch 会把 `backgroundColor`
-  ///    写成 `0xFFE8F1FB`（见 `CourseStorage.loadDisplaySettings` 的 soft 迁移），
-  ///    于是任何用户身上 `backgroundColorCache` 都非 null → 纸纹**永远** `visible = false`。
-  ///    用户看到的「进 App 闪一下就没」正是：首帧缓存还没加载（判 null，画了一帧），
-  ///    异步读完立刻翻成 true 把纸纹摘掉。
-  ///
-  /// 修复口径（用户原话「修复好后 只保留」）：**纸纹一旦选中就常驻**，
-  /// 不与背景色 / 课表背景图互斥 —— 它画在 Stack 最上层，底色是什么都看得见。
-  /// 所以现在这个 getter 只为兼容调用点保留，恒 false。
-  bool get _hasCustomBackground => false;
 
   @override
   Widget build(BuildContext context) {
-    final visible = widget.kind.isHandDrawn && !_hasCustomBackground;
-    // 🔴 结构必须恒定：`child`（Navigator 及其下所有页面）**永远**在
-    //    Stack 的第 0 个槽位，纸纹只是在第 1 个槽位出现 / 消失。
-    //
-    //    如果写成 `if (visible) return Stack(...); return widget.child;`，
-    //    用户一选「不启用」或一设自定义背景色，child 就从 Stack 的槽 0
-    //    变成根 —— Flutter 会 deactivate 整棵子树再重新 inflate。
-    //    Navigator 带 GlobalKey 时同帧能 reparent 回来，但这是**赌**
-    //    （本仓 app.dart 里 IndexedStack 那段注释记的正是同一个坑：
-    //    结构一变成「有的套了一层、有的没套」，State 就被销毁重建）。
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        widget.child,
-        // 纹理层：
-        //  · IgnorePointer —— 纸纹绝不能吃掉滚动 / 点击；
-        //  · RepaintBoundary —— 它只在 kind / isDark 变化时才重绘，
-        //    单独成层后 App 自己滚动时不会带着整屏线重画。
-        if (visible)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: HandDrawnBackgroundPainter(
-                    kind: widget.kind,
-                    isDark: widget.isDark,
-                  ),
-                ),
+    return ValueListenableBuilder<HandDrawnBackground>(
+      valueListenable: handDrawnBackgroundNotifier,
+      builder: (_, kind, __) => kind.isHandDrawn
+          ? RepaintBoundary(
+              child: CustomPaint(
+                painter: HandDrawnBackgroundPainter(kind: kind, isDark: isDark),
               ),
-            ),
-          ),
-      ],
+            )
+          : const SizedBox.shrink(),
     );
   }
 }
@@ -198,7 +109,7 @@ class HandDrawnBackgroundPreview extends StatelessWidget {
   }
 }
 
-/// 六套纸纹 + 一笔不画（[HandDrawnBackground.none]）的画笔。
+/// 四套纸纹 + 一笔不画（[HandDrawnBackground.none]）的画笔。
 ///
 /// 全程确定性绘制（不用 `Random()`，用固定种子的线性同余），
 /// 所以同一套背景每次画出来完全一样，不会「切个页面纸纹就变了」。

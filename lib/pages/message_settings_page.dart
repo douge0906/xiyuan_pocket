@@ -155,45 +155,43 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('消息设置'),
             style: const TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: StyleAtmosphereBackdrop(
-          child: _loading
-              ? const LoadingState()
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                  children: [
-                    _card([
-                      _switchRow(
-                        icon: Icons.sync_rounded,
-                        title: S.tr('每次进入自动更新'),
-                        value: _autoRefresh,
-                        onChanged: _toggleAutoRefresh,
-                      ),
-                      Divider(height: 1, color: context.borderColor),
-                      _row(
-                        icon: Icons.view_agenda_outlined,
-                        title: S.tr('栏目样式'),
-                        value: _style == StorageService.kMessageStyleCard
-                            ? S.tr('圆角卡片')
-                            : S.tr('纯白列表'),
-                        onTap: _pickStyle,
-                      ),
-                      Divider(height: 1, color: context.borderColor),
-                      _row(
-                        icon: Icons.download_rounded,
-                        title: S.tr('最多同步条数'),
-                        value: S.trArgs('{n} 条', {'n': _count}),
-                        onTap: _pickSyncCount,
-                      ),
-                    ]),
-                  ],
-                )),
+      body: _loading
+          ? const LoadingState()
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              children: [
+                _card([
+                  _switchRow(
+                    icon: Icons.sync_rounded,
+                    title: S.tr('每次进入自动更新'),
+                    value: _autoRefresh,
+                    onChanged: _toggleAutoRefresh,
+                  ),
+                  Divider(height: 1, color: context.borderColor),
+                  _row(
+                    icon: Icons.view_agenda_outlined,
+                    title: S.tr('栏目样式'),
+                    value: _style == StorageService.kMessageStyleCard
+                        ? S.tr('圆角卡片')
+                        : S.tr('纯白列表'),
+                    onTap: _pickStyle,
+                  ),
+                  Divider(height: 1, color: context.borderColor),
+                  _row(
+                    icon: Icons.download_rounded,
+                    title: S.tr('最多同步条数'),
+                    value: S.trArgs('{n} 条', {'n': _count}),
+                    onTap: _pickSyncCount,
+                  ),
+                ]),
+              ],
+            ),
     );
   }
 

@@ -45,15 +45,13 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('底部导航'),
             style: TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: StyleAtmosphereBackdrop(
-          child: ValueListenableBuilder<NavLayout>(
+      body: ValueListenableBuilder<NavLayout>(
         valueListenable: NavPrefs.notifier,
         builder: (context, layout, __) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -130,7 +128,7 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
             ),
           ],
         ),
-      )),
+      ),
     );
   }
 

@@ -7,6 +7,7 @@ import '../../services/course_storage.dart';
 import '../../services/timetable/timetable_api.dart';
 import '../../services/timetable/timetable_models.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state_art.dart';
 import '../../widgets/state_views.dart';
@@ -183,8 +184,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
   Widget build(BuildContext context) {
     final published = _all.length;
     final totalVersions = _all.fold<int>(0, (s, c) => s + c.timetableCount);
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('锡院在线课表'),
             style: const TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
@@ -248,7 +248,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            borderSide: BorderSide(color: AppTheme.primaryColor),
+            borderSide: BorderSide(color: context.actionColor),
           ),
         ),
       ),
@@ -336,7 +336,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
     required IconData trailing,
     required VoidCallback onTap,
   }) {
-    final color = active ? AppTheme.primaryColor : context.textSecondary;
+    final color = active ? context.actionColor : context.textSecondary;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: InkWell(
@@ -346,7 +346,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: active
-                ? AppTheme.primaryColor.withValues(alpha: .08)
+                ? context.actionColor.withValues(alpha: .08)
                 : context.subtleFill,
             borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             border: Border.all(color: context.borderColor),
@@ -355,9 +355,9 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
             Text(label,
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall,
-                    color: active ? AppTheme.primaryColor : color)),
+                    color: active ? context.actionColor : color)),
             const SizedBox(width: 2),
-            Icon(trailing, size: 14, color: active ? AppTheme.primaryColor : color),
+            Icon(trailing, size: 14, color: active ? context.actionColor : color),
           ]),
         ),
       ),
@@ -540,7 +540,7 @@ class _TimetableSearchPageState extends State<TimetableSearchPage> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _pill(S.trArgs('{n} 份课表', {'n': c.timetableCount}),
-                      AppTheme.primaryColor, AppTheme.primaryColor.withValues(alpha: .10)),
+                      context.actionColor, context.actionColor.withValues(alpha: .10)),
                   Text('${S.trArgs('{n} 门', {'n': c.courseCount})} · ${c.consistency.label}',
                       style: TextStyle(fontSize: AppTheme.fontCaption, color: consistencyColor)),
                   if (c.latestUploadedAt.isNotEmpty)
@@ -648,12 +648,12 @@ class _FilterDialog extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
-                  color: selected ? AppTheme.primaryColor : context.textPrimary,
+                  color: selected ? context.actionColor : context.textPrimary,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 )),
           ),
           if (selected)
-            Icon(Icons.check_rounded, size: 18, color: AppTheme.primaryColor),
+            Icon(Icons.check_rounded, size: 18, color: context.actionColor),
         ]),
       ),
     );
@@ -730,7 +730,7 @@ class _TermDialogState extends State<_TermDialog> {
                           style: TextStyle(
                             fontSize: AppTheme.fontBody,
                             color: t == widget.current
-                                ? AppTheme.primaryColor
+                                ? context.actionColor
                                 : context.textPrimary,
                             fontWeight: t == widget.current
                                 ? FontWeight.w600
@@ -738,7 +738,7 @@ class _TermDialogState extends State<_TermDialog> {
                           )),
                     ),
                     if (t == widget.current)
-                      Icon(Icons.check_rounded, size: 18, color: AppTheme.primaryColor),
+                      Icon(Icons.check_rounded, size: 18, color: context.actionColor),
                   ]),
                 ),
               ),

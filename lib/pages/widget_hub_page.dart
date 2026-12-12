@@ -109,15 +109,13 @@ class _WidgetHubPageState extends State<WidgetHubPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('桌面与小组件'),
             style: const TextStyle(fontWeight: FontWeight.w600)),
         actions: [TextButton(onPressed: _guide, child: Text(S.tr('如何添加')))],
       ),
-      body: StyleAtmosphereBackdrop(
-          child: RefreshIndicator(
+      body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -235,7 +233,7 @@ class _WidgetHubPageState extends State<WidgetHubPage>
             }),
           ],
         ),
-      )),
+      ),
     );
   }
 

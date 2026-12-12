@@ -10,6 +10,7 @@ import 'invite_perks_page.dart';
 import '../../services/app_locale.dart';
 import '../../services/storage_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/pressable.dart';
 
@@ -112,8 +113,7 @@ class _InvitePageState extends ConsumerState<InvitePage>
   Widget build(BuildContext context) {
     final state = ref.watch(inviteProvider);
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(title: Text(S.tr('邀请同学'))),
       body: state.loading
           ? const LoadingState()
@@ -167,15 +167,15 @@ class _InvitePageState extends ConsumerState<InvitePage>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: AppTheme.primaryColor.withValues(alpha: 0.06),
+        color: context.actionColor.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
         border: Border.all(
-            color: AppTheme.primaryColor.withValues(alpha: 0.18)),
+            color: context.actionColor.withValues(alpha: 0.18)),
       ),
       child: Row(
         children: [
           Icon(Icons.card_giftcard_rounded,
-              size: 16, color: AppTheme.primaryColor),
+              size: 16, color: context.actionColor),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -196,7 +196,7 @@ class _InvitePageState extends ConsumerState<InvitePage>
               constraints: const BoxConstraints(),
               visualDensity: VisualDensity.compact,
               icon: Icon(Icons.help_outline_rounded,
-                  size: 17, color: AppTheme.primaryColor),
+                  size: 17, color: context.actionColor),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => InvitePerksPage(perks: state.perks),
@@ -222,11 +222,11 @@ class _InvitePageState extends ConsumerState<InvitePage>
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.1),
+                  color: context.actionColor.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
                 child: Icon(Icons.people_alt_rounded,
-                    size: 24, color: AppTheme.primaryColor),
+                    size: 24, color: context.actionColor),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -247,7 +247,7 @@ class _InvitePageState extends ConsumerState<InvitePage>
                     Text(S.tr('每成功邀请 1 人，资源中心每日下载额度 +10 次'),
                         style: TextStyle(
                             fontSize: AppTheme.fontSmall,
-                            color: AppTheme.primaryColor)),
+                            color: context.actionColor)),
                   ],
                 ),
               ),
@@ -294,14 +294,14 @@ class _InvitePageState extends ConsumerState<InvitePage>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withValues(alpha: 0.1),
+              color: context.actionColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(AppTheme.radiusMd),
             ),
             child: Text(S.tr('复制'),
                 style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.primaryColor)),
+                    color: context.actionColor)),
           ),
         ),
       ],
@@ -333,7 +333,7 @@ class _InvitePageState extends ConsumerState<InvitePage>
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.primaryColor)),
+                    color: context.actionColor)),
           ),
         ),
         Pressable(
@@ -347,13 +347,13 @@ class _InvitePageState extends ConsumerState<InvitePage>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.share_outlined, size: 16, color: Colors.white),
+                Icon(Icons.share_outlined, size: 16, color: AppTheme.onPrimaryColor),
                 const SizedBox(width: 6),
                 Text(S.tr('分享'),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white)),
+                        color: AppTheme.onPrimaryColor)),
               ],
             ),
           ),
@@ -369,7 +369,7 @@ class _InvitePageState extends ConsumerState<InvitePage>
           child: _StatCard(
             label: S.tr('已邀请'),
             value: state.totalInvited,
-            color: AppTheme.primaryColor,
+            color: context.actionColor,
           ),
         ),
         const SizedBox(width: 12),
@@ -506,6 +506,7 @@ class _InvitePageState extends ConsumerState<InvitePage>
               onPressed: state.binding ? null : _bind,
               style: FilledButton.styleFrom(
                 backgroundColor: AppTheme.primaryColor,
+                foregroundColor: AppTheme.onPrimaryColor,
                 shape: RoundedRectangleBorder(
                   borderRadius: AppTheme.radiusMdAll,
                 ),
@@ -605,6 +606,7 @@ class _UnavailableCard extends StatelessWidget {
             onPressed: onRetry,
             style: FilledButton.styleFrom(
               backgroundColor: AppTheme.primaryColor,
+              foregroundColor: AppTheme.onPrimaryColor,
               shape: RoundedRectangleBorder(
                 borderRadius: AppTheme.radiusMdAll,
               ),

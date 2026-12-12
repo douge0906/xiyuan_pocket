@@ -100,8 +100,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_working,
-      child: Scaffold(
-          backgroundColor: context.scaffoldColor,
+      child: StyledPageScaffold(
           appBar: AppBar(
             title: Text(S.t('set_title'),
                 style: const TextStyle(
@@ -112,154 +111,152 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           // 🔴 SafeArea 必须加：底部的备案号和退出操作在 Android 15（targetSdk 35）
           // 强制 edge-to-edge 后会被系统导航条压住 —— 那是合规硬伤。
-          body: StyleAtmosphereBackdrop(
-            child: SafeArea(
-              top: false,
-              child: IgnorePointer(
-                ignoring: _working,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                  children: [
-                    if (_working) const LinearProgressIndicator(),
-                    SettingsSectionLabel(S.t('sec_function')),
-                    SettingsCard(
+          body: SafeArea(
+            top: false,
+            child: IgnorePointer(
+              ignoring: _working,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                children: [
+                  if (_working) const LinearProgressIndicator(),
+                  SettingsSectionLabel(S.t('sec_function')),
+                  SettingsCard(
+                    children: settingsWithDividers(context, [
+                      SettingsEntryRow(
+                        icon: Icons.notifications_active_outlined,
+                        title: S.t('item_notifications'),
+                        onTap: () => _push(const NotificationReminderPage()),
+                      ),
+                      ValueListenableBuilder<NavLayout>(
+                        valueListenable: NavPrefs.notifier,
+                        builder: (context, _, __) => SettingsEntryRow(
+                          icon: Icons.view_compact_outlined,
+                          title: S.tr('模式选择'),
+                          value: NavPrefs.preset == NavPreset.minimal
+                              ? S.tr('极简模式')
+                              : S.tr('普通模式'),
+                          onTap: _selectMode,
+                        ),
+                      ),
+                      ValueListenableBuilder<AppDesignStyle>(
+                        valueListenable: AppTheme.styleNotifier,
+                        builder: (context, style, _) => SettingsEntryRow(
+                          icon: Icons.palette_outlined,
+                          title: S.t('sec_display'),
+                          value: AppLocale.current == AppLanguage.en
+                              ? style.englishLabel
+                              : style.label,
+                          onTap: () => _push(const DisplaySettingsPage()),
+                        ),
+                      ),
+                      SettingsEntryRow(
+                        icon: Icons.widgets_outlined,
+                        title: S.tr('桌面与小组件'),
+                        onTap: () => _push(const WidgetHubPage()),
+                      ),
+                      SettingsEntryRow(
+                        icon: Icons.tune_rounded,
+                        title: S.t('sec_general'),
+                        onTap: _openGeneral,
+                      ),
+                    ]),
+                  ),
+                  SettingsSectionLabel(S.tr('隐私与协议')),
+                  SettingsCard(
                       children: settingsWithDividers(context, [
-                        SettingsEntryRow(
-                          icon: Icons.notifications_active_outlined,
-                          title: S.t('item_notifications'),
-                          onTap: () => _push(const NotificationReminderPage()),
-                        ),
-                        ValueListenableBuilder<NavLayout>(
-                          valueListenable: NavPrefs.notifier,
-                          builder: (context, _, __) => SettingsEntryRow(
-                            icon: Icons.view_compact_outlined,
-                            title: S.tr('模式选择'),
-                            value: NavPrefs.preset == NavPreset.minimal
-                                ? S.tr('极简模式')
-                                : S.tr('普通模式'),
-                            onTap: _selectMode,
-                          ),
-                        ),
-                        ValueListenableBuilder<AppDesignStyle>(
-                          valueListenable: AppTheme.styleNotifier,
-                          builder: (context, style, _) => SettingsEntryRow(
-                            icon: Icons.palette_outlined,
-                            title: S.t('sec_display'),
-                            value: AppLocale.current == AppLanguage.en
-                                ? style.englishLabel
-                                : style.label,
-                            onTap: () => _push(const DisplaySettingsPage()),
-                          ),
-                        ),
-                        SettingsEntryRow(
-                          icon: Icons.widgets_outlined,
-                          title: S.tr('桌面与小组件'),
-                          onTap: () => _push(const WidgetHubPage()),
-                        ),
-                        SettingsEntryRow(
-                          icon: Icons.tune_rounded,
-                          title: S.t('sec_general'),
-                          onTap: _openGeneral,
-                        ),
-                      ]),
+                    SettingsEntryRow(
+                      icon: Icons.privacy_tip_outlined,
+                      title: S.t('item_privacy'),
+                      onTap: () => _openLegal(S.t('item_privacy'),
+                          'assets/legal/privacy_policy.md'),
                     ),
-                    SettingsSectionLabel(S.tr('隐私与协议')),
-                    SettingsCard(
-                        children: settingsWithDividers(context, [
-                      SettingsEntryRow(
-                        icon: Icons.privacy_tip_outlined,
-                        title: S.t('item_privacy'),
-                        onTap: () => _openLegal(S.t('item_privacy'),
-                            'assets/legal/privacy_policy.md'),
-                      ),
-                      // 2026-12-07：个人信息收集清单单独给一页。
-                      // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
-                      SettingsEntryRow(
-                        icon: Icons.checklist_rtl_rounded,
-                        title: S.tr('个人信息收集清单'),
-                        onTap: () => _openLegal(S.tr('个人信息收集清单'),
-                            'assets/legal/data_and_permissions.md'),
-                      ),
-                      SettingsEntryRow(
-                        icon: Icons.description_outlined,
-                        title: S.t('item_terms'),
-                        onTap: () => _openLegal(S.t('item_terms'),
-                            'assets/legal/user_agreement.md'),
-                      ),
-                    ])),
-                    // ==================== 帮助与反馈 ====================
-                    SettingsSectionLabel(S.t('sec_help')),
-                    SettingsCard(
-                      children: settingsWithDividers(context, [
-                        SettingsEntryRow(
-                          icon: Icons.feedback_outlined,
-                          title: S.t('item_feedback'),
-                          onTap: () => showFeedbackDialog(context),
-                        ),
-                        if (kLegalContactEmail.isNotEmpty)
-                          SettingsEntryRow(
-                            icon: Icons.mail_outline_rounded,
-                            title: S.t('item_contact'),
-                            onTap: _contactEmail,
-                          ),
-                        SettingsEntryRow(
-                          icon: Icons.movie_filter_outlined,
-                          title: S.tr('贡献者'),
-                          onTap: () => _push(const ContributorsPage()),
-                        ),
-                        SettingsEntryRow(
-                          icon: Icons.system_update_outlined,
-                          title: S.t('item_check_update'),
-                          value: _checkingUpdate
-                              ? S.tr('正在检查…')
-                              : _version.isEmpty
-                                  ? null
-                                  : 'v$_version',
-                          onTap:
-                              _checkingUpdate || _working ? null : _checkUpdate,
-                        ),
-                      ]),
+                    // 2026-12-07：个人信息收集清单单独给一页。
+                    // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
+                    SettingsEntryRow(
+                      icon: Icons.checklist_rtl_rounded,
+                      title: S.tr('个人信息收集清单'),
+                      onTap: () => _openLegal(S.tr('个人信息收集清单'),
+                          'assets/legal/data_and_permissions.md'),
                     ),
+                    SettingsEntryRow(
+                      icon: Icons.description_outlined,
+                      title: S.t('item_terms'),
+                      onTap: () => _openLegal(S.t('item_terms'),
+                          'assets/legal/user_agreement.md'),
+                    ),
+                  ])),
+                  // ==================== 帮助与反馈 ====================
+                  SettingsSectionLabel(S.t('sec_help')),
+                  SettingsCard(
+                    children: settingsWithDividers(context, [
+                      SettingsEntryRow(
+                        icon: Icons.feedback_outlined,
+                        title: S.t('item_feedback'),
+                        onTap: () => showFeedbackDialog(context),
+                      ),
+                      if (kLegalContactEmail.isNotEmpty)
+                        SettingsEntryRow(
+                          icon: Icons.mail_outline_rounded,
+                          title: S.t('item_contact'),
+                          onTap: _contactEmail,
+                        ),
+                      SettingsEntryRow(
+                        icon: Icons.movie_filter_outlined,
+                        title: S.tr('贡献者'),
+                        onTap: () => _push(const ContributorsPage()),
+                      ),
+                      SettingsEntryRow(
+                        icon: Icons.system_update_outlined,
+                        title: S.t('item_check_update'),
+                        value: _checkingUpdate
+                            ? S.tr('正在检查…')
+                            : _version.isEmpty
+                                ? null
+                                : 'v$_version',
+                        onTap:
+                            _checkingUpdate || _working ? null : _checkUpdate,
+                      ),
+                    ]),
+                  ),
 
-                    const SizedBox(height: 16),
-                    // 版本号 + 备案号合并成一行：两个都是「看着但不用点」的信息，
-                    // 分两行放就是多一行噪音。
-                    InkWell(
-                      onTap: _openIcp,
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 6, horizontal: 8),
-                        child: Text(
-                          _version.isEmpty
-                              ? kIcpNumber
-                              : 'v$_version · $kIcpNumber',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: AppTheme.fontCaption,
-                              color: context.textTertiary),
-                        ),
+                  const SizedBox(height: 16),
+                  // 版本号 + 备案号合并成一行：两个都是「看着但不用点」的信息，
+                  // 分两行放就是多一行噪音。
+                  InkWell(
+                    onTap: _openIcp,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 6, horizontal: 8),
+                      child: Text(
+                        _version.isEmpty
+                            ? kIcpNumber
+                            : 'v$_version · $kIcpNumber',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            color: context.textTertiary),
                       ),
                     ),
-                    if (widget.signedIn) ...[
-                      const SizedBox(height: 20),
-                      SettingsCard(children: [
-                        InkWell(
-                          onTap: _working ? null : _confirmLogout,
-                          child: Padding(
-                            padding: const EdgeInsets.all(15),
-                            child: Center(
-                                child: Text(S.t('item_logout'),
-                                    style: TextStyle(
-                                        fontSize: AppTheme.fontBody,
-                                        fontWeight: FontWeight.w600,
-                                        color: context.dangerColor))),
-                          ),
+                  ),
+                  if (widget.signedIn) ...[
+                    const SizedBox(height: 20),
+                    SettingsCard(children: [
+                      InkWell(
+                        onTap: _working ? null : _confirmLogout,
+                        child: Padding(
+                          padding: const EdgeInsets.all(15),
+                          child: Center(
+                              child: Text(S.t('item_logout'),
+                                  style: TextStyle(
+                                      fontSize: AppTheme.fontBody,
+                                      fontWeight: FontWeight.w600,
+                                      color: context.dangerColor))),
                         ),
-                      ]),
-                    ],
+                      ),
+                    ]),
                   ],
-                ),
+                ],
               ),
             ),
           )),

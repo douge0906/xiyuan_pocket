@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/control_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 
 import '../../widgets/state_views.dart';
 
@@ -110,13 +111,11 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
-    return Scaffold(
-      backgroundColor: isDark ? context.scaffoldColor : Colors.white,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('我的上传'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
+        backgroundColor: context.styledBarColor,
         elevation: 0,
       ),
       body: _loading

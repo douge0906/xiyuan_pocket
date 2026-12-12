@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/invite_perk.dart';
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 
 /// 邀请福利详情页（2026-11-30 用户要求：小标题尾部一个「?」，点开看全）。
 ///
@@ -18,7 +19,7 @@ class InvitePerksPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final list = perks.isEmpty ? InvitePerk.fallback : perks;
-    return Scaffold(
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('邀请福利')),
         leading: IconButton(
@@ -114,7 +115,7 @@ class _PerkCard extends StatelessWidget {
             height: 22,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withValues(alpha: 0.08),
+              color: context.actionColor.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
             child: Text(
@@ -122,7 +123,7 @@ class _PerkCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTheme.fontCaption,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.primaryColor,
+                color: context.actionColor,
               ),
             ),
           ),

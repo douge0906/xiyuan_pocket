@@ -2157,18 +2157,20 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     //    不该参与。正确做法：卡片仍然用表面色（浅色白 / 深色 1E1E1E），
     //    只让背景色**透上来一点点**（16%），这样既看得出跟随了背景，
     //    也不会把卡片压黑。
-    return Color.alphaBlend(Color(c).withValues(alpha: 0.16), surfaceColor);
+    return Color.alphaBlend(
+        CourseBackground.displayColor(context, Color(c)).withValues(alpha: .16),
+        surfaceColor);
   }
 
-  Widget _buildTablePanel(bool isDark, Color surfaceColor) {
-    final sub = isDark ? Colors.grey.shade400 : const Color(0xFF6B7280);
+  Widget _buildTablePanel(Color surfaceColor) {
+    final sub = context.textSecondary;
     final t = context.tokens;
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
     Widget panelContent() => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (var i = 0; i < _tables.length; i++) ...[
-              _buildTableRow(_tables[i], isDark, sub),
+              _buildTableRow(_tables[i], sub),
               if (i != _tables.length - 1)
                 Divider(
                     height: 1,
@@ -2227,7 +2229,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   }
 
   /// 展开面板里的一份课表：勾选态 + 名字 + 门数。
-  Widget _buildTableRow(CourseTable t, bool isDark, Color sub) {
+  Widget _buildTableRow(CourseTable t, Color sub) {
     final isActive = t.id == _activeTableId;
     return InkWell(
       onTap: () => _switchTable(t.id),
@@ -2252,7 +2254,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
                   color: isActive
                       ? context.actionColor
-                      : (isDark ? Colors.white : context.textPrimary),
+                      : context.textPrimary,
                 ),
               ),
             ),
@@ -2416,7 +2418,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 版式：可选项统一实底 + 细边框、不放说明性小字、
   /// 第 1 周默认学期估算值（秋季 9.7）、导入方式平铺直选。
   Future<void> _showNewTableImportDialog() async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final nowYear = DateTime.now().year;
     final yearList = [nowYear - 1, nowYear, nowYear + 1];
     var xnm = '$nowYear';
@@ -2427,8 +2428,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     var methodOpen = false;
     final nameCtl = TextEditingController(
         text: S.trArgs('课表 {n}', {'n': _tables.length + 1}));
-    final fg = isDark ? Colors.white : context.textPrimary;
-    final sub = isDark ? Colors.grey.shade400 : const Color(0xFF6B7280);
+    final fg = context.textPrimary;
+    final sub = context.textSecondary;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -2443,7 +2444,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
             side: BorderSide(
-                color: isDark ? Colors.grey.shade800 : const Color(0xFFE5E7EB)),
+                color: context.borderColor),
           ),
           titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
           contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
@@ -2461,11 +2462,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   height: 40,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2A2A2A) : Colors.white,
+                    color: context.subtleFill,
                     border: Border.all(
-                        color: isDark
-                            ? Colors.grey.shade700
-                            : const Color(0xFFE5E7EB)),
+                        color: context.borderColor),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
                   child: Center(
@@ -2509,7 +2508,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     });
                   },
                   child: _dialogBox(
-                    isDark,
                     child: Row(children: [
                       Icon(Icons.event_note_rounded,
                           size: 16, color: context.actionColor),
@@ -2543,7 +2541,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   onTap: () => setDlg(() => methodOpen = !methodOpen),
                   child: _dialogBox(
-                    isDark,
                     child: Row(children: [
                       Icon(_kMethods[method]!.$2,
                           size: 16, color: context.actionColor),
@@ -2569,7 +2566,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   for (final entry in _kMethods.entries)
                     if (entry.key != method) ...[
                       _methodCard(
-                        isDark,
                         title: S.tr(entry.value.$1),
                         icon: entry.value.$2,
                         selected: false,
@@ -2734,7 +2730,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 抓教务要几秒到十几秒，此前点完「开始导入」**没有任何反馈**（用户反馈
   /// 「导入他人课表交互不明显」）—— 现在盖一层遮罩：转圈 + 说明，直到出结果。
   Widget _buildImportingOverlay(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Positioned.fill(
       child: ColoredBox(
         color: Colors.black.withValues(alpha: 0.35),
@@ -2759,7 +2754,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
                         color:
-                            isDark ? Colors.white : AppTheme.textPrimaryLight)),
+                            context.textPrimary)),
                 const SizedBox(height: 4),
                 Text(S.tr('首次登录会慢一些，请稍候'),
                     style: TextStyle(
@@ -2788,8 +2783,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 返回 null 表示取消（或没填全）。
   /// ⚠️ 密码只用于**这一次**抓取：直接塞进请求体，不在本机任何地方落盘。
   Future<(String, String)?> _askOtherAccount() async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fg = isDark ? Colors.white : context.textPrimary;
+    final fg = context.textPrimary;
     final userCtl = TextEditingController();
     final pwdCtl = TextEditingController();
     var obscure = true;
@@ -2804,7 +2798,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _dialogBox(
-                isDark,
                 child: TextField(
                   controller: userCtl,
                   keyboardType: TextInputType.number,
@@ -2821,7 +2814,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               ),
               const SizedBox(height: 10),
               _dialogBox(
-                isDark,
                 child: Row(children: [
                   Expanded(
                     child: TextField(
@@ -2845,9 +2837,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                           ? Icons.visibility_off_rounded
                           : Icons.visibility_rounded,
                       size: 18,
-                      color: isDark
-                          ? Colors.grey.shade400
-                          : const Color(0xFF6B7280),
+                      color: context.textSecondary,
                     ),
                   ),
                 ]),
@@ -2882,22 +2872,21 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     return (u, p);
   }
 
-  /// 对话框里所有可选项共用的**统一实底**：浅色纯白、深色深灰，一律细边框。
-  Widget _dialogBox(bool isDark, {required Widget child}) => Container(
+  /// 导入对话框中的选项与表单使用同一套填充色和边框。
+  Widget _dialogBox({required Widget child}) => Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF2A2A2A) : Colors.white,
+          color: context.subtleFill,
           border: Border.all(
-              color: isDark ? Colors.grey.shade700 : const Color(0xFFE5E7EB)),
+              color: context.borderColor),
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
         ),
         child: child,
       );
 
   /// 「导入方式」展开后的一项。
-  Widget _methodCard(
-    bool isDark, {
+  Widget _methodCard({
     required String title,
     required IconData icon,
     required bool selected,
@@ -2911,13 +2900,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         decoration: BoxDecoration(
           // 选中：**同样的 1px 细边框**，只是换成主题色，再垫一层极淡的底色 ——
           // 不再用加粗边框（1.2px 黑边和周围的细边框放一起会显得突兀）。
-          color: selected && !isDark
+          color: selected
               ? context.actionColor.withValues(alpha: 0.04)
-              : (isDark ? const Color(0xFF2A2A2A) : Colors.white),
+              : context.subtleFill,
           border: Border.all(
             color: selected
                 ? context.actionColor
-                : (isDark ? Colors.grey.shade700 : const Color(0xFFE5E7EB)),
+                : context.borderColor,
             width: 1,
           ),
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -2929,7 +2918,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             child: Text(title,
                 style: TextStyle(
                     fontSize: AppTheme.fontBody,
-                    color: isDark ? Colors.white : context.textPrimary)),
+                    color: context.textPrimary)),
           ),
           if (selected)
             Icon(Icons.check_rounded, size: 17, color: context.actionColor),
@@ -2984,18 +2973,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     });
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final t = context.tokens;
     final bgCache = CourseStorage.backgroundColorCache;
     final bgColor = bgCache == null
-        ? (t.style.isClassic
-            ? Theme.of(context).scaffoldBackgroundColor
-            : t.canvas)
+        ? context.scaffoldColor
         : CourseBackground.displayColor(context, Color(bgCache));
 
-    // 全屏背景图：**铺满整个页面**（含头部/日期栏/时间列），不再只铺网格区。
-    // 网格层已透明化，避免两层叠加导致滚动错位。
-    // 背景图或纯色都算「有自定义背景」：导航栏要浮在内容上
-    final hasCustomBg = CourseBackground.image != null || bgCache != null;
     // 与 UI_GUIDE「弹窗/面板用 context.surfaceColor」保持一致；
     // 原先这里手写 0xFF1E1E1E，改主题深色底色时不会跟着变（2026-11-01 修）。
     final surfaceColor = context.surfaceColor;
@@ -3016,9 +2998,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // v2.3.9 适配：底部也留安全区，避免课程表最后一行被全面屏手势条遮挡
       body: CourseBackground(
         fallbackColor: bgColor,
-        child: StyleAtmosphereBackdrop(
-          enabled: !hasCustomBg,
-          child: Stack(
+        child: Stack(
           fit: StackFit.expand,
           children: [
             SafeArea(
@@ -3028,7 +3008,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   _buildHomeHeader(
                       context, isDark, surfaceColor, now, monday, todayCount),
                   // 多课表：头部下方**向下展开**的切换面板（收起时不占高度）
-                  _buildTablePanel(isDark, surfaceColor),
+                  _buildTablePanel(surfaceColor),
                   WeekExamBar(exams: WeekExam.forWeek(_examRows, _effectiveStart, _selectedWeek)),
                   CourseDayHeader(
                     selectedWeek: _selectedWeek,
@@ -3078,7 +3058,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 onDismissed: _dismissImportTip,
               ),
           ],
-        ),
         ),
       ),
     );

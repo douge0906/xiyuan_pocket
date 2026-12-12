@@ -305,18 +305,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
           ],
           // 全局字体缩放：所有文字一起放大/缩小（系统级观感）。
           // 同时挂上「点一下就震」的指针层监听（见 TapHapticsScope）。
-          //
-          // 🔴 2026-11-04（实验性）：手绘纸纹背景也挂在这里。
-          //    为什么必须是这里而不是任何页面内部：五个 Tab 各自带**不透明**
-          //    `Scaffold(backgroundColor: …)`，画在它们下面的纹理一行都看不见；
-          //    画在 Navigator 之上才是唯一能真正「全局」的位置。
-          //    纹理层内部是 `IgnorePointer`，不吃任何点击 / 滚动 / 手势；
-          //    固定纸纹层的子树位置，切换风格时保留 Navigator 及页面状态。
-          //
-          //    用 ValueListenableBuilder 包一层（而不是直接读
-          //    `handDrawnBackgroundNotifier.value`）：MaterialApp 本身不会因
-          //    这个 notifier 重建，直接读的话在设置页选完要等下次别的原因重建
-          //    才生效。这里只重建这一层，Navigator（child）原样复用。
+          // 手绘纸纹在各页的 StyleAtmosphereBackdrop 中绘制，保证卡片和弹窗在其上方。
           builder: (context, child) => MediaQuery(
             // 应用内字号 × 系统字号：以前直接覆盖 textScaler，系统的大字体
             // 完全失效。现在按 14 号正文换算出系统倍数，再乘应用内倍数，
@@ -328,18 +317,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
                     .clamp(0.8, 2.5),
               ),
             ),
-            child: TapHapticsScope(
-              child: ValueListenableBuilder<HandDrawnBackground>(
-                valueListenable: handDrawnBackgroundNotifier,
-                builder: (ctx, kind, __) => HandDrawnBackgroundLayer(
-                  kind: AppTheme.designStyle.isClassic ? kind : HandDrawnBackground.none,
-                  // builder 的 context 在 `AnimatedTheme` 之内（framework
-                  // `_materialBuilder` 用 Builder 隔了一层），能读到当前主题。
-                  isDark: Theme.of(ctx).brightness == Brightness.dark,
-                  child: child!,
-                ),
-              ),
-            ),
+            child: TapHapticsScope(child: child!),
           ),
           home: const MainApp(),
         ),

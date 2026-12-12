@@ -10,11 +10,9 @@ import 'course_background.dart';
 /// 按课表实际绘制的底色计算日期、节次和导航栏的文字颜色。
 Color? courseBackgroundInk(BuildContext context) {
   final bg = CourseStorage.backgroundColorCache;
-  if (bg == null || CourseStorage.backgroundImageCache.isNotEmpty) return null;
-  return CourseBackground.displayColor(context, Color(bg)).computeLuminance() >
-          .22
-      ? const Color(0xFF172435)
-      : const Color(0xFFF8FAFC);
+  if (bg == null || CourseBackground.image != null) return null;
+  return CourseBackground.inkFor(
+      CourseBackground.displayColor(context, Color(bg)));
 }
 
 /// 课表页表头：周次选择 + 一周日期行（v2.3.1 自 course_table_home_page 拆出）。

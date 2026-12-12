@@ -27,11 +27,11 @@ class CourseBgColorPicker extends StatefulWidget {
   final ValueChanged<int> onChanged;
   final VoidCallback? onColorCommitted;
 
-  /// 背景色是否走同色系渐变（上浅下深）。
+  /// 是否按所选样式绘制背景渐变。
   final bool gradient;
   final ValueChanged<bool>? onGradientChanged;
 
-  /// 渐变强度（0~1）：上沿混多少白。
+  /// 渐变强度（0~1）。
   final double gradientStrength;
   final ValueChanged<double>? onGradientStrengthChanged;
   final VoidCallback? onGradientStrengthCommitted;
@@ -175,14 +175,14 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
           ),
         ),
 
-        // 渐变：同一色相，上沿发白、往下逐渐饱和
+        // 渐变样式在上级面板里选择
         Row(
           children: [
-            Text(S.tr('渐变（上浅下深）'),
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    color: context.textSecondary)),
-            const Spacer(),
+            Expanded(
+                child: Text(S.tr('背景渐变'),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary))),
             Switch.adaptive(
               value: widget.gradient,
               onChanged: widget.onGradientChanged,
@@ -193,11 +193,11 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
         if (widget.gradient) ...[
           Row(
             children: [
-              Text(S.tr('渐变强度'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: context.textSecondary)),
-              const Spacer(),
+              Expanded(
+                  child: Text(S.tr('渐变强度'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          color: context.textSecondary))),
               Text('${(widget.gradientStrength * 100).round()}%',
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
@@ -248,7 +248,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
           color: c,
           shape: BoxShape.circle,
           border: Border.all(
-            color: selected ? AppTheme.primaryColor : context.borderColor,
+            color: selected ? context.actionColor : context.borderColor,
             width: selected ? 2 : 1,
           ),
         ),

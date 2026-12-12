@@ -29,15 +29,13 @@ class HomeLayoutSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('首页个性化'),
             style: TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: StyleAtmosphereBackdrop(
-          child: Stack(children: [
+      body: Stack(children: [
         ValueListenableBuilder<int>(
           valueListenable: HomePrefs.notifier,
           builder: (context, _, __) => ReorderableListView.builder(
@@ -76,7 +74,7 @@ class HomeLayoutSettingsPage extends StatelessWidget {
           title: '首页由你排列',
           message: '按住右侧手柄上下拖动卡片。关闭开关只会隐藏卡片，不会改变排序。',
         ),
-      ])),
+      ]),
     );
   }
 

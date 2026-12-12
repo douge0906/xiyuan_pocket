@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../services/app_locale.dart';
-import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
 import '../widgets/style_chrome.dart';
 import '../services/storage_service.dart';
@@ -22,17 +21,14 @@ class _LayoutManagementPageState extends State<LayoutManagementPage> {
   bool _loadingServices = false;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: context.scaffoldColor,
+  Widget build(BuildContext context) => StyledPageScaffold(
         appBar: AppBar(title: Text(S.tr('布局管理'))),
-        body: StyleAtmosphereBackdrop(
-          child: SafeArea(
-              top: false,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [_layoutEntries()],
-              )),
-        ),
+        body: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [_layoutEntries()],
+            )),
       );
 
   Future<void> _openServiceManager() async {

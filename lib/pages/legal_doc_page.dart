@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 
 import '../widgets/state_views.dart';
 
@@ -36,8 +37,7 @@ class _LegalDocPageState extends State<LegalDocPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(widget.title,
             style: const TextStyle(fontWeight: FontWeight.w600)),

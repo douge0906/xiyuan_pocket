@@ -3,49 +3,95 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'hand_drawn_backgrounds.dart';
 import 'tie_dye_patchwork.dart';
 
-/// Native 风格专属的顶部天光雾气 + 暖琥珀微光画布。
-///
-/// 按 `docs/design/styles/native.md` 第 4 节实现：
-///   · 画布底色为暖白 `#F6F6F4`（深色 `#0B0B0D`）
-///   · 顶部铺一层冷调天雾 `#DCE5EB`（深色 `#141A20`）自然溶入画布
-///   · 右上角浮一团柔和琥珀光晕 `#F2C97A`（`scenic: true` 时在首页额外绘制微光日晕）
-///
-/// 非 Native 风格直接原样返回 [child]，零额外绘制开销。
+extension StyledAppBarColor on BuildContext {
+  /// 经典版保留实体标题栏，其他风格沿用页面画布。
+  Color get styledBarColor =>
+      designStyle.isClassic ? cardColor : Colors.transparent;
+}
+
+/// 普通二级页的标题栏和正文共用画布。页面本身保持不透明，底图远离滚动内容。
+/// 课表、天气、相机等有独立底图的页面自行决定背景层的位置。
+class StyledPageScaffold extends StatelessWidget {
+  const StyledPageScaffold({
+    super.key,
+    required this.body,
+    this.appBar,
+    this.floatingActionButton,
+    this.bottomNavigationBar,
+  });
+
+  final PreferredSizeWidget? appBar;
+  final Widget body;
+  final Widget? floatingActionButton;
+  final Widget? bottomNavigationBar;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: context.scaffoldColor,
+      child: StyleAtmosphereBackdrop(
+        // 纸纹从标题栏下方开始。雾光和扎染则延伸到透明标题栏。
+        paperInset: appBar == null || !context.designStyle.isClassic
+            ? 0
+            : AppBar.preferredHeightFor(context, appBar!.preferredSize) +
+                MediaQuery.paddingOf(context).top,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: appBar,
+          floatingActionButton: floatingActionButton,
+          bottomNavigationBar: bottomNavigationBar,
+          body: body,
+        ),
+      ),
+    );
+  }
+}
+
+/// 画布位于卡片之下，不参与滚动、点击或弹窗绘制。
 class StyleAtmosphereBackdrop extends StatelessWidget {
   const StyleAtmosphereBackdrop({
     super.key,
     required this.child,
     this.scenic = false,
     this.enabled = true,
+    this.paperInset = 0,
   });
 
   final Widget child;
-
-  /// 首页等 Hero 屏传 `true`（更大面积天雾 + 右上暖光盘）；列表 / 设置页默认 `false`。
   final bool enabled;
   final bool scenic;
+  final double paperInset;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // 保持子树层级稳定，切换风格时保留列表位置与表单状态。
-    final CustomPainter painter = t.style == AppDesignStyle.evenKeel
-        ? TieDyeBackdropPainter(isDark: t.isDark, scenic: scenic)
-        : _NativeAtmospherePainter(tokens: t, scenic: scenic);
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (enabled && t.hasAtmosphereBackdrop) Positioned.fill(
+        // 背景占用固定槽位，切换风格时不重建列表与表单。
+        Positioned.fill(
+          top: paperInset,
           child: IgnorePointer(
-            child: RepaintBoundary(
-              child: CustomPaint(painter: painter),
-            ),
+            child: _background(t),
           ),
         ),
-        KeyedSubtree(key: const ValueKey("content"), child: child),
+        child,
       ],
+    );
+  }
+
+  Widget _background(DesignTokens t) {
+    if (!enabled) return const SizedBox.shrink();
+    if (t.style.isClassic) return HandDrawnBackgroundLayer(isDark: t.isDark);
+    if (!t.hasAtmosphereBackdrop) return const SizedBox.shrink();
+    final CustomPainter painter = t.style == AppDesignStyle.evenKeel
+        ? TieDyeBackdropPainter(isDark: t.isDark, scenic: scenic)
+        : _NativeAtmospherePainter(tokens: t, scenic: scenic);
+    return RepaintBoundary(
+      child: ClipRect(child: CustomPaint(painter: painter)),
     );
   }
 }
@@ -447,7 +493,8 @@ class DesignStyleMiniPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = DesignTokens.of(style, isDark: isDark);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(style == AppDesignStyle.stompboxGig ? 2 : 10),
+      borderRadius:
+          BorderRadius.circular(style == AppDesignStyle.stompboxGig ? 2 : 10),
       child: Container(
         height: 96,
         color: t.canvas,

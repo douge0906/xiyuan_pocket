@@ -15,6 +15,7 @@ import '../../services/doudizhu_lan.dart';
 import '../../services/doudizhu_local.dart';
 import '../../services/doudizhu_online.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/entry_dialog.dart';
 
@@ -240,8 +241,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
   @override
   Widget build(BuildContext context) => widget.multiplayer
       ? _multiplayerLobby()
-      : Scaffold(
-          backgroundColor: context.scaffoldColor,
+      : StyledPageScaffold(
           appBar: AppBar(centerTitle: true, title: Text(S.tr('斗地主')), actions: [
             IconButton(
                 onPressed: () => _showRules(context),
@@ -315,8 +315,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
             onTap: _opening ? null : action,
           ));
 
-  Widget _multiplayerLobby() => Scaffold(
-        backgroundColor: context.scaffoldColor,
+  Widget _multiplayerLobby() => StyledPageScaffold(
         appBar: AppBar(
           title: Text(S.tr('多人联机')),
           actions: [
@@ -721,8 +720,7 @@ class _TablePageState extends State<_TablePage> {
       },
       child: !lobby
           ? _gameTable()
-          : Scaffold(
-              backgroundColor: context.scaffoldColor,
+          : StyledPageScaffold(
               appBar: AppBar(
                 title: Text(S.tr(_solo
                     ? '单人模式'

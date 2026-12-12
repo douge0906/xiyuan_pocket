@@ -7,6 +7,7 @@ import '../../services/app_locale.dart';
 import '../../services/auth_gate.dart';
 import '../../services/gomoku_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/gomoku_actions.dart';
 import '../../widgets/entry_dialog.dart';
@@ -201,8 +202,7 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('多人联机')),

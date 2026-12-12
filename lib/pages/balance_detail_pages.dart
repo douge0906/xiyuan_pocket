@@ -4,6 +4,8 @@ import '../services/dorm_service.dart';
 import '../services/elec_unit.dart';
 import '../services/net_mode.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/card_spending_chart.dart';
 import 'recharge_webview_page.dart';
@@ -181,8 +183,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('一卡通余额'),
             style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
@@ -228,13 +229,10 @@ class _CardBalancePageState extends State<CardBalancePage> {
   }
 
   Widget _balanceCard(BuildContext context) {
-    return Container(
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
       padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
-      ),
       child: Row(
         children: [
           Expanded(
@@ -245,15 +243,18 @@ class _CardBalancePageState extends State<CardBalancePage> {
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall, color: context.textTertiary)),
                 const SizedBox(height: 8),
-                Text(
-                  _balance == null
-                      ? '¥ --'
-                      : '¥ ${_balance!.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
-                    color: context.textPrimary,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    _balance == null
+                        ? '¥ --'
+                        : '¥ ${_balance!.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                      color: context.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -266,14 +267,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
               FilledButton(
                 onPressed:
                     _openingRecharge ? null : () => _rechargeCard(context),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF111111),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(72, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                ),
+                style: _rechargeStyle(context),
                 child: Text(_openingRecharge ? '打开中…' : '充值',
                     style: const TextStyle(fontSize: AppTheme.fontBody)),
               ),
@@ -287,28 +281,27 @@ class _CardBalancePageState extends State<CardBalancePage> {
   }
 
   Widget _historyCard(BuildContext context) {
-    final base = BoxDecoration(
-      color: Theme.of(context).cardColor,
-      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-      border: Border.all(color: context.borderColor),
-    );
+    Widget history(Widget child) => AppCard(
+          radius: AppTheme.radiusLg,
+          bordered: true,
+          patchIndex: 1,
+          child: child,
+        );
 
     if (_loading) {
-      return Container(
+      return history(const SizedBox(
         height: 120,
-        alignment: Alignment.center,
-        decoration: base,
-        child: const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
+        child: Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
         ),
-      );
+      ));
     }
     if (_items.isEmpty) {
       // 空态也用手绘插画，与全 App 的空状态观感统一。
-      return Container(
-        decoration: base,
+      return history(Padding(
         padding: const EdgeInsets.symmetric(vertical: 18),
         child: AppEmptyState(
           variant: _failed ? EmptyArtVariant.offline : EmptyArtVariant.wallet,
@@ -316,7 +309,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
           subtitle: _failed ? '检查网络后重试' : '有过消费记录后会显示在这里',
           compact: true,
         ),
-      );
+      ));
     }
 
     final children = <Widget>[];
@@ -328,10 +321,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
       children.add(_historyRow(context, _items[i]));
     }
 
-    return Container(
-      decoration: base,
-      child: Column(children: [...children, _moreFooter(context)]),
-    );
+    return history(Column(children: [...children, _moreFooter(context)]));
   }
 
   /// 底部：还有更多 → 按钮（带剩余条数 / 失败可重试）；到底 → 一行灰字。
@@ -361,8 +351,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   color: _moreFailed
-                      ? const Color(0xFFC0392B)
-                      : AppTheme.primaryColor,
+                      ? context.dangerColor
+                      : context.actionColor,
                 ),
               ),
             ),
@@ -388,7 +378,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
 
   Widget _historyRow(BuildContext context, CardTxn t) {
     final sign = t.isIncome ? '+' : '-';
-    final color = t.isIncome ? const Color(0xFFC0392B) : context.textPrimary;
+    final color = t.isIncome ? context.dangerColor : context.textPrimary;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
@@ -638,8 +628,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
     final value = _showKwh ? info?.kwh : info?.balance;
     final unit = _showKwh ? '度' : '元';
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('电费余额'),
             style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
@@ -647,13 +636,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Container(
+          AppCard(
+            radius: AppTheme.radiusLg,
+            bordered: true,
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              border: Border.all(color: context.borderColor),
-            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -669,15 +655,18 @@ class _ElectricityPageState extends State<ElectricityPage> {
                             fontSize: AppTheme.fontSmall, color: context.textTertiary),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        value == null
-                            ? '--'
-                            : '${value.toStringAsFixed(2)} $unit',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                          color: context.textPrimary,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value == null
+                              ? '--'
+                              : '${value.toStringAsFixed(2)} $unit',
+                          style: TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: context.textPrimary,
+                          ),
                         ),
                       ),
                       if (info != null) ...[
@@ -706,14 +695,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
                   children: [
                     FilledButton(
                       onPressed: _openingRecharge ? null : _recharge,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF111111),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(72, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
+                      style: _rechargeStyle(context),
                       child: Text(_openingRecharge ? '打开中…' : '充值',
                           style: const TextStyle(fontSize: AppTheme.fontBody)),
                     ),
@@ -761,12 +743,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
       rows.add(_recordRow(context, shown[i]));
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
-      ),
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      patchIndex: 3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -798,7 +778,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
                   _recordsExpanded
                       ? '收起'
                       : '查看更多（还有 ${all.length - 8} 条）',
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: AppTheme.primaryColor),
+                  style: TextStyle(fontSize: AppTheme.fontSmall, color: context.actionColor),
                 ),
               ),
             ),
@@ -870,7 +850,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
       deltaColor = context.textTertiary;
     } else if (d > 0) {
       deltaText = '+${d.toStringAsFixed(2)}';
-      deltaColor = const Color(0xFFC0392B);
+      deltaColor = context.dangerColor;
     } else {
       deltaText = d.toStringAsFixed(2);
       deltaColor = context.textPrimary;
@@ -960,7 +940,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
           child: Row(
             children: [
               Icon(Icons.straighten_rounded,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: context.actionColor),
               const SizedBox(width: 12),
               Text(S.tr('显示单位'),
                   style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary)),
@@ -978,12 +958,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
 }
 
 Widget _section(BuildContext context, List<Widget> children) {
-  return Container(
-    decoration: BoxDecoration(
-      color: Theme.of(context).cardColor,
-      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-      border: Border.all(color: context.borderColor),
-    ),
+  return AppCard(
+    radius: AppTheme.radiusLg,
+    bordered: true,
+    patchIndex: 1,
     child: Column(children: children),
   );
 }
@@ -1005,6 +983,20 @@ class _ElecRecord {
   final double? delta;
 }
 
+ButtonStyle _rechargeStyle(BuildContext context) {
+  // 经典模式保留黑色按钮，其他套件沿用各自主题的前景、底色和形状。
+  final classic = context.designStyle.isClassic;
+  return FilledButton.styleFrom(
+    backgroundColor: classic ? const Color(0xFF111111) : null,
+    foregroundColor: classic ? Colors.white : null,
+    minimumSize: const Size(72, 36),
+    padding: const EdgeInsets.symmetric(horizontal: 18),
+    shape: classic
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
+        : null,
+  );
+}
+
 /// 充值按钮下方的「手动更新」次要按钮（两个详情页共用）。
 ///
 /// 描边样式，不抢充值的主视觉；更新中禁用并显示「更新中」。
@@ -1020,12 +1012,15 @@ Widget manualUpdateButton(
       onPressed: busy ? null : onTap,
       style: OutlinedButton.styleFrom(
         padding: EdgeInsets.zero,
-        foregroundColor: AppTheme.primaryColor,
+        foregroundColor: context.actionColor,
         side: BorderSide(color: context.borderColor),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
-      child: Text(busy ? '更新中' : '手动更新',
-          style: const TextStyle(fontSize: AppTheme.fontSmall)),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(busy ? '更新中' : '手动更新',
+            style: const TextStyle(fontSize: AppTheme.fontSmall)),
+      ),
     ),
   );
 }
@@ -1110,13 +1105,11 @@ extension on _ElectricityPageState {
     final minV = values.reduce((a, b) => a < b ? a : b);
     final maxV = values.reduce((a, b) => a > b ? a : b);
 
-    return Container(
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      patchIndex: 2,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1140,22 +1133,27 @@ extension on _ElectricityPageState {
             child: CustomPaint(
               painter: _TrendCardPainter(
                 values: values,
-                color: AppTheme.primaryColor,
+                color: context.actionColor,
               ),
             ),
           ),
           const SizedBox(height: 6),
-          Row(
-            children: [
-              Text('${_md(pts.first.time)} - ${_md(pts.last.time)}',
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption, color: context.textTertiary)),
-              const Spacer(),
-              Text(
-                  '最低 ¥${minV.toStringAsFixed(2)} · 最高 ¥${maxV.toStringAsFixed(2)}',
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption, color: context.textTertiary)),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                Text('${_md(pts.first.time)} - ${_md(pts.last.time)}',
+                    style: TextStyle(
+                        fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+                Text(
+                    '最低 ¥${minV.toStringAsFixed(2)} · 最高 ¥${maxV.toStringAsFixed(2)}',
+                    style: TextStyle(
+                        fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+              ],
+            ),
           ),
         ],
       ),

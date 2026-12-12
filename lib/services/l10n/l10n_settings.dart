@@ -20,6 +20,8 @@ const Map<String, String> enSettings = {
       'Clear temporary previews and cached images. Downloads, your account and your timetable will be kept.',
   '退出后，本机课表、待办、成绩和外观设置会保留。':
       'Your local timetable, tasks, grades and appearance settings will be kept when you sign out.',
+  '基础设置': 'Basics',
+  '点按切换到{level}': 'Tap to switch to {level}',
   '布局管理': 'Manage layout',
   '夜间模式跟随系统': 'Follow system appearance',
   '日间模式': 'Day mode',

@@ -21,9 +21,6 @@ class GeneralSettingsPage extends StatefulWidget {
 }
 
 class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
-  /// 点选动效档位时自动预览。
-  bool _previewAtEnd = false;
-
   bool _working = false;
   HapticCapability? _support;
   int? _cacheBytes;
@@ -79,10 +76,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
     await StorageService.saveUiFontFamily(family);
   }
 
-  /// 字号：连续滑杆 + 真实的三层文字预览。
-  ///
-  /// 以前是 `-_18_+` 步进器，用户看不出 18 和 24 的差别；滑杆 + 预览
-  /// 才能当场判断「这个大小我读起来累不累」。
+  /// 滑动时整页文字跟随调整，松手后保存。
   Widget _fontSizeRow() {
     final scale = UiPrefs.textScale;
     return Padding(
@@ -150,42 +144,6 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                       color: context.textTertiary)),
             ],
           ),
-          const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: context.surfaceColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(color: context.borderColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  S.tr('高等数学'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  S.tr('周一 08:00 · 教 3-201'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      color: context.textSecondary),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  S.tr('辅助文字：考试还有 5 天'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: context.textTertiary),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -195,8 +153,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   Widget build(BuildContext context) {
     return PopScope(
         canPop: !_working,
-        child: Scaffold(
-          backgroundColor: context.scaffoldColor,
+        child: StyledPageScaffold(
           appBar: AppBar(
             title: Text(S.t('sec_general'),
                 style: const TextStyle(
@@ -205,72 +162,69 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
             surfaceTintColor: Colors.transparent,
             scrolledUnderElevation: 0,
           ),
-          body: StyleAtmosphereBackdrop(
-              child: IgnorePointer(
-                  ignoring: _working,
-                  child: SafeArea(
-                    top: false,
-                    child: ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        if (_working) const LinearProgressIndicator(),
-                        SettingsCard(
-                            children: settingsWithDividers(context, [
-                          SettingsEntryRow(
-                            icon: Icons.dashboard_outlined,
-                            title: S.tr('布局管理'),
-                            onTap: () => Navigator.of(context)
-                                .push(MaterialPageRoute<void>(
-                              builder: (_) => const LayoutManagementPage(),
-                            )),
-                          ),
-                          SettingsEntryRow(
-                            icon: Icons.language_rounded,
-                            title: S.t('set_language'),
-                            value: AppLocale.current.label,
-                            onTap: _selectLanguage,
-                          ),
-                        ])),
-                        SettingsSectionLabel(S.tr('文字')),
-                        SettingsCard(children: [
-                          SettingsEntryRow(
-                            icon: Icons.font_download_outlined,
-                            title: S.t('set_font'),
-                            value: _fontLabel,
-                            onTap: _selectFont,
-                          ),
-                          Divider(height: 1, color: context.borderColor),
-                          _fontSizeRow(),
-                        ]),
-                        SettingsSectionLabel(S.tr('触感与动效')),
-                        SettingsCard(
-                          children: settingsWithDividers(context, [
-                            _hapticRow(),
-                            _motionRow(),
-                          ]),
+          body: IgnorePointer(
+              ignoring: _working,
+              child: SafeArea(
+                top: false,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (_working) const LinearProgressIndicator(),
+                    SettingsSectionLabel(S.tr('基础设置')),
+                    SettingsCard(
+                      children: settingsWithDividers(context, [
+                        SettingsEntryRow(
+                          icon: Icons.font_download_outlined,
+                          title: S.t('set_font'),
+                          value: _fontLabel,
+                          onTap: _selectFont,
                         ),
-                        SettingsSectionLabel(S.tr('本机数据')),
-                        SettingsCard(
-                          children: settingsWithDividers(context, [
-                            SettingsEntryRow(
-                              icon: Icons.cleaning_services_outlined,
-                              title: S.t('item_clear_cache'),
-                              value: _cacheBytes == null
-                                  ? null
-                                  : AppCache.format(_cacheBytes!),
-                              onTap: _working ? null : _confirmClearCache,
-                            ),
-                            if (widget.onClearData != null)
-                              SettingsEntryRow(
-                                icon: Icons.delete_forever_outlined,
-                                title: S.t('item_clear_all'),
-                                onTap: _working ? null : _confirmClearData,
-                              ),
-                          ]),
+                        _fontSizeRow(),
+                        SettingsEntryRow(
+                          icon: Icons.language_rounded,
+                          title: S.t('set_language'),
+                          value: AppLocale.current.label,
+                          onTap: _selectLanguage,
                         ),
-                      ],
+                        SettingsEntryRow(
+                          icon: Icons.dashboard_outlined,
+                          title: S.tr('布局管理'),
+                          onTap: () => Navigator.of(context)
+                              .push(MaterialPageRoute<void>(
+                            builder: (_) => const LayoutManagementPage(),
+                          )),
+                        ),
+                      ]),
                     ),
-                  ))),
+                    SettingsSectionLabel(S.tr('触感与动效')),
+                    SettingsCard(
+                      children: settingsWithDividers(context, [
+                        _hapticRow(),
+                        _motionRow(),
+                      ]),
+                    ),
+                    SettingsSectionLabel(S.tr('本机数据')),
+                    SettingsCard(
+                      children: settingsWithDividers(context, [
+                        SettingsEntryRow(
+                          icon: Icons.cleaning_services_outlined,
+                          title: S.t('item_clear_cache'),
+                          value: _cacheBytes == null
+                              ? null
+                              : AppCache.format(_cacheBytes!),
+                          onTap: _working ? null : _confirmClearCache,
+                        ),
+                        if (widget.onClearData != null)
+                          SettingsEntryRow(
+                            icon: Icons.delete_forever_outlined,
+                            title: S.t('item_clear_all'),
+                            onTap: _working ? null : _confirmClearData,
+                          ),
+                      ]),
+                    ),
+                  ],
+                ),
+              )),
         ));
   }
 
@@ -294,7 +248,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
       );
     }
     final graded = support == HapticCapability.graded;
-    return _LevelSelector(
+    return _LevelButton(
       id: 'haptic',
       icon: Icons.vibration_rounded,
       title: S.t('set_haptic'),
@@ -322,56 +276,16 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
     );
   }
 
-  Widget _motionRow() => _LevelSelector(
+  Widget _motionRow() => _LevelButton(
         id: 'motion',
         icon: Icons.animation_rounded,
         title: S.t('display_motion'),
         labels: _levels,
         selected: UiPrefs.motionLevel,
         onSelect: (index) async {
-          setState(() {
-            UiPrefs.setMotion(index / UiPrefs.motionSteps);
-            _previewAtEnd = !_previewAtEnd;
-          });
+          setState(() => UiPrefs.setMotion(index / UiPrefs.motionSteps));
           await StorageService.saveUiMotion(UiPrefs.motion);
         },
-        preview: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: context.surfaceColor,
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            border: Border.all(color: context.borderColor),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: AnimatedAlign(
-                  alignment: _previewAtEnd
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : UiPrefs.dur(const Duration(milliseconds: 650)),
-                  curve: AppTheme.curveStandard,
-                  child: Container(
-                    width: 18,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: context.settingsAccent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              TextButton(
-                onPressed: () => setState(() => _previewAtEnd = !_previewAtEnd),
-                child: Text(S.tr('播放')),
-              ),
-            ],
-          ),
-        ),
       );
 
   void _status(String message) {
@@ -435,16 +349,15 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   }
 }
 
-/// 每一档均可直接点选。窄屏大字和较长的英文标签可另起一行。
-class _LevelSelector extends StatelessWidget {
-  const _LevelSelector({
+/// 右侧只保留当前档位。点按循环切换，点到最后一档后回到关闭。
+class _LevelButton extends StatelessWidget {
+  const _LevelButton({
     required this.id,
     required this.icon,
     required this.title,
     required this.labels,
     required this.selected,
     required this.onSelect,
-    this.preview,
   });
 
   final String id;
@@ -453,74 +366,76 @@ class _LevelSelector extends StatelessWidget {
   final List<String> labels;
   final int selected;
   final ValueChanged<int> onSelect;
-  final Widget? preview;
 
   @override
   Widget build(BuildContext context) {
-    final accent = context.settingsAccent;
-    final radius = BorderRadius.circular(AppTheme.radiusMd);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(icon, size: 20, color: accent),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Text(title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      color: context.textPrimary))),
-        ]),
-        const SizedBox(height: 10),
-        LayoutBuilder(builder: (ctx, constraints) {
-          const gap = 4.0;
-          final em = MediaQuery.textScalerOf(ctx).scale(AppTheme.fontSmall);
-          final minWidth =
-              em * (AppLocale.current == AppLanguage.en ? 5 : 2) + 8;
-          final columns = ((constraints.maxWidth + gap) / (minWidth + gap))
-              .floor()
-              .clamp(1, labels.length);
-          final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
-          return Wrap(spacing: gap, runSpacing: gap, children: [
-            for (var i = 0; i < labels.length; i++)
-              SizedBox(
-                  width: width,
-                  child: Semantics(
-                    selected: selected == i,
-                    inMutuallyExclusiveGroup: true,
-                    child: Material(
-                      color: selected == i ? accent : context.subtleFill,
-                      borderRadius: radius,
-                      child: InkWell(
-                        key: ValueKey('$id-$i'),
-                        borderRadius: radius,
-                        onTap: () => onSelect(i),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 44),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 7, horizontal: 2),
-                            child: Center(
-                                child: Text(labels[i],
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: AppTheme.fontSmall,
-                                      fontWeight: selected == i
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                      color: selected == i
-                                          ? AppTheme.foregroundOn(accent)
-                                          : context.textPrimary,
-                                    ))),
-                          ),
-                        ),
-                      ),
+    final next = (selected + 1) % labels.length;
+    final t = context.tokens;
+    final radius =
+        BorderRadius.circular(t.useHardShadow ? 0 : AppTheme.radiusMd);
+    final ink = selected == 0 ? context.textSecondary : context.settingsAccent;
+    final duration =
+        MediaQuery.disableAnimationsOf(context) || UiPrefs.motionOff
+            ? Duration.zero
+            : UiPrefs.dur(const Duration(milliseconds: 240));
+    return LayoutBuilder(builder: (context, constraints) {
+      // 为长英文标签留足宽度，同时保证左侧标题不被挤出屏幕。
+      final wide = AppLocale.current == AppLanguage.en;
+      final width = (constraints.maxWidth * (wide ? .40 : .29))
+          .clamp(68.0, wide ? 138.0 : 92.0);
+      return SettingsInlineRow(
+        icon: icon,
+        title: title,
+        trailing: Semantics(
+          hint: S.trArgs('点按切换到{level}', {'level': labels[next]}),
+          child: SizedBox(
+            width: width,
+            height: 48,
+            child: TextButton(
+              key: ValueKey('$id-level'),
+              onPressed: () => onSelect(next),
+              style: TextButton.styleFrom(
+                foregroundColor: ink,
+                backgroundColor: selected == 0
+                    ? context.subtleFill
+                    : Color.alphaBlend(
+                        ink.withValues(alpha: .10), t.solidSurface),
+                side: t.useHardShadow
+                    ? BorderSide(
+                        color: t.cardStrokeColor, width: t.smallBorderWidth)
+                    : BorderSide.none,
+                shape: RoundedRectangleBorder(borderRadius: radius),
+                minimumSize: const Size(48, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(labels[selected],
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: AppTheme.fontBody,
+                            fontWeight: FontWeight.w600,
+                          )),
                     ),
-                  )),
-          ]);
-        }),
-        if (preview != null) ...[const SizedBox(height: 10), preview!],
-      ]),
-    );
+                  ),
+                  const SizedBox(width: 4),
+                  AnimatedRotation(
+                    turns: selected / labels.length,
+                    duration: duration,
+                    curve: AppTheme.curveStandard,
+                    child: const Icon(Icons.sync_rounded, size: 16),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    });
   }
 }

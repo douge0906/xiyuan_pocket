@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../services/countdown_store.dart';
 import '../services/widget_sync_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
 import '../widgets/course_date_picker.dart';
 import '../widgets/widget_appearance_editor.dart';
 
@@ -92,8 +94,7 @@ class _CountdownPageState extends State<CountdownPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('倒数日'),
             style: TextStyle(fontWeight: FontWeight.w600)),
@@ -131,30 +132,26 @@ class _CountdownPageState extends State<CountdownPage> {
   Widget _slotCard(BuildContext context, int slot) {
     final item = _itemOf(slot);
     final now = DateTime.now();
-    return Material(
-      color: Colors.transparent,
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      patchIndex: slot,
       child: InkWell(
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         onTap: () => _editSlot(slot),
-        child: Container(
-          width: double.infinity,
+        child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-          decoration: BoxDecoration(
-            color: context.cardColor,
-            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            border: Border.all(color: AppTheme.cardStrokeColor(context.isDark)),
-          ),
           child: Row(
             children: [
               Container(
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                  color: context.actionColor.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                 ),
                 child: Icon(Icons.hourglass_bottom_rounded,
-                    color: AppTheme.primaryColor, size: 22),
+                    color: context.actionColor, size: 22),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -186,12 +183,18 @@ class _CountdownPageState extends State<CountdownPage> {
                 ),
               ),
               if (item != null)
-                Text(
-                  item.isPast(now) ? '已过' : '${item.daysFrom(now)}',
-                  style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.primaryColor),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 74),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      item.isPast(now) ? '已过' : '${item.daysFrom(now)}',
+                      style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                          color: context.actionColor),
+                    ),
+                  ),
                 ),
               const SizedBox(width: 4),
               Icon(Icons.chevron_right_rounded,
@@ -322,7 +325,7 @@ class _SimpleCountdownDialogState extends State<_SimpleCountdownDialog> {
               child: Row(
                 children: [
                   Icon(Icons.event_rounded,
-                      size: 18, color: AppTheme.primaryColor),
+                      size: 18, color: context.actionColor),
                   const SizedBox(width: 10),
                   Text(
                     '${_date.year} 年 ${_date.month} 月 ${_date.day} 日',
@@ -343,7 +346,7 @@ class _SimpleCountdownDialogState extends State<_SimpleCountdownDialog> {
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(S.tr('取消'),
-              style: TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey)),
+              style: TextStyle(fontSize: AppTheme.fontBody, color: context.textSecondary)),
         ),
         FilledButton(
           onPressed: _submit,

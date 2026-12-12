@@ -11,6 +11,8 @@ import '../services/widget_prefs.dart';
 import '../services/widget_sync_service.dart';
 import '../services/widget_sync_status.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
 import '../widgets/widget_appearance_editor.dart';
 
 import '../widgets/state_views.dart';
@@ -81,7 +83,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
       padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
       child: Row(
         children: [
-          Icon(Icons.schedule_rounded, size: 17, color: AppTheme.primaryColor),
+          Icon(Icons.schedule_rounded, size: 17, color: context.actionColor),
           const SizedBox(width: 10),
           Expanded(
             child: Text(S.tr('倒计时每分钟刷新需要「闹钟」权限'),
@@ -267,9 +269,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title:
             Text(S.tr('今日课表组件'), style: TextStyle(fontWeight: FontWeight.w600)),
@@ -303,7 +303,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
                       onChanged: (value) => setState(() => _section = value)),
                   const SizedBox(height: 12),
                   if (_section == 'content')
-                    _card(isDark, children: [
+                    _card(children: [
                       if (_selectedSize != 'small')
                         _rowTitle(
                             context,
@@ -385,7 +385,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
                         title: '组件外观',
                         onSync: _syncAppearance)
                   else
-                    _card(isDark, children: [
+                    _card(children: [
                       _rowTitle(context, '显示哪份课表'),
                       const SizedBox(height: 10),
                       _tablePicker(context),
@@ -555,6 +555,13 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     final ink = dark ? const Color(0xFFF3F4F6) : const Color(0xFF1F2937);
     final sub = dark ? const Color(0xFF9CA3AF) : const Color(0xFF667085);
     final scale = _previewFontScale;
+    // 与 TodayWidgetRenderer.iconTint 保持一致，所有尺寸都按组件主题提亮过暗的图标。
+    final brightness = .299 * _previewAccent.r +
+        .587 * _previewAccent.g +
+        .114 * _previewAccent.b;
+    final tint = dark && brightness < .5
+        ? const Color(0xFFE5E7EB)
+        : _previewAccent;
     // 窄屏（≤320dp）上不让预览超宽：Center 给的是松约束，这里只是封顶。
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -585,14 +592,14 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
           ],
         ),
         child: _selectedSize == 'small'
-            ? _previewSmall(ink, sub, scale)
-            : _previewList(ink, sub, scale, dark,
+            ? _previewSmall(ink, sub, scale, tint)
+            : _previewList(ink, sub, scale, tint,
                 max: _selectedSize == 'medium' ? 2 : 4),
       ),
     );
   }
 
-  Widget _previewSmall(Color ink, Color sub, double scale) {
+  Widget _previewSmall(Color ink, Color sub, double scale, Color tint) {
     final preview = _previewDay;
     final finished =
         !_sample && _todayCourses.isNotEmpty && preview.courses.isEmpty;
@@ -614,7 +621,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     final line3 = course?.classroom ?? '';
     return Row(
       children: [
-        Icon(Icons.calendar_month_rounded, size: 16, color: _previewAccent),
+        Icon(Icons.calendar_month_rounded, size: 16, color: tint),
         const SizedBox(width: 8),
         Expanded(
           child: Column(
@@ -647,7 +654,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     );
   }
 
-  Widget _previewList(Color ink, Color sub, double scale, bool dark,
+  Widget _previewList(Color ink, Color sub, double scale, Color tint,
       {required int max}) {
     final preview = _previewDay;
     final list = preview.courses;
@@ -660,8 +667,6 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     final day = days[(weekday + (preview.tomorrow ? 1 : 0)) % 7];
     final label = S.tr(preview.tomorrow ? '明日' : '今日');
-    final tint =
-        dark && _previewAccent.computeLuminance() < .2 ? ink : _previewAccent;
 
     Widget row(Course course) {
       final detail = [
@@ -770,13 +775,10 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     }
   }
 
-  Widget _card(bool isDark, {required List<Widget> children}) => Container(
+  Widget _card({required List<Widget> children}) => AppCard(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-        decoration: BoxDecoration(
-          color: context.cardColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          border: Border.all(color: context.borderColor),
-        ),
+        radius: AppTheme.radiusLg,
+        bordered: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: children,
@@ -827,8 +829,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
     required String value,
     required ValueChanged<String> onChanged,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final active = isDark ? Colors.white : AppTheme.primaryColor;
+    final active = context.actionColor;
     return Row(
       children: [
         for (final o in options) ...[
@@ -840,11 +841,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
                 constraints: const BoxConstraints(minHeight: 44),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: value == o.$1
-                      ? (isDark
-                          ? const Color(0xFF2A2A2A)
-                          : const Color(0xFFF3F4F6))
-                      : Colors.transparent,
+                  color: value == o.$1 ? context.subtleFill : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   border: Border.all(
                     color: value == o.$1 ? active : context.borderColor,

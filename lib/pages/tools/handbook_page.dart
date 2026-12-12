@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/handbook_repository.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 
 import '../../widgets/state_views.dart';
@@ -51,14 +52,12 @@ class _HandbookPageState extends State<HandbookPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('锡院学生手册'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: _buildBody(context),
@@ -122,7 +121,7 @@ class _HandbookPageState extends State<HandbookPage> {
                 Row(
                   children: [
                     Icon(Icons.menu_book_rounded,
-                        size: 18, color: AppTheme.primaryColor),
+                        size: 18, color: context.actionColor),
                     const SizedBox(width: AppTheme.gapSm),
                     Text(S.tr('2026 版'),
                         style: TextStyle(
@@ -254,7 +253,7 @@ class _HandbookPageState extends State<HandbookPage> {
                   color: context.subtleFill,
                   borderRadius: AppTheme.radiusSmAll,
                 ),
-                child: Icon(icon, size: 20, color: AppTheme.primaryColor),
+                child: Icon(icon, size: 20, color: context.actionColor),
               ),
               const SizedBox(width: AppTheme.gapMd),
               Expanded(
@@ -310,7 +309,7 @@ class _HandbookPageState extends State<HandbookPage> {
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryColor)),
+                          color: context.actionColor)),
                 ),
                 const SizedBox(width: AppTheme.gapMd),
                 Expanded(
@@ -452,7 +451,7 @@ class _HandbookChapterPageState extends State<HandbookChapterPage> {
               top: AppTheme.gapSm, bottom: AppTheme.gapSm),
           child: Row(
             children: [
-              Container(width: 3, height: 16, color: AppTheme.primaryColor),
+              Container(width: 3, height: 16, color: context.actionColor),
               const SizedBox(width: AppTheme.gapSm),
               Expanded(
                 child: Text(s.title,
@@ -471,14 +470,12 @@ class _HandbookChapterPageState extends State<HandbookChapterPage> {
     }
     body.add(const SizedBox(height: AppTheme.gapXl));
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(chapter.title,
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: SingleChildScrollView(
@@ -506,14 +503,12 @@ class HandbookSourcesPage extends StatelessWidget {
     final dChapter = data.chapter('附录 D');
     final cChapter = data.chapter('附录 C');
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('来源与覆盖'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: SingleChildScrollView(
@@ -708,14 +703,12 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
     final q = _query;
     final hits = q.isEmpty ? <HandbookHit>[] : widget.data.search(q);
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('关键词一键查'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: Column(

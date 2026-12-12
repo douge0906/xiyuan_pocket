@@ -7,6 +7,7 @@ import '../services/storage_service.dart';
 import '../services/widget_sync_service.dart';
 import '../services/widget_prefs.dart';
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 import '../widgets/widget_appearance_editor.dart';
 import 'countdown_page.dart';
 
@@ -154,8 +155,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
     final dark = _theme == 'dark' ||
         (_theme == 'system' && Theme.of(context).brightness == Brightness.dark);
     final foreground = dark ? Colors.white : const Color(0xFF1F2937);
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr(title),
             style: const TextStyle(fontWeight: FontWeight.w600)),

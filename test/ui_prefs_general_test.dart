@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:xiyuan_pocket/services/nav_prefs.dart';
 import 'package:xiyuan_pocket/pages/message_settings_page.dart';
 import 'package:xiyuan_pocket/widgets/tap_haptics.dart';
+import 'package:xiyuan_pocket/widgets/settings_rows.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -351,29 +352,64 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('两行齐全：振动强度 / 动效强度', (tester) async {
+    testWidgets('基础设置合为一组，字号实时缩放且没有样例卡片', (tester) async {
       await pumpGeneral(tester);
-      expect(find.text('振动强度'), findsOneWidget);
-      expect(find.text('动效强度'), findsOneWidget);
-      expect(find.text('字体'), findsOneWidget);
-      expect(find.text('语言'), findsOneWidget);
+      final group = find.byType(SettingsCard).first;
+      var lastY = 0.0;
+      for (final label in ['字体', '字号', '语言', '布局管理']) {
+        final row = find.descendant(of: group, matching: find.text(label));
+        expect(row, findsOneWidget);
+        final y = tester.getCenter(row).dy;
+        expect(y, greaterThan(lastY));
+        lastY = y;
+      }
+      expect(find.text('文字'), findsNothing);
+      expect(find.text('高等数学'), findsNothing);
+      expect(find.textContaining('辅助文字'), findsNothing);
+      expect(find.text('播放'), findsNothing);
+      expect(find.byType(Slider), findsOneWidget);
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      slider.onChanged!(1.4);
+      await tester.pump();
+      expect(UiPrefs.textScale, 1.4);
+      expect(find.text('140%'), findsOneWidget);
+      slider.onChangeEnd!(1.4);
+      await tester.pumpAndSettle();
+      expect(await StorageService.loadUiTextScale(), 1.4);
     });
 
-    Future<void> tapLevel(WidgetTester tester, String id, int index) async {
-      final target = find.byKey(ValueKey('$id-$index'));
-      await tester.ensureVisible(target);
+    Future<void> tapLevel(WidgetTester tester, String id) async {
+      final button = find.byKey(ValueKey('$id-level'));
+      await tester.ensureVisible(button);
       await tester.pumpAndSettle();
-      await tester.tap(target);
+      final title = find.text(id == 'haptic' ? '振动强度' : '动效强度');
+      expect(
+          tester.getCenter(button).dy, closeTo(tester.getCenter(title).dy, 1));
+      expect(
+          tester.getCenter(button).dx, greaterThan(tester.getCenter(title).dx));
+      await tester.tap(button);
       await tester.pumpAndSettle();
     }
 
-    testWidgets('动效五档可直接点选，写入设置，只有字号保留滑杆', (tester) async {
+    testWidgets('动效从极强点回关闭，单个按钮依次切换并保存', (tester) async {
       await pumpGeneral(tester);
-      expect(find.byType(Slider), findsOneWidget);
-      for (final index in [0, 3, 1, 4, 2]) {
-        await tapLevel(tester, 'motion', index);
+      expect(find.byType(SettingsInlineRow), findsNWidgets(2));
+      expect(
+          find.descendant(
+              of: find.byType(SettingsInlineRow),
+              matching: find.byType(TextButton)),
+          findsNWidgets(2));
+      final button = find.byKey(const ValueKey('motion-level'));
+      expect(find.descendant(of: button, matching: find.text('极强')),
+          findsOneWidget);
+      for (final index in [0, 1, 2, 3, 4, 0]) {
+        await tapLevel(tester, 'motion');
         expect(UiPrefs.motion, index / 4);
         expect(await StorageService.loadUiMotion(), UiPrefs.motion);
+        expect(
+            find.descendant(
+                of: button, matching: find.text(UiPrefs.hapticChoices[index])),
+            findsOneWidget);
       }
     });
 
@@ -397,22 +433,22 @@ void main() {
         await pumpGeneral(tester);
         if (support == 'unavailable') {
           expect(find.byTooltip('此设备不支持振动'), findsOneWidget);
-          expect(find.byKey(const ValueKey('haptic-0')), findsNothing);
+          expect(find.byKey(const ValueKey('haptic-level')), findsNothing);
         } else if (support == 'graded') {
-          for (final i in [4, 1, 3, 0, 2]) {
-            await tapLevel(tester, 'haptic', i);
+          for (final i in [3, 4, 0, 1, 2]) {
+            await tapLevel(tester, 'haptic');
             expect(UiPrefs.hapticLevel, i);
             expect(await StorageService.loadUiHapticLevel(), i);
           }
-          expect(taps, [4, 1, 3, 2]);
+          expect(taps, [3, 4, 1, 2]);
           rejected = true;
-          await tapLevel(tester, 'haptic', 4);
+          await tapLevel(tester, 'haptic');
           expect(find.text('开'), findsOneWidget);
         } else {
-          expect(find.byKey(const ValueKey('haptic-2')), findsNothing);
-          await tapLevel(tester, 'haptic', 0);
+          expect(find.text('开'), findsOneWidget);
+          await tapLevel(tester, 'haptic');
           expect(taps, isEmpty);
-          await tapLevel(tester, 'haptic', 1);
+          await tapLevel(tester, 'haptic');
           expect(taps, [2]);
         }
       });

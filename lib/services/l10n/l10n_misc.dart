@@ -10,6 +10,8 @@ const Map<String, String> enMisc = {
   '低行高与窄时间栏，优先显示课程和教室。': 'Shorter rows and a narrower time column put classes and rooms first.',
   '预览并应用完整方案': 'Preview and apply a complete style',
   '背景渐变': 'Background gradient',
+  '渐变样式': 'Gradient style',
+  '纵向': 'Vertical',
   '斜向': 'Diagonal',
   '柔光': 'Soft glow',
   '收起键盘': 'Hide keyboard',

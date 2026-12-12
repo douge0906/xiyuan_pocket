@@ -149,15 +149,13 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     final ids = mainServices.map((e) => e.id).toSet();
     final hiddenCount = _hidden.where(ids.contains).length;
     final visibleCount = mainServices.length - hiddenCount;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('服务管理'),
             style: TextStyle(
                 fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: StyleAtmosphereBackdrop(
-          child: ListView(
+      body: ListView(
         // 2026-11-03：底部 padding 叠上系统手势条高度。
         // 原来是死值 32，targetSdk 35 强制 edge-to-edge 之后，
         // 末行（例如设置页的备案号）会被导航条压住。
@@ -217,7 +215,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                 fontSize: AppTheme.fontSmall, color: context.textTertiary),
           ),
         ],
-      )),
+      ),
     );
   }
 

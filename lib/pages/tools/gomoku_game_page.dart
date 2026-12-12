@@ -7,6 +7,7 @@ import '../../models/gomoku.dart';
 import '../../services/app_locale.dart';
 import '../../services/gomoku_ai.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/entry_dialog.dart';
 import '../../widgets/gomoku_board_view.dart';
@@ -138,8 +139,7 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('单人模式')),

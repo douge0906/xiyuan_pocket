@@ -65,7 +65,7 @@ class CourseSchemeChoices extends StatelessWidget {
       String name) {
     final isSelected = scheme == selected;
     final appearance = CourseStorage.builtInAppearance(scheme);
-    final accent = context.isDark ? context.textPrimary : AppTheme.primaryColor;
+    final accent = context.actionColor;
     final ink = isSelected ? accent : context.textSecondary;
     final radius = AppTheme.radiusMdAll;
     final colors = [0xFFD2E5F8, 0xFFF8D2D7, 0xFFD2F0E5];
@@ -76,14 +76,12 @@ class CourseSchemeChoices extends StatelessWidget {
         message: S.tr(name),
         child: Material(
           color: isSelected
-              ? Color.alphaBlend(accent.withValues(alpha: .08),
-                  context.surfaceColor)
+              ? Color.alphaBlend(
+                  accent.withValues(alpha: .08), context.surfaceColor)
               : context.surfaceColor,
           shape: RoundedRectangleBorder(
             borderRadius: radius,
-            side: BorderSide(
-                color:
-                    isSelected ? accent : context.borderColor),
+            side: BorderSide(color: isSelected ? accent : context.borderColor),
           ),
           child: InkWell(
             borderRadius: radius,
@@ -94,36 +92,38 @@ class CourseSchemeChoices extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    height: 27,
-                    decoration: BoxDecoration(
-                      borderRadius: AppTheme.radiusSmAll,
-                      gradient: CourseBackground.gradientFor(
-                        Color(appearance['backgroundColor'] as int),
-                        (appearance['bgGradientStrength'] as num).toDouble(),
-                        appearance['bgGradientStyle'] as String,
-                      ),
-                    ),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < colors.length; i++)
-                          Expanded(
-                            child: Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 1),
-                              height:
-                                  i == 1 || scheme == CourseColorScheme.vivid
+                  ClipRRect(
+                    borderRadius: AppTheme.radiusSmAll,
+                    child: CourseColorCanvas(
+                      color: Color(appearance['backgroundColor'] as int),
+                      strength:
+                          (appearance['bgGradientStrength'] as num).toDouble(),
+                      style: appearance['bgGradientStyle'] as String,
+                      child: Container(
+                        height: 27,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var i = 0; i < colors.length; i++)
+                              Expanded(
+                                child: Container(
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 1),
+                                  height: i == 1 ||
+                                          scheme == CourseColorScheme.vivid
                                       ? 10
                                       : 19,
-                              decoration: BoxDecoration(
-                                color: courseColorFor(colors[i], scheme),
-                                borderRadius: BorderRadius.circular(3),
+                                  decoration: BoxDecoration(
+                                    color: courseColorFor(colors[i], scheme),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                      ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -216,7 +216,8 @@ class _SchemeExample extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = CourseStorage.builtInAppearance(scheme);
     final base = Color(settings['backgroundColor'] as int);
-    const ink = Color(0xFF283547);
+    final ink =
+        CourseBackground.inkFor(CourseBackground.displayColor(context, base));
     final grid = settings['showGridLines'] == true
         ? TableBorder(
             horizontalInside: BorderSide(color: ink.withValues(alpha: .12)),
@@ -226,18 +227,15 @@ class _SchemeExample extends StatelessWidget {
     final timeWidth = (settings['timeColWidth'] as num).toDouble() * .74;
     final rowHeight = (settings['rowHeight'] as num).toDouble() * .78;
     final dateHeight = (settings['dateRowHeight'] as num).toDouble() * .74;
-    Widget label(String text) => Center(
-        child: Text(text, style: const TextStyle(color: ink, fontSize: 11)));
+    Widget label(String text) =>
+        Center(child: Text(text, style: TextStyle(color: ink, fontSize: 11)));
 
     return ClipRRect(
       borderRadius: AppTheme.radiusSmAll,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: CourseBackground.gradientFor(
-              base,
-              (settings['bgGradientStrength'] as num).toDouble(),
-              settings['bgGradientStyle'] as String),
-        ),
+      child: CourseColorCanvas(
+        color: base,
+        strength: (settings['bgGradientStrength'] as num).toDouble(),
+        style: settings['bgGradientStyle'] as String,
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.15,
           child: Table(
@@ -257,7 +255,7 @@ class _SchemeExample extends StatelessWidget {
                   for (var column = 0; column < 5; column++)
                     SizedBox(
                       height: rowHeight,
-                      child: _cell(row, column, settings, ink),
+                      child: _cell(row, column, settings),
                     ),
                 ]),
             ],
@@ -267,16 +265,18 @@ class _SchemeExample extends StatelessWidget {
     );
   }
 
-  Widget _cell(int row, int column, Map<String, dynamic> settings, Color ink) {
+  Widget _cell(int row, int column, Map<String, dynamic> settings) {
     final course =
         _courses.where((c) => c.$1 == row && c.$2 == column).firstOrNull;
     if (course == null) return const SizedBox.shrink();
+    final fill = courseColorFor(course.$5, scheme);
+    final ink = CourseBackground.inkFor(fill);
     final fontScale = (settings['cardFontScale'] as num).toDouble();
     return Container(
       margin: EdgeInsets.all((settings['blockMargin'] as num).toDouble()),
       padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
       decoration: BoxDecoration(
-        color: courseColorFor(course.$5, scheme),
+        color: fill,
         borderRadius:
             BorderRadius.circular((settings['blockRadius'] as num).toDouble()),
         border: Border.all(

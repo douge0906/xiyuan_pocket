@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../services/app_locale.dart';
 import '../../services/resource_download_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import 'resource_text_preview_page.dart';
 import 'resource_viewer_page.dart';
 
@@ -161,13 +162,11 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
-    return Scaffold(
-      backgroundColor: isDark ? context.scaffoldColor : Colors.white,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('我的下载'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
+        backgroundColor: context.styledBarColor,
         elevation: 0,
         actions: [
           IconButton(

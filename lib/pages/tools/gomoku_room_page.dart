@@ -7,6 +7,7 @@ import '../../models/gomoku.dart';
 import '../../services/app_locale.dart';
 import '../../services/gomoku_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/gomoku_actions.dart';
 import '../../widgets/gomoku_board_view.dart';
@@ -201,8 +202,7 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
         onPopInvokedWithResult: (didPop, result) {
           if (!didPop) unawaited(_leaveAndPop());
         },
-        child: Scaffold(
-          backgroundColor: context.scaffoldColor,
+        child: StyledPageScaffold(
           appBar: AppBar(
             centerTitle: true,
             title: Text(

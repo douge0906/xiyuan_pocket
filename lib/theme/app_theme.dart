@@ -595,8 +595,18 @@ class AppTheme {
                 ? Colors.white.withValues(alpha: 0.16)
                 : activePrimary.withValues(alpha: 0.10))
             : (style == AppDesignStyle.stompboxGig
-                ? DesignTokens.stompboxInk
+                ? t.ctaFill
                 : t.accentWash),
+        // Flutter 的 ChoiceChip 用 secondaryLabelStyle 绘制选中标签。
+        // 海报方案日夜反转底色时，文字要一起反转。
+        secondaryLabelStyle: style.isClassic
+            ? null
+            : TextStyle(
+                color: style == AppDesignStyle.stompboxGig
+                    ? t.ctaForeground
+                    : t.ink,
+                fontWeight: FontWeight.w600,
+              ),
         disabledColor: style.isClassic
             ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
             : t.well,

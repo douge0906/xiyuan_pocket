@@ -6,6 +6,7 @@ import '../services/app_locale.dart';
 import '../services/control_service.dart';
 import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 
 /// 一位贡献者：名字 + 可选备注（如「设计」「测试」）。
 class Contributor {
@@ -130,8 +131,7 @@ class _ContributorsPageState extends State<ContributorsPage>
   @override
   Widget build(BuildContext context) {
     final h = MediaQuery.sizeOf(context).height;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(
           S.tr('贡献者'),

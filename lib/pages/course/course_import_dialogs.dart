@@ -13,7 +13,7 @@ import '../../theme/app_theme.dart';
 // （`import 'course_import_dialogs.dart' show courseField;`），所以文件保留。
 
 /// 表单字段容器（标签 + 子控件）。课程表单与（已移除的）教务导入面板共用。
-Widget courseField(String label, Widget child, bool isDark) => Column(
+Widget courseField(String label, Widget child, BuildContext context) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -22,7 +22,7 @@ Widget courseField(String label, Widget child, bool isDark) => Column(
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.grey.shade400 : const Color(0xFF374151))),
+                  color: context.textSecondary)),
         ),
         child,
       ],

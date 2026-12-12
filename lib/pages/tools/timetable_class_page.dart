@@ -7,6 +7,7 @@ import '../../services/timetable/timetable_api.dart';
 import '../../services/timetable/timetable_import_service.dart';
 import '../../services/timetable/timetable_models.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state_art.dart';
 import '../../widgets/state_views.dart';
@@ -75,8 +76,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
         ? detail!.bj
         : (widget.summary?.bj.isNotEmpty == true ? widget.summary!.bj : S.tr('班级课表'));
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(title,
             style: const TextStyle(
@@ -238,11 +238,11 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         decoration: BoxDecoration(
           color: on
-              ? AppTheme.primaryColor.withValues(alpha: .08)
+              ? context.actionColor.withValues(alpha: .08)
               : context.cardColor,
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(
-            color: on ? AppTheme.primaryColor : context.borderColor,
+            color: on ? context.actionColor : context.borderColor,
             width: on ? 1.4 : 1,
           ),
         ),
@@ -254,7 +254,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
                   style: TextStyle(
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600,
-                      color: on ? AppTheme.primaryColor : context.textPrimary)),
+                      color: on ? context.actionColor : context.textPrimary)),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(on ? S.tr('预览中') : S.tr('已发布'),
@@ -262,7 +262,7 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontSize: AppTheme.fontCaption,
-                        color: on ? AppTheme.primaryColor : context.textTertiary)),
+                        color: on ? context.actionColor : context.textTertiary)),
               ),
             ]),
             const SizedBox(height: 6),
