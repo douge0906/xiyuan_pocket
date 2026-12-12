@@ -44,19 +44,15 @@ class TodoTimelineItem extends StatelessWidget {
     final title = todo.title.startsWith('【课程】')
         ? todo.title.substring('【课程】'.length)
         : todo.title;
+    final t = context.tokens;
+    final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
     return Pressable(
       onTap: onToggle,
       onLongPress: onEdit,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: context.surfaceColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          // 2026-11-03：轮廓用 6% 黑的内侧 Border.all，阴影只负责纵深。
-          border: Border.all(color: AppTheme.cardStrokeColor(context.isDark)),
-          boxShadow: AppTheme.cardShadowFor(context.isDark),
-        ),
+        decoration: t.cardDecoration(radius: AppTheme.radiusLg),
         child: Row(
           children: [
             Container(
@@ -121,6 +117,8 @@ class TodoTimelineItem extends StatelessWidget {
       _ => isDark ? const Color(0xFF4B5563) : const Color(0xFFD1D5DB),
     };
 
+    final t = context.tokens;
+    final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
     final card = compact
         ? _compactCard(context, time, priorityColor)
         : Pressable(
@@ -129,22 +127,18 @@ class TodoTimelineItem extends StatelessWidget {
                   child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
         padding: const EdgeInsets.all(12),
         constraints: const BoxConstraints(minHeight: 74),
-        decoration: BoxDecoration(
-          // 2026-11-04（m18409 #1）：卡片本体一律用 `surfaceColor`（浅色纯白 /
-          // 深色 1E1E1E）。原来未完成走 surfaceColor、完成走 0xFF161616 /
-          // 0xFFF3F4F6 —— 同一条列表里两种底色，深色下完成项比卡片更黑，
-          // 看起来像「块状阴影」。完成态改为只降文字对比度，不换底色。
-          color: context.surfaceColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          // 2026-11-03：轮廓统一走 6% 黑的内侧 Border.all（高亮态靠实色
-          // 块本身 + 同一圈描边区分，不再切页时分量不同）。
-          border: Border.all(color: AppTheme.cardStrokeColor(isDark)),
-          // 深色下不再投影：深底上的黑影是一团糊，只会让卡片看起来发脏。
-          boxShadow: isDark ? const <BoxShadow>[] : AppTheme.cardShadowFor(isDark),
-        ),
+        decoration: t.style.isClassic
+            ? BoxDecoration(
+                color: context.surfaceColor,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                border: Border.all(color: AppTheme.cardStrokeColor(isDark)),
+                boxShadow:
+                    isDark ? const <BoxShadow>[] : AppTheme.cardShadowFor(isDark),
+              )
+            : t.cardDecoration(radius: AppTheme.radiusLg),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

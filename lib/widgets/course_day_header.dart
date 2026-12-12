@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import 'tie_dye_patchwork.dart';
 import 'course_date_picker.dart';
 
 /// 课表页表头：周次选择 + 一周日期行（v2.3.1 自 course_table_home_page 拆出）。
@@ -39,9 +40,12 @@ class CourseDayHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     // 直接由开学日期正向推算第 N 周的周一，避免「今天回推」跨学期错乱（9.7 bug 修复）
     final monday = semesterStart.add(Duration(days: (selectedWeek - 1) * 7));
-    final surfaceColor = context.cardColor;
-    // 日期栏要和时间栏一样透出全屏背景，否则顶部留一条实色（2026-10-26）
-    final hasFullBg = CourseStorage.backgroundImageCache.isNotEmpty ||
+    final t = context.tokens;
+    final isStomp = t.style == AppDesignStyle.stompboxGig;
+    final surfaceColor = t.style.isClassic ? context.cardColor : t.canvas;
+    // 日期栏透出全屏背景（非经典风格下直接透出各自画布/Native 雾光）
+    final hasFullBg = !t.style.isClassic ||
+        CourseStorage.backgroundImageCache.isNotEmpty ||
         CourseStorage.backgroundColorCache != null;
     // 🔴 2026-11-04 审查 P1：设置里开启「隐藏节次时间」后 `activeTimeColWidth`
     //    变成 0.0，而「第 N 周 ▾」原本正好放在这个宽度为 0 的盒子��� ——
@@ -57,7 +61,8 @@ class CourseDayHeader extends StatelessWidget {
     //    但用户可以在**深色模式**下把课表背景设成浅色（背景与明暗是
     //    两套独立设置）→ 深灰字压在浅色背景上，几乎看不见。
     //    有自定义背景色时改按**背景实际亮度**取字色。
-    final bgColor = CourseStorage.backgroundColorCache;
+    final bgColor =
+        t.style.isClassic ? CourseStorage.backgroundColorCache : null;
     final onLightBg = bgColor != null
         ? Color(bgColor).computeLuminance() > 0.55
         : !isDark;
@@ -71,48 +76,121 @@ class CourseDayHeader extends StatelessWidget {
           ),
           for (int i = 0; i < 7; i++)
             Expanded(
-              child: Container(
-                color: i + 1 == todayWeekday &&
-                        CourseStorage.highlightTodayCache
-                    ? AppTheme.primaryColor.withValues(alpha: 0.05)
-                    : Colors.transparent,
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        courseDayLabels[i],
-                        style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight: i + 1 == todayWeekday
-                              ? FontWeight.bold
-                              : FontWeight.w500,
-                          color: i + 1 == todayWeekday
-                              ? AppTheme.primaryColor
-                              : (onLightBg
-                                  ? const Color(0xFF6B7280)
-                                  : Colors.grey.shade400),
-                        ),
+              child: Builder(builder: (context) {
+                final isToday = i + 1 == todayWeekday;
+                final showTodayBg =
+                    isToday && CourseStorage.highlightTodayCache;
+                final Color dayTextColor;
+                final Color dateTextColor;
+                BoxDecoration? cellDecor;
+
+                if (showTodayBg && isStomp) {
+                  cellDecor = BoxDecoration(
+                    color: t.isDark
+                        ? DesignTokens.stompboxYellow
+                        : DesignTokens.stompboxInk,
+                  );
+                  dayTextColor = t.isDark
+                      ? DesignTokens.stompboxInk
+                      : DesignTokens.stompboxYellow;
+                  dateTextColor = dayTextColor.withValues(alpha: 0.88);
+                } else if (showTodayBg && t.style == AppDesignStyle.evenKeel) {
+                  cellDecor = BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        TieDyePalette.indigo,
+                        TieDyePalette.magenta,
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: TieDyePalette.magenta.withValues(alpha: 0.30),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
-                      // 2026-10-13：设置里可隐藏「月/日」（只留周几）
-                      if (!CourseStorage.hideDateRowCache) ...[
-                        const SizedBox(height: 4),
+                    ],
+                  );
+                  dayTextColor = Colors.white;
+                  dateTextColor = Colors.white.withValues(alpha: 0.88);
+                } else if (showTodayBg && t.style == AppDesignStyle.native) {
+                  cellDecor = BoxDecoration(
+                    color: t.ctaFill,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: t.ctaFill.withValues(alpha: 0.30),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  );
+                  dayTextColor = t.ctaForeground;
+                  dateTextColor = t.ctaForeground.withValues(alpha: 0.82);
+                } else {
+                  cellDecor = BoxDecoration(
+                    color: showTodayBg
+                        ? AppTheme.primaryColor.withValues(alpha: 0.05)
+                        : Colors.transparent,
+                  );
+                  dayTextColor = isToday
+                      ? (t.style.isClassic ? AppTheme.primaryColor : t.accent)
+                      : (t.style.isClassic
+                          ? (onLightBg
+                              ? const Color(0xFF6B7280)
+                              : Colors.grey.shade400)
+                          : t.inkSecondary);
+                  dateTextColor = isToday
+                      ? (t.style.isClassic
+                              ? AppTheme.primaryColor
+                              : t.accent)
+                          .withValues(alpha: 0.85)
+                      : (t.style.isClassic
+                          ? (onLightBg
+                              ? Colors.grey.shade500
+                              : Colors.grey.shade600)
+                          : t.inkTertiary);
+                }
+
+                return Container(
+                  margin: (!t.style.isClassic && !isStomp && showTodayBg)
+                      ? const EdgeInsets.symmetric(horizontal: 2, vertical: 1)
+                      : EdgeInsets.zero,
+                  decoration: cellDecor,
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          '${monday.add(Duration(days: i)).month}/${monday.add(Duration(days: i)).day}',
+                          courseDayLabels[i],
                           style: TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            color: i + 1 == todayWeekday
-                                ? AppTheme.primaryColor.withValues(alpha: 0.85)
-                                : (onLightBg
-                                    ? Colors.grey.shade500
-                                    : Colors.grey.shade600),
+                            fontSize: AppTheme.fontBody,
+                            height: 1.1,
+                            fontWeight: isToday
+                                ? (isStomp ? FontWeight.w900 : FontWeight.bold)
+                                : FontWeight.w500,
+                            color: dayTextColor,
                           ),
                         ),
+                        if (!CourseStorage.hideDateRowCache) ...[
+                          const SizedBox(height: 1),
+                          Text(
+                            '${monday.add(Duration(days: i)).month}/${monday.add(Duration(days: i)).day}',
+                            style: TextStyle(
+                              fontSize: AppTheme.fontCaption,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              color: dateTextColor,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              }),
             ),
       ],
     );
@@ -122,7 +200,12 @@ class CourseDayHeader extends StatelessWidget {
       height: CourseStorage.dateRowHeightCache,
       decoration: BoxDecoration(
         color: hasFullBg ? Colors.transparent : surfaceColor,
-        border: Border(bottom: BorderSide(color: context.borderColor)),
+        border: Border(
+          bottom: BorderSide(
+            color: isStomp ? t.cardStrokeColor : context.borderColor,
+            width: isStomp ? 2.2 : t.dividerThickness,
+          ),
+        ),
       ),
       child: floatingWeek
           ? Stack(

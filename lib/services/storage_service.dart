@@ -590,6 +590,22 @@ class StorageService {
     await prefs.setString(_kHandDrawnBackground, id);
   }
 
+  // ---------------- UI 设计风格（默认经典 / Native / Stompbox Gig / Even Keel） ----------------
+  static const String _kDesignStyle = 'ui_design_style_v1';
+  static const String kDesignStyleClassic = 'classic';
+
+  static Future<String> loadDesignStyle() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getString(_kDesignStyle);
+    if (v == null || v.isEmpty) return kDesignStyleClassic;
+    return v;
+  }
+
+  static Future<void> saveDesignStyle(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDesignStyle, id);
+  }
+
   // ---------------- 消息页栏目样式（v1.1.0） ----------------
   // 两套样式随时可切：'plain' 纯白无缝（默认）/ 'card' 圆角卡片。
   static const String _kMessageStyle = 'message_style';

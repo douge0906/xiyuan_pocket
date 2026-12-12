@@ -33,6 +33,7 @@ import '../providers/user_config_provider.dart';
 import '../services/campus/campus_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
 
 /// 「我的」页。
 ///
@@ -1016,7 +1017,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   Widget _buildProfilePage(bool isDark) {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
-      body: CustomScrollView(
+      body: StyleAtmosphereBackdrop(
+        child: CustomScrollView(
         slivers: [
           // 顶部：居中加粗「掌上锡院」+ 右上角设置齿轮
           SliverToBoxAdapter(
@@ -1046,6 +1048,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                   //    分区名与内容对不上，用户会以为点进去就能调颜色。
                   _sectionTitle('外观'),
                   _card(
+                    patchIndex: 1,
                     child: Column(
                       children: [
                         InkWell(
@@ -1085,6 +1088,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                   const SizedBox(height: 8),
                   _sectionTitle('桌面小组件'),
                   _card(
+                    patchIndex: 2,
                     child: Builder(builder: (context) {
                       final added = (_widgetInstalled == true ? 1 : 0) +
                           (_examWidgetInstalled == true ? 1 : 0) +
@@ -1109,6 +1113,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                   // 邀请同学入口放在桌面小组件入口下方：用户先看到小组件，
                   // 再看到邀请；符合「功能入口 → 拉新入口」的层级。
                   _card(
+                    patchIndex: 3,
                     child: _widgetEntry(
                       icon: Icons.people_alt_rounded,
                       title: '邀请同学',
@@ -1123,6 +1128,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                   const SizedBox(height: 8),
                   _sectionTitle('关于'),
                   _card(
+                    patchIndex: 4,
                     child: Column(
                       children: [
                         // 2026-11-04（m18409 #8）：版本号**只显示版本号**。
@@ -1167,12 +1173,18 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  SizedBox(
+                    height: (context.designStyle == AppDesignStyle.native ||
+                            context.designStyle == AppDesignStyle.evenKeel)
+                        ? 108
+                        : 24,
+                  ),
                 ],
               ),
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -1281,9 +1293,10 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _card({required Widget child}) => AppCard(
+  Widget _card({required Widget child, int patchIndex = 0}) => AppCard(
         clipBehavior: Clip.antiAlias,
         radius: AppTheme.radiusLg,
+        patchIndex: patchIndex,
         child: child,
       );
 

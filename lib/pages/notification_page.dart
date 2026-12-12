@@ -17,6 +17,7 @@ import 'message/message_detail.dart';
 import 'message/msg_style.dart';
 import 'message_settings_page.dart';
 import '../widgets/coach_tip.dart';
+import '../widgets/style_chrome.dart';
 
 /// 消息页 —— **一个页签 = 一个消息源**，所有源的渲染完全同一套代码。
 ///
@@ -460,25 +461,54 @@ class _NotificationPageState extends State<NotificationPage>
     required VoidCallback onTap,
     required String label,
   }) {
+    final t = context.tokens;
+    final isStomp = t.style == AppDesignStyle.stompboxGig;
+    final evenChipColor =
+        t.accentPalette[label.hashCode.abs() % t.accentPalette.length];
+    final selBg = isStomp
+        ? (t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk)
+        : (t.style == AppDesignStyle.evenKeel
+            ? evenChipColor
+            : (t.style == AppDesignStyle.native
+                ? t.ctaFill
+                : AppTheme.primaryColor));
+    final selFg = isStomp
+        ? (t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow)
+        : (t.style == AppDesignStyle.native
+            ? t.ctaForeground
+            : (t.style == AppDesignStyle.evenKeel &&
+                    evenChipColor == const Color(0xFFFFBE1A)
+                ? const Color(0xFF171033)
+                : Colors.white));
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
       child: FilterChip(
         selected: selected,
         showCheckmark: false,
-        backgroundColor: Theme.of(context).cardColor,
-        selectedColor: AppTheme.primaryColor,
-        side: BorderSide(color: context.borderColor),
+        backgroundColor:
+            t.style.isClassic ? Theme.of(context).cardColor : t.surface,
+        selectedColor: selBg,
+        side: t.style == AppDesignStyle.evenKeel
+            ? BorderSide.none
+            : BorderSide(
+                color: isStomp ? t.cardStrokeColor : context.borderColor,
+                width: isStomp ? 2 : 1,
+              ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          borderRadius: BorderRadius.circular(
+            isStomp ? 0 : (t.style.isClassic ? AppTheme.radiusLg : t.radiusPill),
+          ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 4),
         label: Text(
           label,
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? Colors.white : context.textPrimary,
+            fontWeight: selected
+                ? (isStomp ? FontWeight.w900 : FontWeight.w600)
+                : FontWeight.w500,
+            color: selected ? selFg : context.textPrimary,
           ),
         ),
         onSelected: (_) => onTap(),
@@ -904,7 +934,10 @@ class _NotificationPageState extends State<NotificationPage>
     return Scaffold(
       // 无缝白底：消息页整体铺白，行与行之间只靠 1px 灰线分隔。
       backgroundColor: context.scaffoldColor,
-      body: SafeArea(
+      body: StyleAtmosphereBackdrop(
+        child: SafeArea(
+        bottom: context.designStyle != AppDesignStyle.native &&
+            context.designStyle != AppDesignStyle.evenKeel,
         child: Stack(
           children: [
             Column(
@@ -949,6 +982,7 @@ class _NotificationPageState extends State<NotificationPage>
               ),
           ],
         ),
+      ),
       ),
     );
   }

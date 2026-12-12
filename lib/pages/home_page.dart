@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'home/home_cards.dart';
 import '../widgets/home_week_strip.dart';
 import '../widgets/home_todo_list.dart';
+import '../widgets/liquid_glass.dart';
+import '../widgets/tie_dye_patchwork.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/todo.dart';
 import '../repositories/todo_repository.dart';
@@ -23,6 +25,7 @@ import '../services/home_prefs.dart';
 import '../services/ui_prefs.dart';
 import '../services/haptics.dart';
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 
 import '../app.dart';
 import 'add_todo_dialog.dart';
@@ -731,6 +734,86 @@ class HomePageState extends ConsumerState<HomePage>
     required String tooltip,
     required VoidCallback onTap,
   }) {
+    final t = context.tokens;
+    if (t.style == AppDesignStyle.stompboxGig) {
+      final borderColor =
+          t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk;
+      return Padding(
+        padding: const EdgeInsets.only(right: 4, bottom: 3),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: t.surface,
+              border: Border.all(color: borderColor, width: 2.2),
+              boxShadow: [
+                BoxShadow(
+                  color: borderColor,
+                  offset: const Offset(2.5, 2.5),
+                  blurRadius: 0,
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 19, color: t.ink),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.native) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: LiquidGlassInteractive(
+          onTap: onTap,
+          growPx: 7.0,
+          builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
+            variant: LiquidGlassVariant.clear,
+            borderRadius: 999,
+            width: 40,
+            height: 40,
+            pointerNorm: pointerNorm,
+            pressStrength: pressStrength,
+            child: Center(child: Icon(icon, size: 19, color: t.ink)),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.evenKeel) {
+      final isSettings = icon == Icons.settings_rounded ||
+          icon == Icons.settings_outlined;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isSettings
+                    ? const [TieDyePalette.magenta, TieDyePalette.tangerine]
+                    : const [TieDyePalette.cerulean, TieDyePalette.indigo],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (isSettings
+                          ? TieDyePalette.magenta
+                          : TieDyePalette.indigo)
+                      .withValues(alpha: t.isDark ? 0.42 : 0.28),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 19, color: Colors.white),
+          ),
+        ),
+      );
+    }
     return IconButton(
       onPressed: onTap,
       tooltip: tooltip,
@@ -745,10 +828,13 @@ class HomePageState extends ConsumerState<HomePage>
   }
 
   Widget _body(bool isDark) {
+    final t = context.tokens;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: Stack(
-        children: [
+      body: StyleAtmosphereBackdrop(
+        scenic: true,
+        child: Stack(
+          children: [
           Positioned.fill(
             child: Padding(
               padding:
@@ -777,25 +863,37 @@ class HomePageState extends ConsumerState<HomePage>
                         '掌上锡院',
                         style: TextStyle(
                           fontSize: AppTheme.fontHero,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: t.style == AppDesignStyle.stompboxGig
+                              ? FontWeight.w900
+                              : (t.style == AppDesignStyle.native
+                                  ? FontWeight.w700
+                                  : FontWeight.w800),
                           letterSpacing: -0.6,
                           height: AppTheme.lineTight,
                           color: context.textPrimary,
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '$_greeting，同学',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppTheme.fontSmall,
-                            height: AppTheme.lineTitle,
-                            color: context.textSecondary,
+                      if (t.style == AppDesignStyle.stompboxGig)
+                        StompboxSticker(
+                          text: 'W$_selectedWeek',
+                          color: DesignTokens.stompboxGreen,
+                          angleDegrees: -4.5,
+                          fontSize: 10.5,
+                        )
+                      else
+                        Expanded(
+                          child: Text(
+                            '$_greeting，同学',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTheme.fontSmall,
+                              height: AppTheme.lineTitle,
+                              color: context.textSecondary,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -944,6 +1042,9 @@ class HomePageState extends ConsumerState<HomePage>
                       ),
               ),
             ),
+            if (t.style == AppDesignStyle.native ||
+                t.style == AppDesignStyle.evenKeel)
+              const SliverToBoxAdapter(child: SizedBox(height: 96)),
                 ],
               ),
             ),
@@ -954,6 +1055,7 @@ class HomePageState extends ConsumerState<HomePage>
             child: _homeActions(),
           ),
         ],
+      ),
       ),
     );
   }

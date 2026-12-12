@@ -18,6 +18,7 @@ import 'services/message_migration.dart';
 import 'services/widget_sync_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/hand_drawn_backgrounds.dart';
+import 'widgets/liquid_glass.dart';
 import 'widgets/tap_haptics.dart';
 import 'services/campus_net_monitor.dart';
 import 'services/net_mode.dart';
@@ -155,6 +156,10 @@ Future<void> loadAppearance() async {
     // 2026-11-04（实验性）：手绘纸纹背景。只存一个稳定 id（默认 none），
     // 读失败 / 遇到未知 id 都回落 none —— 绝不能让一个坏字符串挡住启动。
     await restoreHandDrawnBackground();
+    // UI 设计风格（默认 classic / Native / Stompbox Gig / Even Keel）
+    AppTheme.setDesignStyle(
+      AppDesignStyle.fromId(await StorageService.loadDesignStyle()),
+    );
     // 全局圆角：启动时必须 apply 一次，否则设置页滑杆的值存了、重启却回到默认。
     AppTheme.setRadiusScale(await StorageService.loadUiRadiusScale());
     // 字体缩放 / 动画时长：启动时读出并 apply（否则设置里改了、重启就丢）。
@@ -165,6 +170,7 @@ Future<void> loadAppearance() async {
     // 字体族：2026-11-03 新增「通用设置 · 字体设置」，同样要启动恢复。
     UiPrefs.setFontFamily(await StorageService.loadUiFontFamily());
     await AppLocale.ensureLoaded();
+    await LiquidGlassShader.ensureLoaded();
   } catch (e) {
     // 外观恢复失败绝不能挡住启动，退回默认值即可。
     debugPrint('[main] 外观恢复失败，使用默认外观: $e');
@@ -265,7 +271,9 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     // 主题色可在设置页改动，用 ValueListenableBuilder 驱动 MaterialApp 重建，
     // 使全局（按钮 / 选中态 / 强调色）立即跟随。
     // 圆角同理：设置页一改就整树重建，否则回到别的页面还是旧圆角。
-    return ValueListenableBuilder<double>(
+    return ValueListenableBuilder<AppDesignStyle>(
+      valueListenable: AppTheme.styleNotifier,
+      builder: (context, _, __) => ValueListenableBuilder<double>(
       valueListenable: AppTheme.radiusNotifier,
       builder: (context, _, __) => ValueListenableBuilder<int>(
         valueListenable: UiPrefs.notifier,
@@ -318,6 +326,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
           //    注意 key 加在 `home` 而不是 `builder` 的 child 上：后者会把
           //    Navigator 一起重建，用户正在子页面切语言会被弹回首页。
           home: MainApp(key: ValueKey<String>('locale-${AppLocale.current.code}')),
+        ),
         ),
         ),
         ),

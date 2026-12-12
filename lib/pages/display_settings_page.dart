@@ -10,6 +10,7 @@ import 'nav_bar_settings_page.dart';
 import 'service_settings_page.dart';
 import '../widgets/app_card.dart';
 import '../widgets/hand_drawn_backgrounds.dart';
+import '../widgets/style_chrome.dart';
 
 /// 外观与个性化（独立页，原名「界面与显示」）。
 ///
@@ -30,6 +31,7 @@ class DisplaySettingsPage extends StatefulWidget {
 
 class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   ThemeMode _mode = ThemeMode.light;
+  AppDesignStyle _designStyle = AppTheme.designStyle;
   Color? _bgColor;
   Color? _bgDark;
   double _radiusScale = AppTheme.radiusScale;
@@ -38,6 +40,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   void initState() {
     super.initState();
     _mode = AppTheme.currentMode;
+    _designStyle = AppTheme.designStyle;
     _radiusScale = AppTheme.radiusScale;
     StorageService.loadUiBackgroundColor().then((v) {
       if (mounted) setState(() => _bgColor = v);
@@ -45,6 +48,12 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     StorageService.loadUiBackgroundColorDark().then((v) {
       if (mounted) setState(() => _bgDark = v);
     });
+  }
+
+  Future<void> _applyDesignStyle(AppDesignStyle style) async {
+    setState(() => _designStyle = style);
+    AppTheme.setDesignStyle(style);
+    await StorageService.saveDesignStyle(style.id);
   }
 
   Future<void> _applyRadius(double v) async {
@@ -279,10 +288,12 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
 
     setState(() {
       _mode = ThemeMode.light;
+      _designStyle = AppDesignStyle.classic;
       _bgColor = null;
       _bgDark = null;
       _radiusScale = AppTheme.defaultRadiusScale;
     });
+    AppTheme.setDesignStyle(AppDesignStyle.classic);
     AppTheme.setMode(ThemeMode.light);
     AppTheme.setPrimary(AppTheme.defaultPrimary);
     AppTheme.setBackground(null);
@@ -292,6 +303,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     // 复位后要再 setState 一次：上面那个 setState 早于本行执行，
     // 不补的话「手绘背景」这一行右侧的文字还停在旧的风格名上。
     await changeHandDrawnBackground(HandDrawnBackground.none);
+    await StorageService.saveDesignStyle(AppDesignStyle.classic.id);
     if (!mounted) return;
     setState(() {});
 
@@ -409,18 +421,63 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
       ),
-      body: ListView(
-        // 2026-11-03：底部 padding 叠上系统手势条高度。
-        // 原来是死值 32，targetSdk 35 强制 edge-to-edge 之后，
-        // 末行（例如设置页的备案号）会被导航条压住。
-        padding: EdgeInsets.fromLTRB(
-          20,
-          8,
-          20,
-          MediaQuery.of(context).padding.bottom + 32,
-        ),
-        children: [
-          // ---------------- 外观 ----------------
+      body: StyleAtmosphereBackdrop(
+        child: ListView(
+          // 2026-11-03：底部 padding 叠上系统手势条高度。
+          // 原来是死值 32，targetSdk 35 强制 edge-to-edge 之后，
+          // 末行（例如设置页的备案号）会被导航条压住。
+          padding: EdgeInsets.fromLTRB(
+            20,
+            8,
+            20,
+            MediaQuery.of(context).padding.bottom + 32,
+          ),
+          children: [
+            // ---------------- UI 设计风格（默认经典 / Native / Stompbox Gig / Even Keel） ----------------
+            _card([
+              row(
+                S.t('display_style'),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < AppDesignStyle.values.length; i += 2)
+                      Padding(
+                        padding: EdgeInsets.only(
+                            bottom: i + 2 < AppDesignStyle.values.length ? 10 : 0),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var j = i;
+                                j < i + 2 && j < AppDesignStyle.values.length;
+                                j++) ...[
+                              if (j > i) const SizedBox(width: 10),
+                              Expanded(
+                                child: _designStyleTile(
+                                  AppDesignStyle.values[j],
+                                  isDark: isDark,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    if (!_designStyle.isClassic) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        '当前已启用「${_designStyle.label}」专属视觉令牌；切回「默认经典」可自由自定义主题色与背景色。',
+                        style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ]),
+            const SizedBox(height: 12),
+
+            // ---------------- 外观 ----------------
           _card([
             // ⚠️ 三个胶囊用 Expanded 等分 → 在无界宽度容器里会抛
             //    「RenderFlex children have non-zero flex but incoming width
@@ -577,6 +634,70 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
             ),
           ),
         ],
+      ),
+      ),
+    );
+  }
+
+  Widget _designStyleTile(AppDesignStyle style, {required bool isDark}) {
+    final selected = _designStyle == style;
+    final t = context.tokens;
+    final borderRadius = BorderRadius.circular(
+      t.style == AppDesignStyle.stompboxGig ? 0 : 14,
+    );
+    return GestureDetector(
+      onTap: () => _applyDesignStyle(style),
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.primaryColor.withValues(alpha: isDark ? 0.14 : 0.06)
+              : Colors.transparent,
+          borderRadius: borderRadius,
+          border: Border.all(
+            color: selected ? AppTheme.primaryColor : context.borderColor,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DesignStyleMiniPreview(style: style, isDark: isDark),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    style.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: context.textPrimary,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_circle_rounded,
+                      size: 16, color: AppTheme.primaryColor),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              style.tagline,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: context.textTertiary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

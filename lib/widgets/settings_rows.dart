@@ -54,9 +54,17 @@ class SettingsCard extends StatelessWidget {
 
 /// 卡片内分隔线：第一行之前不加。
 List<Widget> settingsWithDividers(BuildContext context, List<Widget> rows) {
+  final t = context.tokens;
   final out = <Widget>[];
   for (var i = 0; i < rows.length; i++) {
-    if (i > 0) out.add(Divider(height: 1, color: context.borderColor));
+    if (i > 0) {
+      out.add(Divider(
+        height: 1,
+        thickness: t.dividerThickness,
+        indent: t.dividerIndent,
+        color: context.borderColor,
+      ));
+    }
     out.add(rows[i]);
   }
   return out;
@@ -91,7 +99,13 @@ class SettingsEntryRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: AppTheme.primaryColor),
+              Icon(
+                icon,
+                size: 20,
+                color: context.tokens.useBareIcons
+                    ? context.textSecondary
+                    : AppTheme.primaryColor,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -138,7 +152,13 @@ class SettingsInlineRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(
+                icon,
+                size: 20,
+                color: context.tokens.useBareIcons
+                    ? context.textSecondary
+                    : AppTheme.primaryColor,
+              ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
