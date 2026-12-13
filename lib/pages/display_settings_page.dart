@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/app_locale.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/page_tint.dart';
 import '../widgets/color_wheel_picker.dart';
 import '../widgets/settings_rows.dart';
 import '../widgets/app_card.dart';
@@ -21,8 +22,7 @@ class DisplaySettingsPage extends StatefulWidget {
 class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   ThemeMode _mode = ThemeMode.light;
   AppDesignStyle _designStyle = AppTheme.designStyle;
-  Color? _bgColor;
-  Color? _bgDark;
+  ({bool dark, Color color})? _preview;
   double _radiusScale = AppTheme.radiusScale;
 
   @override
@@ -31,12 +31,6 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     _mode = AppTheme.currentMode;
     _designStyle = AppTheme.designStyle;
     _radiusScale = AppTheme.radiusScale;
-    StorageService.loadUiBackgroundColor().then((v) {
-      if (mounted) setState(() => _bgColor = v);
-    });
-    StorageService.loadUiBackgroundColorDark().then((v) {
-      if (mounted) setState(() => _bgDark = v);
-    });
   }
 
   Future<void> _applyDesignStyle(AppDesignStyle style) async {
@@ -61,25 +55,15 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     await StorageService.saveThemePreferences(mode: m);
   }
 
-  Future<void> _applyBackground(Color? c, {bool dark = false}) async {
-    // 🔴 2026-11-03：不再 `Color.alphaBlend(c, Colors.white)`。
-    //
-    // 原来这一行把用户选的半透明色**永久压成不透明白底**，后果有两个：
-    //   1. 深色模式下页面底色是 0xFF121212，把「米黄」压成 `alphaBlend(米黄, 白)`
-    //      得到的仍是亮色 → 深色模式下一换背景就整页变白，所以背景色这一行
-    //      被 `if (!isDark)` 藏起来了，用户以为「深色不能换背景」。
-    //   2. 每次改背景都往存储里写一个已经压过的色，反复横跳会越来越白。
-    // 现在原样存、原样用；深色模式下由 `scaffoldColor` 决定要不要跟随（见
-    // app_theme 的 `scaffoldColor`：暗色固定 0xFF121212，亮色才读背景色）。
+  Future<void> _applyBackground(Color? c, {required bool dark}) async {
+    setState(() => _preview = null);
     if (dark) {
-      setState(() => _bgDark = c);
       AppTheme.setBackgroundDark(c);
       await StorageService.saveUiBackgroundColorDark(c);
-      return;
+    } else {
+      AppTheme.setBackground(c);
+      await StorageService.saveUiBackgroundColor(c);
     }
-    setState(() => _bgColor = c);
-    AppTheme.setBackground(c);
-    await StorageService.saveUiBackgroundColor(c);
   }
 
   /// 手绘纸纹背景选择（2026-11-04，实验性）。
@@ -285,8 +269,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     setState(() {
       _mode = ThemeMode.light;
       _designStyle = AppDesignStyle.classic;
-      _bgColor = null;
-      _bgDark = null;
+      _preview = null;
       _radiusScale = AppTheme.defaultRadiusScale;
     });
     AppTheme.setDesignStyle(AppDesignStyle.classic);
@@ -399,7 +382,9 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
           ),
         );
 
+    final preview = _preview?.dark == isDark ? _preview?.color : null;
     return StyledPageScaffold(
+      previewTint: preview,
       appBar: AppBar(
         title: Text(S.t('sec_display'),
             style: const TextStyle(
@@ -466,34 +451,10 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                 ),
               ),
               Divider(height: 1, color: context.borderColor),
-              // 2026-11-03：深色模式也给背景色。此前整行被 `if (!isDark)` 藏掉，
-              // 用户以为「深色不能换背景」；现在浅色选 backgroundPresets、
-              // 深色选 backgroundPresetsDark，两组预设一一对应。
               row(
                   S.t('display_bg'),
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    spacing: 6,
-                    runSpacing: 8,
-                    children: [
-                      for (final e in (isDark
-                          ? AppTheme.backgroundPresetsDark
-                          : AppTheme.backgroundPresets))
-                        colorDot(
-                          e.$2,
-                          e.$1 == '默认'
-                              ? (isDark ? _bgDark == null : _bgColor == null)
-                              : (isDark
-                                  ? _bgDark?.toARGB32() == e.$2.toARGB32()
-                                  : _bgColor?.toARGB32() == e.$2.toARGB32()),
-                          () => _applyBackground(
-                            e.$1 == '默认' ? null : e.$2,
-                            dark: isDark,
-                          ),
-                        ),
-                      _customBgDot(dark: isDark),
-                    ],
-                  )),
+                  _backgroundPicker(
+                      preview ?? AppTheme.backgroundSeed(isDark), isDark)),
               Divider(height: 1, color: context.borderColor),
               // 纸纹只铺在经典风格的内容下方，切换自选底色时仍保留。
               ValueListenableBuilder<HandDrawnBackground>(
@@ -657,36 +618,94 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
         ),
       );
 
-  Widget _customBgDot({bool dark = false}) {
-    final current = dark ? _bgDark : _bgColor;
-    final presets =
-        dark ? AppTheme.backgroundPresetsDark : AppTheme.backgroundPresets;
-    final isCustom = current != null &&
-        !presets.any((e) => e.$2.toARGB32() == current.toARGB32());
-    return GestureDetector(
-      onTap: () async {
-        final picked = await showColorWheelPicker(
-          context,
-          initial: current ??
-              (dark ? AppTheme.scaffoldDark : AppTheme.backgroundColor),
-          title: S.tr('自定义背景色'),
-        );
-        if (picked != null) await _applyBackground(picked, dark: dark);
-      },
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: const SweepGradient(colors: _rainbow),
-          border: Border.all(
-            color: isCustom ? context.settingsAccent : context.borderColor,
-            width: isCustom ? 2 : 1,
+  Widget _backgroundPicker(Color? seed, bool dark) {
+    // 旧版取色盘可能留下任意颜色，切换预设前仍可看见并调节原色调。
+    final options = [
+      ...PageTint.presets,
+      if (!PageTint.presets.any((p) => PageTint.matches(seed, p.$2)))
+        ('自定义', seed),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(builder: (context, constraints) {
+          final large = MediaQuery.textScalerOf(context).scale(13) > 17;
+          final columns = constraints.maxWidth < 300 && large ? 2 : 3;
+          final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+          return Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (name, tint) in options)
+              _tintChip(name, tint, seed, dark, width),
+          ]);
+        }),
+        if (seed != null) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+                child: Text(S.tr('色彩浓度'),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary))),
+            Text('${(seed.a * 100).round()}%',
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall, color: context.textPrimary)),
+          ]),
+          Slider(
+            key: const ValueKey('background-intensity'),
+            activeColor: context.settingsAccent,
+            inactiveColor: context.borderColor,
+            value: seed.a.clamp(.1, 1.0),
+            min: .1,
+            semanticFormatterCallback: (v) =>
+                '${S.tr('色彩浓度')} ${(v * 100).round()}%',
+            onChanged: (v) => setState(() => _preview =
+                (dark: dark, color: seed.withAlpha((v * 255).round()))),
+            onChangeEnd: (v) =>
+                _applyBackground(seed.withAlpha((v * 255).round()), dark: dark),
           ),
+        ],
+      ],
+    );
+  }
+
+  Widget _tintChip(
+      String name, Color? tint, Color? seed, bool dark, double width) {
+    final selected = PageTint.matches(seed, tint);
+    final choice =
+        tint?.withAlpha(((seed?.a ?? .8).clamp(.1, 1.0) * 255).round());
+    final label = S.tr(name);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: () => _applyBackground(choice, dark: dark),
+        child: Container(
+          width: width,
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: dark ? AppTheme.scaffoldDark : AppTheme.backgroundColor,
+            gradient: PageTint.gradient(choice, dark),
+            borderRadius: AppTheme.radiusMdAll,
+            border: Border.all(
+              color: selected ? context.textPrimary : context.borderColor,
+              width: selected ? 1.8 : 1,
+            ),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (selected) ...[
+              Icon(Icons.check_rounded, size: 15, color: context.textPrimary),
+              const SizedBox(width: 3),
+            ],
+            Flexible(
+                child: Text(label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        fontWeight: FontWeight.w600,
+                        color: context.textPrimary))),
+          ]),
         ),
-        child: isCustom
-            ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-            : null,
       ),
     );
   }

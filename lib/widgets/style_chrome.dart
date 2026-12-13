@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/page_tint.dart';
 import 'hand_drawn_backgrounds.dart';
 import 'tie_dye_patchwork.dart';
 
@@ -21,18 +22,21 @@ class StyledPageScaffold extends StatelessWidget {
     this.appBar,
     this.floatingActionButton,
     this.bottomNavigationBar,
+    this.previewTint,
   });
 
   final PreferredSizeWidget? appBar;
   final Widget body;
   final Widget? floatingActionButton;
   final Widget? bottomNavigationBar;
+  final Color? previewTint;
 
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
       color: context.scaffoldColor,
       child: StyleAtmosphereBackdrop(
+        previewTint: previewTint,
         // 纸纹从标题栏下方开始。雾光和扎染则延伸到透明标题栏。
         paperInset: appBar == null || !context.designStyle.isClassic
             ? 0
@@ -58,12 +62,16 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
     this.scenic = false,
     this.enabled = true,
     this.paperInset = 0,
+    this.previewTint,
   });
 
   final Widget child;
   final bool enabled;
   final bool scenic;
   final double paperInset;
+
+  /// 设置页拖动时仅更新当前画布，松手再切换全局主题。
+  final Color? previewTint;
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +81,6 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
       children: [
         // 背景占用固定槽位，切换风格时不重建列表与表单。
         Positioned.fill(
-          top: paperInset,
           child: IgnorePointer(
             child: _background(t),
           ),
@@ -85,7 +92,19 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
 
   Widget _background(DesignTokens t) {
     if (!enabled) return const SizedBox.shrink();
-    if (t.style.isClassic) return HandDrawnBackgroundLayer(isDark: t.isDark);
+    if (t.style.isClassic) {
+      final paper = Padding(
+        padding: EdgeInsets.only(top: paperInset),
+        child: HandDrawnBackgroundLayer(isDark: t.isDark),
+      );
+      final gradient = PageTint.gradient(
+          previewTint ?? AppTheme.backgroundSeed(t.isDark), t.isDark);
+      if (gradient == null) return paper;
+      return DecoratedBox(
+        decoration: BoxDecoration(gradient: gradient),
+        child: paper,
+      );
+    }
     if (!t.hasAtmosphereBackdrop) return const SizedBox.shrink();
     final CustomPainter painter = t.style == AppDesignStyle.evenKeel
         ? TieDyeBackdropPainter(isDark: t.isDark, scenic: scenic)

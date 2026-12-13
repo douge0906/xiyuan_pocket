@@ -83,7 +83,8 @@ const Map<String, String> enSettings = {
   '只影响使用主题圆角的组件；个别页面里写死的圆角不会跟随。':
       'Only affects components that use the theme corner radius; hard-coded radii on some pages will not follow.',
   '自定义主题色': 'Custom Accent Color',
-  '自定义背景色': 'Custom Background Color',
+  '藤紫': 'Lilac',
+  '色彩浓度': 'Intensity',
 
   // ---------------- 通用设置 ----------------
   '触感与动效': 'Haptics & Motion',

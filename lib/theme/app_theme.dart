@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../services/ui_prefs.dart';
 import 'design_tokens.dart';
+import 'page_tint.dart';
 
 export 'design_tokens.dart';
 
@@ -78,11 +79,7 @@ class AppTheme {
     if (primaryNotifier.value != c) primaryNotifier.value = c;
   }
 
-  /// 页面背景色（v1.5.0，2026-10-14，2026-11-03 修订）。
-  ///
-  /// **浅色模式**用的背景色。存的是用户原样选中的颜色（不再 `alphaBlend`
-  /// 到白底）。深色模式用独立的 [backgroundDarkNotifier]，两者互不影响 ——
-  /// 共用一份的话，浅色挑过米黄后一进深色就会变成「亮底 + 深字」。
+  /// 明暗各存一个渐变种子。RGB 表示色调，alpha 表示浓度，不能直接绘制。
   static final ValueNotifier<Color?> backgroundNotifier =
       ValueNotifier<Color?>(null);
 
@@ -105,30 +102,14 @@ class AppTheme {
     }
   }
 
-  /// 背景色预设（浅色系）。
-  ///
-  /// v1.6.3：色值按同一明度层级重调（更柔和、彼此更协调）。
-  /// 2026-11-03：另加一组**深色系**预设 [backgroundPresetsDark]，
-  /// 让深色模式也能选背景色 —— 此前那一行在深色下被整行隐藏。
-  static const List<(String, Color)> backgroundPresets = [
-    ('默认', Color(0xFFFFFFFF)),
-    ('米黄', Color(0xFFFAF6EE)),
-    ('浅灰', Color(0xFFF1F2F5)),
-    ('淡蓝', Color(0xFFEDF3FA)),
-    ('淡绿', Color(0xFFEDF6F0)),
-  ];
+  static Color? backgroundSeed(bool dark) =>
+      (dark ? backgroundDarkNotifier : backgroundNotifier).value;
 
-  /// 深色模式背景预设（2026-11-03 新增）。
-  ///
-  /// 与浅色那组一一对应，保持同一层级关系：默认接近纯黑，
-  /// 其余四个分别带一点点冷/暖倾向，避免深色下所有页面都是一模一样的死黑。
-  static const List<(String, Color)> backgroundPresetsDark = [
-    ('默认', Color(0xFF121212)),
-    ('石墨', Color(0xFF1A1A1A)),
-    ('冷灰', Color(0xFF161A1F)),
-    ('墨蓝', Color(0xFF131820)),
-    ('松绿', Color(0xFF141A16)),
-  ];
+  /// 实色表面与手势条衔接渐变末端，绝不把半透明的种子色交给 Scaffold。
+  static Color classicCanvas(bool dark) =>
+      PageTint.gradient(backgroundSeed(dark), dark)?.colors.last ??
+      (dark ? scaffoldDark : backgroundColor);
+
   static const Color backgroundColor = Color(0xFFFFFFFF);
 
   // ---------------------------------------------------------------------------
@@ -369,15 +350,9 @@ class AppTheme {
           : Brightness.light,
     };
     final isDark = brightness == Brightness.dark;
-    // 🔴 2026-11-04 审查 P1：系统手势条原来写死 121212 / 白。
-    //    用户在深色里选石墨/冷灰/墨蓝/松绿后，页面变了、系统导航条还是纯黑，
-    //    底部又是一条色带。这里与 `context.scaffoldColor` 保持同一口径。
-    final t = tokensFor(isDark);
-    final navBar = !designStyle.isClassic
-        ? t.canvas
-        : (isDark
-            ? (backgroundDarkNotifier.value ?? scaffoldDark)
-            : (backgroundNotifier.value ?? Colors.white));
+    final navBar = designStyle.isClassic
+        ? classicCanvas(isDark)
+        : tokensFor(isDark).canvas;
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -458,11 +433,7 @@ class AppTheme {
         : (style.isClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
             : t.surface);
-    final scaffoldBg = style.isClassic
-        ? (isDark
-            ? (backgroundDarkNotifier.value ?? scaffoldDark)
-            : (backgroundNotifier.value ?? backgroundColor))
-        : t.canvas;
+    final scaffoldBg = style.isClassic ? classicCanvas(isDark) : t.canvas;
     // 2026-11-03：全局字体族。空串 = 跟随系统默认中文字体。
     final family = UiPrefs.fontFamily;
     return ThemeData(
@@ -762,11 +733,8 @@ extension AppThemeContext on BuildContext {
       : tokens.actionInk;
 
   /// 页面底色：经典模式下支持用户自选背景色，设计风格下采用对应画布色。
-  Color get scaffoldColor => designStyle.isClassic
-      ? (isDark
-          ? (AppTheme.backgroundDarkNotifier.value ?? AppTheme.scaffoldDark)
-          : (AppTheme.backgroundNotifier.value ?? AppTheme.backgroundColor))
-      : tokens.canvas;
+  Color get scaffoldColor =>
+      designStyle.isClassic ? AppTheme.classicCanvas(isDark) : tokens.canvas;
 
   /// 主文字色。
   Color get textPrimary => designStyle.isClassic

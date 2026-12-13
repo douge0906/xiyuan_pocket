@@ -5,10 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/app_locale.dart';
 
-/// 色盘选择器（v1.6.3，仿掌上徐工）：色相环绕圈 + 饱和度径向渐变 + 明度滑杆。
-///
-/// 拖动圆盘任意位置即可取任意颜色：**角度 = 色相，离圆心距离 = 饱和度**，
-/// 明度由下方滑杆控制。用于设置页「主题色 / 背景色」的自定义取色。
+/// 主题色选择器。圆盘调色相和饱和度，滑杆调不透明度。
 Future<Color?> showColorWheelPicker(
   BuildContext context, {
   required Color initial,
@@ -31,13 +28,10 @@ class _ColorWheelDialog extends StatefulWidget {
 }
 
 class _ColorWheelDialogState extends State<_ColorWheelDialog> {
-  // 明度**固定 1.0**：色轮只负责色相与饱和度。
-  // 之前保留明度滑杆，用户拉低后颜色发黑、再叠不透明度就出现「怪异深色」
-  // （2026-10-26 反馈）。背景色只该是清亮的浅色，不需要深色档。
+  // 色轮只负责色相与饱和度，明度固定为 1。
   late HSVColor _hsv =
       HSVColor.fromColor(widget.initial).withValue(1.0);
 
-  /// 不透明度（0.15~1）。App 背景色用得到：淡一点更像"纸"，太重会压住内容。
   late double _alpha = widget.initial.a;
 
   static const double _wheelSize = 216;
@@ -83,7 +77,6 @@ class _ColorWheelDialogState extends State<_ColorWheelDialog> {
             ),
           ),
           const SizedBox(height: 18),
-          // 不透明度：背景色调淡用（2026-10-26）
           Row(
             children: [
               SizedBox(
@@ -156,7 +149,6 @@ class _ColorWheelDialogState extends State<_ColorWheelDialog> {
           child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
         ),
         FilledButton(
-          // 带上不透明度（App 背景色可调淡）
           onPressed: () =>
               Navigator.pop(context, _hsv.withAlpha(_alpha).toColor()),
           style: FilledButton.styleFrom(backgroundColor: AppTheme.primaryColor),

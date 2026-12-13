@@ -532,13 +532,11 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   }
 
   Color _navBackground(BuildContext context, NavPage current) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final t = context.tokens;
-    final base = !context.designStyle.isClassic
-        ? t.canvas
-        : (isDark
-            ? (AppTheme.backgroundDarkNotifier.value ?? AppTheme.surfaceDark)
-            : (AppTheme.backgroundNotifier.value ?? Colors.white));
+    final base = context.designStyle.isClassic &&
+            context.isDark &&
+            AppTheme.backgroundDarkNotifier.value == null
+        ? AppTheme.surfaceDark
+        : context.scaffoldColor;
     if (current != NavPage.course) return base;
     final c = CourseStorage.backgroundColorCache;
     return c == null ? base : Color.alphaBlend(Color(c), base);
