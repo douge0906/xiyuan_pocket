@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../widgets/balance_cards.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/app_card.dart';
 import '../widgets/service_entry.dart';
 import '../widgets/tie_dye_patchwork.dart';
 import '../widgets/service_intro_overlay.dart';
@@ -843,7 +844,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
         for (final g in ServiceGroup.order)
           if ((groups[g] ?? const <ToolModel>[]).isNotEmpty) ...[
             _groupHeader(S.tr(ServiceGroup.titleOf(g))),
-            _grid(groups[g]!),
+            _grid(groups[g]!, patch: ServiceGroup.order.indexOf(g) + 1),
             const SizedBox(height: 16),
           ],
       ],
@@ -860,32 +861,38 @@ class _ToolboxPageState extends State<ToolboxPage> {
             )),
       );
 
-  Widget _grid(List<ToolModel> tools) {
+  Widget _grid(List<ToolModel> tools, {int patch = 0}) {
     return LayoutBuilder(builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context).scale(AppTheme.fontBody);
       final columns = constraints.maxWidth >= 2 * (64 + 5 * scale) ? 2 : 1;
-      final line = BorderSide(color: context.borderColor);
-      return Material(
-        color: context.cardColor,
-        shape: RoundedRectangleBorder(
-          side: line,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        ),
+      final t = context.tokens;
+      final line = BorderSide(
+        color: t.useHardShadow ? t.cardStrokeColor : context.borderColor,
+        width: t.useHardShadow ? t.smallBorderWidth : 1,
+      );
+      final grid = Table(
+        border: TableBorder(horizontalInside: line, verticalInside: line),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          for (var offset = 0; offset < tools.length; offset += columns)
+            TableRow(children: [
+              for (var index = offset; index < offset + columns; index++)
+                if (index < tools.length)
+                  _groupItem(tools[index])
+                else
+                  const SizedBox.shrink(),
+            ]),
+        ],
+      );
+      return AppCard(
+        key: ValueKey('service-group-$patch'),
+        radius: AppTheme.radiusLg,
+        patchIndex: patch,
+        bordered: t.style.isClassic,
         clipBehavior: Clip.antiAlias,
-        child: Table(
-          border: TableBorder(horizontalInside: line, verticalInside: line),
-          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-          children: [
-            for (var offset = 0; offset < tools.length; offset += columns)
-              TableRow(children: [
-                for (var index = offset; index < offset + columns; index++)
-                  if (index < tools.length)
-                    _groupItem(tools[index])
-                  else
-                    const SizedBox.shrink(),
-              ]),
-          ],
-        ),
+        child: t.style.isClassic
+            ? Material(type: MaterialType.transparency, child: grid)
+            : grid,
       );
     });
   }
@@ -916,45 +923,44 @@ class _ToolboxPageState extends State<ToolboxPage> {
   Widget _searchBar() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-      child: Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: context.surfaceColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: Border.all(color: context.borderColor),
-        ),
-        child: TextField(
-          controller: _searchCtl,
-          textInputAction: TextInputAction.search,
-          onChanged: (v) => setState(() => _query = v),
-          style: TextStyle(
-            fontSize: AppTheme.fontBody,
-            color: context.textPrimary,
-          ),
-          decoration: InputDecoration(
-            isDense: true,
-            border: InputBorder.none,
-            hintText: S.tr('搜索服务'),
-            hintStyle: TextStyle(
-              fontSize: AppTheme.fontBody,
-              color: context.textTertiary,
-            ),
-            prefixIcon: Icon(Icons.search_rounded,
-                size: 20, color: context.textTertiary),
-            suffixIcon: _query.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: S.tr('清除搜索'),
-                    icon: Icon(Icons.close_rounded,
-                        size: 18, color: context.textTertiary),
-                    onPressed: () {
-                      _searchCtl.clear();
-                      setState(() => _query = '');
-                    },
-                  ),
-            contentPadding: const EdgeInsets.symmetric(vertical: 11),
-          ),
-        ),
+      child: AppCard(
+        radius: AppTheme.radiusMd,
+        bordered: context.designStyle.isClassic,
+        child: SizedBox(
+            height: 40,
+            child: TextField(
+              controller: _searchCtl,
+              textInputAction: TextInputAction.search,
+              onChanged: (v) => setState(() => _query = v),
+              style: TextStyle(
+                fontSize: AppTheme.fontBody,
+                color: context.textPrimary,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: S.tr('搜索服务'),
+                hintStyle: TextStyle(
+                  fontSize: AppTheme.fontBody,
+                  color: context.textTertiary,
+                ),
+                prefixIcon: Icon(Icons.search_rounded,
+                    size: 20, color: context.textTertiary),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: S.tr('清除搜索'),
+                        icon: Icon(Icons.close_rounded,
+                            size: 18, color: context.textTertiary),
+                        onPressed: () {
+                          _searchCtl.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                filled: false,
+                contentPadding: const EdgeInsets.symmetric(vertical: 11),
+              ),
+            )),
       ),
     );
   }

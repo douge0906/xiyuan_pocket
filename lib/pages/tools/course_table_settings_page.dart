@@ -16,11 +16,13 @@ import '../../widgets/coach_tip.dart';
 import 'timetable_upload_page.dart';
 import '../../services/widget_sync_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/course_background.dart';
 import '../../widgets/course_bg_color_picker.dart';
 import 'course_bg_crop_page.dart';
 import '../../widgets/course_grid_widgets.dart';
 import '../../widgets/course_style_preview.dart';
 import '../../widgets/course_scheme_picker.dart';
+import '../../widgets/entry_dialog.dart';
 import '../user/user_cards.dart';
 
 part 'course_table_settings_rows.dart';
@@ -93,7 +95,6 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   String? _activeSlider;
 
   Map<String, dynamic>? _beforePreview;
-  CourseColorScheme? _previewScheme;
   File? _draftImage;
   bool _onlyThisTable = false;
   bool _applyingPreview = false;
@@ -311,10 +312,9 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   }
 
   void _selectPreviewScheme(CourseColorScheme scheme) {
-    if (_previewScheme == scheme || _applyingPreview) return;
+    if (_applyingPreview) return;
     if (_beforePreview == null) _onlyThisTable = _hasTableAppearance;
     final before = _beforePreview ??= Map<String, dynamic>.of(_display);
-    _previewScheme = scheme;
     _previewExpanded = true;
     _activeSlider = null;
     _removeDraftImage();
@@ -326,7 +326,6 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     final before = _beforePreview;
     if (before == null || _applyingPreview) return;
     _beforePreview = null;
-    _previewScheme = null;
     _activeSlider = null;
     _removeDraftImage();
     _showDisplay(before);
@@ -362,7 +361,6 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
       }
       _removeDraftImage(keep: appearance['backgroundImage'] as String?);
       _beforePreview = null;
-      _previewScheme = null;
       _activeSlider = null;
       if (!mounted) return;
       await _reloadAppearance();
@@ -394,12 +392,19 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   static const _backgroundKeys = {
     'backgroundImage',
     'backgroundColor',
+    'gradientEnd',
     'bgGradient',
     'bgGradientStrength',
     'bgGradientStyle',
     'backgroundDim',
   };
-  static const _dateKeys = {'dateRowHeight', 'hideDateRow', 'highlightToday'};
+  static const _dateKeys = {
+    'compactHeader',
+    'todayLast',
+    'dateRowHeight',
+    'hideDateRow',
+    'highlightToday'
+  };
   static const _gridKeys = {
     'showGridLines',
     'gridLineWidth',
@@ -795,7 +800,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
 
   Future<void> _commitBackgroundColor() async {
     try {
-      await _persistDisplay({'backgroundColor', 'backgroundImage'});
+      await _persistDisplay(
+          {'backgroundColor', 'gradientEnd', 'backgroundImage'});
     } catch (_) {
       if (mounted) _toast(S.tr('保存失败，请重试'));
     }
@@ -1014,7 +1020,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               value: _rowHeight,
               min: 0,
               max: 120,
-              divisions: 24,
+              divisions: 120,
               // 0 = 自动：按屏幕可用高度均分（默认，与改造前一致）
               format: (v) => v <= 0 ? S.tr('自动') : '${v.round()}',
               onChanged: (v) => _liveSlider('rowHeight', v),
@@ -1063,6 +1069,18 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           icon: Icons.calendar_today_rounded,
           title: S.tr('日期与今天'),
           children: [
+            _switchTile(
+              icon: Icons.view_agenda_outlined,
+              title: S.tr('简洁表头'),
+              value: CourseStorage.compactHeaderCache,
+              onChanged: (v) => _set('compactHeader', v),
+            ),
+            _switchTile(
+              icon: Icons.last_page_rounded,
+              title: S.tr('今天排在最后'),
+              value: CourseStorage.todayLastCache,
+              onChanged: (v) => _set('todayLast', v),
+            ),
             _sliderTile(
               icon: Icons.calendar_today_rounded,
               title: S.tr('日期栏高度'),
@@ -1098,6 +1116,18 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           icon: Icons.crop_square_rounded,
           title: S.tr('形状与间距'),
           children: [
+            _switchTile(
+              icon: Icons.text_format_rounded,
+              title: S.tr('彩色白字卡'),
+              value: CourseStorage.chalkCardsCache,
+              onChanged: (v) => _set('chalkCards', v),
+            ),
+            _switchTile(
+              icon: Icons.label_outline_rounded,
+              title: S.tr('单双周与非本周标签'),
+              value: CourseStorage.weekLabelsCache,
+              onChanged: (v) => _set('weekLabels', v),
+            ),
             _sliderTile(
               icon: Icons.rounded_corner_rounded,
               title: S.tr('圆角'),
@@ -1434,21 +1464,63 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     setState(() => _showExportTip = false);
   }
 
+  void _wakeUpGuide() {
+    showDialog<void>(
+        context: context,
+        builder: (dialogContext) => EntryDialog(
+              title: S.tr('手动调出 WakeUp'),
+              action: S.tr('知道了'),
+              onSave: () => Navigator.of(dialogContext).pop(),
+              children: [
+                Text(S.tr('从「日常」开始预览，依次调整以下三项，最后在「方案」里选择应用范围。')),
+                const SizedBox(height: 12),
+                Text(S.tr('布局'),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: context.actionColor)),
+                const SizedBox(height: 4),
+                Text(S.tr(
+                    '显示非本周课程，淡化 65%。课节高度 72，时间列宽度 32，日期栏高度 44。打开简洁表头和今天排在最后。')),
+                const SizedBox(height: 12),
+                Text(S.tr('课程卡'),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: context.actionColor)),
+                const SizedBox(height: 4),
+                Text(
+                    S.tr('开启彩色白字卡和周次标签，关闭显示任课老师。圆角 5，内边距 3，块间距 1.5，边框粗细 1.2。')),
+                const SizedBox(height: 12),
+                Text(S.tr('配色'),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: context.actionColor)),
+                const SizedBox(height: 4),
+                Text(S.tr(
+                    '选方案三，再到课表背景色里选「雾蓝」。也可以手动设置双色渐变，从 #E8E8F4 到 #BECEE5，纵向，强度 100%。')),
+              ],
+            ));
+  }
+
   Widget _buildSchemeChoices() => Padding(
         padding: const EdgeInsets.only(bottom: AppTheme.gapMd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppTheme.gapSm),
-              child: Text(S.tr('预置方案'),
-                  style: const TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w600)),
-            ),
+            Row(children: [
+              Expanded(
+                  child: Text(S.tr('预置方案'),
+                      style: const TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          fontWeight: FontWeight.w600))),
+              Flexible(
+                  child: TextButton(
+                onPressed: _wakeUpGuide,
+                child: FittedBox(
+                    fit: BoxFit.scaleDown, child: Text(S.tr('手动调出 WakeUp'))),
+              )),
+            ]),
             CourseSchemeChoices(
-              selected:
-                  _previewScheme ?? CourseSchemeChoices.matching(_display),
+              selected: CourseSchemeChoices.matching(_display),
               onSelected: _selectPreviewScheme,
             ),
           ],
@@ -1795,7 +1867,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                     height: 13,
                     margin: const EdgeInsets.symmetric(horizontal: 1.5),
                     decoration: BoxDecoration(
-                      color: courseColorFor(c, s),
+                      color: courseColorFor(c, s,
+                          chalk: CourseStorage.chalkCardsCache),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -1938,17 +2011,18 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     );
   }
 
-  /// 背景图行：单行（缩略图 + 清除 / 选择按钮）。
   /// 课表背景色（与背景图**二选一**）。
   Widget _colorTile() {
     final argb = _bgColor;
+    final end = CourseStorage.gradientEndCache;
+    final gradient = CourseStorage.bgGradientCache;
     final imgOn = _bgPath.isNotEmpty;
     return Column(
       children: [
         InkWell(
           onTap: () => setState(() => _colorOpen = !_colorOpen),
-          child: SizedBox(
-            height: 48,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
               child: Row(
@@ -1973,14 +2047,19 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                     ),
                   ),
                   if (argb != null)
-                    Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: Color(argb),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: context.borderColor),
-                      ),
+                    ClipRRect(
+                      borderRadius: AppTheme.radiusSmAll,
+                      child: SizedBox(
+                          width: 52,
+                          height: 30,
+                          child: CourseColorCanvas(
+                            color: Color(argb),
+                            endColor: end == null ? null : Color(end),
+                            strength: gradient
+                                ? CourseStorage.bgGradientStrengthCache
+                                : 0,
+                            style: CourseStorage.bgGradientStyleCache,
+                          )),
                     ),
                   const SizedBox(width: 6),
                   Icon(_colorOpen ? Icons.expand_less : Icons.expand_more,
@@ -1998,9 +2077,23 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               children: [
                 CourseBgColorPicker(
                   initial: argb,
-                  // 与缓存同口径：缺字段也算开（默认渐变）
-                  gradient: _display['bgGradient'] != false,
-                  onGradientChanged: (v) => _set('bgGradient', v),
+                  end: end,
+                  gradient: gradient,
+                  gradientStyle: CourseStorage.bgGradientStyleCache,
+                  onPair: (start, last, enabled, reset) => _updateDisplay({
+                    'backgroundColor': start,
+                    'gradientEnd': last,
+                    'backgroundImage': '',
+                    'bgGradient': enabled,
+                    if (reset) 'bgGradientStrength': 1.0,
+                    if (reset) 'bgGradientStyle': 'vertical',
+                  }),
+                  onEndChanged: (value) => _showDisplay({
+                    ..._display,
+                    'backgroundColor': argb ?? CourseStorage.mistTop,
+                    'gradientEnd': value,
+                    'backgroundImage': ''
+                  }),
                   gradientStrength:
                       (_display['bgGradientStrength'] as num?)?.toDouble() ??
                           0.78,
@@ -2032,7 +2125,13 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                   child: TextButton(
                     onPressed: argb == null
                         ? null
-                        : () => _set('backgroundColor', null),
+                        : () => _updateDisplay({
+                              'backgroundColor': null,
+                              'gradientEnd': null,
+                              'bgGradient': true,
+                              'bgGradientStrength': .78,
+                              'bgGradientStyle': 'vertical',
+                            }),
                     child: Text(S.tr('恢复默认'),
                         style: const TextStyle(fontSize: AppTheme.fontSmall)),
                   ),

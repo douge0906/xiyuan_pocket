@@ -22,7 +22,7 @@ class CourseSchemeChoices extends StatelessWidget {
   static const _choices = [
     (CourseColorScheme.soft, '日常', '清透蓝'),
     (CourseColorScheme.standard, '易读', '暖白纸面'),
-    (CourseColorScheme.vivid, '紧凑', '紧凑青绿'),
+    (CourseColorScheme.vivid, 'WakeUp', 'WakeUp'),
   ];
 
   static String nameOf(CourseColorScheme scheme) =>
@@ -38,7 +38,11 @@ class CourseSchemeChoices extends StatelessWidget {
           return CourseStorage.cardFieldOrder(actual).join(',') ==
               CourseStorage.cardFieldOrder(entry.value).join(',');
         }
-        return actual == entry.value;
+        final expected = entry.value;
+        if (actual is num && expected is num) {
+          return (actual - expected).abs() < 1e-6;
+        }
+        return actual == expected;
       });
     }).firstOrNull;
   }
@@ -96,6 +100,9 @@ class CourseSchemeChoices extends StatelessWidget {
                     borderRadius: AppTheme.radiusSmAll,
                     child: CourseColorCanvas(
                       color: Color(appearance['backgroundColor'] as int),
+                      endColor: appearance['gradientEnd'] is int
+                          ? Color(appearance['gradientEnd'] as int)
+                          : null,
                       strength:
                           (appearance['bgGradientStrength'] as num).toDouble(),
                       style: appearance['bgGradientStyle'] as String,
@@ -111,12 +118,11 @@ class CourseSchemeChoices extends StatelessWidget {
                                 child: Container(
                                   margin:
                                       const EdgeInsets.symmetric(horizontal: 1),
-                                  height: i == 1 ||
-                                          scheme == CourseColorScheme.vivid
-                                      ? 10
-                                      : 19,
+                                  height: i == 1 ? 10 : 19,
                                   decoration: BoxDecoration(
-                                    color: courseColorFor(colors[i], scheme),
+                                    color: courseColorFor(colors[i], scheme,
+                                        chalk:
+                                            appearance['chalkCards'] == true),
                                     borderRadius: BorderRadius.circular(3),
                                   ),
                                 ),
@@ -127,14 +133,17 @@ class CourseSchemeChoices extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(S.tr(title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: ink,
-                          fontSize: AppTheme.fontSmall,
-                          fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.w400)),
+                  FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(S.tr(title),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: ink,
+                              fontSize: AppTheme.fontSmall,
+                              fontWeight: isSelected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400))),
                 ],
               ),
             ),
@@ -173,7 +182,7 @@ class _CourseSchemePickerState extends State<CourseSchemePicker> {
     final description = switch (_selected) {
       CourseColorScheme.soft => '现有默认外观，浅蓝底配无网格色块。',
       CourseColorScheme.standard => '暖色柔光、轻网格和圆角课程卡。',
-      CourseColorScheme.vivid => '低行高与窄时间栏，优先显示课程和教室。',
+      CourseColorScheme.vivid => '雾蓝双色渐变、彩色白字卡和简洁表头，今天排在最后。',
     };
     return EntryDialog(
       title: S.tr('选择课表样式'),
@@ -234,6 +243,9 @@ class _SchemeExample extends StatelessWidget {
       borderRadius: AppTheme.radiusSmAll,
       child: CourseColorCanvas(
         color: base,
+        endColor: settings['gradientEnd'] is int
+            ? Color(settings['gradientEnd'] as int)
+            : null,
         strength: (settings['bgGradientStrength'] as num).toDouble(),
         style: settings['bgGradientStyle'] as String,
         child: MediaQuery.withClampedTextScaling(
@@ -269,8 +281,9 @@ class _SchemeExample extends StatelessWidget {
     final course =
         _courses.where((c) => c.$1 == row && c.$2 == column).firstOrNull;
     if (course == null) return const SizedBox.shrink();
-    final fill = courseColorFor(course.$5, scheme);
-    final ink = CourseBackground.inkFor(fill);
+    final chalk = settings['chalkCards'] == true;
+    final fill = courseColorFor(course.$5, scheme, chalk: chalk);
+    final ink = chalk ? Colors.white : CourseBackground.inkFor(fill);
     final fontScale = (settings['cardFontScale'] as num).toDouble();
     return Container(
       margin: EdgeInsets.all((settings['blockMargin'] as num).toDouble()),

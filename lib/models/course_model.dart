@@ -501,7 +501,40 @@ enum CourseColorScheme {
 /// 参考色块的 HSL 均值：图1（方案二）S≈0.85 / L≈0.82，图2（方案三）S≈0.89 / L≈0.75，
 /// 而本调色板均值 S≈0.73 / L≈0.90 ⇒ 两个方案都是「提饱和 + 压明度」，
 /// 方案三提得更多、压得更实。
-Color courseColorFor(int colorValue, CourseColorScheme scheme) {
+/// 课程沿用原始色号，切换配色无需改课表数据。
+const _chalkPalette = [
+  0xFFEAA1B4,
+  0xFF83ADF9,
+  0xFF65C4BB,
+  0xFFEAB776,
+  0xFFBEA9F6,
+  0xFFE98D76,
+  0xFFEF7C9B,
+  0xFF7CB9F0,
+  0xFF62C4A6,
+  0xFFECBB63,
+  0xFFA893EC,
+  0xFFEBA36F,
+  0xFFE37695,
+  0xFF6398CC,
+  0xFF6FCBD6,
+  0xFFB0C670,
+  0xFF947DCB,
+  0xFFD68B65,
+  0xFFF296AB,
+  0xFF89B8E1,
+  0xFF83CBB7,
+  0xFFE2C184,
+  0xFFC399E0,
+  0xFFF39E84,
+];
+
+Color courseColorFor(int colorValue, CourseColorScheme scheme,
+    {bool chalk = false}) {
+  if (chalk && scheme == CourseColorScheme.vivid) {
+    final index = coursePalette.indexOf(colorValue);
+    if (index >= 0) return Color(_chalkPalette[index]);
+  }
   final base = Color(colorValue);
   switch (scheme) {
     case CourseColorScheme.standard:

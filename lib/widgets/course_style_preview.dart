@@ -85,7 +85,8 @@ class CourseStylePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final visible = courses
         .where((course) =>
-            (course.isActiveOnWeek(week) ||
+            (List.generate(7, (i) => i + 1).any((wd) => course.occursOn(
+                    wd, CourseStorage.weekOfColumn(week, wd, todayWeekday))) ||
                 CourseStorage.showOtherWeeksCache) &&
             blocks.any((block) => _overlaps(course, block)))
         .toList();

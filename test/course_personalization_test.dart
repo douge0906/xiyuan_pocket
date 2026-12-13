@@ -13,6 +13,7 @@ import 'package:xiyuan_pocket/services/storage_service.dart';
 import 'package:xiyuan_pocket/services/timetable/timetable_import_service.dart';
 import 'package:xiyuan_pocket/services/timetable/timetable_models.dart';
 import 'package:xiyuan_pocket/widgets/course_grid_widgets.dart';
+import 'package:xiyuan_pocket/widgets/course_day_header.dart';
 import 'package:xiyuan_pocket/widgets/course_style_preview.dart';
 import 'package:xiyuan_pocket/widgets/course_scheme_picker.dart';
 
@@ -123,7 +124,7 @@ void main() {
     expect(find.text('暖白纸面'), findsOneWidget);
     await tester.tap(find.text('方案三'));
     await tester.pumpAndSettle();
-    expect(find.text('紧凑青绿'), findsOneWidget);
+    expect(find.text('WakeUp'), findsOneWidget);
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
     expect(applied, isNull);
@@ -144,6 +145,164 @@ void main() {
     CourseStorage.applyDisplayToCache(CourseStorage.defaultDisplaySettings());
   });
 
+  test('日常方案手调后可完整复现 WakeUp，旧方案三不受影响', () async {
+    final initial = await CourseStorage.loadDisplaySettings();
+    final old = {...initial, 'scheme': 'vivid', 'rowHeight': 38.0}
+      ..remove('gradientEnd')
+      ..remove('compactHeader')
+      ..remove('todayLast')
+      ..remove('chalkCards')
+      ..remove('weekLabels');
+    await CourseStorage.saveDisplaySettings(old);
+    CourseStorage.applyDisplayToCache(
+        await CourseStorage.loadDisplaySettings());
+    expect(CourseStorage.chalkCardsCache, isFalse);
+    expect(CourseStorage.rowHeightCache, 38);
+    expect(CourseStorage.gradientEndCache, isNull);
+
+    final manual = {
+      ...initial,
+      ...CourseStorage.defaultAppearance(),
+      'compactHeader': true,
+      'todayLast': true,
+      'chalkCards': true,
+      'weekLabels': true,
+      'showOtherWeeks': true,
+      'otherWeeksDim': .5 + 3 * .05,
+      'rowHeight': 72.0,
+      'timeColWidth': 32.0,
+      'dateRowHeight': 44.0,
+      'blockPad': 3.0,
+      'blockRadius': 5.0,
+      'blockBorderWidth': 12 * .1,
+      'showTeacherOnCard': false,
+      'scheme': 'vivid',
+      'backgroundColor': 0xffe8e8f4,
+      'gradientEnd': 0xffbecee5,
+      'bgGradientStrength': 1.0,
+      'bgGradientStyle': 'vertical',
+    };
+    await CourseStorage.saveDisplaySettings(manual);
+    final saved = await CourseStorage.loadDisplaySettings();
+    expect(CourseSchemeChoices.matching(saved), CourseColorScheme.vivid);
+    expect(
+        CourseSchemeChoices.matching({...saved, 'todayLast': false}), isNull);
+    CourseStorage.applyDisplayToCache(saved);
+    expect(CourseStorage.gradientEndCache, 0xffbecee5);
+    expect(CourseStorage.compactHeaderCache, isTrue);
+    expect(CourseStorage.todayLastCache, isTrue);
+    expect(CourseStorage.weekLabelsCache, isTrue);
+    for (var today = 1; today <= 7; today++) {
+      final last = CourseStorage.weekPageCount(today);
+      for (var d = 1; d <= 7; d++) {
+        final col = CourseStorage.columnOf(d, today);
+        expect(CourseStorage.weekdayAt(col, today), d);
+        expect(
+            CourseStorage.weekOfColumn(
+                d > today ? last : CourseStorage.weekCountCache, d, today),
+            CourseStorage.weekCountCache);
+      }
+    }
+  });
+
+  testWidgets('周二结尾的七列按实际日期排课、标出单双周并保留点击坐标', (tester) async {
+    CourseStorage.applyDisplayToCache(
+        CourseStorage.builtInAppearance(CourseColorScheme.vivid));
+    final start = DateTime(2026, 8, 31);
+    expect(CourseStorage.firstVisibleDay(start, 2, 2), DateTime(2026, 9, 2));
+    Course lesson(String name, int day, CourseWeekType type) => Course(
+        id: name,
+        name: name,
+        weekday: day,
+        startSlot: 1,
+        endSlot: 2,
+        weeks: '1-16周',
+        weekType: type,
+        classroom: '科教楼410',
+        colorValue: 0xffd2e5f8);
+    int? tapped;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SizedBox(
+                width: 390,
+                child: Column(children: [
+                  CourseDayHeader(
+                      selectedWeek: 2,
+                      todayWeekday: 2,
+                      semesterStart: start,
+                      onSemesterStartChanged: (_) {},
+                      onWeekChanged: (_) {},
+                      isDark: false),
+                  SizedBox(
+                      height: 144,
+                      child: CourseWeekGrid(
+                        blocks: kDefaultCourseBlocks.take(2).toList(),
+                        selectedWeek: 2,
+                        todayWeekday: 2,
+                        courses: [
+                          lesson('城市导论', 3, CourseWeekType.odd),
+                          lesson('非本周课', 4, CourseWeekType.even),
+                          lesson('匹克球', 2, CourseWeekType.even)
+                        ],
+                        isDark: false,
+                        surfaceColor: Colors.white,
+                        onOpenAdd: (day, _, __) => tapped = day,
+                        onOpenDetail: (_) {},
+                        onResolveConflict: (_) {},
+                      )),
+                ])))));
+    for (final tag in ['单周', '双周', '非本周']) {
+      expect(find.text(tag), findsOneWidget);
+    }
+    for (final pair in [('城市导论', '三'), ('非本周课', '四'), ('匹克球', '二')]) {
+      final card = find.ancestor(
+          of: find.text(pair.$1), matching: find.byType(CourseCardWidget));
+      final day = find.descendant(
+          of: find.byType(CourseDayHeader), matching: find.text(pair.$2));
+      expect(tester.getCenter(card).dx, closeTo(tester.getCenter(day).dx, 1));
+    }
+    final empty = find.byType(CourseDayCell).at(2);
+    await tester.tap(empty);
+    expect(tapped, DateTime.friday);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('双色背景可分别编辑、互换和切回纯色，写回设置', (tester) async {
+    await _openSettings(tester);
+    Future<void> press(Finder target) async {
+      await Scrollable.ensureVisible(tester.element(target.first),
+          alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(target.first);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('配色'));
+    await tester.pumpAndSettle();
+    await press(find.text('课表背景色'));
+    await press(find.text('雾蓝'));
+    expect(CourseStorage.backgroundColorCache, 0xffe8e8f4);
+    expect(CourseStorage.gradientEndCache, 0xffbecee5);
+    await press(find.text('结束色'));
+    await press(find.byKey(const ValueKey('course-color-code')));
+    await tester.enterText(find.byType(TextField).last, '#abc');
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入六位颜色代码'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '#ACCDEF');
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+    expect(
+        (await CourseStorage.loadDisplaySettings())['gradientEnd'], 0xffaccdef);
+    await press(find.byTooltip('交换两色'));
+    expect(CourseStorage.backgroundColorCache, 0xffaccdef);
+    expect(CourseStorage.gradientEndCache, 0xffe8e8f4);
+    await press(find.text('纯色'));
+    final saved = await CourseStorage.loadDisplaySettings();
+    expect(saved['gradientEnd'], isNull);
+    expect(saved['bgGradient'], isFalse);
+  });
+
   testWidgets('窄屏深色大字可比较方案并保留周视图，取消后恢复', (tester) async {
     final initial = await CourseStorage.loadDisplaySettings();
     await _openSettings(tester,
@@ -159,7 +318,7 @@ void main() {
     expect((await CourseStorage.loadDisplaySettings())['scheme'],
         initial['scheme']);
 
-    await tester.tap(find.text('紧凑'));
+    await tester.tap(find.text('WakeUp'));
     await tester.pumpAndSettle();
     expect(find.text('单张卡片'), findsNothing);
     expect(find.byType(CourseWeekGrid), findsOneWidget);
@@ -179,7 +338,7 @@ void main() {
     await _openSettings(tester);
     await tester.tap(find.text('方案'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('紧凑'));
+    await tester.tap(find.text('WakeUp'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('布局'));
     await tester.pumpAndSettle();
@@ -189,9 +348,10 @@ void main() {
     final toggle = find.descendant(of: option, matching: find.byType(Switch));
     await tester.ensureVisible(toggle);
     await tester.pumpAndSettle();
+    expect(CourseStorage.showOtherWeeksCache, isTrue);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(CourseStorage.showOtherWeeksCache, isTrue);
+    expect(CourseStorage.showOtherWeeksCache, isFalse);
     expect((await CourseStorage.loadDisplayForTable(current))['showOtherWeeks'],
         isFalse);
     await tester.tap(find.text('方案'));
@@ -205,7 +365,12 @@ void main() {
         (await CourseStorage.loadDisplayForTable(current))['scheme'], 'vivid');
     expect((await CourseStorage.loadDisplayForTable(other))['scheme'], 'soft');
     expect((await CourseStorage.loadDisplayForTable(current))['showOtherWeeks'],
-        isTrue);
+        isFalse);
+    final table = await CourseStorage.loadDisplayForTable(current);
+    expect(table['gradientEnd'], 0xffbecee5);
+    expect(table['chalkCards'], isTrue);
+    expect((await CourseStorage.loadDisplayForTable(other))['gradientEnd'],
+        isNull);
     expect((await CourseStorage.loadTableAppearance(current)).name, isNull);
 
     await tester.tap(find.text('易读'));

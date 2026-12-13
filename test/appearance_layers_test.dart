@@ -58,6 +58,7 @@ void main() {
     AppTheme.setDesignStyle(AppDesignStyle.classic);
     AppTheme.setMode(ThemeMode.light);
     CourseStorage.backgroundColorCache = null;
+    CourseStorage.gradientEndCache = null;
     CourseStorage.backgroundImageCache = '';
     CourseStorage.bgGradientCache = true;
     CourseStorage.bgGradientStyleCache = 'vertical';
@@ -70,6 +71,27 @@ void main() {
       AppTheme.setDesignStyle(style);
       AppTheme.setMode(dark ? ThemeMode.dark : ThemeMode.light);
     }
+
+    testWidgets('$mode 雾蓝的首尾颜色和日期文字对比度', (tester) async {
+      setTheme(AppDesignStyle.classic);
+      final key = GlobalKey();
+      CourseStorage.backgroundColorCache = 0xffe8e8f4;
+      CourseStorage.gradientEndCache = 0xffbecee5;
+      CourseStorage.bgGradientStrengthCache = 1;
+      await tester.pumpWidget(
+          _scene(key, dark, const CourseBackground(child: SizedBox.expand())));
+      final sample = await _capture(tester, key);
+      final ink = courseBackgroundInk(key.currentContext!)!;
+      for (var y = 0; y < 360; y += 9) {
+        expect(_contrast(ink, sample(90, y)), greaterThan(4.5));
+      }
+      if (!dark) {
+        expect(sample(90, 0).toARGB32(), 0xffe8e8f4);
+        expect(sample(90, 359).toARGB32(), 0xffbecee5);
+      } else {
+        expect(sample(90, 0).computeLuminance(), lessThan(.1));
+      }
+    });
 
     testWidgets('经典$mode 纸纹只改变卡片外的背景，切换选项时保留列表位置', (tester) async {
       setTheme(AppDesignStyle.classic);

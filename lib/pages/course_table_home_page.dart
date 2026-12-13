@@ -164,8 +164,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     unawaited(_reloadExams());
     _selectedWeek = CourseStorage.teachingWeek(DateTime.now(), _effectiveStart);
     _pageController = PageController(
-      initialPage:
-          (_selectedWeek - 1).clamp(0, CourseStorage.weekCountCache - 1),
+      initialPage: (_selectedWeek - 1)
+          .clamp(0, CourseStorage.weekPageCount(_todayWeekday) - 1),
     );
     _loadTimeBlocks();
     _loadSemesterStart();
@@ -364,8 +364,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final target =
-          (_selectedWeek - 1).clamp(0, CourseStorage.weekCountCache - 1);
+      final target = (_selectedWeek - 1)
+          .clamp(0, CourseStorage.weekPageCount(_todayWeekday) - 1);
       if (_pageController.hasClients &&
           _pageController.page?.round() != target) {
         _pageController.jumpToPage(target);
@@ -388,8 +388,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     // 改开学日期后同步 PageView 定位
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final target =
-          (_selectedWeek - 1).clamp(0, CourseStorage.weekCountCache - 1);
+      final target = (_selectedWeek - 1)
+          .clamp(0, CourseStorage.weekPageCount(_todayWeekday) - 1);
       if (_pageController.hasClients &&
           _pageController.page?.round() != target) {
         _pageController.jumpToPage(target);
@@ -1168,7 +1168,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   ///
   /// 触发场景：① 手动同步后（教务内部撞车 / 教务 vs 手动）② 进课表页兜一次
   /// ③ 用户直接点课表上的冲突格。
-  Future<void> _resolveConflicts(List<List<Course>> groups) async {
+  Future<void> _resolveConflicts(List<List<Course>> groups,
+      {int? forWeek}) async {
+    final activeWeek = forWeek ?? _selectedWeek;
     if (groups.isEmpty || !mounted) return;
     final activeId = await CourseStorage.activeTableId();
     if (!mounted) return;
@@ -1196,7 +1198,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           }
           final weekFirstGroups = groups
               .where((grp) =>
-                  grp.where((c) => c.isActiveOnWeek(_selectedWeek)).length == 1)
+                  grp.where((c) => c.isActiveOnWeek(activeWeek)).length == 1)
               .length;
           return AlertDialog(
             backgroundColor: context.cardColor,
@@ -1276,11 +1278,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                             : () => setModal(() {
                                   for (int g = 0; g < groups.length; g++) {
                                     final active = <int>[
-                                      for (int i = 0;
-                                          i < groups[g].length;
-                                          i++)
+                                      for (int i = 0; i < groups[g].length; i++)
                                         if (groups[g][i]
-                                            .isActiveOnWeek(_selectedWeek))
+                                            .isActiveOnWeek(activeWeek))
                                           i,
                                     ];
                                     if (active.length == 1) {
@@ -1293,7 +1293,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     const SizedBox(height: 12),
                     for (int g = 0; g < groups.length; g++) ...[
                       if (g > 0) const Divider(height: 26),
-                      _conflictGroup(g, groups[g], picked[g],
+                      _conflictGroup(g, groups[g], picked[g], activeWeek,
                           (v) => setModal(() => picked[g] = v)),
                     ],
                   ],
@@ -1500,8 +1500,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     );
   }
 
-  Widget _conflictGroup(
-      int index, List<Course> group, int? keep, ValueChanged<int?> onPick) {
+  Widget _conflictGroup(int index, List<Course> group, int? keep,
+      int activeWeek, ValueChanged<int?> onPick) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1534,7 +1534,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   decoration: BoxDecoration(
                     // v1.6.9：色条跟随课节色块的色彩方案
                     color: courseColorFor(
-                        group[i].colorValue, CourseStorage.schemeCache),
+                        group[i].colorValue, CourseStorage.schemeCache,
+                        chalk: CourseStorage.chalkCardsCache),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -1605,7 +1606,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 // 这个弹窗里，必须明确标出来 —— 否则用户看到「周一到周三有
                 // 两门课撞了」，删掉的其实是本周根本不上、只是被「显示非本周
                 // 课程」开关画出来的那门。
-                if (!group[i].isActiveOnWeek(_selectedWeek)) ...[
+                if (!group[i].isActiveOnWeek(activeWeek)) ...[
                   _weekTag(),
                   const SizedBox(width: 6),
                 ],
@@ -1710,8 +1711,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (startChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_pageController.hasClients) return;
-        _pageController.jumpToPage(
-            (_selectedWeek - 1).clamp(0, CourseStorage.weekCountCache - 1));
+        _pageController.jumpToPage((_selectedWeek - 1)
+            .clamp(0, CourseStorage.weekPageCount(_todayWeekday) - 1));
       });
     }
     // 进入课表自动把今日课程同步为待办（去重，不打扰）。
@@ -2993,6 +2994,24 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final int todayCount =
         _courses.where((c) => c.occursOn(_todayWeekday, _selectedWeek)).length;
 
+    final dates = CourseDayHeader(
+      selectedWeek: _selectedWeek,
+      todayWeekday: _todayWeekday,
+      semesterStart: _effectiveStart,
+      onSemesterStartChanged: _changeSemesterStart,
+      onWeekChanged: (w) {
+        setState(() => _selectedWeek = w);
+        // 周选择器与下方 PageView 双向同步
+        if (_pageController.hasClients) {
+          _pageController.animateToPage(
+            (w - 1).clamp(0, CourseStorage.weekPageCount(_todayWeekday) - 1),
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
+          );
+        }
+      },
+      isDark: isDark,
+    );
     return Scaffold(
       backgroundColor: bgColor,
       // v2.3.9 适配：底部也留安全区，避免课程表最后一行被全面屏手势条遮挡
@@ -3005,35 +3024,21 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               // 背景延伸到底栏下方，最后一节课仍可滚动到安全区内。
               child: Column(
                 children: [
-                  _buildHomeHeader(
-                      context, isDark, surfaceColor, now, monday, todayCount),
+                  if (CourseStorage.compactHeaderCache)
+                    _simpleHeader(dates)
+                  else
+                    _buildHomeHeader(
+                        context, isDark, surfaceColor, now, monday, todayCount),
                   // 多课表：头部下方**向下展开**的切换面板（收起时不占高度）
                   _buildTablePanel(surfaceColor),
-                  WeekExamBar(exams: WeekExam.forWeek(_examRows, _effectiveStart, _selectedWeek)),
-                  CourseDayHeader(
-                    selectedWeek: _selectedWeek,
-                    todayWeekday: _todayWeekday,
-                    semesterStart: _effectiveStart,
-                    onSemesterStartChanged: _changeSemesterStart,
-                    onWeekChanged: (w) {
-                      setState(() => _selectedWeek = w);
-                      // 周选择器与下方 PageView 双向同步
-                      if (_pageController.hasClients) {
-                        _pageController.animateToPage(
-                          (w - 1).clamp(0, CourseStorage.weekCountCache - 1),
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeInOut,
-                        );
-                      }
-                    },
-                    isDark: isDark,
-                  ),
+                  WeekExamBar(exams: _visibleExams(_selectedWeek)),
+                  dates,
                   Expanded(
                     child: PageView.builder(
                       controller: _pageController,
                       // 2026-11-04（m19892 #4）：页数跟随用户设定的显示周数，
                       // 不再固定 25 页（多出来的页永远是空的）。
-                      itemCount: CourseStorage.weekCountCache,
+                      itemCount: CourseStorage.weekPageCount(_todayWeekday),
                       onPageChanged: (i) {
                         final w = i + 1;
                         if (w != _selectedWeek && mounted) {
@@ -3065,12 +3070,97 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   /// 构建某一教学周的课表网格。
   /// 课程卡片作为绝对定位的 overlay，支持连续多节合并成一块。
+  Widget _simpleHeader(CourseDayHeader dates) {
+    final date = CourseStorage.firstVisibleDay(
+            _effectiveStart, _selectedWeek, dates.todayWeekday)
+        .add(Duration(
+            days: CourseStorage.columnOf(
+                dates.todayWeekday, dates.todayWeekday)));
+    final ink = courseBackgroundInk(context) ?? context.textPrimary;
+    final week = _selectedWeek > CourseStorage.weekCountCache
+        ? S.tr('学期末')
+        : S.trArgs('第{n}周', {'n': _selectedWeek});
+    final weekday = S.tr(courseDayLabels[date.weekday - 1]);
+    Widget action(IconData icon, String label, VoidCallback? tap, {Key? key}) =>
+        IconButton(
+            key: key,
+            tooltip: S.tr(label),
+            onPressed: tap,
+            icon: Icon(icon, size: 23),
+            color: ink,
+            constraints: const BoxConstraints.tightFor(width: 42, height: 48),
+            padding: EdgeInsets.zero);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 5, 4),
+      child: Row(children: [
+        Expanded(
+            child: Semantics(
+                button: true,
+                child: InkWell(
+                    onTap: () => dates.pickWeek(context),
+                    borderRadius: AppTheme.radiusSmAll,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('$week  $weekday',
+                                    style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w600,
+                                        height: 1.35,
+                                        color: ink)),
+                                Text('${date.year}/${date.month}/${date.day}',
+                                    style: TextStyle(
+                                        fontSize: 14, height: 1.3, color: ink)),
+                              ])),
+                    )))),
+        action(Icons.layers_outlined, '切换课表',
+            () => setState(() => _tablePanelOpen = !_tablePanelOpen)),
+        action(
+            Icons.add_rounded,
+            '添加课程',
+            () => showCourseFormSheet(context,
+                presetWeekday: dates.todayWeekday,
+                onSave: _saveCourse,
+                onDelete: _deleteCourse)),
+        action(Icons.alarm_rounded, '上课提醒', () {
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const NotificationReminderPage()));
+        }, key: _kAlarmBtn),
+        action(Icons.file_download_outlined, '导入课表',
+            _syncing ? null : _showImportSheet),
+        action(Icons.more_horiz_rounded, '课表设置', _openCourseSettings,
+            key: _kMoreBtn),
+      ]),
+    );
+  }
+
+  List<WeekExam> _visibleExams(int week) {
+    final thisWeek = WeekExam.forWeek(_examRows, _effectiveStart, week);
+    if (!CourseStorage.todayLastCache || _todayWeekday == 7) return thisWeek;
+    return [
+      ...WeekExam.forWeek(_examRows, _effectiveStart, week - 1)
+          .where((exam) => exam.day.weekday > _todayWeekday),
+      if (week <= CourseStorage.weekCountCache)
+        ...thisWeek.where((exam) => exam.day.weekday <= _todayWeekday),
+    ];
+  }
+
   Widget _buildWeekGrid(int week, bool isDark, Color surfaceColor) {
-    final exams = WeekExam.forWeek(_examRows, _effectiveStart, week);
+    final exams = _visibleExams(week);
     final byId = {for (final exam in exams) exam.id: exam};
     final courses = [
       ..._courses,
-      ...exams.map((exam) => exam.inGrid(_blocks, week)).whereType<Course>(),
+      ...exams
+          .map((exam) => exam.inGrid(
+              _blocks,
+              CourseStorage.weekOfColumn(
+                  week, exam.day.weekday, _todayWeekday)))
+          .whereType<Course>(),
     ];
     final grid = CourseWeekGrid(
       blocks: _blocks,
@@ -3091,22 +3181,24 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       onOpenDetail: (course) => byId.containsKey(course.id)
           ? WeekExam.show(context, [byId[course.id]!])
           : showCourseDetailSheet(
-        context,
-        course,
-        onDelete: (c) => confirmDeleteCourse(
-          context,
-          c,
-          onConfirmed: _deleteCourse,
-        ),
-        onEdit: (c) => showCourseFormSheet(
-          context,
-          course: c,
-          onSave: _saveCourse,
-          onDelete: _deleteCourse,
-        ),
-      ),
+              context,
+              course,
+              onDelete: (c) => confirmDeleteCourse(
+                context,
+                c,
+                onConfirmed: _deleteCourse,
+              ),
+              onEdit: (c) => showCourseFormSheet(
+                context,
+                course: c,
+                onSave: _saveCourse,
+                onDelete: _deleteCourse,
+              ),
+            ),
       // v1.6.0：点冲突格 → 冲突解决弹窗（选保留哪门 / 都保留）
       onResolveConflict: (conflicting) => _resolveConflicts([conflicting]),
+      onResolveForWeek: (conflicting, week) =>
+          _resolveConflicts([conflicting], forWeek: week),
     );
     // v1.6.4：课节高度滑杆 > 0 时按固定行高铺开 —— 装得下就底部留白，
     // 装不下（行高调大）就纵向滚动，不再被压扁。

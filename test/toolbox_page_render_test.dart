@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:xiyuan_pocket/models/service_group.dart';
 import 'package:xiyuan_pocket/pages/toolbox_page.dart';
+import 'package:xiyuan_pocket/widgets/app_card.dart';
 import 'package:xiyuan_pocket/services/current_tab.dart';
 import 'package:xiyuan_pocket/services/service_catalog.dart';
 import 'package:xiyuan_pocket/services/storage_service.dart';
@@ -122,6 +123,12 @@ void main() {
         findsOneWidget,
         reason: '缺少分组标题「${ServiceGroup.titleOf(g)}」',
       );
+    }
+    for (final index in Iterable<int>.generate(ServiceGroup.order.length)) {
+      final group = find.byKey(ValueKey('service-group-${index + 1}'));
+      expect(tester.widget(group), isA<AppCard>());
+      expect(find.descendant(of: group, matching: find.byType(ServiceEntry)),
+          findsWidgets);
     }
     // 默认没有收藏，不该出现「我的收藏」块。
     expect(find.text('我的收藏'), findsNothing);

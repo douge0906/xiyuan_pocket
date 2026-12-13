@@ -224,7 +224,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
               children: [
                 Expanded(
                   child: Text(
-                    kind.label,
+                    S.tr(kind.label),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -502,7 +502,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                   Icons.auto_awesome_outlined,
                   S.tr('手绘背景'),
                   _openHandDrawnPicker,
-                  trailing: kind.label,
+                  trailing: S.tr(kind.label),
                 ),
               ),
               Divider(height: 1, color: context.borderColor),

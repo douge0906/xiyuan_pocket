@@ -55,6 +55,9 @@ class CourseBackground extends StatelessWidget {
                 ? RepaintBoundary(
                     child: CourseColorCanvas(
                       color: Color(argb),
+                      endColor: CourseStorage.gradientEndCache == null
+                          ? null
+                          : Color(CourseStorage.gradientEndCache!),
                       strength: CourseStorage.bgGradientCache
                           ? CourseStorage.bgGradientStrengthCache
                           : 0,
@@ -97,12 +100,14 @@ class CourseColorCanvas extends StatelessWidget {
   const CourseColorCanvas({
     super.key,
     required this.color,
+    this.endColor,
     required this.strength,
     required this.style,
     this.child,
   });
 
   final Color color;
+  final Color? endColor;
   final double strength;
   final String style;
   final Widget? child;
@@ -110,15 +115,20 @@ class CourseColorCanvas extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final base = CourseBackground.displayColor(context, color);
+    final last = endColor;
+    final end =
+        last == null ? null : CourseBackground.displayColor(context, last);
     return CustomPaint(
-      painter: _CourseWash(base, strength.clamp(0.0, 1.0) * color.a, style),
+      painter: _CourseWash(base,
+          strength.clamp(0.0, 1.0) * (end == null ? color.a : 1.0), style, end),
       child: child,
     );
   }
 }
 
 class _CourseWash extends CustomPainter {
-  const _CourseWash(this.base, this.strength, this.style);
+  const _CourseWash(this.base, this.strength, this.style, this.end);
+  final Color? end;
 
   final Color base;
   final double strength;
@@ -129,6 +139,11 @@ class _CourseWash extends CustomPainter {
     if (size.isEmpty) return;
     if (strength == 0) {
       canvas.drawRect(Offset.zero & size, Paint()..color = base);
+      return;
+    }
+
+    if (end != null) {
+      _paintPair(canvas, size, end!);
       return;
     }
 
@@ -211,9 +226,53 @@ class _CourseWash extends CustomPainter {
     canvas.restore();
   }
 
+  /// 两个色标都是实际选色。仅在中途会跨越文字明暗阈值时收窄明度范围。
+  void _paintPair(Canvas canvas, Size size, Color last) {
+    final ink = CourseBackground.inkFor(base);
+    final lightInk = ink.computeLuminance() > .5;
+    final threshold = lightInk
+        ? (ink.computeLuminance() + .05) / 4.55 - .05
+        : (ink.computeLuminance() + .05) * 4.55 - .05;
+    Color stop(double f) {
+      final c = Color.lerp(base, last, f * strength)!;
+      bool readable(Color color) => lightInk
+          ? color.computeLuminance() <= threshold
+          : color.computeLuminance() >= threshold;
+      if (readable(c)) return c;
+      var low = 0.0, high = 1.0;
+      for (var i = 0; i < 9; i++) {
+        final mid = (low + high) / 2;
+        if (readable(Color.lerp(base, c, mid)!)) {
+          low = mid;
+        } else {
+          high = mid;
+        }
+      }
+      return Color.lerp(base, c, low)!;
+    }
+
+    final colors = List.generate(9, (i) => stop(i / 8));
+    final Gradient ramp = style == 'glow'
+        ? RadialGradient(
+            center: const Alignment(-.57, -.67), radius: 1.06, colors: colors)
+        : LinearGradient(
+            begin:
+                style == 'diagonal' ? Alignment.topLeft : Alignment.topCenter,
+            end: style == 'diagonal'
+                ? Alignment.bottomRight
+                : Alignment.bottomCenter,
+            colors: colors);
+    const rect = Rect.fromLTWH(0, 0, 1, 1);
+    canvas.save();
+    canvas.scale(size.width, size.height);
+    canvas.drawRect(rect, Paint()..shader = ramp.createShader(rect));
+    canvas.restore();
+  }
+
   @override
   bool shouldRepaint(_CourseWash oldDelegate) =>
       base != oldDelegate.base ||
+      end != oldDelegate.end ||
       strength != oldDelegate.strength ||
       style != oldDelegate.style;
 }

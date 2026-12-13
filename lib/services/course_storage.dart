@@ -881,6 +881,35 @@ class CourseStorage {
 
   /// 课表背景渐变。仅在已选择背景颜色时生效。
   static bool bgGradientCache = true;
+  static int? gradientEndCache;
+  static bool compactHeaderCache = false;
+  static bool todayLastCache = false;
+  static bool chalkCardsCache = false;
+  static bool weekLabelsCache = false;
+
+  /// 显示顺序与教务周分离。末列为今天时，今天以后的星期属于上一个教学周。
+  static int weekdayAt(int column, int today) =>
+      todayLastCache ? (column + today) % 7 + 1 : column + 1;
+  static int columnOf(int weekday, int today) =>
+      todayLastCache ? (weekday - today - 1) % 7 : weekday - 1;
+  // 一周的最后几天会顺延到下一屏，不改变教务、提醒所使用的教学周数。
+  static int weekPageCount(int today) =>
+      weekCountCache + (todayLastCache && today != DateTime.sunday ? 1 : 0);
+  static DateTime firstVisibleDay(DateTime start, int week, int today) =>
+      DateTime(
+          start.year,
+          start.month,
+          start.day -
+              start.weekday +
+              1 +
+              (week - 1) * 7 -
+              (todayLastCache ? 7 - today : 0));
+
+  static int weekOfColumn(int week, int weekday, int today) =>
+      todayLastCache && weekday > today ? week - 1 : week;
+
+  static const mistTop = 0xFFE8E8F4;
+  static const mistBottom = 0xFFBECEE5;
 
   /// 0 为纯色，1 为当前样式在可读范围内的最大强度。
   static double bgGradientStrengthCache = 0.78;
@@ -973,6 +1002,11 @@ class CourseStorage {
   static bool autoUpdateOnLaunchCache = false;
 
   static Map<String, dynamic> defaultDisplaySettings() => <String, dynamic>{
+        'compactHeader': false,
+        'todayLast': false,
+        'chalkCards': false,
+        'weekLabels': false,
+        'gradientEnd': null,
         'showGridLines': true,
         'showOtherWeeks': false,
         // v1.5.0：非本周课程颜色清淡度（0.45~0.85，越大越淡；默认比旧观感更清淡）
@@ -1082,23 +1116,48 @@ class CourseStorage {
 
   static Map<String, dynamic> builtInAppearance(CourseColorScheme scheme) {
     if (scheme == CourseColorScheme.soft) return defaultAppearance();
-    final compact = scheme == CourseColorScheme.vivid;
+    // 每项均可通过布局、课程卡和配色单独修改。旧版 vivid 配色仍按原值读取。
+    if (scheme == CourseColorScheme.vivid) {
+      return {
+        ...defaultAppearance(),
+        'scheme': scheme.name,
+        'compactHeader': true,
+        'todayLast': true,
+        'chalkCards': true,
+        'weekLabels': true,
+        'showOtherWeeks': true,
+        'otherWeeksDim': .65,
+        'showTeacherOnCard': false,
+        'rowHeight': 72.0,
+        'timeColWidth': 32.0,
+        'dateRowHeight': 44.0,
+        'blockMargin': 1.5,
+        'blockPad': 3.0,
+        'blockRadius': 5.0,
+        'blockBorderWidth': 1.2,
+        'cardFontScale': 1.0,
+        'backgroundColor': mistTop,
+        'gradientEnd': mistBottom,
+        'bgGradientStyle': 'vertical',
+        'bgGradientStrength': 1.0,
+      };
+    }
     return {
       ...defaultAppearance(),
       ...SchemePreset.of(scheme).toDisplayPatch(),
       'scheme': scheme.name,
-      'backgroundColor': compact ? 0xFFD1E7E6 : 0xFFEDE3CF,
-      'bgGradientStyle': compact ? 'diagonal' : 'glow',
-      'bgGradientStrength': compact ? 0.62 : 0.83,
-      'rowHeight': compact ? 38.0 : 52.0,
-      'timeColWidth': compact ? 32.0 : 42.0,
-      'dateRowHeight': compact ? 36.0 : 46.0,
-      'blockMargin': compact ? 1.0 : 2.0,
-      'blockRadius': compact ? 3.0 : 9.0,
-      'blockBorderWidth': compact ? 0.5 : 0.0,
-      'gridLineDepth': compact ? 0.36 : 0.19,
-      'cardFontScale': compact ? 1.0 : 1.12,
-      'showTeacherOnCard': !compact,
+      'backgroundColor': 0xFFEDE3CF,
+      'bgGradientStyle': 'glow',
+      'bgGradientStrength': 0.83,
+      'rowHeight': 52.0,
+      'timeColWidth': 42.0,
+      'dateRowHeight': 46.0,
+      'blockMargin': 2.0,
+      'blockRadius': 9.0,
+      'blockBorderWidth': 0.0,
+      'gridLineDepth': 0.19,
+      'cardFontScale': 1.12,
+      'showTeacherOnCard': true,
     };
   }
 
@@ -1238,6 +1297,13 @@ class CourseStorage {
         .clamp(minWeekCount, maxWeekCount);
     final prevImg = backgroundImageCache;
     final prevColor = backgroundColorCache;
+    final prevEnd = gradientEndCache;
+    final end = s['gradientEnd'];
+    gradientEndCache = end is int && end >= 0 && end <= 0xFFFFFFFF ? end : null;
+    compactHeaderCache = s['compactHeader'] == true;
+    todayLastCache = s['todayLast'] == true;
+    chalkCardsCache = s['chalkCards'] == true;
+    weekLabelsCache = s['weekLabels'] == true;
     backgroundImageCache = (s['backgroundImage'] ?? '').toString();
     final bgc = s['backgroundColor'];
     backgroundColorCache = bgc is num ? bgc.toInt() : null;
@@ -1252,7 +1318,9 @@ class CourseStorage {
       _ => 'vertical',
     };
     // 只在背景真的变了才通知：否则每次拖滑杆都会重建外层，直接卡
-    if (prevImg != backgroundImageCache || prevColor != backgroundColorCache) {
+    if (prevImg != backgroundImageCache ||
+        prevColor != backgroundColorCache ||
+        prevEnd != gradientEndCache) {
       bgRevision.value++;
     }
     gridLineWidthCache = d(s['gridLineWidth'], 1.0).clamp(0.5, 2.5);
@@ -1294,6 +1362,11 @@ class CourseStorage {
 
   /// 可随外观方案保存/导入导出的键；不含本机背景图路径。
   static const List<String> appearanceKeys = [
+    'compactHeader',
+    'todayLast',
+    'chalkCards',
+    'weekLabels',
+    'gradientEnd',
     'scheme',
     'showGridLines',
     'gridLineWidth',
@@ -1430,10 +1503,14 @@ class CourseStorage {
 
   static bool _validAppearanceValue(String key, Object? value) {
     switch (key) {
+      case 'gradientEnd':
+        return value == null ||
+            (value is int && value >= 0 && value <= 0xFFFFFFFF);
       case 'backgroundColor':
         return value == null || (value is num && value.isFinite);
       case 'cardFieldOrder':
-        return value is List && value.length == 3 &&
+        return value is List &&
+            value.length == 3 &&
             value.toSet().containsAll(const ['name', 'classroom', 'teacher']);
       case 'scheme':
         return CourseColorScheme.values.any((scheme) => scheme.name == value);
@@ -1447,14 +1524,27 @@ class CourseStorage {
         return value == 'vertical' || value == 'diagonal' || value == 'glow';
     }
     const switches = {
-      'showGridLines', 'showOtherWeeks', 'highlightToday', 'hideSectionTime',
-      'hideDateRow', 'blockBorderDashed', 'showNameOnCard', 'showTeacherOnCard',
+      'compactHeader',
+      'todayLast',
+      'chalkCards',
+      'weekLabels',
+      'showGridLines',
+      'showOtherWeeks',
+      'highlightToday',
+      'hideSectionTime',
+      'hideDateRow',
+      'blockBorderDashed',
+      'showNameOnCard',
+      'showTeacherOnCard',
       'showClassroomOnCard',
     };
-    return switches.contains(key) ? value is bool : value is num && value.isFinite;
+    return switches.contains(key)
+        ? value is bool
+        : value is num && value.isFinite;
   }
 
-  static Future<Map<String, Map<String, dynamic>>> loadAppearancePresets() async {
+  static Future<Map<String, Map<String, dynamic>>>
+      loadAppearancePresets() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kAppearancePresets);
     if (raw == null || raw.isEmpty) return {};

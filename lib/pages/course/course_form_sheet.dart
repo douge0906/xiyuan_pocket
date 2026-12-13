@@ -351,7 +351,8 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                 height: 20,
                 decoration: BoxDecoration(
                   // v1.6.9：跟随课节色块色彩方案，选到的颜色 = 课表里真实看到的颜色
-                  color: courseColorFor(colorValue, CourseStorage.schemeCache),
+                  color: courseColorFor(colorValue, CourseStorage.schemeCache,
+                      chalk: CourseStorage.chalkCardsCache),
                   shape: BoxShape.circle,
                   border: Border.all(color: context.borderColor),
                 ),
@@ -361,7 +362,8 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                 runSpacing: 8,
                 children: coursePalette.map((c) {
                   final selected = c == colorValue;
-                  final swatch = courseColorFor(c, CourseStorage.schemeCache);
+                  final swatch = courseColorFor(c, CourseStorage.schemeCache,
+                      chalk: CourseStorage.chalkCardsCache);
                   return GestureDetector(
                     onTap: () => setState(() => colorValue = c),
                     child: Container(
@@ -535,7 +537,8 @@ void showCourseDetailSheet(
                     decoration: BoxDecoration(
                       // v1.6.9：详情卡里的小色块同样跟随色彩方案
                       color: courseColorFor(
-                          course.colorValue, CourseStorage.schemeCache),
+                          course.colorValue, CourseStorage.schemeCache,
+                          chalk: CourseStorage.chalkCardsCache),
                       borderRadius: BorderRadius.circular(3),
                     ),
                   ),
