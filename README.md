@@ -1,6 +1,6 @@
 <div align="center">
 
-![掌上锡院 · 从第一节课，到宿舍熄灯。安卓内测界面预览](docs/preview/cover.png)
+![掌上锡院 · 你的学期，一目了然。安卓内测界面预览](docs/preview/cover.png)
 
 # 掌上锡院
 
