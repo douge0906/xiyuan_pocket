@@ -60,11 +60,14 @@ void main() {
     expect(again['backgroundImage'], path, reason: '背景图路径不能被 softSchemePatch 清空');
   });
 
-  test('首次迁移的淡蓝背景色是提高过饱和度的值', () async {
+  test('首次打开课表使用晴空双色渐变', () async {
     SharedPreferences.setMockInitialValues({});
     final s = await CourseStorage.loadDisplaySettings();
-    // 0xFFC6DDF7 = 饱和度 20% 的淡蓝（用户 m20455 #2 指定）。
-    expect(s['backgroundColor'], 0xFFC6DDF7);
+    expect(s['backgroundColor'], 0xFFE3F6FF);
+    expect(s['gradientEnd'], 0xFFADC9F8);
+    expect(s['bgGradient'], isTrue);
+    expect(s['bgGradientStyle'], 'vertical');
+    expect(s['bgGradientStrength'], 1.0);
   });
 
   test('用户自己选过方案（schemeUserPicked）后不再被迁移覆盖', () async {

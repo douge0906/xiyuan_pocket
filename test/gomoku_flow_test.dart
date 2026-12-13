@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xiyuan_pocket/models/gomoku.dart';
+import 'package:xiyuan_pocket/pages/tools/gomoku_page.dart';
 import 'package:xiyuan_pocket/pages/tools/gomoku_game_page.dart';
+import 'package:xiyuan_pocket/services/game_player_name.dart';
 import 'package:xiyuan_pocket/pages/tools/gomoku_online_page.dart';
 import 'package:xiyuan_pocket/pages/tools/gomoku_room_page.dart';
 import 'package:xiyuan_pocket/services/gomoku_service.dart';
@@ -167,6 +170,69 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test('旧昵称只允许标准玩家编号', () async {
+    expect(numberedPlayerLabel('Player 8431', fallback: '白棋'), '玩家 8431');
+    for (final raw in ['代理昵称', '玩家 0000', '玩家 8888额外内容', '玩家 1234\\n昵称']) {
+      expect(numberedPlayerLabel(raw, fallback: '白棋'), '白棋');
+    }
+    await (await SharedPreferences.getInstance())
+        .setInt('doudizhu_player_number', -1);
+    expect(await localGamePlayerName(), matches(RegExp(r'^玩家 [1-9][0-9]{3}$')));
+  });
+
+  testWidgets('选择白棋后电脑先落黑子，思考中和应手后悔棋、重开保持白方', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: GomokuPage()));
+    await tester.tap(find.text('单人模式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('执白后手'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('入门'));
+    await tester.pumpAndSettle();
+    expect(find.text('你执白后手 · 入门'), findsOneWidget);
+    final board = find.byType(GomokuBoardView);
+    GomokuBoardView view() => tester.widget<GomokuBoardView>(board);
+    void checkOpening() {
+      expect(view().board.history.length, 1);
+      expect(view().board.at(7, 7), GomokuBoard.black);
+      expect(view().enabled, isTrue);
+      expect(
+          tester
+              .widget<IconButton>(find.ancestor(
+                  of: find.byIcon(Icons.undo_rounded),
+                  matching: find.byType(IconButton)))
+              .onPressed,
+          isNull);
+    }
+
+    checkOpening();
+    for (final wait in [false, true]) {
+      view().onTap!(8, 7);
+      await tester.pump();
+      expect(view().board.at(8, 7), GomokuBoard.white);
+      expect(view().enabled, isFalse);
+      if (wait) {
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(view().board.history.length, 3);
+        expect(view().board.lastMove!.seat, GomokuBoard.black);
+      }
+      await tester.tap(find.byTooltip('撤回'));
+      await tester.pump(const Duration(milliseconds: 500));
+      checkOpening();
+    }
+    view().onTap!(8, 7);
+    await tester.pump();
+    await tester.tap(find.byTooltip('重新开始'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.widgetWithText(FilledButton, '重新开始'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    checkOpening();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('单人思考中和应手后都能悔棋，始终交还黑方', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: GomokuGamePage()));
     final board = find.byType(GomokuBoardView);
@@ -207,6 +273,7 @@ void main() {
     service.firstPoll.complete(initial);
     await tester.pumpAndSettle();
     expect(find.text('ABC234'), findsOneWidget);
+    expect(find.textContaining('很长很长'), findsNothing);
     await tester.ensureVisible(find.text('开始对局'));
     expect(tester.takeException(), isNull);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -219,7 +286,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('开房用考试录入样式，三项是空输入，窄屏深色和键盘下可提交', (tester) async {
+  testWidgets('开房仅选填密码，窄屏深色和键盘下可提交', (tester) async {
     final service = _LocalService();
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
@@ -239,9 +306,8 @@ void main() {
     expect(find.byType(EntryDialog), findsOneWidget);
     final fields =
         tester.widgetList<TextField>(find.byType(TextField)).toList();
-    expect(fields.map((field) => field.controller!.text), ['', '', '']);
-    expect(fields.map((field) => field.decoration!.hintText),
-        ['昵称（选填）', '房间名（选填）', '房间密码（可选）']);
+    expect(fields.map((field) => field.controller!.text), ['']);
+    expect(fields.map((field) => field.decoration!.hintText), ['密码（可选）']);
     tester.view.viewInsets = const FakeViewPadding(bottom: 340);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('创建'));
@@ -251,7 +317,8 @@ void main() {
     await tester.tap(find.text('创建'));
     await tester.pumpAndSettle();
     expect(service.name, '');
-    expect(service.nickname, '');
+    expect(service.nickname, matches(RegExp(r'^玩家 [1-9][0-9]{3}$')));
+    expect(service.nickname, await localGamePlayerName());
     expect(service.password, '');
     expect(find.byType(GomokuRoomPage), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -269,21 +336,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('请输入 6 位房间码'), findsOneWidget);
     await tester.enterText(fields.at(0), 'abc 234');
-    await tester.enterText(fields.at(1), '本地测试');
-    await tester.enterText(fields.at(2), 'wrong');
+    expect(fields, findsNWidgets(2));
+    await tester.enterText(fields.at(1), 'wrong');
     await tester.tap(find.widgetWithText(FilledButton, '加入'));
     await tester.pumpAndSettle();
     expect(find.text('房间密码不正确'), findsOneWidget);
-    expect(tester.widget<TextField>(fields.at(1)).controller!.text, '本地测试');
+    expect(tester.widget<TextField>(fields.at(1)).controller!.text, 'wrong');
+    expect(service.nickname, await localGamePlayerName());
     expect(service.joinedCode, 'ABC234');
-    await tester.enterText(fields.at(2), '1234');
+    await tester.enterText(fields.at(1), '1234');
     await tester.tap(find.widgetWithText(FilledButton, '加入'));
     await tester.pumpAndSettle();
     expect(find.byType(GomokuRoomPage), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('公开房固定入口，只询问可选昵称', (tester) async {
+  testWidgets('公开房直接进入并复用斗地主编号', (tester) async {
+    await (await SharedPreferences.getInstance())
+        .setInt('doudizhu_player_number', 4173);
     final service = _LocalService();
     await tester
         .pumpWidget(MaterialApp(home: GomokuOnlinePage(service: service)));
@@ -291,9 +361,8 @@ void main() {
     expect(find.text('大厅 1 间 · 对局中 0 间'), findsOneWidget);
     await tester.tap(find.text('官方公开房间'));
     await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, '加入'));
-    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(service.nickname, '玩家 4173');
     expect(service.joinedCode, 'XIYUAN');
     expect(service.password, '');
     expect(find.byType(GomokuRoomPage), findsOneWidget);

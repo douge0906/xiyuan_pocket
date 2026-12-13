@@ -180,7 +180,7 @@ class _CourseSchemePickerState extends State<CourseSchemePicker> {
   Widget build(BuildContext context) {
     final title = CourseSchemeChoices.nameOf(_selected);
     final description = switch (_selected) {
-      CourseColorScheme.soft => '现有默认外观，浅蓝底配无网格色块。',
+      CourseColorScheme.soft => '晴空渐变从冰蓝过渡到湖蓝，搭配无网格课程卡。',
       CourseColorScheme.standard => '暖色柔光、轻网格和圆角课程卡。',
       CourseColorScheme.vivid => '雾蓝双色渐变、彩色白字卡和简洁表头，今天排在最后。',
     };

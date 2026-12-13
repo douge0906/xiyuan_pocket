@@ -1147,6 +1147,7 @@ class CourseStorage {
       ...SchemePreset.of(scheme).toDisplayPatch(),
       'scheme': scheme.name,
       'backgroundColor': 0xFFEDE3CF,
+      'gradientEnd': null,
       'bgGradientStyle': 'glow',
       'bgGradientStrength': 0.83,
       'rowHeight': 52.0,
@@ -1161,13 +1162,20 @@ class CourseStorage {
     };
   }
 
+  static const skyTop = 0xFFE3F6FF;
+  static const skyBottom = 0xFFADC9F8;
+  static const _skyBackground = <String, dynamic>{
+    'backgroundColor': skyTop,
+    'gradientEnd': skyBottom,
+    'bgGradient': true,
+    'bgGradientStrength': 1.0,
+    'bgGradientStyle': 'vertical',
+  };
+
   static Map<String, dynamic> defaultAppearance() => {
         ...appearanceOfDisplay(defaultDisplaySettings()),
         ...softSchemePatch(),
-        'backgroundColor': 0xFFC6DDF7,
-        'bgGradient': true,
-        'bgGradientStrength': 0.78,
-        'bgGradientStyle': 'vertical',
+        ..._skyBackground,
         'backgroundDim': 0.72,
       };
 
@@ -1185,6 +1193,7 @@ class CourseStorage {
       return <String, dynamic>{
         ...base,
         ...defaultAppearance(),
+        '_skyBlueV1': true,
         // 新用户本就用默认值，没有历史数据要迁 —— 把所有一次性迁移标记
         // 一并带上，否则他第一次保存设置后会被这些「没有标记就改一次」
         // 的老迁移各驳回一次（网格线被强行打开就是其中之一）。
@@ -1256,17 +1265,29 @@ class CourseStorage {
       final curScheme = '${merged['scheme'] ?? ''}';
       if (!picked && !migrated && curScheme != 'vivid') {
         final patch = softSchemePatch()..remove('backgroundImage');
-        // 保留用户自己挑过的背景色（方案二预设的淡蓝只在用户没设过时套用）
-        if (merged['backgroundColor'] == null) {
-          // 2026-11-04（用户 m20128 #2「再次增大首次选中背景色的饱和度」）：
-          // 2026-11-04（用户 m20455 #2「默认饱和度调制 20」）：
-          // 0xFFE8F1FB（HSV 饱和度 7.6%）→ 0xFFC6DDF7（饱和度 20%，明度 97%）。
-          // 色相不变，只是把蓝提到看得出来的浓度 —— 前两版一路抬饱和仍偏灰。
-          patch['backgroundColor'] = 0xFFC6DDF7;
+        // 旧版本没有保存背景时，跟随日常方案。
+        if (merged['backgroundColor'] == null &&
+            merged['gradientEnd'] == null &&
+            merged['backgroundImage'] == '' &&
+            merged['bgGradient'] != false) {
+          patch.addAll(_skyBackground);
         }
         merged.addAll(patch);
         merged['scheme'] = 'soft';
         merged['_schemeDefaultSoft'] = true;
+        await saveDisplaySettings(merged);
+      }
+      // 只升级旧日常方案的完整默认底色，不触碰照片、纯色、手调渐变或其他方案。
+      if (merged['scheme'] == 'soft' &&
+          merged['backgroundColor'] == 0xFFC6DDF7 &&
+          merged['gradientEnd'] == null &&
+          merged['backgroundImage'] == '' &&
+          merged['bgGradient'] == true &&
+          merged['bgGradientStyle'] == 'vertical' &&
+          merged['bgGradientStrength'] == .78 &&
+          merged['_skyBlueV1'] != true) {
+        merged.addAll(_skyBackground);
+        merged['_skyBlueV1'] = true;
         await saveDisplaySettings(merged);
       }
       return merged;
@@ -1416,6 +1437,10 @@ class CourseStorage {
       if (!appearance.containsKey('backgroundImage') &&
           appearance['backgroundColor'] is num)
         'backgroundImage': '',
+      // 旧外观只指定了底色时，不能沿用全局方案的第二个色标。
+      if (appearance.containsKey('backgroundColor') &&
+          !patch.containsKey('gradientEnd'))
+        'gradientEnd': null,
       ...appearance,
       'schemeUserPicked': true,
     };

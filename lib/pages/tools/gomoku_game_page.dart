@@ -12,12 +12,16 @@ import '../../widgets/app_card.dart';
 import '../../widgets/entry_dialog.dart';
 import '../../widgets/gomoku_board_view.dart';
 
-/// 单人模式：玩家执黑先行，电脑执白。
+/// 单人模式始终黑棋先行，玩家可选执黑或执白。
 class GomokuGamePage extends StatefulWidget {
   const GomokuGamePage({
     super.key,
     this.difficulty = GomokuDifficulty.beginner,
-  });
+    this.playerSeat = GomokuBoard.black,
+  }) : assert(
+            playerSeat == GomokuBoard.black || playerSeat == GomokuBoard.white);
+
+  final int playerSeat;
 
   final GomokuDifficulty difficulty;
 
@@ -26,8 +30,26 @@ class GomokuGamePage extends StatefulWidget {
 }
 
 class _GomokuGamePageState extends State<GomokuGamePage> {
-  static const int _playerSeat = GomokuBoard.black;
-  static const int _aiSeat = GomokuBoard.white;
+  int get _playerSeat => widget.playerSeat;
+  int get _aiSeat =>
+      _playerSeat == GomokuBoard.black ? GomokuBoard.white : GomokuBoard.black;
+
+  // 只撤回玩家的整轮，电脑的开局黑子不允许单独撤销。
+  bool get _canUndo =>
+      _board.history.length > (_playerSeat == GomokuBoard.white ? 1 : 0);
+
+  @override
+  void initState() {
+    super.initState();
+    _openBoard();
+  }
+
+  void _openBoard() {
+    if (_aiSeat == GomokuBoard.black) {
+      final center = _board.size ~/ 2;
+      _board.place(center, center, _aiSeat);
+    }
+  }
 
   final GomokuBoard _board = GomokuBoard();
   Timer? _aiTimer;
@@ -54,7 +76,8 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
     final generation = _aiGeneration;
     GomokuMove? move;
     if (widget.difficulty == GomokuDifficulty.master) {
-      final snapshot = (_board.size, List<GomokuMove>.of(_board.history));
+      final snapshot =
+          (_board.size, List<GomokuMove>.of(_board.history), _aiSeat);
       try {
         move = await compute(_computeMasterMove, snapshot);
       } catch (error) {
@@ -72,8 +95,8 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
     });
   }
 
-  static GomokuMove? _computeMasterMove((int, List<GomokuMove>) state) =>
-      GomokuAi.choose(GomokuBoard.fromMoves(state.$1, state.$2), _aiSeat,
+  static GomokuMove? _computeMasterMove((int, List<GomokuMove>, int) state) =>
+      GomokuAi.choose(GomokuBoard.fromMoves(state.$1, state.$2), state.$3,
           difficulty: GomokuDifficulty.master);
 
   void _cancelAi() {
@@ -84,7 +107,7 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
   }
 
   void _undo() {
-    if (_board.history.isEmpty) return;
+    if (!_canUndo) return;
     setState(() {
       _cancelAi();
       _board.undo();
@@ -96,6 +119,7 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
     setState(() {
       _cancelAi();
       _board.reset();
+      _openBoard();
     });
   }
 
@@ -146,12 +170,12 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
         actions: [
           IconButton(
             tooltip: S.tr('撤回'),
-            onPressed: _board.history.isEmpty ? null : _undo,
+            onPressed: _canUndo ? _undo : null,
             icon: const Icon(Icons.undo_rounded),
           ),
           IconButton(
             tooltip: S.tr('重新开始'),
-            onPressed: _board.history.isEmpty ? null : _requestRestart,
+            onPressed: _canUndo ? _requestRestart : null,
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -230,9 +254,13 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      S.trArgs('你执黑先行 · {difficulty}', {
-                        'difficulty': S.tr(widget.difficulty.label),
-                      }),
+                      S.trArgs(
+                          _playerSeat == GomokuBoard.black
+                              ? '你执黑先行 · {difficulty}'
+                              : '你执白后手 · {difficulty}',
+                          {
+                            'difficulty': S.tr(widget.difficulty.label),
+                          }),
                       style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: context.textSecondary,

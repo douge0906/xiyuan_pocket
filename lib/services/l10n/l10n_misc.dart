@@ -2,6 +2,12 @@
 const Map<String, String> enMisc = {
   '选择课表样式': 'Choose a timetable style',
   '应用此方案': 'Apply this style',
+  '玩家': 'Player',
+  '晴空': 'Sky',
+  '密码（可选）': 'Password (optional)',
+  '执黑先手': 'Black · First',
+  '执白后手': 'White · Second',
+  '你执白后手 · {difficulty}': 'You play second as white · {difficulty}',
   '清透蓝': 'Airy blue',
   '暖白纸面': 'Warm paper',
   '学期末': 'End of term',
@@ -44,8 +50,8 @@ const Map<String, String> enMisc = {
   '点阵纸': 'Dot paper',
   '方格本': 'Grid paper',
   '斜纹纸': 'Diagonal lines',
-  '现有默认外观，浅蓝底配无网格色块。':
-      'The default style uses a pale blue background with no grid.',
+  '晴空渐变从冰蓝过渡到湖蓝，搭配无网格课程卡。':
+      'A sky gradient from ice blue to lake blue, with a grid-free layout.',
   '暖色柔光、轻网格和圆角课程卡。':
       'A warm glow with subtle grid lines and rounded class cards.',
   '预览并应用完整方案': 'Preview and apply a complete style',

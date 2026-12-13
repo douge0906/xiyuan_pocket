@@ -5,12 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/doudizhu_bot.dart';
 import '../../models/doudizhu_room.dart';
 import '../../models/doudizhu_rules.dart';
 import '../../services/app_locale.dart';
+import '../../services/game_player_name.dart';
 import '../../services/doudizhu_lan.dart';
 import '../../services/doudizhu_local.dart';
 import '../../services/doudizhu_online.dart';
@@ -165,17 +165,6 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
     }
   }
 
-  Future<String> _playerName() async {
-    const key = 'doudizhu_player_number';
-    final prefs = await SharedPreferences.getInstance();
-    var number = prefs.getInt(key);
-    if (number == null) {
-      number = 1000 + Random.secure().nextInt(9000);
-      await prefs.setInt(key, number);
-    }
-    return S.trArgs('玩家 {n}', {'n': number});
-  }
-
   Future<void> _open({_ListedRoom? room, bool solo = false}) async {
     if (_opening) return;
     setState(() => _opening = true);
@@ -183,7 +172,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
     DoudizhuLanHost? host;
     DoudizhuPeer? peer;
     try {
-      final name = await _playerName();
+      final name = await localGamePlayerName();
       final DoudizhuState state;
       if (solo) {
         final local = DoudizhuLocalPeer(name, (

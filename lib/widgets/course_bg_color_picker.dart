@@ -50,12 +50,12 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
   late HSVColor _hsv;
   late double _alpha;
 
-  /// 预设：都是低饱和的浅色，配深色文字不刺眼。
   bool _editingEnd = false;
   bool get _pair => widget.gradient && widget.end != null;
   int get _start => widget.initial ?? CourseStorage.mistTop;
   int get _current => _editingEnd && _pair ? widget.end! : _start;
   static const _pairs = [
+    ('晴空', CourseStorage.skyTop, CourseStorage.skyBottom),
     ('雾蓝', CourseStorage.mistTop, CourseStorage.mistBottom),
     ('樱雪', 0xFFFFF0F2, 0xFFE7D8F4),
     ('青瓷', 0xFFEAF8F5, 0xFFB7DEDA),

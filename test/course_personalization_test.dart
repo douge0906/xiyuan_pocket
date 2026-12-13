@@ -145,6 +145,45 @@ void main() {
     CourseStorage.applyDisplayToCache(CourseStorage.defaultDisplaySettings());
   });
 
+  test('日常使用晴空渐变，只升级旧的默认背景，暖白和 WakeUp 独立', () async {
+    final daily = await CourseStorage.loadDisplaySettings();
+    expect(daily['backgroundColor'], 0xffe3f6ff);
+    expect(daily['gradientEnd'], 0xffadc9f8);
+    expect(
+        CourseStorage.builtInAppearance(
+            CourseColorScheme.standard)['gradientEnd'],
+        isNull);
+    expect(
+        CourseStorage.builtInAppearance(CourseColorScheme.vivid)['gradientEnd'],
+        0xffbecee5);
+    final old = {
+      ...daily,
+      'backgroundColor': 0xffc6ddf7,
+      'gradientEnd': null,
+      'bgGradientStrength': .78
+    }..remove('_skyBlueV1');
+    await CourseStorage.saveDisplaySettings(old);
+    expect(
+        CourseSchemeChoices.matching(await CourseStorage.loadDisplaySettings()),
+        CourseColorScheme.soft);
+    for (final custom in [
+      {'bgGradient': false},
+      {'bgGradientStrength': .5},
+      {'backgroundImage': 'photo.jpg'},
+      {'scheme': 'vivid'},
+      {'gradientEnd': 0xff123456}
+    ]) {
+      await CourseStorage.saveDisplaySettings({...old, ...custom});
+      final result = await CourseStorage.loadDisplaySettings();
+      expect(result['backgroundColor'], 0xffc6ddf7);
+      expect(result['gradientEnd'], custom['gradientEnd']);
+    }
+    expect(
+        CourseStorage.applyAppearance(
+            daily, {'backgroundColor': 0xffccffcc})['gradientEnd'],
+        isNull);
+  });
+
   test('日常方案手调后可完整复现 WakeUp，旧方案三不受影响', () async {
     final initial = await CourseStorage.loadDisplaySettings();
     final old = {...initial, 'scheme': 'vivid', 'rowHeight': 38.0}
@@ -370,7 +409,7 @@ void main() {
     expect(table['gradientEnd'], 0xffbecee5);
     expect(table['chalkCards'], isTrue);
     expect((await CourseStorage.loadDisplayForTable(other))['gradientEnd'],
-        isNull);
+        CourseStorage.skyBottom);
     expect((await CourseStorage.loadTableAppearance(current)).name, isNull);
 
     await tester.tap(find.text('易读'));

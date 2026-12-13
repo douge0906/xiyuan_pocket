@@ -15,6 +15,7 @@ class GomokuPage extends StatelessWidget {
   const GomokuPage({super.key});
 
   Future<void> _startSinglePlayer(BuildContext context) async {
+    var playerSeat = GomokuBoard.black;
     final difficulty = await showDialog<GomokuDifficulty>(
       context: context,
       barrierDismissible: false,
@@ -37,26 +38,70 @@ class GomokuPage extends StatelessWidget {
         scrollable: true,
         contentPadding: const EdgeInsets.fromLTRB(
             AppTheme.gapLg, 0, AppTheme.gapLg, AppTheme.gapLg),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final level in GomokuDifficulty.values)
-              ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: AppTheme.gapSm),
-                title: Text(S.tr(level.label)),
-                subtitle: Text(S.tr(level.description)),
-                trailing:
-                    Icon(Icons.chevron_right_rounded, color: ctx.textTertiary),
-                onTap: () => Navigator.of(ctx).pop(level),
-              ),
-          ],
-        ),
+        content: StatefulBuilder(
+            builder: (ctx, update) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<int>(
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final seat in [
+                            GomokuBoard.black,
+                            GomokuBoard.white
+                          ])
+                            ButtonSegment(
+                              value: seat,
+                              label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                          width: 14,
+                                          height: 14,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: seat == GomokuBoard.black
+                                                ? const Color(0xff17191c)
+                                                : Colors.white,
+                                            border: Border.all(
+                                                color: const Color(0xff94969b)),
+                                          )),
+                                      const SizedBox(width: 6),
+                                      Text(S.tr(seat == GomokuBoard.black
+                                          ? '执黑先手'
+                                          : '执白后手')),
+                                    ],
+                                  )),
+                            ),
+                        ],
+                        selected: {playerSeat},
+                        onSelectionChanged: (selected) =>
+                            update(() => playerSeat = selected.single),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final level in GomokuDifficulty.values)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppTheme.gapSm),
+                        title: Text(S.tr(level.label)),
+                        subtitle: Text(S.tr(level.description)),
+                        trailing: Icon(Icons.chevron_right_rounded,
+                            color: ctx.textTertiary),
+                        onTap: () => Navigator.of(ctx).pop(level),
+                      ),
+                  ],
+                )),
       ),
     );
     if (difficulty == null || !context.mounted) return;
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => GomokuGamePage(difficulty: difficulty)),
+      MaterialPageRoute(
+          builder: (_) =>
+              GomokuGamePage(difficulty: difficulty, playerSeat: playerSeat)),
     );
   }
 
