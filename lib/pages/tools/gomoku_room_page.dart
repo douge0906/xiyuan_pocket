@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 
 import '../../models/gomoku.dart';
 import '../../services/app_locale.dart';
+import '../../services/game_player_name.dart';
 import '../../services/gomoku_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/gomoku_actions.dart';
 import '../../widgets/gomoku_board_view.dart';
@@ -185,8 +187,12 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
 
   Future<void> _copyCode() async {
     final code = _room?.code ?? widget.code;
-    await Clipboard.setData(ClipboardData(text: code));
-    if (mounted) _snack(S.tr('房间码已复制'));
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      if (mounted) _snack(S.tr('房间码已复制'));
+    } catch (_) {
+      if (mounted) _snack(S.tr('复制失败，请重试'));
+    }
   }
 
   @override
@@ -197,16 +203,13 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
         onPopInvokedWithResult: (didPop, result) {
           if (!didPop) unawaited(_leaveAndPop());
         },
-        child: Scaffold(
-          backgroundColor: context.scaffoldColor,
+        child: StyledPageScaffold(
           appBar: AppBar(
             centerTitle: true,
             title: Text(
               room?.official == true
                   ? S.tr('官方公开房间')
-                  : room != null && room.name.isNotEmpty
-                      ? room.name
-                      : S.trArgs('房间 {code}', {'code': widget.code}),
+                  : S.trArgs('房间 {code}', {'code': widget.code}),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -428,7 +431,11 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
           ? S.tr('对手暂时离线')
           : S.trArgs('你执{color} · 对手：{name}', {
               'color': me?.seat == GomokuBoard.black ? S.tr('黑') : S.tr('白'),
-              'name': opponent?.nickname ?? S.tr('等待加入'),
+              'name': opponent == null
+                  ? S.tr('等待加入')
+                  : numberedPlayerLabel(opponent.nickname,
+                      fallback: S.tr(
+                          opponent.seat == GomokuBoard.black ? '黑棋' : '白棋')),
             }),
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 12, color: context.textSecondary),
@@ -581,7 +588,8 @@ class _PlayerSlot extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        player.nickname,
+                        numberedPlayerLabel(player.nickname,
+                            fallback: colorName),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

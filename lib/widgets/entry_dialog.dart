@@ -13,6 +13,7 @@ class EntryDialog extends StatelessWidget {
     required this.children,
     this.error,
     this.busy = false,
+    this.pinActionAboveKeyboard = false,
   });
 
   final String title;
@@ -21,6 +22,7 @@ class EntryDialog extends StatelessWidget {
   final List<Widget> children;
   final String? error;
   final bool busy;
+  final bool pinActionAboveKeyboard;
 
   static InputDecoration field(BuildContext context, String hint,
       {IconData? icon}) {
@@ -48,9 +50,9 @@ class EntryDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).height -
-            MediaQuery.viewInsetsOf(context).bottom <
-        340;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final available = MediaQuery.sizeOf(context).height - keyboard;
+    final compact = available < (pinActionAboveKeyboard ? 220 : 340);
     final save = FilledButton(
       onPressed: busy ? null : onSave,
       style: FilledButton.styleFrom(
@@ -87,6 +89,13 @@ class EntryDialog extends StatelessWidget {
                             fontSize: AppTheme.fontHeading,
                             fontWeight: FontWeight.w600,
                             color: context.textPrimary))),
+                if (pinActionAboveKeyboard && keyboard > 0 && !compact)
+                  IconButton(
+                    tooltip: S.tr('收起键盘'),
+                    onPressed: () =>
+                        FocusManager.instance.primaryFocus?.unfocus(),
+                    icon: const Icon(Icons.keyboard_hide_outlined, size: 20),
+                  ),
                 IconButton(
                   tooltip: S.tr('关闭'),
                   onPressed: busy ? null : () => Navigator.of(context).pop(),
@@ -96,6 +105,9 @@ class EntryDialog extends StatelessWidget {
             ),
             Flexible(
               child: SingleChildScrollView(
+                keyboardDismissBehavior: pinActionAboveKeyboard
+                    ? ScrollViewKeyboardDismissBehavior.onDrag
+                    : ScrollViewKeyboardDismissBehavior.manual,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                 child: Column(
@@ -122,7 +134,8 @@ class EntryDialog extends StatelessWidget {
                       style: TextStyle(color: context.dangerColor)),
                 ),
               Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                  padding: EdgeInsets.fromLTRB(20, 8, 20,
+                      pinActionAboveKeyboard && keyboard > 0 ? 10 : 20),
                   child: save),
             ],
           ],

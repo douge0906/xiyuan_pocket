@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/ui_prefs.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 
 /// 无锡学院校历（独立页面，2026-2027 学年）。
@@ -171,13 +172,12 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('无锡学院校历'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor: context.isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
       ),
       body: ListView(
@@ -221,7 +221,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
             child: Icon(Icons.calendar_month_rounded,
-                size: 22, color: AppTheme.primaryColor),
+                size: 22, color: context.actionColor),
           ),
           const SizedBox(width: AppTheme.gapMd),
           Expanded(

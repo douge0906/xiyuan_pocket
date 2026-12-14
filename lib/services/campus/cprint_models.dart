@@ -727,7 +727,11 @@ class CprintUploadResult {
   final int feeFen;
   final String message;
 
+  /// 连接中断或响应不明确时，不能把未收到结果当作拒收。
+  final bool checkQueue;
+
   const CprintUploadResult({
+    this.checkQueue = false,
     required this.code,
     required this.feeFen,
     required this.message,

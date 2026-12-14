@@ -53,13 +53,13 @@ class DownloadedResource {
     final kind = ResourceKind.tryFromCode((json['kind'] ?? '').toString());
     if (path.isEmpty || name.isEmpty || kind == null) return null;
     return DownloadedResource(
-      fileId: (json['fileId'] as num?)?.toInt() ?? 0,
-      uploadId: (json['uploadId'] as num?)?.toInt() ?? 0,
+      fileId: int.tryParse((json['fileId'] ?? '').toString()) ?? 0,
+      uploadId: int.tryParse((json['uploadId'] ?? '').toString()) ?? 0,
       courseName: (json['courseName'] ?? '').toString(),
       name: name,
       path: path,
       kind: kind,
-      size: (json['size'] as num?)?.toInt() ?? 0,
+      size: int.tryParse((json['size'] ?? '').toString()) ?? 0,
       savedAt: (json['savedAt'] ?? '').toString(),
     );
   }
@@ -70,8 +70,10 @@ class DownloadedResource {
 class ResourceDownloadService {
   ResourceDownloadService._();
 
-  static String safeName(String name) =>
-      name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+  static String safeName(String name) {
+    final value = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    return value.isEmpty || value == '.' || value == '..' ? '_' : value;
+  }
 
   static Future<String> cachePath(ResourceEntry entry) async {
     final root = await getApplicationCacheDirectory();
@@ -81,7 +83,7 @@ class ResourceDownloadService {
   static Future<String> savedPath(
       ResourceEntry entry, String courseName) async {
     final root = await getApplicationDocumentsDirectory();
-    return '${root.path}/resource_center/${safeName(courseName)}/'
+    return '${root.path}/resource_center/${safeName(courseName)}/${entry.fileId}/'
         '${safeName(entry.name)}';
   }
 
@@ -97,14 +99,21 @@ class ResourceDownloadService {
   static Future<String?> findLocal(
       ResourceEntry entry, String courseName) async {
     if (entry.fileId <= 0) return null;
-    for (final path in [
-      await savedPath(entry, courseName),
-      await cachePath(entry),
-    ]) {
-      final file = File(path);
-      if (await file.exists() && await file.length() > 0) return path;
-    }
-    return null;
+    final document = await _existingDownload(entry, courseName);
+    if (document != null) return document;
+
+    final cache = File(await cachePath(entry));
+    return await cache.exists() && await cache.length() > 0 ? cache.path : null;
+  }
+
+  static Future<String?> _existingDownload(
+      ResourceEntry entry, String courseName) async {
+    final file = File(await savedPath(entry, courseName));
+    if (await file.exists() && await file.length() > 0) return file.path;
+    // 旧版以文件名为路径，通过清单确认实际文件编号。
+    final legacy = (await listDownloads()).where(
+        (item) => item.fileId == entry.fileId && item.courseName == courseName);
+    return legacy.firstOrNull?.path;
   }
 
   /// 确保预览文件存在。返回本地路径，失败抛 ControlFailure。
@@ -121,20 +130,8 @@ class ResourceDownloadService {
     if (local != null) return local;
 
     final path = await cachePath(entry);
-    final temp = File('$path.part');
-    final error = await ControlService.downloadResourceFile(
-      fileId: entry.fileId,
-      targetPath: temp.path,
-      preview: true,
-      cancelToken: cancelToken,
-      onProgress: onProgress,
-    );
-    if (error != null) {
-      if (await temp.exists()) await temp.delete();
-      throw error;
-    }
-    if (await File(path).exists()) await File(path).delete();
-    await temp.rename(path);
+    await _download(entry, path,
+        preview: true, cancelToken: cancelToken, onProgress: onProgress);
     return path;
   }
 
@@ -153,8 +150,8 @@ class ResourceDownloadService {
       final items = <DownloadedResource>[];
       for (final raw in decoded) {
         if (raw is! Map) continue;
-        final item = DownloadedResource.fromJson(
-            Map<String, dynamic>.from(raw));
+        final item =
+            DownloadedResource.fromJson(Map<String, dynamic>.from(raw));
         if (item == null) continue;
         final file = File(item.path);
         if (await file.exists() && await file.length() > 0) {
@@ -168,43 +165,66 @@ class ResourceDownloadService {
     }
   }
 
+  static Future<void>? _manifestTail;
+
+  static Future<void> _editManifest(Future<void> Function() change) async {
+    final previous = _manifestTail ?? Future<void>.value();
+    final result = previous.then((_) => change());
+    final tail = result.then<void>((_) {}, onError: (Object _) {});
+    _manifestTail = tail;
+    try {
+      await result;
+    } finally {
+      if (identical(_manifestTail, tail)) _manifestTail = null;
+    }
+  }
+
+  static Future<void> _writeManifest(
+      File manifest, List<DownloadedResource> items) async {
+    final draft = File('${manifest.path}.part');
+    await draft.writeAsString(jsonEncode(items.map((e) => e.toJson()).toList()),
+        flush: true);
+    await draft.rename(manifest.path);
+  }
+
   static Future<void> _recordDownload(
     ResourceEntry entry,
     String courseName,
     String path,
-  ) async {
-    final manifest = File(await _manifestPath());
-    await manifest.parent.create(recursive: true);
-    final existing = await listDownloads();
-    final cleaned = existing.where((e) => e.path != path).toList();
-    cleaned.insert(
-      0,
-      DownloadedResource(
-        fileId: entry.fileId,
-        uploadId: entry.uploadId,
-        courseName: courseName,
-        name: entry.name,
-        path: path,
-        kind: entry.kind,
-        size: await File(path).length(),
-        savedAt: DateTime.now().toIso8601String(),
-      ),
-    );
-    await manifest.writeAsString(
-        jsonEncode(cleaned.map((e) => e.toJson()).toList()));
-  }
+  ) =>
+      _editManifest(() async {
+        final manifest = File(await _manifestPath());
+        await manifest.parent.create(recursive: true);
+        final existing = await listDownloads();
+        final cleaned = existing.where((e) => e.path != path).toList();
+        cleaned.insert(
+          0,
+          DownloadedResource(
+            fileId: entry.fileId,
+            uploadId: entry.uploadId,
+            courseName: courseName,
+            name: entry.name,
+            path: path,
+            kind: entry.kind,
+            size: await File(path).length(),
+            savedAt: DateTime.now().toIso8601String(),
+          ),
+        );
+        await _writeManifest(manifest, cleaned);
+      });
 
-  static Future<void> deleteDownload(DownloadedResource item) async {
-    final file = File(item.path);
-    if (await file.exists()) await file.delete();
-    final manifest = File(await _manifestPath());
-    if (await manifest.exists()) {
-      final remaining =
-          (await listDownloads()).where((e) => e.path != item.path).toList();
-      await manifest.writeAsString(
-          jsonEncode(remaining.map((e) => e.toJson()).toList()));
-    }
-  }
+  static Future<void> deleteDownload(DownloadedResource item) =>
+      _editManifest(() async {
+        final file = File(item.path);
+        if (await file.exists()) await file.delete();
+        final manifest = File(await _manifestPath());
+        if (await manifest.exists()) {
+          final remaining = (await listDownloads())
+              .where((e) => e.path != item.path)
+              .toList();
+          await _writeManifest(manifest, remaining);
+        }
+      });
 
   /// 保存到 App 文档目录，返回保存路径。
   static Future<String> saveToDocuments(
@@ -214,28 +234,42 @@ class ResourceDownloadService {
     CancelToken? cancelToken,
     void Function(int received, int total)? onProgress,
   }) async {
-    final path = await documentPath(entry, courseName);
-    final existing = File(path);
-    if (!force && await existing.exists() && await existing.length() > 0) {
-      await _recordDownload(entry, courseName, path);
-      return path;
+    final existing = await _existingDownload(entry, courseName);
+    final path = existing ?? await documentPath(entry, courseName);
+    if (force || existing == null) {
+      await _download(entry, path,
+          preview: false, cancelToken: cancelToken, onProgress: onProgress);
     }
-
-    final temp = File('$path.part');
-    final error = await ControlService.downloadResourceFile(
-      fileId: entry.fileId,
-      targetPath: temp.path,
-      preview: false,
-      cancelToken: cancelToken,
-      onProgress: onProgress,
-    );
-    if (error != null) {
-      if (await temp.exists()) await temp.delete();
-      throw error;
-    }
-    if (await existing.exists()) await existing.delete();
-    await temp.rename(path);
     await _recordDownload(entry, courseName, path);
     return path;
+  }
+
+  static Future<void> _download(
+    ResourceEntry entry,
+    String path, {
+    required bool preview,
+    CancelToken? cancelToken,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final parent = await File(path).parent.create(recursive: true);
+    final staging = await parent.createTemp('.download-');
+    final temporary = File('${staging.path}/content.part');
+    try {
+      final error = await ControlService.downloadResourceFile(
+        fileId: entry.fileId,
+        targetPath: temporary.path,
+        preview: preview,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+      );
+      if (error != null) throw error;
+      await temporary.rename(path);
+    } finally {
+      try {
+        await staging.delete(recursive: true);
+      } on FileSystemException {
+        // 临时目录可能已被系统缓存清理移除。
+      }
+    }
   }
 }

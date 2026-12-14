@@ -10,13 +10,16 @@ import '../services/nav_prefs.dart';
 import '../services/notification_service.dart';
 import '../services/onboarding_prefs.dart';
 import '../services/ui_prefs.dart';
+import '../services/storage_service.dart';
+import '../widgets/design_style_picker.dart';
+import '../widgets/style_chrome.dart';
 import '../theme/app_theme.dart';
 import 'legal_doc_page.dart';
 
 /// 首次启动的「快速开始」。
 ///
-/// 六步：欢迎 → 五个 Tab 是干什么的 → 默认 / 极简二选一 →
-/// 语言 → 通知权限 → 隐私同意并去登录。
+/// 七步：欢迎 → 五个 Tab 是干什么的 → 默认 / 极简二选一 →
+/// 界面风格 → 语言 → 通知权限 → 隐私同意并去登录。
 ///
 /// 设计上刻意和 App 内一致：墨黑主色、白卡、1px 淡描边、20 圆角；
 /// 每屏只做一件事，正文不超过一行 —— 首屏引导最怕小字堆成说明书。
@@ -34,11 +37,12 @@ class OnboardingPage extends StatefulWidget {
 
 class _OnboardingPageState extends State<OnboardingPage>
     with TickerProviderStateMixin {
-  /// 网页版才有「关于网页版」那一页；安卓仍是六步。
+  /// 网页版才有「关于网页版」那一页；替代原生通知权限页。
   /// 测试里用 [OnboardingPage.debugForceWebNotice] 强制打开。
   bool get _showWebNotice => OnboardingPage.debugForceWebNotice ?? kIsWeb;
 
-  int get _stepCount => _showWebNotice ? 7 : 6;
+  static const int _stepCount = 7;
+  int get _modeStep => _showWebNotice ? 3 : 2;
 
   final PageController _pager = PageController();
   int _step = 0;
@@ -67,6 +71,7 @@ class _OnboardingPageState extends State<OnboardingPage>
   @override
   void initState() {
     super.initState();
+    if (_showWebNotice) return;
     // 已经给过通知权限的用户，开关直接显示为开。
     unawaited(NotificationService.notificationsEnabled().then((on) {
       if (!mounted || !on) return;
@@ -145,35 +150,39 @@ class _OnboardingPageState extends State<OnboardingPage>
     if (_finishing) return;
     // 只跳过介绍，不跳过模式选择：它决定底部导航的初始布局。
     // 已经在模式页时再点跳过，才直接去同意那一步。
-    _go(_step < 2 ? 2 : _stepCount - 1);
+    _go(_step < _modeStep ? _modeStep : _stepCount - 1);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(context),
-            Expanded(
-              child: PageView(
-                controller: _pager,
-                physics: const NeverScrollableScrollPhysics(),
-                onPageChanged: _onPageChanged,
-                children: [
-                  _buildWelcome(context),
-                  if (_showWebNotice) _buildWebNotice(context),
-                  _buildTabs(context),
-                  _buildMode(context),
-                  _buildLanguage(context),
-                  _buildPermission(context),
-                  _buildConsent(context),
-                ],
+      body: StyleAtmosphereBackdrop(
+        enabled: _step == _modeStep + 1,
+        child: SafeArea(
+          child: Column(
+            children: [
+              _buildTopBar(context),
+              Expanded(
+                child: PageView(
+                  controller: _pager,
+                  physics: const NeverScrollableScrollPhysics(),
+                  onPageChanged: _onPageChanged,
+                  children: [
+                    _buildWelcome(context),
+                    if (_showWebNotice) _buildWebNotice(context),
+                    _buildTabs(context),
+                    _buildMode(context),
+                    _buildStyle(context),
+                    _buildLanguage(context),
+                    if (!_showWebNotice) _buildPermission(context),
+                    _buildConsent(context),
+                  ],
+                ),
               ),
-            ),
-            _buildBottom(context),
-          ],
+              _buildBottom(context),
+            ],
+          ),
         ),
       ),
     );
@@ -196,7 +205,7 @@ class _OnboardingPageState extends State<OnboardingPage>
               height: 6,
               decoration: BoxDecoration(
                 color: i <= _step
-                    ? AppTheme.primaryColor
+                    ? context.actionColor
                     : context.borderColor,
                 borderRadius: BorderRadius.circular(3),
               ),
@@ -207,7 +216,7 @@ class _OnboardingPageState extends State<OnboardingPage>
               onPressed: _skip,
               style: TextButton.styleFrom(
                 foregroundColor: context.textTertiary,
-                textStyle: const TextStyle(
+                textStyle: TextStyle(fontFamily: Theme.of(context).textTheme.labelLarge?.fontFamily,
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w500,
                 ),
@@ -248,8 +257,8 @@ class _OnboardingPageState extends State<OnboardingPage>
                       shape: BoxShape.circle,
                       gradient: RadialGradient(
                         colors: [
-                          AppTheme.primaryColor.withValues(alpha: 0.10),
-                          AppTheme.primaryColor.withValues(alpha: 0.0),
+                          context.actionColor.withValues(alpha: 0.10),
+                          context.actionColor.withValues(alpha: 0.0),
                         ],
                       ),
                     ),
@@ -334,10 +343,10 @@ class _OnboardingPageState extends State<OnboardingPage>
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.07),
+                color: context.actionColor.withValues(alpha: 0.07),
                 borderRadius: BorderRadius.circular(AppTheme.radiusSm),
               ),
-              child: Icon(icon, size: 20, color: AppTheme.primaryColor),
+              child: Icon(icon, size: 20, color: context.actionColor),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -474,6 +483,44 @@ class _OnboardingPageState extends State<OnboardingPage>
 
   // ---------------------------------------------------------------- 第四步
 
+  /// 切换时即时预览，不更改导航模式。
+  Widget _buildStyle(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, bounds) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+            20, (bounds.maxHeight * .09).clamp(16.0, 72.0), 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(S.tr('选一种界面风格'),
+                style: TextStyle(
+                    fontSize: AppTheme.fontDisplay,
+                    fontWeight: FontWeight.w700,
+                    color: context.textPrimary)),
+            const SizedBox(height: 8),
+            Text(S.tr('点选即可预览，之后可在「设置 → 界面与显示」中更改。'),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textSecondary)),
+            const SizedBox(height: 20),
+            ValueListenableBuilder<AppDesignStyle>(
+              valueListenable: AppTheme.styleNotifier,
+              builder: (context, selected, _) => DesignStylePicker(
+                selected: selected,
+                onChanged: (style) async {
+                  AppTheme.setDesignStyle(style);
+                  await StorageService.saveDesignStyle(style.id);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- 第五步
+
   /// 语言：选中即生效（写进 AppLocale），但这一步不阻塞继续。
   Widget _buildLanguage(BuildContext context) {
     Widget option(AppLanguage lang, String desc, IconData icon) {
@@ -510,11 +557,11 @@ class _OnboardingPageState extends State<OnboardingPage>
               padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
               decoration: BoxDecoration(
                 color: on
-                    ? AppTheme.primaryColor.withValues(alpha: 0.06)
+                    ? context.actionColor.withValues(alpha: 0.06)
                     : context.surfaceColor,
                 borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                 border: Border.all(
-                  color: on ? AppTheme.primaryColor : context.borderColor,
+                  color: on ? context.actionColor : context.borderColor,
                   width: on ? 1.5 : 1,
                 ),
               ),
@@ -523,7 +570,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                   Icon(icon,
                       size: 22,
                       color: on
-                          ? AppTheme.primaryColor
+                          ? context.actionColor
                           : context.textSecondary),
                   const SizedBox(width: 12),
                   Expanded(
@@ -552,7 +599,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                   Icon(
                     on ? Icons.check_circle_rounded : Icons.circle_outlined,
                     size: 20,
-                    color: on ? AppTheme.primaryColor : context.textTertiary,
+                    color: on ? context.actionColor : context.textTertiary,
                   ),
                 ],
               ),
@@ -636,7 +683,7 @@ class _OnboardingPageState extends State<OnboardingPage>
     );
   }
 
-  // ---------------------------------------------------------------- 第五步
+  // ---------------------------------------------------------------- 第六步
 
   /// 通知权限：只申请通知，不在这里拉「精确闹钟」设置页。
   /// 用户可以什么都不点直接继续，真正的提醒权限在设置页里还能补。
@@ -715,6 +762,8 @@ class _OnboardingPageState extends State<OnboardingPage>
                     onChanged: (v) {
                       UiPrefs.setHaptics(v);
                       if (v) Haptics.fire(UiPrefs.hapticLevel);
+                      unawaited(
+                          StorageService.saveUiHapticLevel(UiPrefs.hapticLevel));
                       setState(() {});
                     },
                   ),
@@ -767,11 +816,11 @@ class _OnboardingPageState extends State<OnboardingPage>
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor
+              color: context.actionColor
                   .withValues(alpha: context.isDark ? 0.20 : 0.10),
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
-            child: Icon(icon, size: 20, color: AppTheme.primaryColor),
+            child: Icon(icon, size: 20, color: context.actionColor),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -807,7 +856,7 @@ class _OnboardingPageState extends State<OnboardingPage>
     );
   }
 
-  // ---------------------------------------------------------------- 第六步
+  // ---------------------------------------------------------------- 第七步
 
   Widget _buildConsent(BuildContext context) {
     return SingleChildScrollView(
@@ -842,8 +891,13 @@ class _OnboardingPageState extends State<OnboardingPage>
             ),
           ),
           const SizedBox(height: 22),
-          _pointRow(context, 0, S.tr('账号密码只发给学校，不经过开发者')),
-          _pointRow(context, 1, S.tr('课表、成绩这些数据都存在你的手机上')),
+          if (_showWebNotice) ...[
+            _pointRow(context, 0, S.tr('网页版将学号和密码发送给掌上锡院服务器，代你登录学校系统')),
+            _pointRow(context, 1, S.tr('课表、成绩等查询结果经服务器中转，并缓存在此浏览器中')),
+          ] else ...[
+            _pointRow(context, 0, S.tr('账号密码只发给学校，不经过开发者')),
+            _pointRow(context, 1, S.tr('课表、成绩这些数据都存在你的手机上')),
+          ],
           _pointRow(context, 2, S.tr('图片识别课表会上传一次图片，用完即删')),
           const SizedBox(height: 18),
           AnimatedBuilder(
@@ -876,7 +930,7 @@ class _OnboardingPageState extends State<OnboardingPage>
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Icon(Icons.check_circle_rounded,
-                  size: 17, color: AppTheme.primaryColor),
+                  size: 17, color: context.actionColor),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -924,8 +978,8 @@ class _OnboardingPageState extends State<OnboardingPage>
                     ),
                   ),
                   child: _agreed
-                      ? const Icon(Icons.check_rounded,
-                          size: 15, color: Colors.white)
+                      ? Icon(Icons.check_rounded,
+                          size: 15, color: AppTheme.onPrimaryColor)
                       : null,
                 ),
                 const SizedBox(width: 10),
@@ -967,7 +1021,7 @@ class _OnboardingPageState extends State<OnboardingPage>
         padding: const EdgeInsets.symmetric(horizontal: 2),
         minimumSize: const Size(0, 30),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        foregroundColor: AppTheme.primaryColor,
+        foregroundColor: context.actionColor,
         textStyle: const TextStyle(fontSize: AppTheme.fontBody),
       ),
       child: Text(label),
@@ -979,11 +1033,9 @@ class _OnboardingPageState extends State<OnboardingPage>
   Widget _buildBottom(BuildContext context) {
     final label = switch (_step) {
       0 => S.tr('开始设置'),
-      1 => S.tr('继续'),
-      2 => S.tr('就这个'),
-      3 => S.tr('继续'),
-      4 => S.tr('继续'),
-      _ => S.tr('同意并去登录'),
+      _ when _step == _modeStep => S.tr('就这个'),
+      _ when _step == _stepCount - 1 => S.tr('同意并去登录'),
+      _ => S.tr('继续'),
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 4, 24, 16),
@@ -1001,7 +1053,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                 label: Text(S.tr('上一步')),
                 style: TextButton.styleFrom(
                   foregroundColor: context.textSecondary,
-                  textStyle: const TextStyle(fontSize: AppTheme.fontSmall),
+                  textStyle: TextStyle(fontFamily: Theme.of(context).textTheme.labelLarge?.fontFamily,fontSize: AppTheme.fontSmall),
                 ),
               ),
             ),
@@ -1014,14 +1066,14 @@ class _OnboardingPageState extends State<OnboardingPage>
                 child: FilledButton(
                   onPressed: _finishing ? null : _next,
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
+                    backgroundColor: context.designStyle.isClassic ? AppTheme.primaryColor : context.tokens.ctaFill,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    foregroundColor: Colors.white,
+                    foregroundColor: context.designStyle.isClassic ? Colors.white : context.tokens.ctaForeground,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     ),
-                    textStyle: const TextStyle(
+                    textStyle: TextStyle(fontFamily: Theme.of(context).textTheme.labelLarge?.fontFamily,
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1083,7 +1135,7 @@ class _OnboardingPageState extends State<OnboardingPage>
               from: 0.10,
               to: 0.55,
               child: Text(
-                'iOS 端就是这一套网页，先看清边界',
+                '适用于 iPhone、平板和电脑浏览器',
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   color: context.textTertiary,
@@ -1096,16 +1148,15 @@ class _OnboardingPageState extends State<OnboardingPage>
             context,
             index: 0,
             icon: Icons.phone_iphone_rounded,
-            title: 'iOS 由网页模拟',
-            desc: 'iPhone 上没有原生 App，界面和功能都在浏览器里跑出来。',
+            title: '在浏览器中使用',
+            desc: '可以把网页添加到主屏幕，方便下次打开。',
           ),
           _noticeRow(
             context,
             index: 1,
             icon: Icons.block_rounded,
-            title: '有些能力做不到',
-            desc: '读写本机文件（云打印上传、扫描件下载）、系统通知、后台任务、'
-                '安装包更新 —— 这些在网页里只能看，做不了。',
+            title: '与安卓客户端的区别',
+            desc: '云打印和奥蓝测评会打开学校网页。系统提醒、桌面小组件、局域网联机和本地背景图片仅在客户端可用。',
           ),
           _noticeRow(
             context,
@@ -1119,9 +1170,9 @@ class _OnboardingPageState extends State<OnboardingPage>
             context,
             index: 3,
             icon: Icons.key_rounded,
-            title: '账密会经过服务器，但不留存',
-            desc: '登录时学号与密码会经过这台服务器，只在内存里换一次学校票据，'
-                '服务端不落盘；票据到期即失效。',
+            title: '服务器代为登录',
+            desc: '登录时，服务器使用学号和密码向学校申请登录票据，'
+                '登录完成后清除密码，票据到期后失效。',
           ),
           const SizedBox(height: 4),
           _Reveal(
@@ -1145,7 +1196,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '介意就不要用',
+                    '登录前请确认',
                     style: TextStyle(
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w700,
@@ -1154,10 +1205,8 @@ class _OnboardingPageState extends State<OnboardingPage>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '为了免重登，密码还会加密保存在你自己的浏览器里（「我的 → 记住密码」可以关，公用电脑请一定关掉）。\n'
-                    '如果你不能接受学号密码经过我们自建的中转服务器，'
-                    '请一定不要使用网页版，改用安卓 App —— 安卓端由手机直连学校系统，'
-                    '密码不经过我们的服务器。',
+                    '使用公用设备时，请关闭「记住密码」，用完后退出登录。\n'
+                    '如果不希望学号和密码经过掌上锡院服务器，请使用直连学校系统的安卓客户端。',
                     style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       height: 1.6,
@@ -1381,7 +1430,7 @@ class _TypewriterState extends State<_Typewriter>
               ? 0
               : ((elapsed - _Typewriter.delay) / _Typewriter.msPerChar).floor();
           final n = typed.clamp(0, widget.text.length);
-          return Row(
+          return FittedBox(fit: BoxFit.scaleDown, child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -1401,13 +1450,13 @@ class _TypewriterState extends State<_Typewriter>
                         child: Container(
                           width: widget.style.fontSize! * 0.09,
                           height: widget.style.fontSize! * 0.92,
-                          color: AppTheme.primaryColor,
+                          color: context.actionColor,
                         ),
                       )
                     : null,
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -1631,8 +1680,8 @@ class _AppIconMarkState extends State<_AppIconMark>
                 errorBuilder: (_, __, ___) => Container(
                   color: AppTheme.primaryColor,
                   alignment: Alignment.center,
-                  child: const Icon(Icons.calendar_month_rounded,
-                      color: Colors.white, size: 46),
+                  child: Icon(Icons.calendar_month_rounded,
+                      color: AppTheme.onPrimaryColor, size: 46),
                 ),
               ),
             ),
@@ -1859,7 +1908,7 @@ class _TabsStepState extends State<_TabsStep>
                             ? Icons.check_rounded
                             : Icons.tune_rounded,
                         size: 13,
-                        color: _editing ? Colors.white : AppTheme.primaryColor,
+                        color: _editing ? AppTheme.onPrimaryColor : context.actionColor,
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -1868,7 +1917,7 @@ class _TabsStepState extends State<_TabsStep>
                           fontSize: AppTheme.fontCaption,
                           fontWeight: FontWeight.w600,
                           color:
-                              _editing ? Colors.white : AppTheme.primaryColor,
+                              _editing ? AppTheme.onPrimaryColor : context.actionColor,
                         ),
                       ),
                     ],
@@ -2760,7 +2809,7 @@ class _EditableTabBarState extends State<_EditableTabBar> {
                         child: Icon(
                           hidden ? Icons.add_rounded : Icons.remove_rounded,
                           size: 9,
-                          color: Colors.white,
+                          color: hidden ? AppTheme.onPrimaryColor : context.surfaceColor,
                         ),
                       ),
                     ),
@@ -2859,7 +2908,7 @@ class _ModeCard extends StatelessWidget {
             color: context.surfaceColor,
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
             border: Border.all(
-              color: selected ? AppTheme.primaryColor : context.borderColor,
+              color: selected ? context.actionColor : context.borderColor,
               width: selected ? 1.6 : 1,
             ),
           ),
@@ -2909,7 +2958,7 @@ class _ModeCard extends StatelessWidget {
                             Icon(icons[i],
                                 size: 13,
                                 color: i == 0
-                                    ? AppTheme.primaryColor
+                                    ? context.actionColor
                                     : context.textTertiary),
                         ],
                       ),
@@ -2938,7 +2987,7 @@ class _ModeCard extends StatelessWidget {
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: selected
-                            ? AppTheme.primaryColor
+                            ? context.actionColor
                             : context.borderColor,
                         width: 1.6,
                       ),
@@ -2950,7 +2999,7 @@ class _ModeCard extends StatelessWidget {
                               height: 10,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: AppTheme.primaryColor,
+                                color: context.actionColor,
                               ),
                             ),
                           )

@@ -2,8 +2,46 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/ui_prefs.dart';
+import 'design_tokens.dart';
+import 'page_tint.dart';
+
+export 'design_tokens.dart';
 
 class AppTheme {
+  /// 全局 UI 设计风格（默认经典 / Native / Stompbox Gig / Even Keel）。
+  static final ValueNotifier<AppDesignStyle> styleNotifier =
+      ValueNotifier<AppDesignStyle>(AppDesignStyle.classic);
+
+  static AppDesignStyle get designStyle => styleNotifier.value;
+
+  static void setDesignStyle(AppDesignStyle style) {
+    if (styleNotifier.value == style) return;
+    _lightCache = null;
+    _darkCache = null;
+    styleNotifier.value = style;
+    refreshSystemOverlay();
+  }
+
+  /// 当前设计风格在指定亮度下的完整令牌。
+  static DesignTokens tokensFor(bool isDark) =>
+      DesignTokens.of(designStyle, isDark: isDark);
+
+  static bool get _effectiveIsDark {
+    switch (modeNotifier.value) {
+      case ThemeMode.dark:
+        return true;
+      case ThemeMode.light:
+        return false;
+      case ThemeMode.system:
+        try {
+          return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+              Brightness.dark;
+        } catch (_) {
+          return false;
+        }
+    }
+  }
+
   /// 默认主题色（墨黑）。
   static const Color defaultPrimary = Color(0xFF1F2937);
 
@@ -14,7 +52,17 @@ class AppTheme {
   static final ValueNotifier<Color> primaryNotifier =
       ValueNotifier<Color>(defaultPrimary);
 
-  static Color get primaryColor => primaryNotifier.value;
+  static Color get primaryColor => designStyle.isClassic
+      ? primaryNotifier.value
+      : tokensFor(_effectiveIsDark).accent;
+
+  /// 带底色的控件按实际填色选择黑白前景，避免深色风格的亮黄底配白字。
+  static Color foregroundOn(Color fill) =>
+      fill.computeLuminance() > .179 ? Colors.black : Colors.white;
+
+  static Color get onPrimaryColor => designStyle == AppDesignStyle.stompboxGig
+      ? tokensFor(_effectiveIsDark).ctaForeground
+      : foregroundOn(primaryColor);
 
   /// 可选的预设主题色（设计取舍：均为足够深的色，可配白字，
   /// 保证导航选中态、按钮文字的可读性）。
@@ -31,11 +79,7 @@ class AppTheme {
     if (primaryNotifier.value != c) primaryNotifier.value = c;
   }
 
-  /// 页面背景色（v1.5.0，2026-10-14，2026-11-03 修订）。
-  ///
-  /// **浅色模式**用的背景色。存的是用户原样选中的颜色（不再 `alphaBlend`
-  /// 到白底）。深色模式用独立的 [backgroundDarkNotifier]，两者互不影响 ——
-  /// 共用一份的话，浅色挑过米黄后一进深色就会变成「亮底 + 深字」。
+  /// 明暗各存一个渐变种子。RGB 表示色调，alpha 表示浓度，不能直接绘制。
   static final ValueNotifier<Color?> backgroundNotifier =
       ValueNotifier<Color?>(null);
 
@@ -58,30 +102,14 @@ class AppTheme {
     }
   }
 
-  /// 背景色预设（浅色系）。
-  ///
-  /// v1.6.3：色值按同一明度层级重调（更柔和、彼此更协调）。
-  /// 2026-11-03：另加一组**深色系**预设 [backgroundPresetsDark]，
-  /// 让深色模式也能选背景色 —— 此前那一行在深色下被整行隐藏。
-  static const List<(String, Color)> backgroundPresets = [
-    ('默认', Color(0xFFFFFFFF)),
-    ('米黄', Color(0xFFFAF6EE)),
-    ('浅灰', Color(0xFFF1F2F5)),
-    ('淡蓝', Color(0xFFEDF3FA)),
-    ('淡绿', Color(0xFFEDF6F0)),
-  ];
+  static Color? backgroundSeed(bool dark) =>
+      (dark ? backgroundDarkNotifier : backgroundNotifier).value;
 
-  /// 深色模式背景预设（2026-11-03 新增）。
-  ///
-  /// 与浅色那组一一对应，保持同一层级关系：默认接近纯黑，
-  /// 其余四个分别带一点点冷/暖倾向，避免深色下所有页面都是一模一样的死黑。
-  static const List<(String, Color)> backgroundPresetsDark = [
-    ('默认', Color(0xFF121212)),
-    ('石墨', Color(0xFF1A1A1A)),
-    ('冷灰', Color(0xFF161A1F)),
-    ('墨蓝', Color(0xFF131820)),
-    ('松绿', Color(0xFF141A16)),
-  ];
+  /// 实色表面与手势条衔接渐变末端，绝不把半透明的种子色交给 Scaffold。
+  static Color classicCanvas(bool dark) =>
+      PageTint.gradient(backgroundSeed(dark), dark)?.colors.last ??
+      (dark ? scaffoldDark : backgroundColor);
+
   static const Color backgroundColor = Color(0xFFFFFFFF);
 
   // ---------------------------------------------------------------------------
@@ -201,9 +229,35 @@ class AppTheme {
   static double radiusMdRaw = 14;
   static double radiusLgRaw = 20;
 
-  static double get radiusSm => (radiusSmRaw * _radiusScale).roundToDouble();
-  static double get radiusMd => (radiusMdRaw * _radiusScale).roundToDouble();
-  static double get radiusLg => (radiusLgRaw * _radiusScale).roundToDouble();
+  static double get radiusSm {
+    if (designStyle.isClassic) {
+      return (radiusSmRaw * _radiusScale).roundToDouble();
+    }
+    final t = tokensFor(_effectiveIsDark);
+    return t.allowRadiusScaling
+        ? (t.radiusSm * _radiusScale).roundToDouble()
+        : t.radiusSm;
+  }
+
+  static double get radiusMd {
+    if (designStyle.isClassic) {
+      return (radiusMdRaw * _radiusScale).roundToDouble();
+    }
+    final t = tokensFor(_effectiveIsDark);
+    return t.allowRadiusScaling
+        ? (t.radiusMd * _radiusScale).roundToDouble()
+        : t.radiusMd;
+  }
+
+  static double get radiusLg {
+    if (designStyle.isClassic) {
+      return (radiusLgRaw * _radiusScale).roundToDouble();
+    }
+    final t = tokensFor(_effectiveIsDark);
+    return t.allowRadiusScaling
+        ? (t.radiusLg * _radiusScale).roundToDouble()
+        : t.radiusLg;
+  }
 
   /// 常用圆角对象（省去每次 `BorderRadius.circular(...)`）。
   static BorderRadius get radiusSmAll => BorderRadius.all(Radius.circular(radiusSm));
@@ -296,12 +350,9 @@ class AppTheme {
           : Brightness.light,
     };
     final isDark = brightness == Brightness.dark;
-    // 🔴 2026-11-04 审查 P1：系统手势条原来写死 121212 / 白。
-    //    用户在深色里选石墨/冷灰/墨蓝/松绿后，页面变了、系统导航条还是纯黑，
-    //    底部又是一条色带。这里与 `context.scaffoldColor` 保持同一口径。
-    final navBar = isDark
-        ? (backgroundDarkNotifier.value ?? scaffoldDark)
-        : (backgroundNotifier.value ?? Colors.white);
+    final navBar = designStyle.isClassic
+        ? classicCanvas(isDark)
+        : tokensFor(isDark).canvas;
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -334,11 +385,12 @@ class AppTheme {
   static int get _fontKey => UiPrefs.fontFamily.hashCode & 0xFFFF;
 
   static ThemeData get lightTheme {
-    // 缓存 key 同时含主题色与背景色（2026-11-03：深色背景也进 key，
-    // 否则深色换背景色不生效 —— 缓存命中直接返回旧主题）
+    // 缓存 key 同时含主题色、背景色、字体与 UI 设计风格
     final bg = backgroundNotifier.value?.toARGB32() ?? -1;
     final bgDark = backgroundDarkNotifier.value?.toARGB32() ?? -1;
-    final key = primaryColor.toARGB32() ^ (bg * 97) ^ (bgDark * 31) ^ _fontKey;
+    final styleKey = designStyle.index * 7919;
+    final key =
+        primaryColor.toARGB32() ^ (bg * 97) ^ (bgDark * 31) ^ _fontKey ^ styleKey;
     if (_lightCache == null || _lightKey != key) {
       _lightKey = key;
       _lightCache = _buildTheme(Brightness.light);
@@ -347,7 +399,11 @@ class AppTheme {
   }
 
   static ThemeData get darkTheme {
-    final key = primaryColor.toARGB32() ^ (backgroundDarkNotifier.value?.toARGB32() ?? -1) * 31 ^ _fontKey;
+    final styleKey = designStyle.index * 7919;
+    final key = primaryColor.toARGB32() ^
+        (backgroundDarkNotifier.value?.toARGB32() ?? -1) * 31 ^
+        _fontKey ^
+        styleKey;
     if (_darkCache == null || _darkKey != key) {
       _darkKey = key;
       _darkCache = _buildTheme(Brightness.dark);
@@ -357,173 +413,257 @@ class AppTheme {
 
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
+    final style = designStyle;
+    final t = DesignTokens.of(style, isDark: isDark);
+    final activePrimary = style.isClassic ? primaryNotifier.value : t.accent;
+    final onPrimary = style == AppDesignStyle.stompboxGig
+        ? t.ctaForeground
+        : foregroundOn(activePrimary);
+    final action = style.isClassic ? (isDark ? t.ink : activePrimary) : t.actionInk;
+    final ctaBg = style.isClassic ? activePrimary : t.ctaFill;
+    final ctaFg = style.isClassic ? Colors.white : t.ctaForeground;
+    final buttonRadius = switch (style) {
+      AppDesignStyle.classic => radiusMd,
+      AppDesignStyle.native => t.radiusPill,
+      AppDesignStyle.stompboxGig => 0.0,
+      AppDesignStyle.evenKeel => t.radiusPill,
+    };
+    final dialogBg = style == AppDesignStyle.native
+        ? (isDark ? const Color(0xFF1F1F23) : const Color(0xFFFBFBFA))
+        : (style.isClassic
+            ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
+            : t.surface);
+    final scaffoldBg = style.isClassic ? classicCanvas(isDark) : t.canvas;
     // 2026-11-03：全局字体族。空串 = 跟随系统默认中文字体。
     final family = UiPrefs.fontFamily;
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       fontFamily: family.isEmpty ? null : family,
-      // 🔴 2026-11-25：`ColorScheme.fromSeed` 会把种子色**重新调色**成一个
-      //    谐调色板 —— 种子是墨黑 0xFF1F2937 时，它算出来的 primary 偏蓝紫。
-      //    没写 style 的 `FilledButton` 取的就是 colorScheme.primary，
-      //    于是全 App 的主按钮变成了「用户没选过的蓝色」（实机截图确认）。
-      //    这里显式把 primary 系三项钉回用户真的选的那个色。
-      //    ⚠️ 只覆盖这几项：surface / outline 等仍交给 M3 从种子推导，
-      //    否则整套配色会失去明暗层次。
       colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryColor,
+        seedColor: activePrimary,
         brightness: brightness,
       ).copyWith(
-        primary: primaryColor,
-        onPrimary: Colors.white,
-        primaryContainer: primaryColor,
-        onPrimaryContainer: Colors.white,
-        // `FilledButton.tonal` / Chip / 分段控件取的是 secondaryContainer。
-        // 种子色是墨黑时 M3 会把它算成一层**淡薰衣草灰**，在设置页那种
-        // 大块配色里仍然偏冷。这里改成一个与卡片同族的中性灰，
-        // 让「次要按钮」看起来像墨色的浅色版，而不是另一个品牌色。
-        secondaryContainer: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF2F2F5),
-        onSecondaryContainer: isDark ? const Color(0xFFEDEDED) : const Color(0xFF1F2937),
+        primary: activePrimary,
+        onPrimary: onPrimary,
+        primaryContainer: activePrimary,
+        onPrimaryContainer: onPrimary,
+        surface: style.isClassic
+            ? (isDark ? surfaceDark : Colors.white)
+            : t.solidSurface,
+        onSurface: t.ink,
+        outline: t.hairline,
+        secondaryContainer: style.isClassic
+            ? (isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF2F2F5))
+            : t.well,
+        onSecondaryContainer: style.isClassic
+            ? (isDark ? const Color(0xFFEDEDED) : const Color(0xFF1F2937))
+            : t.ink,
       ),
-      scaffoldBackgroundColor: isDark
-          ? (backgroundDarkNotifier.value ?? scaffoldDark)
-          : (backgroundNotifier.value ?? backgroundColor),
-      // 2026-10-20：选择类弹窗统一纯白底（M3 默认会叠一层 surfaceTint，看起来发灰）
+      scaffoldBackgroundColor: scaffoldBg,
+      switchTheme: SwitchThemeData(
+        trackColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? action : t.well),
+        thumbColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? foregroundOn(action)
+                : t.inkSecondary),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? Colors.transparent : t.hairline),
+      ),
+      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: action)),
+      dividerTheme: DividerThemeData(
+        color: t.hairline,
+        thickness: t.dividerThickness,
+        space: 1,
+      ),
+      // 2026-10-20：选择类弹窗统一底色（M3 默认会叠一层 surfaceTint，看起来发灰）
       dialogTheme: DialogTheme(
-        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+        backgroundColor: dialogBg,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         shape: RoundedRectangleBorder(
-          // v1.0.9：原来是写死的 20（= radiusLgRaw 的初始值，被抄成了常量）。
-          // 圆角调到最小时弹窗仍是大圆角，与全 App 的风格对着干，而且重启也不变。
-          borderRadius: BorderRadius.circular(radiusLg),
-          // UI_GUIDE：弹窗与卡片同族，必须有 1px 描边，不能只靠阴影浮起来。
-          side: BorderSide(color: cardStrokeColor(isDark)),
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig ? 0 : radiusLg,
+          ),
+          side: style == AppDesignStyle.stompboxGig
+              ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
+              : BorderSide(color: cardStrokeColor(isDark)),
         ),
       ),
-      // 🔴 2026-11-03 新增：全局 SnackBar 规范。
-      //
-      // 加它之前全库有 **11 份各写一遍的 `_toast()`**，行为分三种：
-      //   · 底部贴边（grade_query / my_study 等，最简版什么都没设）
-      //   · 悬浮 + margin(20,0,20,80) + 2s（home_page）
-      //   · 悬浮 + margin(20,0,20,80) + 1600ms（home_todo_list）
-      // 同一个 App 里同一条提示出现在三种位置，是「质感不一致」里最刺眼的一类。
-      // 这里定死一种：**悬浮、距底部 24、2 秒、圆角 14、不吃满宽度**。
-      // 注意不能设 margin 里的 bottom 太大 —— 底部导航高 56，24 刚好在它上方。
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark
-            ? const Color(0xFF2C2C2C)
-            : const Color(0xFF1F2937),
-        contentTextStyle: const TextStyle(
+        backgroundColor: style == AppDesignStyle.stompboxGig
+            ? DesignTokens.stompboxInk
+            : (isDark ? const Color(0xFF2C2C2C) : t.ink),
+        contentTextStyle: TextStyle(
           fontSize: fontBody,
           height: lineBody,
-          color: Colors.white,
+          fontWeight: style == AppDesignStyle.stompboxGig
+              ? FontWeight.w800
+              : FontWeight.w400,
+          color: style == AppDesignStyle.stompboxGig
+              ? DesignTokens.stompboxYellow
+              : Colors.white,
         ),
-        actionTextColor: Colors.white,
+        actionTextColor: style == AppDesignStyle.stompboxGig
+            ? DesignTokens.stompboxYellow
+            : Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
+          ),
+          side: style == AppDesignStyle.stompboxGig
+              ? const BorderSide(color: DesignTokens.stompboxYellow, width: 2)
+              : BorderSide.none,
         ),
         insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        elevation: 4,
+        elevation: style == AppDesignStyle.stompboxGig ? 0 : 4,
         showCloseIcon: false,
       ),
       appBarTheme: AppBarTheme(
         centerTitle: true,
         elevation: 0,
-        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.transparent,
-        systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
-        // M3 滚动态：内容滚到 AppBar 下方时默认叠加 tint+阴影（顶部突现固定色块），全局禁用。
+        backgroundColor: style.isClassic
+            ? (isDark ? const Color(0xFF1E1E1E) : Colors.transparent)
+            : Colors.transparent,
+        systemOverlayStyle:
+            isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        foregroundColor: style.isClassic
+            ? (isDark ? Colors.white : activePrimary)
+            : t.ink,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         scrolledUnderElevation: 0,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryColor,
-          foregroundColor: Colors.white,
+          backgroundColor: ctaBg,
+          foregroundColor: ctaFg,
+          elevation: 0,
+          side: style == AppDesignStyle.stompboxGig
+              ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
+              : BorderSide.none,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            borderRadius: BorderRadius.circular(buttonRadius),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          textStyle: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
+          textStyle: TextStyle(
+            fontSize: style == AppDesignStyle.native ? 16 : 14,
+            fontWeight: style == AppDesignStyle.stompboxGig
+                ? FontWeight.w900
+                : FontWeight.w600,
           ),
         ),
       ),
-      // 🔴 2026-11-25：全局主按钮（FilledButton）规范。
-      //
-      // 加它之前：全库 30+ 处 `FilledButton` 都没写 style，用的是 M3 的
-      // colorScheme.primary —— 那是 fromSeed 从墨黑算出来的蓝紫，用户从没选过。
-      // 实机截图里那个蓝色的「重新授权」就是它。
-      // 现在统一：底色 = 用户选的主题色、白字、圆角与 ElevatedButton 一致。
-      // 危险操作（红色）仍由调用方 `style:` 覆盖，不受影响。
-      // 2026-11-25：`ChoiceChip` 默认取 `colorScheme.secondaryContainer` 当选中底色。
-      // 种子色是墨黑时 M3 算出来的那个淡薰衣草灰在深色下还会发亮，
-      // 用户在课表设置里选颜色方案时能看到一排灰紫色块。
-      // 这里统一成「选中 = 主色，未选 = 卡片底 + 细边」，
-      // 与全 App 的选择器语言（notification_page 的 FilterChip）对齐。
-      // 2026-11-25：`ChoiceChip` 默认取 M3 由种子色算出的 secondaryContainer
-      // 当选中底色 —— 种子是墨黑时那是一层淡薰衣草紫，在课表设置里选配色方案
-      // 时能看到一排灰紫色块。
-      // 这里只改「底色 / 描边 / 圆角 / 不要对勾」，**不动 label 配色** ——
-      // 选中底色用主色的 10% 浅染，深色下 16% 白，这样 M3 默认的 onSurface
-      // 文字两种模式都读得清。想反白的设计自己传 selectedColor + 白字
-      // （notification_page 的 FilterChip 就是这么做的）。
       chipTheme: ChipThemeData(
-        backgroundColor: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-        selectedColor:
-            isDark ? Colors.white.withValues(alpha: 0.16) : primaryColor.withValues(alpha: 0.10),
-        disabledColor: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-        side: BorderSide(color: isDark ? borderDark : borderLight),
+        backgroundColor: style.isClassic
+            ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
+            : (style == AppDesignStyle.stompboxGig ? t.surface : t.well),
+        selectedColor: style.isClassic
+            ? (isDark
+                ? Colors.white.withValues(alpha: 0.16)
+                : activePrimary.withValues(alpha: 0.10))
+            : (style == AppDesignStyle.stompboxGig
+                ? t.ctaFill
+                : t.accentWash),
+        // Flutter 的 ChoiceChip 用 secondaryLabelStyle 绘制选中标签。
+        // 海报方案日夜反转底色时，文字要一起反转。
+        secondaryLabelStyle: style.isClassic
+            ? null
+            : TextStyle(
+                color: style == AppDesignStyle.stompboxGig
+                    ? t.ctaForeground
+                    : t.ink,
+                fontWeight: FontWeight.w600,
+              ),
+        disabledColor: style.isClassic
+            ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
+            : t.well,
+        side: style == AppDesignStyle.evenKeel
+            ? BorderSide.none
+            : BorderSide(
+                color: t.hairline,
+                width: style == AppDesignStyle.stompboxGig
+                    ? t.smallBorderWidth
+                    : 1,
+              ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusLg),
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig
+                ? 0
+                : (style.isClassic ? radiusLg : t.radiusPill),
+          ),
         ),
         showCheckmark: false,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: primaryColor,
-          foregroundColor: Colors.white,
-          disabledBackgroundColor: primaryColor.withValues(alpha: 0.35),
-          disabledForegroundColor: Colors.white.withValues(alpha: 0.8),
+          backgroundColor: ctaBg,
+          foregroundColor: ctaFg,
+          disabledBackgroundColor: ctaBg.withValues(alpha: 0.35),
+          disabledForegroundColor: ctaFg.withValues(alpha: 0.7),
+          side: style == AppDesignStyle.stompboxGig
+              ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
+              : BorderSide.none,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusMd),
+            borderRadius: BorderRadius.circular(buttonRadius),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          textStyle: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
+          textStyle: TextStyle(
+            fontSize: style == AppDesignStyle.native ? 16 : 14,
+            fontWeight: style == AppDesignStyle.stompboxGig
+                ? FontWeight.w900
+                : FontWeight.w600,
           ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? const Color(0xFF2C2C2C) : Colors.white,
+        fillColor: style.isClassic
+            ? (isDark ? const Color(0xFF2C2C2C) : Colors.white)
+            : (style == AppDesignStyle.evenKeel ? t.well : t.solidSurface),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          borderSide: BorderSide(color: isDark ? borderDark : borderLight),
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
+          ),
+          borderSide: BorderSide(
+            color: t.hairline,
+            width: style == AppDesignStyle.stompboxGig ? t.smallBorderWidth : 1,
+          ),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          borderSide: BorderSide(color: isDark ? borderDark : borderLight),
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
+          ),
+          borderSide: BorderSide(
+            color: style == AppDesignStyle.evenKeel
+                ? Colors.transparent
+                : t.hairline,
+            width: style == AppDesignStyle.stompboxGig ? t.smallBorderWidth : 1,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          borderSide: BorderSide(color: primaryColor, width: 1.5),
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
+          ),
+          borderSide: BorderSide(
+            color: activePrimary,
+            width: style == AppDesignStyle.stompboxGig ? t.borderWidth : 1.5,
+          ),
         ),
-        hintStyle: TextStyle(color: isDark ? Colors.grey.shade500 : Colors.grey.shade400),
+        hintStyle: TextStyle(color: t.inkTertiary),
       ),
-      cardColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      cardColor: t.solidSurface,
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-        selectedItemColor: primaryColor,
-        unselectedItemColor: isDark ? Colors.grey.shade600 : const Color(0xFF9CA3AF),
+        backgroundColor: style.isClassic
+            ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
+            : t.surface,
+        selectedItemColor: activePrimary,
+        unselectedItemColor: t.inkTertiary,
       ),
     );
   }
@@ -558,108 +698,87 @@ class AppTheme {
   /// 所以：**轮廓回退到 `Border.all`，阴影只负责纵深**。
   /// 颜色不用 `borderColor`（那道硬线太脏），改用 6% 黑 / 深色 10% 白，
   /// 观感与上一版想要的「隐形描边」一致，但永远不丢边。
-  /// 2026-12-08：深色原来是 55% 黑，比底色还暗，等于没边；改成 10% 白。
-  static Color cardStrokeColor(bool isDark) => isDark
-      ? Colors.white.withValues(alpha: 0.10)
-      : Colors.black.withValues(alpha: 0.06);
+  static Color cardStrokeColor(bool isDark) => tokensFor(isDark).cardStrokeColor;
 
-  /// 按明暗返回卡片阴影（**只做纵深，不做描边**，描边见 [cardStrokeColor]）。
-  static List<BoxShadow> cardShadowFor(bool isDark) {
-    if (isDark) {
-      return [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.30),
-          blurRadius: 6,
-          offset: const Offset(0, 2),
-        ),
-      ];
-    }
-    return [
-      // 贴边微影：-1 的 spread 让它只落在下沿，不会把四边都描黑。
-      BoxShadow(
-        color: Colors.black.withValues(alpha: 0.06),
-        blurRadius: 2,
-        spreadRadius: -1,
-        offset: const Offset(0, 1),
-      ),
-      // 柔和外扩：卡片「离开背景」的那点纵深。
-      BoxShadow(
-        color: Colors.black.withValues(alpha: 0.04),
-        blurRadius: 4,
-        offset: const Offset(0, 2),
-      ),
-    ];
-  }
+  /// 按明暗与当前设计风格返回卡片阴影。
+  static List<BoxShadow> cardShadowFor(bool isDark) =>
+      tokensFor(isDark).cardShadows;
 }
 
-/// 主题便捷读取（v1.0.0）。
+/// 主题便捷读取（v1.0.0；多风格扩展）。
 ///
-/// 替代全工程 90 处重复的
-/// `Theme.of(context).brightness == Brightness.dark` 及其三元式。
-/// 用法：`Container(color: context.surfaceColor)`
+/// 替代全工程重复的 `Theme.of(context).brightness == Brightness.dark` 三元式，
+/// 并自动对齐当前选中的 [AppDesignStyle]。
 extension AppThemeContext on BuildContext {
   /// 当前是否深色模式。
   bool get isDark => Theme.of(this).brightness == Brightness.dark;
 
-  /// 表面色（卡片 / 弹窗底）：暗色 0xFF1E1E1E，亮色白。
-  Color get surfaceColor => isDark ? AppTheme.surfaceDark : Colors.white;
+  /// 当前激活的 UI 设计风格。
+  AppDesignStyle get designStyle => AppTheme.designStyle;
 
-  /// 卡片底色：语义上等同 [surfaceColor]，单独命名是为了替换
-  /// 全库 50 处 `isDark ? const Color(0xFF1E1E1E) : Colors.white` 时读起来更贴切。
+  /// 当前激活风格 + 明暗亮度下的设计令牌。
+  DesignTokens get tokens => AppTheme.tokensFor(isDark);
+
+  /// 表面色（卡片 / 弹窗底）。
+  Color get surfaceColor => designStyle.isClassic
+      ? (isDark ? AppTheme.surfaceDark : Colors.white)
+      : tokens.solidSurface;
+
+  /// 卡片底色：语义上等同 [surfaceColor]。
   Color get cardColor => surfaceColor;
 
-  /// 页面底色：暗色默认 0xFF121212、亮色默认 [AppTheme.backgroundColor]，
-  /// 用户设了背景色就用用户的（2026-11-03 起**深色也生效**）。
-  ///
-  /// 约束：深色下如果用户挑的是浅色背景，页面会变成亮底 + 深字，
-  /// 那是用户自己的选择（设置页给的是深色系预设，正常不会撞上）。
-  Color get scaffoldColor => isDark
-      ? (AppTheme.backgroundDarkNotifier.value ?? AppTheme.scaffoldDark)
-      : (AppTheme.backgroundNotifier.value ?? AppTheme.backgroundColor);
+  /// 文字和线性图标绘制在页面底色上，不能沿用经典深色按钮的填色。
+  Color get actionColor => designStyle.isClassic
+      ? (isDark ? textPrimary : AppTheme.primaryColor)
+      : tokens.actionInk;
 
-  /// 主文字色：暗色白，亮色 0xFF1F2937。
-  Color get textPrimary => isDark ? Colors.white : AppTheme.textPrimaryLight;
+  /// 页面底色：经典模式下支持用户自选背景色，设计风格下采用对应画布色。
+  Color get scaffoldColor =>
+      designStyle.isClassic ? AppTheme.classicCanvas(isDark) : tokens.canvas;
 
-  /// 次级文字色：暗色 grey.shade400，亮色 0xFF6B7280。
-  Color get textSecondary => isDark ? Colors.grey.shade400 : AppTheme.textSecondaryLight;
+  /// 主文字色。
+  Color get textPrimary => designStyle.isClassic
+      ? (isDark ? Colors.white : AppTheme.textPrimaryLight)
+      : tokens.ink;
 
-  /// 更弱的提示文字：暗色 grey.shade500，亮色 0xFF9CA3AF。
-  Color get textTertiary => isDark ? Colors.grey.shade500 : AppTheme.textTertiaryLight;
+  /// 次级文字色。
+  Color get textSecondary => designStyle.isClassic
+      ? (isDark ? Colors.grey.shade400 : AppTheme.textSecondaryLight)
+      : tokens.inkSecondary;
 
-  /// 描边色：暗色 0xFF2A2A2A，亮色 0xFFE5E7EB。
-  Color get borderColor => isDark ? AppTheme.borderDark : AppTheme.borderLight;
+  /// 更弱的提示文字。
+  Color get textTertiary => designStyle.isClassic
+      ? (isDark ? Colors.grey.shade500 : AppTheme.textTertiaryLight)
+      : tokens.inkTertiary;
 
-  // ---- 语义色（2026-11-03 新增） ----------------------------------------
-  //
-  // 加这四个 getter 之前，想用一个「红/黄/绿/蓝」就得自己写
-  // `isDark ? const Color(0xFF...) : const Color(0xFF...)`，于是全库沉淀了
-  // 356 处硬编码 `Color(0xFF........)`，其中最高频的 6 个色**全都已有令牌**：
-  //   0xFF9CA3AF ×31 = textTertiaryLight
-  //   0xFF6B7280 ×31 = textSecondaryLight
-  //   0xFFEF4444 ×21 = danger
-  //   0xFFF59E0B ×15 = warning
-  //   0xFFE5E7EB ×14 = borderLight
-  //   0xFF10B981 ×13 = success
-  // 硬编码的原因不是不知道有令牌，而是**令牌只有亮色值、暗色要自己调**。
-  // 这四个 getter 把「暗色该怎么调」也一并定死，才谈得上收敛。
-  //
-  // 调法：亮色直接用原值；暗色提亮一档（暗背景上原来那档会发闷），
-  // 只有 `danger` 在暗色下略微降饱和 —— 纯 #EF4444 在黑底上刺眼。
-  Color get successColor =>
-      isDark ? const Color(0xFF34D399) : AppTheme.success;
+  /// 描边 / 分隔线色。
+  Color get borderColor => designStyle.isClassic
+      ? (isDark ? AppTheme.borderDark : AppTheme.borderLight)
+      : tokens.hairline;
 
-  Color get warningColor =>
-      isDark ? const Color(0xFFFBBF24) : AppTheme.warning;
+  Color get successColor => designStyle.isClassic
+      ? (isDark ? const Color(0xFF34D399) : AppTheme.success)
+      : tokens.success;
 
-  Color get dangerColor =>
-      isDark ? const Color(0xFFF87171) : AppTheme.danger;
+  Color get warningColor => designStyle.isClassic
+      ? (isDark ? const Color(0xFFFBBF24) : AppTheme.warning)
+      : tokens.warning;
 
-  Color get infoColor => isDark ? const Color(0xFF60A5FA) : AppTheme.info;
+  Color get dangerColor => designStyle.isClassic
+      ? (isDark ? const Color(0xFFF87171) : AppTheme.danger)
+      : tokens.danger;
 
-  /// 服务/工具图标底：主题色 10%（亮）/ 20%（暗）—— 全库最高频的一处手写。
-  Color get iconTintBg =>
-      AppTheme.primaryColor.withValues(alpha: isDark ? 0.20 : 0.10);
+  Color get infoColor => designStyle.isClassic
+      ? (isDark ? const Color(0xFF60A5FA) : AppTheme.info)
+      : tokens.info;
 
-  /// 卡片/弹窗里第二层的浅底色（比 [cardColor] 再深一档）。
-  Color get subtleFill => isDark ? AppTheme.borderDark : AppTheme.fillLight;
+  /// 服务/工具图标底。
+  Color get iconTintBg => designStyle.isClassic
+      ? AppTheme.primaryColor.withValues(alpha: isDark ? 0.20 : 0.10)
+      : tokens.accentWash;
+
+  /// 卡片/弹窗里第二层的浅底色（槽 / 轨道 / 未选中底）。
+  Color get subtleFill => designStyle.isClassic
+      ? (isDark ? AppTheme.borderDark : AppTheme.fillLight)
+      : tokens.well;
 }

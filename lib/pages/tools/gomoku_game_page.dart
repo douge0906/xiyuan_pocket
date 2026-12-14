@@ -1,29 +1,60 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/gomoku.dart';
 import '../../services/app_locale.dart';
 import '../../services/gomoku_ai.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/entry_dialog.dart';
 import '../../widgets/gomoku_board_view.dart';
 
-/// 单人模式：玩家执黑先行，电脑执白。
+/// 单人模式始终黑棋先行，玩家可选执黑或执白。
 class GomokuGamePage extends StatefulWidget {
-  const GomokuGamePage({super.key});
+  const GomokuGamePage({
+    super.key,
+    this.difficulty = GomokuDifficulty.beginner,
+    this.playerSeat = GomokuBoard.black,
+  }) : assert(
+            playerSeat == GomokuBoard.black || playerSeat == GomokuBoard.white);
+
+  final int playerSeat;
+
+  final GomokuDifficulty difficulty;
 
   @override
   State<GomokuGamePage> createState() => _GomokuGamePageState();
 }
 
 class _GomokuGamePageState extends State<GomokuGamePage> {
-  static const int _playerSeat = GomokuBoard.black;
-  static const int _aiSeat = GomokuBoard.white;
+  int get _playerSeat => widget.playerSeat;
+  int get _aiSeat =>
+      _playerSeat == GomokuBoard.black ? GomokuBoard.white : GomokuBoard.black;
+
+  // 只撤回玩家的整轮，电脑的开局黑子不允许单独撤销。
+  bool get _canUndo =>
+      _board.history.length > (_playerSeat == GomokuBoard.white ? 1 : 0);
+
+  @override
+  void initState() {
+    super.initState();
+    _openBoard();
+  }
+
+  void _openBoard() {
+    if (_aiSeat == GomokuBoard.black) {
+      final center = _board.size ~/ 2;
+      _board.place(center, center, _aiSeat);
+    }
+  }
 
   final GomokuBoard _board = GomokuBoard();
   Timer? _aiTimer;
-  bool get _thinking => _aiTimer != null;
+  bool _thinking = false;
+  int _aiGeneration = 0;
 
   int get _turn =>
       _board.history.length.isEven ? GomokuBoard.black : GomokuBoard.white;
@@ -34,26 +65,49 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
     if (!_myTurn) return;
     if (!_board.place(x, y, _playerSeat)) return;
     if (!_board.finished) {
+      _thinking = true;
       _aiTimer = Timer(const Duration(milliseconds: 320), _aiMove);
     }
     setState(() {});
   }
 
-  void _aiMove() {
+  Future<void> _aiMove() async {
+    _aiTimer = null;
+    final generation = _aiGeneration;
+    GomokuMove? move;
+    if (widget.difficulty == GomokuDifficulty.master) {
+      final snapshot =
+          (_board.size, List<GomokuMove>.of(_board.history), _aiSeat);
+      try {
+        move = await compute(_computeMasterMove, snapshot);
+      } catch (error) {
+        if (!mounted || generation != _aiGeneration) return;
+        debugPrint('[Gomoku] Master search failed: $error');
+        move = GomokuAi.choose(_board, _aiSeat);
+      }
+    } else {
+      move = GomokuAi.choose(_board, _aiSeat, difficulty: widget.difficulty);
+    }
+    if (!mounted || generation != _aiGeneration) return;
     setState(() {
-      _aiTimer = null;
-      final move = GomokuAi.choose(_board, _aiSeat);
+      _thinking = false;
       if (move != null) _board.place(move.x, move.y, _aiSeat);
     });
   }
 
+  static GomokuMove? _computeMasterMove((int, List<GomokuMove>, int) state) =>
+      GomokuAi.choose(GomokuBoard.fromMoves(state.$1, state.$2), state.$3,
+          difficulty: GomokuDifficulty.master);
+
   void _cancelAi() {
+    _aiGeneration++;
     _aiTimer?.cancel();
     _aiTimer = null;
+    _thinking = false;
   }
 
   void _undo() {
-    if (_board.history.isEmpty) return;
+    if (!_canUndo) return;
     setState(() {
       _cancelAi();
       _board.undo();
@@ -65,7 +119,25 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
     setState(() {
       _cancelAi();
       _board.reset();
+      _openBoard();
     });
+  }
+
+  Future<void> _requestRestart() async {
+    if (!_board.finished) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => EntryDialog(
+          title: S.tr('重新开始'),
+          action: S.tr('重新开始'),
+          onSave: () => Navigator.of(dialog).pop(true),
+          children: [Text(S.tr('当前棋局将结束。'))],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    _restart();
   }
 
   @override
@@ -91,20 +163,19 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('单人模式')),
         actions: [
           IconButton(
             tooltip: S.tr('撤回'),
-            onPressed: _board.history.isEmpty ? null : _undo,
+            onPressed: _canUndo ? _undo : null,
             icon: const Icon(Icons.undo_rounded),
           ),
           IconButton(
             tooltip: S.tr('重新开始'),
-            onPressed: _board.history.isEmpty ? null : _restart,
+            onPressed: _canUndo ? _requestRestart : null,
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -162,6 +233,18 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
                 ),
               ),
             ),
+            if (_board.finished)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _restart,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(S.tr('再来一局')),
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
               child: Row(
@@ -169,11 +252,19 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
                 children: [
                   _StoneDot(seat: _playerSeat, size: 12),
                   const SizedBox(width: 6),
-                  Text(
-                    S.tr('你执黑先行'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: context.textSecondary,
+                  Flexible(
+                    child: Text(
+                      S.trArgs(
+                          _playerSeat == GomokuBoard.black
+                              ? '你执黑先行 · {difficulty}'
+                              : '你执白后手 · {difficulty}',
+                          {
+                            'difficulty': S.tr(widget.difficulty.label),
+                          }),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary,
+                      ),
                     ),
                   ),
                 ],

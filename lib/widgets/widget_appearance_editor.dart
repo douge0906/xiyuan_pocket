@@ -254,7 +254,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           child: Text(label,
               style: TextStyle(
                 fontSize: AppTheme.fontSmall,
-                color: on ? Colors.white : context.textSecondary,
+                color: on ? AppTheme.onPrimaryColor : context.textSecondary,
               )),
         ),
       ),
@@ -284,7 +284,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
             ),
           ),
           child: on
-              ? const Icon(Icons.check, size: 14, color: Colors.white)
+              ? Icon(Icons.check, size: 14, color: AppTheme.foregroundOn(color))
               : null,
         ),
       ),

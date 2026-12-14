@@ -18,6 +18,8 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     MessageSettingsSignals.autoRefreshChanged.value = 0;
+    MessageSettingsSignals.styleChanged.value = 0;
+    MessageSettingsSignals.syncCountChanged.value = null;
   });
 
   testWidgets('不带 repository 拨开关：写盘 + 广播信号', (tester) async {
@@ -41,6 +43,18 @@ void main() {
         reason: '必须写盘，否则下次启动读回旧值');
     expect(MessageSettingsSignals.autoRefreshChanged.value, 1,
         reason: '必须广播，否则消息页的内存镜像仍是旧值');
+  });
+
+  testWidgets('从全局设置修改栏目样式会通知消息页', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MessageSettingsPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('栏目样式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('纯白列表'));
+    await tester.pumpAndSettle();
+    expect(await StorageService.loadMessageStyle(),
+        StorageService.kMessageStylePlain);
+    expect(MessageSettingsSignals.styleChanged.value, 1);
   });
 
   test('消息页收到信号后重读，仓库的内存镜像跟着变', () async {

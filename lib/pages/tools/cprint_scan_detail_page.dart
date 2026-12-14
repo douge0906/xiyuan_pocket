@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/campus/cprint_models.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import 'resource_viewer_page.dart';
 
@@ -39,8 +40,7 @@ class CprintScanDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final type = item.docType;
     final expired = item.isExpired;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(
           item.displayName,

@@ -11,6 +11,7 @@ import '../../services/api_service.dart';
 import '../../services/app_locale.dart';
 import '../../services/textbook_storage.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/semester_picker.dart';
 import '../../widgets/app_card.dart';
 
@@ -216,14 +217,12 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('我的教材'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
         actions: [
           IconButton(
@@ -240,57 +239,55 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
           : ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                   children: [
-                    _buildSemesterRow(isDark),
+                    _buildSemesterRow(),
                     const SizedBox(height: 16),
-                    ..._buildBody(isDark),
+                    ..._buildBody(),
                   ],
                 ),
     );
   }
 
   /// 学期选择（点击弹出选择面板）—— 与考试页同一形态。
-  Widget _buildSemesterRow(bool isDark) {
-    return Material(
-      color: context.cardColor,
-      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-      child: InkWell(
-        onTap: _loading ? null : _pickSemester,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            border: Border.all(color: context.borderColor),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.date_range_rounded,
-                  size: 20,
-                  color:
-                      isDark ? Colors.grey.shade400 : const Color(0xFF9CA3AF)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _selectedLabel,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: FontWeight.w600,
-                    color: context.textPrimary,
+  Widget _buildSemesterRow() {
+    return AppCard(
+      radius: AppTheme.radiusMd,
+      bordered: true,
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: _loading ? null : _pickSemester,
+          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Icon(Icons.date_range_rounded,
+                    size: 20,
+                    color: context.textSecondary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _selectedLabel,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      fontWeight: FontWeight.w600,
+                      color: context.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 22,
-                  color:
-                      isDark ? Colors.grey.shade400 : const Color(0xFF9CA3AF)),
-            ],
+                Icon(Icons.keyboard_arrow_down_rounded,
+                    size: 22,
+                    color: context.textSecondary),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  List<Widget> _buildBody(bool isDark) {
+  List<Widget> _buildBody() {
     if (_loading && _books.isEmpty) {
       return [
         Padding(
@@ -302,9 +299,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
               Text(S.trArgs('正在获取教材信息，已等待 {n} 秒', {'n': _seconds}),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
-                      color: isDark
-                          ? Colors.grey.shade400
-                          : const Color(0xFF6B7280))),
+                      color: context.textSecondary)),
             ],
           ),
         ),
@@ -320,7 +315,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
             color: context.cardColor,
             borderRadius: BorderRadius.circular(AppTheme.radiusMd),
             border:
-                Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.45)),
+                Border.all(color: context.dangerColor.withValues(alpha: 0.45)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -328,8 +323,8 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.error_rounded,
-                      size: 20, color: Color(0xFFEF4444)),
+                  Icon(Icons.error_rounded,
+                      size: 20, color: context.dangerColor),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -363,7 +358,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     }
 
     if (_visibleBooks.isEmpty) {
-      return [_emptyState(isDark)];
+      return [_emptyState()];
     }
 
     return [
@@ -372,21 +367,23 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
           padding: const EdgeInsets.only(bottom: 10),
           child: Row(
             children: [
-              Text(_semester!,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? Colors.grey.shade300
-                        : const Color(0xFF4B5563),
-                  )),
+              Flexible(
+                child: Text(_semester!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      fontWeight: FontWeight.w600,
+                      color: context.textSecondary,
+                    )),
+              ),
               if (_fromCache) ...[
                 const SizedBox(width: 8),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                    color: context.warningColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
                   child: Text(
@@ -396,17 +393,17 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
                             'm': _cacheUpdatedAt!.month,
                             'd': _cacheUpdatedAt!.day,
                           }),
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFFB45309)),
+                        color: context.textPrimary),
                   ),
                 ),
               ],
             ],
           ),
         ),
-      for (final b in _visibleBooks) _buildBookCard(isDark, b),
+      for (final b in _visibleBooks) _buildBookCard(b),
     ];
   }
 
@@ -475,8 +472,8 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
   }
 
   /// 单条教材卡片：课程名 + 征订状态 / 性质·教师 / 教材信息 / 上课地点。
-  Widget _buildBookCard(bool isDark, Map<String, dynamic> b) {
-    final muted = isDark ? Colors.grey.shade400 : const Color(0xFF6B7280);
+  Widget _buildBookCard(Map<String, dynamic> b) {
+    final muted = context.textSecondary;
     final name = (b['name'] ?? '').toString().trim();
     final teacher = (b['teacher'] ?? '').toString().trim();
     final nature = (b['nature'] ?? '').toString().trim();
@@ -572,7 +569,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     );
   }
 
-  Widget _emptyState(bool isDark) {
+  Widget _emptyState() {
     return EmptyState(
       icon: Icons.menu_book_rounded,
       // 教材 → 一本翻开的书。

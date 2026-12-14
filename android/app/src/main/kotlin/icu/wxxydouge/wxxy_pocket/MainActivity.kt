@@ -253,22 +253,12 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
-        // 2026-11-03：全局点击振动桥。
-        //
-        // 🔴 为什么不用 Flutter 的 HapticFeedback：它最终落到
-        //   `View.performHapticFeedback(HapticFeedbackConstants.*)`，
-        //   强度由**系统常量**决定（LONG_PRESS 在多数 ROM 上就是一次极短的
-        //   弱震），且受「系统触感反馈」总开关支配 —— 用户在设置里选了
-        //   「极强」也只会得到系统那一下。要真正拉开四档，必须自己拿
-        //   Vibrator 指定时长与 amplitude。
-        //   amplitude 只在 Android 8.0+ 生效，低版本退化成 durationOnly。
+        // 探测与实际点击共用同一马达，无法调节振幅的设备只提供开关。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "xiyuan/haptics")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "tap" -> {
-                        val level = (call.argument<Int>("level") ?: 0).coerceIn(0, 3)
-                        result.success(performHaptic(level))
-                    }
+                    "capability" -> result.success(hapticCapability())
+                    "tap" -> result.success(performHaptic(call.argument<Int>("level") ?: 0))
                     else -> result.notImplemented()
                 }
             }
@@ -394,48 +384,56 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /**
-     * 按档位振动一次。
-     *
-     * 0 = 关闭（不震）、1 = 轻 15ms/80、2 = 强 25ms/160、3 = 极强 40ms/255。
-     * amplitude 必须是 1..255，255 是马达上限 —— 「极强」要能明显压过系统
-     * 那一下，就必须给满幅 + 最长时长。
-     */
+    private val hapticVibrator: Vibrator? by lazy {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)
+                ?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        vibrator?.takeIf { it.hasVibrator() }
+    }
+
+    private val amplitudeSupported by lazy {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            runCatching { hapticVibrator?.hasAmplitudeControl() == true }.getOrDefault(false)
+    }
+    private var amplitudeFailed = false
+
+    private fun hapticCapability(): String = try {
+        when {
+            hapticVibrator == null -> "unavailable"
+            amplitudeSupported && !amplitudeFailed -> "graded"
+            else -> "binary"
+        }
+    } catch (_: Exception) {
+        "binary"
+    }
+
     private fun performHaptic(level: Int): Boolean {
         if (level <= 0) return false
-        val ms: Long
-        val amp: Int
-        when (level) {
-            1 -> {
-                ms = 15L; amp = 80
-            }
-            2 -> {
-                ms = 25L; amp = 160
-            }
-            else -> {
-                ms = 40L; amp = 255
-            }
-        }
         return try {
-            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)
-                    ?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
-            if (vibrator == null || !vibrator.hasVibrator()) return false
+            val vibrator = hapticVibrator ?: return false
+            val pulse = HapticPulse.forLevel(level, amplitudeSupported && !amplitudeFailed)
+                ?: return false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(
-                    VibrationEffect.createOneShot(ms, amp.coerceIn(1, 255))
-                )
+                try {
+                    vibrator.vibrate(VibrationEffect.createOneShot(
+                        pulse.durationMs, pulse.amplitude ?: VibrationEffect.DEFAULT_AMPLITUDE
+                    ))
+                } catch (error: RuntimeException) {
+                    // 部分设备报告可调振幅，但定幅请求失败。后续仅使用默认振幅。
+                    if (pulse.amplitude == null) throw error
+                    amplitudeFailed = true
+                    return performHaptic(level)
+                }
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(ms)
+                vibrator.vibrate(pulse.durationMs)
             }
             true
-        } catch (_: Throwable) {
-            // 振动是锦上添花：没有马达 / 被系统禁用都不能影响点击本身。
+        } catch (_: Exception) {
             false
         }
     }

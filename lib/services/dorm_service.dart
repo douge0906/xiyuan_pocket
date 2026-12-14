@@ -76,7 +76,7 @@ class DormService {
   /// CAS 票据（TGT）。有效期远长于 ST，留着可反复换 ST ——
   /// 充值跳转、卡包换票就不必每次重新登录（省 3~5 秒，也少碰风控）。
   static String? _tgt;
-  static String? _tgtSno;
+  static int _authVersion = 0;
 
   /// 已登录会话（[ensureLogin] 成功后非空）。
   static CampusSession? get activeSession => _session;
@@ -144,17 +144,6 @@ class DormService {
   /// 最近一次登录失败的具体阶段（空 = 没失败）。
   static String lastLoginError = '';
 
-  /// 登录进行中的 Future：并发调用共享同一次登录。
-  ///
-  /// 没有它的话，两个页面同时触发登录会各建一个会话，后完成的那个
-  /// `_session?.close()` 会把前一个**正在被使用**的会话关掉（请求直接断）。
-  static Future<String?>? _loginInflight;
-
-  /// 登录并返回**本次调用**的失败原因（null = 成功）。
-  ///
-  /// 为什么不读共享的 [lastLoginError]：多个页面会先后/并发调用，后一次开头
-  /// 就把前一次的错误清空了，界面于是读到空文案（2026-10-26「一卡通报登录失败
-  /// 却没有任何原因」就是这么来的）。
   /// 测试用：直接注入账密（生产不设置）。供 live 联通测试跑完整业务方法。
   @visibleForTesting
   static String? debugSno;
@@ -185,7 +174,7 @@ class DormService {
 
   static Future<String?> loginOrError() {
     if (_isWeb) return _authLocked(_webLoginRun);
-    return _authLocked(_loginSingleFlight);
+    return _authLocked(() => _login());
   }
 
   // ---------------- Web 端登录（会话在控制端） ----------------
@@ -360,24 +349,19 @@ class DormService {
     }
   }
 
-  static Future<String?> _loginSingleFlight() {
-    final running = _loginInflight;
-    if (running != null) return running;
-    // 整体超时兜底：CAS + 网关 + 换票最多走十几跳，单跳 25 秒叠起来能拖到几分钟，
-    // 界面就一直是「更新中」。40 秒拿不到结果就直接判失败（2026-10-26）。
-    final fut = _loginRun().timeout(
+  static Future<String?> _login({bool force = false}) {
+    final version = _authVersion;
+    return _loginRun(version, NetMode.current, force).timeout(
       const Duration(seconds: 40),
       onTimeout: () {
-        _loginInflight = null;
-        lastLoginError = '登录失败(超时)';
-        return lastLoginError;
+        if (_authVersion == version) _authVersion++;
+        return lastLoginError = '登录失败(超时)';
       },
     );
-    _loginInflight = fut;
-    return fut;
   }
 
-  static Future<String?> _loginRun() async {
+  static Future<String?> _loginRun(
+      int version, CampusNetMode mode, bool force) async {
     lastLoginError = '';
     // 测试注入时完全绕过本机存储（flutter_secure_storage 在测试环境无平台通道）
     String sno;
@@ -394,7 +378,9 @@ class DormService {
       lastLoginError = '登录失败(缺账密)';
       return lastLoginError;
     }
-    if (_token != null &&
+    if (_authVersion != version || mode != NetMode.current) return '登录状态已变化';
+    if (!force &&
+        _token != null &&
         _tokenSno == sno &&
         _session != null &&
         _sessionMode == NetMode.current) {
@@ -481,23 +467,23 @@ class DormService {
         return lastLoginError;
       }
 
+      // 超时、退出账号或切网后，旧请求不能再覆盖当前会话。
+      if (_authVersion != version || mode != NetMode.current) return '登录状态已变化';
       _token = token;
       _tokenSno = sno;
       _tgt = login.tgt;
-      _tgtSno = sno;
+      _authVersion++;
       // 保留会话：WebVPN 的登录 cookie 就存在这里，后续所有内网请求必须复用它
       _session?.close();
       _session = s;
-      _sessionMode = NetMode.current;
+      _sessionMode = mode;
       s = null; // 已由 _session 持有，别让 finally 关掉
       return null;
-    } catch (e) {
-      debugPrint('电费登录失败: $e');
+    } catch (_) {
       if (lastLoginError.isEmpty) lastLoginError = '登录失败(网络)';
       return lastLoginError;
     } finally {
       s?.close();
-      _loginInflight = null;
     }
   }
 
@@ -512,6 +498,7 @@ class DormService {
       _webPendingUser = null;
       _webCaptchaB64 = null;
       _webCardBundle = null;
+      _webRechargeBundle = null;
       _webElecAt = null;
       _webTurnoverCache = null;
       _webTurnoverAt = null;
@@ -525,7 +512,7 @@ class DormService {
     _token = null;
     _tokenSno = null;
     _tgt = null;
-    _tgtSno = null;
+    _authVersion++;
     _session?.close();
     _session = null;
     _sessionMode = null;
@@ -720,7 +707,7 @@ class DormService {
       if (uj == null) {
         // 不是 JSON → 多半被网关/登录页拦了，**不能报「无卡账号」**
         // （那两个字的误导性极强，2026-10-26 排查时就是被它带偏的）
-        if (ur.body.trimLeft().startsWith('<')) clearToken();
+        if (s == _session && ur.body.trimLeft().startsWith('<')) clearToken();
         return const CardQueryResult(reason: '查询失败');
       }
       final account = _findAccount(uj);
@@ -929,6 +916,7 @@ class DormService {
     int page = 1,
     int size = 20,
     String type = '',
+    bool forceRefresh = false,
   }) async {
     final debugFetcher = debugTurnoverFetcher;
     if (debugFetcher != null) {
@@ -939,7 +927,9 @@ class DormService {
       // 服务端出口 IP 被网关 403，只能由用户浏览器去拿）。
       // 第一页且刚查过：直接回缓存（来回切详情页时不再开窗）。
       final cached = _webTurnoverCache;
-      if (page == 1 && type.isEmpty && cached != null && _webFresh(_webTurnoverAt)) {
+      // 手动核对扣款时必须重新查询，不能把旧流水当作刚更新的结果。
+      if (!forceRefresh && page == 1 && type.isEmpty &&
+          cached != null && _webFresh(_webTurnoverAt)) {
         return cached;
       }
       try {
@@ -1030,7 +1020,7 @@ class DormService {
       if (j == null) {
         // 回来不是 JSON = 多半被网关弹回登录页。清掉登录态，下次调用会静默重登；
         // 否则 token 还在、永远走同一个死会话（表现为一直「查询失败」）。
-        if (r.body.trimLeft().startsWith('<')) clearToken();
+        if (s == _session && r.body.trimLeft().startsWith('<')) clearToken();
         return null;
       }
       if (j['code']?.toString() != '200') return null;
@@ -1041,39 +1031,6 @@ class DormService {
     } finally {
       // 持久会话**不能关**：WebVPN cookie 在里面，一关下一次请求就是空会话
     }
-  }
-
-  /// 电费充值页（官方 H5）：URL 自带 token，打开即登录。
-  /// 用已有 TGT 换一张 ST（指定 service）。失败即认为 TGT 失效并清空。
-  static Future<String?> _stFor(CampusSession s, String service) async {
-    final tgt = _tgt;
-    if (tgt == null) return null;
-    try {
-      final r = await s.postForm(
-        '${CasClient.casBase}/lyuapServer/v1/tickets/$tgt',
-        {'service': service},
-        headers: {'Referer': '${CasClient.casBase}/'},
-      );
-      final st = r.body.trim();
-      if (st.startsWith('ST-')) return st;
-    } catch (_) {
-      // 落到下面清 TGT
-    }
-    _tgt = null;
-    _tgtSno = null;
-    return null;
-  }
-
-  /// 确保有 TGT（优先复用；没有才真的登录一次）。返回 null = 登录失败。
-  static Future<String?> _ensureTgt(
-      CampusSession s, String sno, String pwd) async {
-    final cached = _tgt;
-    if (cached != null && _tgtSno == sno) return cached;
-    final login = await CasClient.login(s, sno, pwd, service: casService);
-    if (!login.ok || login.tgt == null) return null;
-    _tgt = login.tgt;
-    _tgtSno = sno;
-    return login.tgt;
   }
 
   /// 网关域的 cookie（供内置 WebView 注入，免去在页面里再登录一次）。
@@ -1089,43 +1046,6 @@ class DormService {
             e.key == 'heartbeat')
           e.key: e.value,
     };
-  }
-
-  /// 一卡通充值页的**直链**（靠平台会话，不靠 targetUrl）。
-  ///
-  /// `loginTransit` 只负责「用 ticket 建立会话」，它到底把浏览器送到哪不可靠
-  /// （实测返回 200 的 HTML，targetUrl 不保证生效）。所以 WebView 里分两步：
-  /// 先 open [cardBagLoginUrl] 建会话，再 load 本方法返回的地址。
-  ///
-  /// Web 端：地址由控制端 D5 一并给出（[cardBagLoginUrl] 会顺带把它缓存下来），
-  /// 拿不到就返回 null（界面提示「暂不可用」）。
-  static String? cardBagRechargeUrl() {
-    if (_isWeb) return _webCardBundle?.url;
-    if (NetMode.current == CampusNetMode.offline) return null;
-    return WebVpn.wrapUrl(
-      '$base/campus-card/cardRecharge'
-      '?appId=27&loginFrom=h5&synAccessSource=h5',
-    );
-  }
-
-  /// 电费充值页（官方 H5，URL 自带 token，打开即登录）。
-  ///
-  /// 校外不拦，只把地址**包装成网关地址**：浏览器打开后若未登录 WebVPN 会跳一次
-  /// 登录页，登录后 cookie 由浏览器保留、后续直接进；校园网内 wrapUrl 原样返回。
-  ///
-  /// Web 端：整条链在控制端（D4），返回的地址自带 `?token=`。
-  static Future<String?> rechargeUrlFor(int feeitemid) async {
-    if (_isWeb) {
-      final bundle = await webRechargeFor(feeitemid);
-      return bundle?.url;
-    }
-    // 离线（既不在校园网、网关也不通）时不要给地址：浏览器只会打开一个死链
-    if (NetMode.current == CampusNetMode.offline) return null;
-    if (await loginOrError() != null) return null;
-    final pay = Uri.encodeComponent('$base/plat');
-    return WebVpn.wrapUrl(
-      '$base/charge-app?name=pays&id=$feeitemid&paymentUrl=$pay&token=$_token',
-    );
   }
 
   /// Web 端电费充值：一次拿到「网关登录地址 + 充值页地址」。
@@ -1209,68 +1129,52 @@ class DormService {
         card: true,
       );
 
-  /// 卡包（充值入口）：需在页面内登录，交给浏览器/WebView 处理。
-  static String get cardBagUrl => '$base/campus-card/cardRecharge'
+  static const cardBagUrl = '$base/campus-card/cardRecharge'
       '?appId=27&loginFrom=h5&synAccessSource=h5';
 
+  // WebVpn.wrapUrl 只检查主机，不检查当前网络。直连时不能误走未登录的网关。
+  static String _rechargeUrl(String url) =>
+      NetMode.current == CampusNetMode.webvpn ? WebVpn.wrapUrl(url) : url;
 
-  /// 取一张**新鲜的平台票**（一次性，用于把已登录状态带进浏览器）。
-  ///
-  /// 流程：CAS 登录 → ST → lyCas 302 里拿平台票。
-  static Future<String?> freshPlatformTicket() async {
-    var ticket = await _authLocked(_freshPlatformTicketRun);
-    // TGT 可能刚过期：第二次会重新走 CAS，避免充值偶发「票据失败」。
-    ticket ??= await _authLocked(_freshPlatformTicketRun);
-    return ticket;
+  static String? cardBagRechargeUrl() {
+    if (_isWeb) return _webCardBundle?.url;
+    return NetMode.current == CampusNetMode.offline ? null : _rechargeUrl(cardBagUrl);
   }
 
-  static Future<String?> _freshPlatformTicketRun() async {
-    // 与 loginOrError 同口径：测试注入优先，否则读本机存储
-    String sno;
-    String pwd;
-    if (debugSno != null) {
-      sno = debugSno!.trim();
-      pwd = debugPwd ?? '';
-    } else {
-      final cfg = await StorageService.loadUserConfig();
-      sno = cfg.username.trim();
-      pwd = cfg.password;
-    }
-    if (sno.isEmpty || pwd.isEmpty) return null;
+  static Future<String?> rechargeUrlFor(int feeitemid, {bool force = false}) async {
+    if (_isWeb) return (await webRechargeFor(feeitemid))?.url;
+    if (NetMode.current == CampusNetMode.offline) return null;
+    if (await _authLocked(() => _login(force: force)) != null) return null;
+    final token = _token;
+    if (token == null || _sessionMode != NetMode.current) return null;
+    final pay = Uri.encodeComponent('$base/plat');
+    return _rechargeUrl(
+      '$base/charge-app?name=pays&id=$feeitemid&paymentUrl=$pay'
+      '&token=${Uri.encodeComponent(token)}',
+    );
+  }
 
-    CampusSession? s;
+  /// 用已登录的同一网关会话另取一张一次性平台票，不能复用换过 OAuth 的票。
+  static Future<String?> _cardTicket(CampusSession s, String tgt) async {
     try {
-      s = _newSession();
-      final tgt = await _ensureTgt(s, sno, pwd);
-      if (tgt == null) return null;
-
-      // 校外必须先登录网关：后面的换票链（lyCas → /plat/）全在内网。
-      if (NetMode.current == CampusNetMode.webvpn) {
-        if (await WebVpn.login(s, tgt) != null) {
-          // 网关登录失败多半是 TGT 过期，清掉让下次重登
-          _tgt = null;
-          _tgtSno = null;
-          return null;
-        }
-      }
-
-      final st = await _stFor(s, casService);
-      if (st == null) return null;
-      // 逐跳找票（票只在中间那一跳，最终落点会丢）
-      return await locatePlatformTicket(
-        s,
-        "$casService&ticket=${Uri.encodeComponent(st)}",
+      final r = await s.postForm(
+        '${CasClient.casBase}/lyuapServer/v1/tickets/$tgt',
+        {'service': casService},
+        headers: {'Referer': '${CasClient.casBase}/'},
       );
+      final st = r.body.trim();
+      if (!st.startsWith('ST-')) return null;
+      final ticket = await locatePlatformTicket(
+        s,
+        '$casService&ticket=${Uri.encodeComponent(st)}',
+      );
+      return ticket.isEmpty ? null : ticket;
     } catch (_) {
       return null;
-    } finally {
-      s?.close();
     }
   }
 
-  /// 卡包登录跳转：先落登录态（loginTransit），再进卡包页。
-  /// 卡包（充值入口）。同样在校外包装成网关地址交给浏览器。
-  static Future<String?> cardBagLoginUrl() async {
+  static Future<String?> cardBagLoginUrl({bool force = false}) async {
     if (_isWeb) {
       // Web 端由控制端 D5 一并给出「预热地址 + 充值页地址」，这里把预热地址缓存好，
       // 随后 [cardBagRechargeUrl] 就能直接取到充值页地址。
@@ -1292,21 +1196,25 @@ class DormService {
         return null;
       }
     }
-    if (NetMode.current == CampusNetMode.offline) return null;
-    final ticket = await freshPlatformTicket();
-    if (ticket == null || ticket.isEmpty) return null;
-    // 目标是**充值页**而不是卡包首页（2026-10-26 用户指正）：
-    // 卡包首页只有概览，充值要进 cardRecharge。
-    final target = Uri.encodeComponent(
-      '$base/campus-card/cardRecharge'
-      '?appId=27&loginFrom=h5&synAccessSource=h5',
-    );
-    return WebVpn.wrapUrl(
-      '$base/plat/?name=loginTransit'
-      '&ticket=${Uri.encodeComponent(ticket)}&targetUrl=$target',
-    );
+    return _authLocked(() async {
+      // 如果 TGT 或网关过期，刷新整个会话一次，避免用旧 cookie 打开新票。
+      for (var attempt = 0; attempt < 2; attempt++) {
+        if (NetMode.current == CampusNetMode.offline) return null;
+        if (await _login(force: force || attempt > 0) != null) return null;
+        final s = _session;
+        final tgt = _tgt;
+        if (s == null || tgt == null) return null;
+        final ticket = await _cardTicket(s, tgt);
+        if (s != _session || _sessionMode != NetMode.current) return null;
+        if (ticket == null) continue;
+        return _rechargeUrl(
+          '$base/plat/?name=loginTransit&ticket=${Uri.encodeComponent(ticket)}'
+          '&targetUrl=${Uri.encodeComponent(cardBagUrl)}',
+        );
+      }
+      return null;
+    });
   }
-
 
   // ---------------- 消费流水缓存 ----------------
 

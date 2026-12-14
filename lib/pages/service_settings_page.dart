@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
 import '../models/service_group.dart';
@@ -29,6 +30,18 @@ class ServiceSettingsPage extends StatefulWidget {
     this.sortMode = 'manual',
     this.grouped = false,
   });
+
+  /// 尚未进入过服务页时，未决定的服务与首次引导一致，默认隐藏。
+  static Future<List<String>> managedHidden() async {
+    final hidden = await StorageService.loadHiddenServices();
+    if (await StorageService.loadServiceDecidedSeeded()) return hidden;
+    final decided = await StorageService.loadServiceDecided();
+    return {
+      ...hidden,
+      for (final tool in mainServices)
+        if (!decided.contains(tool.id)) tool.id,
+    }.toList();
+  }
 
   /// 进入时的隐藏服务 id（服务页传入，避免重复读存储）。
   final List<String> hidden;
@@ -93,10 +106,13 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
   Future<void> _toggle(String id, bool show) async {
     setState(() => show ? _hidden.remove(id) : _hidden.add(id));
     await StorageService.saveHiddenServices(_hidden.toList());
+    final decided = await StorageService.loadServiceDecided();
+    if (decided.add(id)) await StorageService.saveServiceDecided(decided);
   }
 
   Future<void> _toggleFavorite(String id) async {
-    setState(() => _favorites.contains(id) ? _favorites.remove(id) : _favorites.add(id));
+    setState(() =>
+        _favorites.contains(id) ? _favorites.remove(id) : _favorites.add(id));
     await StorageService.saveFavoriteServices(_favorites.toList());
   }
 
@@ -110,6 +126,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     if (_grouped == value) return;
     setState(() => _grouped = value);
     await StorageService.saveServicesGrouped(value);
+    await StorageService.saveServiceLayoutChosen();
   }
 
   Future<void> _onReorder(int oldIndex, int newIndex) async {
@@ -132,8 +149,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     final ids = mainServices.map((e) => e.id).toSet();
     final hiddenCount = _hidden.where(ids.contains).length;
     final visibleCount = mainServices.length - hiddenCount;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('服务管理'),
             style: TextStyle(
@@ -242,7 +258,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
               Icon(
                 on ? Icons.check_circle_rounded : Icons.circle_outlined,
                 size: 19,
-                color: on ? AppTheme.primaryColor : context.textTertiary,
+                color: on ? context.actionColor : context.textTertiary,
               ),
             ],
           ),
@@ -288,9 +304,11 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                         S.tr('按用途分组'),
                         style: TextStyle(
                           fontSize: AppTheme.fontBody,
-                          fontWeight: _grouped ? FontWeight.w600 : FontWeight.w500,
-                          color:
-                              _grouped ? context.textPrimary : context.textSecondary,
+                          fontWeight:
+                              _grouped ? FontWeight.w600 : FontWeight.w500,
+                          color: _grouped
+                              ? context.textPrimary
+                              : context.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -309,8 +327,6 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                   child: Switch(
                     value: _grouped,
                     onChanged: _setGrouped,
-                    activeColor: Colors.white,
-                    activeTrackColor: AppTheme.primaryColor,
                   ),
                 ),
               ],
@@ -326,10 +342,10 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     final fav = _favorites.contains(tool.id);
     return InkWell(
       onTap: () => _toggle(tool.id, !shown),
-      child: SizedBox(
-        height: _rowHeight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: _rowHeight),
         child: Padding(
-          padding: const EdgeInsets.only(left: 4, right: 16),
+          padding: const EdgeInsets.fromLTRB(4, 6, 10, 6),
           child: Row(
             children: [
               // 收藏星：独立点击区，与「点整行切显示」分开。
@@ -347,11 +363,11 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryColor
+                  color: context.actionColor
                       .withValues(alpha: context.isDark ? 0.20 : 0.10),
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
-                child: Icon(tool.icon, size: 19, color: AppTheme.primaryColor),
+                child: Icon(tool.icon, size: 19, color: context.actionColor),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -364,9 +380,10 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                       style: TextStyle(
                         fontSize: AppTheme.fontTitle,
                         fontWeight: FontWeight.w500,
-                        color: shown ? context.textPrimary : context.textTertiary,
+                        color:
+                            shown ? context.textPrimary : context.textTertiary,
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
@@ -380,7 +397,7 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           color: context.textTertiary),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
@@ -392,8 +409,6 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                 child: Switch(
                   value: shown,
                   onChanged: (v) => _toggle(tool.id, v),
-                  activeColor: Colors.white,
-                  activeTrackColor: AppTheme.primaryColor,
                 ),
               ),
               // 拖动把手：只有手动模式才给。使用模式下拖动不生效，

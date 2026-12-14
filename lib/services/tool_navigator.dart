@@ -7,6 +7,7 @@ import '../pages/tools/grade_query_page.dart';
 import '../pages/tools/exam_query_page.dart';
 import '../pages/tools/empty_classroom_page.dart';
 import '../pages/tools/my_study_page.dart';
+import '../pages/tools/student_evaluation_page.dart';
 import '../pages/tools/resource_center_page.dart';
 import '../pages/tools/xyl_calendar_page.dart';
 import '../pages/tools/textbook_page.dart';
@@ -16,6 +17,7 @@ import '../pages/tools/chaoxing_sync_page.dart';
 import '../pages/tools/notebook_page.dart';
 import '../pages/tools/cprint_page.dart';
 import '../pages/tools/gomoku_page.dart';
+import '../pages/tools/doudizhu_page.dart';
 import '../pages/tools/timetable_search_page.dart';
 import '../pages/countdown_page.dart';
 import 'app_locale.dart';
@@ -84,6 +86,10 @@ class ToolNavigator {
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const MyStudyPage()));
         break;
+      case 'student_evaluation':
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const StudentEvaluationPage()));
+        break;
       case 'xyl_calendar':
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const XylCalendarPage()));
@@ -118,6 +124,10 @@ class ToolNavigator {
       case 'gomoku':
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const GomokuPage()));
+        break;
+      case 'doudizhu':
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const DoudizhuPage()));
         break;
       // 学习通同步：独立的服务项页面（绑定 / 同步 / 解绑都在页内）。
       case 'chaoxing_sync':

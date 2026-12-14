@@ -428,11 +428,11 @@ void main() {
     final loggedIn = Completer<String?>();
     var mode = CampusNetMode.direct;
     var attempts = 0;
-    final launch = prepareCardRecharge(
+    final launch = prepareRecharge(
       ensureNetwork: () => networkReady.future,
       network: () => mode,
-      login: () => loggedIn.future,
       prepare: () async {
+        if (await loggedIn.future != null) return null;
         attempts++;
         mode = CampusNetMode.webvpn;
         return 'warm$attempts';
@@ -445,11 +445,11 @@ void main() {
     loggedIn.complete(null);
     expect(await launch, (warmup: 'warm2', target: 'target'));
     expect(
-        await prepareCardRecharge(
+        await prepareRecharge(
           ensureNetwork: () async {},
           network: () => CampusNetMode.webvpn,
-          login: () async => 'not ready',
-          prepare: () async => fail('不得跳转'),
+          prepare: () async => null,
+          destination: () => fail('不得跳转'),
         ),
         isNull);
   });

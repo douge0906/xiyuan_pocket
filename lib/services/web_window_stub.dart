@@ -11,3 +11,5 @@ bool openNamedWindow(String url, String name) => false;
 /// 安卓 / iOS 上没有「浏览器直接下载」这条路：文件走
 /// [ResourceDownloadService] 落到本机目录，所以这里什么都不做。
 void triggerBrowserDownload(String url) {}
+
+void downloadJson(String name, String json) => throw UnsupportedError('仅限浏览器');

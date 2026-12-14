@@ -34,8 +34,8 @@ mixin WeatherFeed<Page extends StatefulWidget> on State<Page>, WidgetsBindingObs
     final untilMidnight = midnight.difference(now);
     final snapshot = weather;
     var delay = WeatherService.cacheTtl;
-    if (snapshot != null && !snapshot.isStale) {
-      delay -= DateTime.now().difference(snapshot.updatedAt);
+    if (snapshot != null && !snapshot.needsRefresh) {
+      delay -= snapshot.cacheAge;
     }
     _refresh = Timer(untilMidnight < delay ? untilMidnight : delay, _refreshIfVisible);
   }
@@ -47,7 +47,7 @@ mixin WeatherFeed<Page extends StatefulWidget> on State<Page>, WidgetsBindingObs
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && (weather?.isStale ?? true)) {
+    if (state == AppLifecycleState.resumed && (weather?.needsRefresh ?? true)) {
       _refreshIfVisible();
     }
   }

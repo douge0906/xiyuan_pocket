@@ -15,14 +15,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///   以及 Flutter 的内存图片缓存。
 /// * **绝不动 `getApplicationDocumentsDirectory()`** —— 那里是用户主动下载的
 ///   资源文件（教材 / 试卷 PDF）和自定义课表背景图，删了等于删用户的资料。
-/// * `SharedPreferences` / 安全存储也不动，那是「清除本机数据」的职责。
+/// * Web 仅清理列出的缓存键，保留账号、课表和设置。
 class AppCache {
   AppCache._();
 
   /// 缓存占用字节数（目录不存在或读取失败时返回 0）。
   ///
   /// Web 端没有「缓存目录」这个概念（`path_provider` 在 Web 上不可用），
-  /// 改统计浏览器本地缓存条目（`SharedPreferences` 里名字含 `cache` 的键）。
+  /// 改统计浏览器本地缓存条目（`SharedPreferences` 里明确列出的缓存键）。
   static Future<int> sizeBytes() async {
     if (kIsWeb) return _webCacheSize();
     try {
@@ -37,7 +37,7 @@ class AppCache {
   ///
   /// 删不掉的文件（被占用）跳过，不抛异常 —— 清理失败不该阻断页面。
   ///
-  /// Web 端：清浏览器本地缓存条目（只清名字含 `cache` 的键，
+  /// Web 端：清浏览器本地缓存条目（只清明确列出的缓存键，
   /// 账号 / 课表 / 用户配置一律不动），同样清内存图片缓存。
   static Future<int> clear() async {
     var freed = 0;
@@ -46,14 +46,21 @@ class AppCache {
     } else {
       try {
         final root = await getApplicationCacheDirectory();
-        freed = await _du(root);
         if (await root.exists()) {
           await for (final entity in root.list(followLinks: false)) {
             try {
               if (entity is File) {
+                final bytes = await entity.length();
                 await entity.delete();
+                freed += bytes;
               } else if (entity is Directory) {
-                await entity.delete(recursive: true);
+                final bytes = await _du(entity);
+                try {
+                  await entity.delete(recursive: true);
+                  freed += bytes;
+                } on FileSystemException {
+                  freed += (bytes - await _du(entity)).clamp(0, bytes);
+                }
               }
             } catch (_) {
               // 单个文件删不掉就算了，继续清别的
@@ -109,8 +116,7 @@ class AppCache {
       var freed = 0;
       for (final key in _webCacheKeys) {
         final bytes = _webValueBytes(prefs, key);
-        await prefs.remove(key);
-        freed += bytes;
+        if (bytes > 0 && await prefs.remove(key)) freed += bytes;
       }
       await prefs.reload();
       return freed;

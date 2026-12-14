@@ -1,3 +1,5 @@
+import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_locale.dart';
@@ -27,8 +29,7 @@ class HomeLayoutSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('首页个性化'),
             style: TextStyle(
@@ -44,18 +45,25 @@ class HomeLayoutSettingsPage extends StatelessWidget {
             itemCount: HomePrefs.order.length,
             itemBuilder: (context, index) {
               final id = HomePrefs.order[index];
+              final row = _row(
+                  context, _blocks.firstWhere((item) => item.$1 == id), index);
               return Padding(
                 key: ValueKey(id),
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Material(
-                  color: context.cardColor,
-                  shape: RoundedRectangleBorder(
-                    side: BorderSide(color: context.borderColor),
-                    borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                  ),
-                  child: _row(context,
-                      _blocks.firstWhere((item) => item.$1 == id), index),
-                ),
+                child: context.designStyle.isClassic
+                    ? Material(
+                        color: context.cardColor,
+                        shape: RoundedRectangleBorder(
+                          side: BorderSide(color: context.borderColor),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusLg),
+                        ),
+                        child: row,
+                      )
+                    : AppCard(
+                        radius: AppTheme.radiusLg,
+                        patchIndex: index,
+                        child: row),
               );
             },
           ),
@@ -82,7 +90,7 @@ class HomeLayoutSettingsPage extends StatelessWidget {
           children: [
             Icon(b.$2,
                 size: 20,
-                color: on ? AppTheme.primaryColor : context.textTertiary),
+                color: on ? context.actionColor : context.textTertiary),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -98,8 +106,6 @@ class HomeLayoutSettingsPage extends StatelessWidget {
               child: Switch(
                 value: on,
                 onChanged: (v) => HomePrefs.setShown(id, v),
-                activeColor: Colors.white,
-                activeTrackColor: AppTheme.primaryColor,
               ),
             ),
             ReorderableDragStartListener(

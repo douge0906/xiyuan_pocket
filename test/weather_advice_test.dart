@@ -74,11 +74,21 @@ void main() {
   });
 
   test('日级降水缺失时用未来小时兜底', () {
-    final w = _snap(rain: null, hours: [
-      WeatherHour(
-          time: DateTime(2026, 12, 9, 15), temp: 19, code: 3, rainChance: 80),
-    ]);
-    expect(weatherAdvice(w), contains('出门带伞'));
+    final now = WeatherService.nowWuxi;
+    final current = DateTime(now.year, now.month, now.day, now.hour);
+    final old = WeatherHour(
+        time: current.subtract(const Duration(hours: 1)),
+        temp: 19, code: 3, rainChance: 90);
+    final far = WeatherHour(
+        time: current.add(const Duration(hours: 13)),
+        temp: 19, code: 3, rainChance: 90);
+    final upcoming = WeatherHour(
+        time: current.add(const Duration(hours: 4)),
+        temp: 19, code: 3, rainChance: 80);
+    expect(weatherAdvice(_snap(rain: null, hours: [old, far])),
+        isNot(contains('出门带伞')));
+    expect(weatherAdvice(_snap(rain: null, hours: [old, upcoming, far])),
+        contains('出门带伞'));
   });
 
   test('低温提醒加衣', () {

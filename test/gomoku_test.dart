@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiyuan_pocket/models/gomoku.dart';
+import 'package:xiyuan_pocket/pages/tools/gomoku_game_page.dart';
+import 'package:xiyuan_pocket/pages/tools/gomoku_page.dart';
 import 'package:xiyuan_pocket/services/gomoku_ai.dart';
 import 'package:xiyuan_pocket/widgets/gomoku_board_view.dart';
 
@@ -146,6 +148,69 @@ void main() {
       }
       expect(() => GomokuAi.choose(board, GomokuBoard.white), returnsNormally);
     });
+  });
+
+  test('三档都保留必防和抢胜', () {
+    final board = GomokuBoard();
+    for (var x = 0; x < 4; x++) {
+      board.place(x, 7, GomokuBoard.black);
+      board.place(x, 9, GomokuBoard.white);
+    }
+    for (final level in GomokuDifficulty.values) {
+      final win = GomokuAi.choose(board, GomokuBoard.white, difficulty: level);
+      expect((win?.x, win?.y), (4, 9));
+    }
+    board.undo();
+    for (final level in GomokuDifficulty.values) {
+      final block =
+          GomokuAi.choose(board, GomokuBoard.white, difficulty: level);
+      expect((block?.x, block?.y), (4, 7));
+    }
+  });
+
+  test('大师推演返回合法落点，并完整保留对局棋盘', () {
+    final board = GomokuBoard.fromMoves(15, const [
+      GomokuMove(7, 7, 1),
+      GomokuMove(8, 7, 2),
+      GomokuMove(7, 8, 1),
+      GomokuMove(8, 8, 2),
+      GomokuMove(6, 8, 1),
+    ]);
+    final before = board.cells.map((row) => row.toList()).toList();
+    final moves = board.history.toList();
+    final reply = GomokuAi.choose(board, GomokuBoard.white,
+        difficulty: GomokuDifficulty.master);
+    expect(reply, isNotNull);
+    expect(board.at(reply!.x, reply.y), GomokuBoard.empty);
+    expect(board.cells, before);
+    expect(board.history, moves);
+    expect(board.winner, GomokuBoard.empty);
+  });
+
+  testWidgets('单人模式有三个入口，选中的等级延续到重开', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 720);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: GomokuPage()));
+    await tester.tap(find.text('单人模式'));
+    await tester.pumpAndSettle();
+    for (final title in ['简单', '入门', '大师']) {
+      expect(find.text(title), findsOneWidget);
+    }
+    await tester.tap(find.text('大师'));
+    await tester.pumpAndSettle();
+    expect(
+        tester.widget<GomokuGamePage>(find.byType(GomokuGamePage)).difficulty,
+        GomokuDifficulty.master);
+    await tester.tap(find.byType(GomokuBoardView));
+    await tester.pump();
+    await tester.tap(find.byTooltip('重新开始'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.widgetWithText(FilledButton, '重新开始'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('第 0 手'), findsOneWidget);
+    expect(find.text('你执黑先行 · 大师'), findsOneWidget);
   });
 
   testWidgets('棋盘可点击并回调落点；禁用时不回调', (tester) async {

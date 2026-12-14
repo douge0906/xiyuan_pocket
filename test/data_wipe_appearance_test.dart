@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,6 +44,27 @@ void main() {
     UiPrefs.setHapticLevel(2);
     UiPrefs.setFontFamily('');
     AppLocale.current = AppLanguage.zh;
+  });
+
+  test('清除文档只删除应用下载和课表背景', () async {
+    final docs = await Directory.systemTemp.createTemp('xiyuan-wipe-');
+    addTearDown(() async => docs.delete(recursive: true));
+    final resources = await Directory('${docs.path}/resource_center').create();
+    final download = await File('${resources.path}/notes.pdf').create();
+    final photos = [
+      await File('${docs.path}/course_background.png').create(),
+      await File('${docs.path}/course_background.new.png').create(),
+      await File('${docs.path}/course_background_20261212.png').create(),
+    ];
+    final exported = await File('${docs.path}/课表导出.json').create();
+
+    await DataWipe.clearOwnedDocuments(docs);
+
+    expect(await download.exists(), isFalse);
+    for (final photo in photos) {
+      expect(await photo.exists(), isFalse);
+    }
+    expect(await exported.exists(), isTrue);
   });
 
   /// 把每一项外观都改成一个**明显的非默认值**。
@@ -124,7 +147,8 @@ void main() {
     expect(await StorageService.loadUiFontFamily(), 'serif');
     expect(await StorageService.loadUiHapticLevel(), 2);
     expect(await StorageService.loadUiMotion(), 1.0);
-    expect(await StorageService.loadUiRadiusScale(), AppTheme.defaultRadiusScale);
+    expect(
+        await StorageService.loadUiRadiusScale(), AppTheme.defaultRadiusScale);
     expect(await StorageService.loadUiBackgroundColor(), isNull);
     expect(await StorageService.loadUiBackgroundColorDark(), isNull);
     expect(await StorageService.loadHandDrawnBackground(),

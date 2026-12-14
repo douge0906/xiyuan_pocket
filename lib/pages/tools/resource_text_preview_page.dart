@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/control_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 
 import '../../widgets/state_views.dart';
 
@@ -61,15 +62,13 @@ class _ResourceTextPreviewPageState extends State<ResourceTextPreviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.isDark;
-    return Scaffold(
-      backgroundColor: isDark ? context.scaffoldColor : Colors.white,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(widget.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
+        backgroundColor: context.styledBarColor,
         elevation: 0,
         actions: [
           if (_text != null)

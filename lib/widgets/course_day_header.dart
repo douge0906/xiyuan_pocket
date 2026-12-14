@@ -3,7 +3,17 @@ import 'package:flutter/material.dart';
 import '../services/app_locale.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import 'tie_dye_patchwork.dart';
 import 'course_date_picker.dart';
+import 'course_background.dart';
+
+/// 按课表实际绘制的底色计算日期、节次和导航栏的文字颜色。
+Color? courseBackgroundInk(BuildContext context) {
+  final bg = CourseStorage.backgroundColorCache;
+  if (bg == null || CourseBackground.image != null) return null;
+  return CourseBackground.inkFor(
+      CourseBackground.displayColor(context, Color(bg)));
+}
 
 /// 课表页表头：周次选择 + 一周日期行（v2.3.1 自 course_table_home_page 拆出）。
 ///
@@ -13,9 +23,8 @@ import 'course_date_picker.dart';
 
 /// 运行时的时间列宽：设置里开了「隐藏节次时间」就归零（2026-10-13）；
 /// 否则读「课表布局 → 时间列宽度」滑杆（v1.6.4，默认 48）。
-double get activeTimeColWidth => CourseStorage.hideSectionTimeCache
-    ? 0.0
-    : CourseStorage.timeColWidthCache;
+double get activeTimeColWidth =>
+    CourseStorage.hideSectionTimeCache ? 0.0 : CourseStorage.timeColWidthCache;
 const List<String> courseDayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 class CourseDayHeader extends StatelessWidget {
@@ -25,6 +34,7 @@ class CourseDayHeader extends StatelessWidget {
   final ValueChanged<DateTime> onSemesterStartChanged;
   final ValueChanged<int> onWeekChanged;
   final bool isDark;
+  final bool preview;
 
   const CourseDayHeader({
     super.key,
@@ -34,15 +44,23 @@ class CourseDayHeader extends StatelessWidget {
     required this.onSemesterStartChanged,
     required this.onWeekChanged,
     required this.isDark,
+    this.preview = false,
   });
 
   @override
   Widget build(BuildContext context) {
     // 直接由开学日期正向推算第 N 周的周一，避免「今天回推」跨学期错乱（9.7 bug 修复）
-    final monday = semesterStart.add(Duration(days: (selectedWeek - 1) * 7));
-    final surfaceColor = context.cardColor;
-    // 日期栏要和时间栏一样透出全屏背景，否则顶部留一条实色（2026-10-26）
-    final hasFullBg = CourseStorage.backgroundImageCache.isNotEmpty ||
+    final firstDay = CourseStorage.firstVisibleDay(
+        semesterStart, selectedWeek, todayWeekday);
+    if (CourseStorage.compactHeaderCache) {
+      return _simpleDates(context, firstDay);
+    }
+    final t = context.tokens;
+    final isStomp = t.style == AppDesignStyle.stompboxGig;
+    final surfaceColor = t.style.isClassic ? context.cardColor : t.canvas;
+    // 日期栏透出全屏背景（非经典风格下直接透出各自画布/Native 雾光）
+    final hasFullBg = !t.style.isClassic ||
+        CourseStorage.backgroundImageCache.isNotEmpty ||
         CourseStorage.backgroundColorCache != null;
     // 🔴 2026-11-04 审查 P1：设置里开启「隐藏节次时间」后 `activeTimeColWidth`
     //    变成 0.0，而「第 N 周 ▾」原本正好放在这个宽度为 0 的盒子��� ——
@@ -54,14 +72,8 @@ class CourseDayHeader extends StatelessWidget {
     final thumbWidth = activeTimeColWidth;
     final floatingWeek = thumbWidth <= 0;
 
-    // 🔴 2026-11-04 审查 P2：日期栏文字色原来只看 `isDark`。
-    //    但用户可以在**深色模式**下把课表背景设成浅色（背景与明暗是
-    //    两套独立设置）→ 深灰字压在浅色背景上，几乎看不见。
-    //    有自定义背景色时改按**背景实际亮度**取字色。
-    final bgColor = CourseStorage.backgroundColorCache;
-    final onLightBg = bgColor != null
-        ? Color(bgColor).computeLuminance() > 0.55
-        : !isDark;
+    final ink = courseBackgroundInk(context);
+    final accent = ink ?? (t.style.isClassic ? context.actionColor : t.accent);
 
     final row = Row(
       children: [
@@ -70,51 +82,112 @@ class CourseDayHeader extends StatelessWidget {
             width: thumbWidth,
             child: _weekButton(context),
           ),
-          for (int i = 0; i < 7; i++)
-            Expanded(
-              child: Container(
-                color: i + 1 == todayWeekday &&
-                        CourseStorage.highlightTodayCache
-                    ? AppTheme.primaryColor.withValues(alpha: 0.05)
-                    : Colors.transparent,
-                child: Center(
+        for (int i = 0; i < 7; i++)
+          Expanded(
+            child: Builder(builder: (context) {
+              final weekday = CourseStorage.weekdayAt(i, todayWeekday);
+              final isToday = weekday == todayWeekday;
+              final showTodayBg = isToday && CourseStorage.highlightTodayCache;
+              final Color dayTextColor;
+              final Color dateTextColor;
+              BoxDecoration? cellDecor;
+
+              if (showTodayBg && isStomp) {
+                cellDecor = BoxDecoration(
+                  color: t.isDark
+                      ? DesignTokens.stompboxYellow
+                      : DesignTokens.stompboxInk,
+                );
+                dayTextColor = t.isDark
+                    ? DesignTokens.stompboxInk
+                    : DesignTokens.stompboxYellow;
+                dateTextColor = dayTextColor.withValues(alpha: 0.88);
+              } else if (showTodayBg && t.style == AppDesignStyle.evenKeel) {
+                cellDecor = BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      TieDyePalette.indigo,
+                      TieDyePalette.magenta,
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: TieDyePalette.magenta.withValues(alpha: 0.30),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                );
+                dayTextColor = Colors.white;
+                dateTextColor = Colors.white.withValues(alpha: 0.88);
+              } else if (showTodayBg && t.style == AppDesignStyle.native) {
+                cellDecor = BoxDecoration(
+                  color: t.ctaFill,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: t.ctaFill.withValues(alpha: 0.30),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                );
+                dayTextColor = t.ctaForeground;
+                dateTextColor = t.ctaForeground.withValues(alpha: 0.82);
+              } else {
+                cellDecor = BoxDecoration(
+                  color: showTodayBg
+                      ? context.actionColor.withValues(alpha: 0.05)
+                      : Colors.transparent,
+                );
+                dayTextColor = isToday ? accent : (ink ?? t.inkSecondary);
+                dateTextColor = isToday
+                    ? accent.withValues(alpha: .9)
+                    : (ink?.withValues(alpha: .82) ?? t.inkSecondary);
+              }
+
+              return Container(
+                margin: (!t.style.isClassic && !isStomp && showTodayBg)
+                    ? const EdgeInsets.symmetric(horizontal: 2, vertical: 1)
+                    : EdgeInsets.zero,
+                decoration: cellDecor,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        S.tr(courseDayLabels[i]),
+                        S.tr(courseDayLabels[weekday - 1]),
                         style: TextStyle(
                           fontSize: AppTheme.fontBody,
-                          fontWeight: i + 1 == todayWeekday
-                              ? FontWeight.bold
+                          height: 1.1,
+                          fontWeight: isToday
+                              ? (isStomp ? FontWeight.w900 : FontWeight.bold)
                               : FontWeight.w500,
-                          color: i + 1 == todayWeekday
-                              ? AppTheme.primaryColor
-                              : (onLightBg
-                                  ? const Color(0xFF6B7280)
-                                  : Colors.grey.shade400),
+                          color: dayTextColor,
                         ),
                       ),
-                      // 2026-10-13：设置里可隐藏「月/日」（只留周几）
                       if (!CourseStorage.hideDateRowCache) ...[
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 1),
                         Text(
-                          '${monday.add(Duration(days: i)).month}/${monday.add(Duration(days: i)).day}',
+                          '${firstDay.add(Duration(days: i)).month}/${firstDay.add(Duration(days: i)).day}',
                           style: TextStyle(
                             fontSize: AppTheme.fontCaption,
-                            color: i + 1 == todayWeekday
-                                ? AppTheme.primaryColor.withValues(alpha: 0.85)
-                                : (onLightBg
-                                    ? Colors.grey.shade500
-                                    : Colors.grey.shade600),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: dateTextColor,
                           ),
                         ),
                       ],
                     ],
                   ),
                 ),
-              ),
-            ),
+              );
+            }),
+          ),
       ],
     );
 
@@ -123,7 +196,12 @@ class CourseDayHeader extends StatelessWidget {
       height: CourseStorage.dateRowHeightCache,
       decoration: BoxDecoration(
         color: hasFullBg ? Colors.transparent : surfaceColor,
-        border: Border(bottom: BorderSide(color: context.borderColor)),
+        border: Border(
+          bottom: BorderSide(
+            color: isStomp ? t.cardStrokeColor : context.borderColor,
+            width: isStomp ? 2.2 : t.dividerThickness,
+          ),
+        ),
       ),
       child: floatingWeek
           ? Stack(
@@ -138,7 +216,8 @@ class CourseDayHeader extends StatelessWidget {
                   width: 44,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: surfaceColor.withValues(alpha: hasFullBg ? 0.72 : 1),
+                      color:
+                          surfaceColor.withValues(alpha: hasFullBg ? 0.72 : 1),
                     ),
                     child: _weekButton(context),
                   ),
@@ -150,9 +229,87 @@ class CourseDayHeader extends StatelessWidget {
   }
 
   /// 「第 N 周 ▾」按钮（点击打开周次 / 开学日期面板）。
+  Widget _simpleDates(BuildContext context, DateTime firstDay) {
+    final ink = courseBackgroundInk(context) ?? context.textPrimary;
+    final muted = ink.withValues(alpha: .59);
+    final showDate = !CourseStorage.hideDateRowCache;
+    final anchor = firstDay.add(
+        Duration(days: CourseStorage.columnOf(todayWeekday, todayWeekday)));
+    return SizedBox(
+        height: CourseStorage.dateRowHeightCache,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (activeTimeColWidth > 0)
+            SizedBox(
+                width: activeTimeColWidth,
+                child: InkWell(
+                    onTap: preview ? null : () => pickWeek(context),
+                    child: Center(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                                AppLocale.current == AppLanguage.en
+                                    ? '${anchor.month}'
+                                    : '${anchor.month}\n月',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.3,
+                                    color: ink,
+                                    fontWeight: FontWeight.w600)))))),
+          for (var i = 0; i < 7; i++)
+            Expanded(child: Builder(builder: (context) {
+              final date = firstDay.add(Duration(days: i));
+              final current = CourseStorage.highlightTodayCache &&
+                  date.weekday == todayWeekday;
+              final label = courseDayLabels[date.weekday - 1];
+              final title = AppLocale.current == AppLanguage.en
+                  ? S.tr(label)
+                  : label.substring(1);
+              return Center(
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(title,
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.2,
+                                  fontWeight: current
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: current ? ink : muted)),
+                          if (showDate) ...[
+                            const SizedBox(height: 2),
+                            Container(
+                                width: 22,
+                                height: 22,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                    color: current
+                                        ? ink.withValues(alpha: .9)
+                                        : null,
+                                    borderRadius: BorderRadius.circular(4)),
+                                child: Text('${date.day}',
+                                    textScaler: TextScaler.noScaling,
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: current
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                        color: current
+                                            ? AppTheme.foregroundOn(ink)
+                                            : muted))),
+                          ],
+                        ],
+                      )));
+            })),
+        ]));
+  }
+
   Widget _weekButton(BuildContext context) {
     return InkWell(
-      onTap: () => _pickWeek(context),
+      onTap: preview ? null : () => pickWeek(context),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -163,34 +320,34 @@ class CourseDayHeader extends StatelessWidget {
               style: TextStyle(
                   fontSize: AppTheme.fontCaption,
                   fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryColor),
+                  color: courseBackgroundInk(context) ?? context.actionColor),
               textAlign: TextAlign.center,
             ),
           ),
-          Icon(Icons.keyboard_arrow_down_rounded,
-              size: 16, color: AppTheme.primaryColor),
+          if (!preview)
+            Icon(Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: courseBackgroundInk(context) ?? context.actionColor),
         ],
       ),
     );
   }
 
-  void _pickWeek(BuildContext context) {
-    // 🔴 白色弹层内的文字一律用固定深色常量，不再跟 isDark 走三元。
-    //    弹层底色写死纯白（与 semester_picker 一致），若文字仍取深色主题的浅灰
-    //    就是白底浅灰字，深色模式下几乎读不出来（v1.0.9 修正）。
-    const ink = Color(0xFF1F1F1F);
-    const sub = Color(0xFF9CA3AF);
-    final currentWeek = CourseStorage.teachingWeek(DateTime.now(), semesterStart);
+  void pickWeek(BuildContext context) {
+    final ink = context.textPrimary;
+    final sub = context.textSecondary;
+    final currentWeek =
+        CourseStorage.teachingWeek(DateTime.now(), semesterStart);
     final startStr =
         '${semesterStart.year}-${semesterStart.month.toString().padLeft(2, '0')}-${semesterStart.day.toString().padLeft(2, '0')}';
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
-        backgroundColor: Colors.white,
+        backgroundColor: context.surfaceColor,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          side: const BorderSide(color: Color(0xFFE8E8EE)),
+          side: BorderSide(color: context.borderColor),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 400, maxHeight: 560),
@@ -205,15 +362,14 @@ class CourseDayHeader extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(S.tr('选择周数'),
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: AppTheme.fontTitle,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFF1F1F1F))),
+                              color: ink)),
                     ),
                     IconButton(
                       onPressed: () => Navigator.of(ctx).pop(),
-                      icon: const Icon(Icons.close_rounded,
-                          size: 20, color: Color(0xFF9CA3AF)),
+                      icon: Icon(Icons.close_rounded, size: 20, color: sub),
                       tooltip: S.tr('关闭'),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -222,27 +378,31 @@ class CourseDayHeader extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   S.tr('点击「调整」可修改开学日期，周次随之变化'),
-                  style: const TextStyle(fontSize: AppTheme.fontCaption, color: sub),
+                  style: TextStyle(fontSize: AppTheme.fontCaption, color: sub),
                 ),
                 const SizedBox(height: 12),
                 // 开学日期卡片
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.06),
+                    color: context.actionColor.withValues(alpha: 0.06),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.15)),
+                    border: Border.all(
+                        color: context.actionColor.withValues(alpha: 0.15)),
                   ),
                   child: Row(
                     children: [
                       Container(
                         padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                          color: context.actionColor.withValues(alpha: 0.12),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSm),
                         ),
-                        child:  Icon(Icons.event_rounded, size: 17, color: AppTheme.primaryColor),
+                        child: Icon(Icons.event_rounded,
+                            size: 17, color: context.actionColor),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -250,14 +410,15 @@ class CourseDayHeader extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(S.tr('开学日期（第 1 周周一）'),
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: AppTheme.fontSmall,
                                     fontWeight: FontWeight.w600,
                                     color: ink)),
                             const SizedBox(height: 2),
                             Text(
                               startStr,
-                              style: const TextStyle(fontSize: AppTheme.fontSmall, color: ink),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall, color: ink),
                             ),
                           ],
                         ),
@@ -278,7 +439,8 @@ class CourseDayHeader extends StatelessWidget {
                         },
                         icon: const Icon(Icons.edit_calendar_rounded, size: 16),
                         label: Text(S.tr('调整')),
-                        style: TextButton.styleFrom(foregroundColor: AppTheme.primaryColor),
+                        style: TextButton.styleFrom(
+                            foregroundColor: context.actionColor),
                       ),
                     ],
                   ),
@@ -286,49 +448,68 @@ class CourseDayHeader extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Divider(height: 1),
                 const SizedBox(height: 4),
-                SizedBox(
-                  height: 260,
+                Flexible(
                   child: ListView.builder(
+                    shrinkWrap: true,
                     // 2026-11-04 审查 P3：原来写死 25，与表单的
                     // kMaxCourseWeeks 各写一份；调整上限时两边会分叉。
-                    itemCount: CourseStorage.weekCountCache,
+                    itemCount: CourseStorage.weekPageCount(todayWeekday),
                     itemBuilder: (_, i) {
                       final week = i + 1;
                       final isCurrent = week == currentWeek;
                       final isSelected = week == selectedWeek;
                       // 该周日期范围（周一 ~ 周日）
-                      final wm = semesterStart.add(Duration(days: (week - 1) * 7));
-                      final dateText = '${wm.month}/${wm.day} - ${wm.add(const Duration(days: 6)).month}/${wm.add(const Duration(days: 6)).day}';
+                      final wm = CourseStorage.firstVisibleDay(
+                          semesterStart, week, todayWeekday);
+                      final dateText =
+                          '${wm.month}/${wm.day} - ${wm.add(const Duration(days: 6)).month}/${wm.add(const Duration(days: 6)).day}';
                       return ListTile(
                         dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 8),
                         leading: isCurrent
                             ? Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.primaryColor,
-                                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                                  color: Theme.of(ctx).colorScheme.primary,
+                                  borderRadius:
+                                      BorderRadius.circular(AppTheme.radiusSm),
                                 ),
-                                child: Text(S.tr('本周'), style: const TextStyle(fontSize: AppTheme.fontCaption, color: Colors.white, fontWeight: FontWeight.w600)),
+                                child: Text(S.tr('本周'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontCaption,
+                                        color:
+                                            Theme.of(ctx).colorScheme.onPrimary,
+                                        fontWeight: FontWeight.w600)),
                               )
                             : null,
                         title: Text(
-                          S.trArgs('第{n}周', {'n': week}),
+                          week > CourseStorage.weekCountCache
+                              ? S.tr('学期末')
+                              : S.trArgs('第{n}周', {'n': week}),
                           style: TextStyle(
                             fontSize: AppTheme.fontBody,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                            color: isSelected
-                                ? AppTheme.primaryColor
-                                : ink,
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                            color: isSelected ? context.actionColor : ink,
                           ),
                         ),
                         subtitle: Text(
                           dateText,
-                          style: const TextStyle(fontSize: AppTheme.fontCaption, color: sub),
+                          style: TextStyle(
+                              fontSize: AppTheme.fontCaption, color: sub),
                         ),
-                        trailing: isSelected ?  Icon(Icons.check_circle_rounded, color: AppTheme.primaryColor, size: 20) : null,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
-                        selectedTileColor: AppTheme.primaryColor.withValues(alpha: 0.08),
+                        trailing: isSelected
+                            ? Icon(Icons.check_circle_rounded,
+                                color: context.actionColor, size: 20)
+                            : null,
+                        shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSm)),
+                        selectedTileColor:
+                            context.actionColor.withValues(alpha: 0.08),
                         onTap: () {
                           onWeekChanged(week);
                           Navigator.of(ctx).pop();

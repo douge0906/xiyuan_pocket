@@ -26,6 +26,11 @@ class RechargeWebViewPage extends StatelessWidget {
         warmupUrl = null,
         title = '一卡通充值';
 
+  const RechargeWebViewPage.electricity({super.key, required int feeitemid})
+      : url = '',
+        warmupUrl = null,
+        title = '电费充值';
+
   /// 最终要展示的页面。
   final String url;
 

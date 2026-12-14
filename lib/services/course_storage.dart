@@ -332,6 +332,7 @@ class CourseStorage {
     final active =
         next.any((t) => t.id == all.activeId) ? all.activeId : next.first.id;
     await _writeAll(next, active);
+    await saveTableAppearance(id, null);
     return true;
   }
 
@@ -878,14 +879,41 @@ class CourseStorage {
   /// 课表背景图路径的内存缓存（空串 = 无背景图）。理由同上。
   static String backgroundImageCache = '';
 
-  /// 背景色是否走**同色系渐变**（上浅下深）。
-  ///
-  /// 纯色背景容易显得平、像一块色纸；渐变让上沿发白、往下逐渐饱和，
-  /// 观感接近「白蓝 → 淡蓝」（2026-10-26 用户提议）。
+  /// 课表背景渐变。仅在已选择背景颜色时生效。
   static bool bgGradientCache = true;
+  static int? gradientEndCache;
+  static bool compactHeaderCache = false;
+  static bool todayLastCache = false;
+  static bool chalkCardsCache = false;
+  static bool weekLabelsCache = false;
 
-  /// 渐变强度（0~1）：上沿混多少白。1 = 上沿几乎白，0 = 无渐变。
+  /// 显示顺序与教务周分离。末列为今天时，今天以后的星期属于上一个教学周。
+  static int weekdayAt(int column, int today) =>
+      todayLastCache ? (column + today) % 7 + 1 : column + 1;
+  static int columnOf(int weekday, int today) =>
+      todayLastCache ? (weekday - today - 1) % 7 : weekday - 1;
+  // 一周的最后几天会顺延到下一屏，不改变教务、提醒所使用的教学周数。
+  static int weekPageCount(int today) =>
+      weekCountCache + (todayLastCache && today != DateTime.sunday ? 1 : 0);
+  static DateTime firstVisibleDay(DateTime start, int week, int today) =>
+      DateTime(
+          start.year,
+          start.month,
+          start.day -
+              start.weekday +
+              1 +
+              (week - 1) * 7 -
+              (todayLastCache ? 7 - today : 0));
+
+  static int weekOfColumn(int week, int weekday, int today) =>
+      todayLastCache && weekday > today ? week - 1 : week;
+
+  static const mistTop = 0xFFE8E8F4;
+  static const mistBottom = 0xFFBECEE5;
+
+  /// 0 为纯色，1 为当前样式在可读范围内的最大强度。
   static double bgGradientStrengthCache = 0.78;
+  static String bgGradientStyleCache = 'vertical';
 
   /// 背景图**蒙层浓度**（0~1）：越大越遮图 → 整张表更"深"。
   /// 用户要「有人想深一点」，所以做成连续可调（2026-10-26）。
@@ -951,6 +979,16 @@ class CourseStorage {
 
   /// 卡片字段顺序：name / teacher / classroom。
   static List<String> cardFieldOrderCache = const ['name', 'classroom', 'teacher'];
+  static bool classroomFirstOnCardCache = false;
+
+  static List<String> cardFieldOrder(Object? value) {
+    const fallback = ['name', 'classroom', 'teacher'];
+    if (value is! List) return fallback;
+    final fields = value.whereType<String>().toSet();
+    return fields.length == fallback.length && fields.containsAll(fallback)
+        ? fields.toList()
+        : fallback;
+  }
 
   /// 隐藏左侧节次时间列 / 隐藏日期栏里的「月/日」。
   static bool hideSectionTimeCache = false;
@@ -964,6 +1002,11 @@ class CourseStorage {
   static bool autoUpdateOnLaunchCache = false;
 
   static Map<String, dynamic> defaultDisplaySettings() => <String, dynamic>{
+        'compactHeader': false,
+        'todayLast': false,
+        'chalkCards': false,
+        'weekLabels': false,
+        'gradientEnd': null,
         'showGridLines': true,
         'showOtherWeeks': false,
         // v1.5.0：非本周课程颜色清淡度（0.45~0.85，越大越淡；默认比旧观感更清淡）
@@ -1005,6 +1048,7 @@ class CourseStorage {
         'cardMaxLines': 3,
         'cardOverflow': 'ellipsis',
         'cardFieldOrder': <String>['name', 'classroom', 'teacher'],
+        'cardPriority': 'name',
         'hideSectionTime': false,
         'hideDateRow': false,
         // 2026-10-16：**每种色彩方案各自存一套外观值**（切换时互不干扰，
@@ -1070,6 +1114,71 @@ class CourseStorage {
     };
   }
 
+  static Map<String, dynamic> builtInAppearance(CourseColorScheme scheme) {
+    if (scheme == CourseColorScheme.soft) return defaultAppearance();
+    // 每项均可通过布局、课程卡和配色单独修改。旧版 vivid 配色仍按原值读取。
+    if (scheme == CourseColorScheme.vivid) {
+      return {
+        ...defaultAppearance(),
+        'scheme': scheme.name,
+        'compactHeader': true,
+        'todayLast': true,
+        'chalkCards': true,
+        'weekLabels': true,
+        'showOtherWeeks': true,
+        'otherWeeksDim': .65,
+        'showTeacherOnCard': false,
+        'rowHeight': 72.0,
+        'timeColWidth': 32.0,
+        'dateRowHeight': 44.0,
+        'blockMargin': 1.5,
+        'blockPad': 3.0,
+        'blockRadius': 5.0,
+        'blockBorderWidth': 1.2,
+        'cardFontScale': 1.0,
+        'backgroundColor': mistTop,
+        'gradientEnd': mistBottom,
+        'bgGradientStyle': 'vertical',
+        'bgGradientStrength': 1.0,
+      };
+    }
+    return {
+      ...defaultAppearance(),
+      ...SchemePreset.of(scheme).toDisplayPatch(),
+      'scheme': scheme.name,
+      'backgroundColor': 0xFFEDE3CF,
+      'gradientEnd': null,
+      'bgGradientStyle': 'glow',
+      'bgGradientStrength': 0.83,
+      'rowHeight': 52.0,
+      'timeColWidth': 42.0,
+      'dateRowHeight': 46.0,
+      'blockMargin': 2.0,
+      'blockRadius': 9.0,
+      'blockBorderWidth': 0.0,
+      'gridLineDepth': 0.19,
+      'cardFontScale': 1.12,
+      'showTeacherOnCard': true,
+    };
+  }
+
+  static const skyTop = 0xFFE3F6FF;
+  static const skyBottom = 0xFFADC9F8;
+  static const _skyBackground = <String, dynamic>{
+    'backgroundColor': skyTop,
+    'gradientEnd': skyBottom,
+    'bgGradient': true,
+    'bgGradientStrength': 1.0,
+    'bgGradientStyle': 'vertical',
+  };
+
+  static Map<String, dynamic> defaultAppearance() => {
+        ...appearanceOfDisplay(defaultDisplaySettings()),
+        ...softSchemePatch(),
+        ..._skyBackground,
+        'backgroundDim': 0.72,
+      };
+
   static Future<Map<String, dynamic>> loadDisplaySettings() async {
     final prefs = await SharedPreferences.getInstance();
     final base = defaultDisplaySettings();
@@ -1083,9 +1192,8 @@ class CourseStorage {
     if (raw == null || raw.isEmpty) {
       return <String, dynamic>{
         ...base,
-        ...softSchemePatch(),
-        'backgroundColor': base['backgroundColor'] ?? 0xFFC6DDF7,
-        'scheme': 'soft',
+        ...defaultAppearance(),
+        '_skyBlueV1': true,
         // 新用户本就用默认值，没有历史数据要迁 —— 把所有一次性迁移标记
         // 一并带上，否则他第一次保存设置后会被这些「没有标记就改一次」
         // 的老迁移各驳回一次（网格线被强行打开就是其中之一）。
@@ -1156,18 +1264,30 @@ class CourseStorage {
       final migrated = merged['_schemeDefaultSoft'] == true;
       final curScheme = '${merged['scheme'] ?? ''}';
       if (!picked && !migrated && curScheme != 'vivid') {
-        final patch = softSchemePatch();
-        // 保留用户自己挑过的背景色（方案二预设的淡蓝只在用户没设过时套用）
-        if (merged['backgroundColor'] == null) {
-          // 2026-11-04（用户 m20128 #2「再次增大首次选中背景色的饱和度」）：
-          // 2026-11-04（用户 m20455 #2「默认饱和度调制 20」）：
-          // 0xFFE8F1FB（HSV 饱和度 7.6%）→ 0xFFC6DDF7（饱和度 20%，明度 97%）。
-          // 色相不变，只是把蓝提到看得出来的浓度 —— 前两版一路抬饱和仍偏灰。
-          patch['backgroundColor'] = 0xFFC6DDF7;
+        final patch = softSchemePatch()..remove('backgroundImage');
+        // 旧版本没有保存背景时，跟随日常方案。
+        if (merged['backgroundColor'] == null &&
+            merged['gradientEnd'] == null &&
+            merged['backgroundImage'] == '' &&
+            merged['bgGradient'] != false) {
+          patch.addAll(_skyBackground);
         }
         merged.addAll(patch);
         merged['scheme'] = 'soft';
         merged['_schemeDefaultSoft'] = true;
+        await saveDisplaySettings(merged);
+      }
+      // 只升级旧日常方案的完整默认底色，不触碰照片、纯色、手调渐变或其他方案。
+      if (merged['scheme'] == 'soft' &&
+          merged['backgroundColor'] == 0xFFC6DDF7 &&
+          merged['gradientEnd'] == null &&
+          merged['backgroundImage'] == '' &&
+          merged['bgGradient'] == true &&
+          merged['bgGradientStyle'] == 'vertical' &&
+          merged['bgGradientStrength'] == .78 &&
+          merged['_skyBlueV1'] != true) {
+        merged.addAll(_skyBackground);
+        merged['_skyBlueV1'] = true;
         await saveDisplaySettings(merged);
       }
       return merged;
@@ -1182,7 +1302,10 @@ class CourseStorage {
   /// 课表设置页改动滑杆时缓存必须**立即**更新（顶部实时预览 + 返回课表都读它），
   /// 不能等返回课表页时才同步。
   static void applyDisplayToCache(Map<String, dynamic> s) {
-    double d(Object? v, double fb) => double.tryParse('$v') ?? fb;
+    double d(Object? v, double fb) {
+      final parsed = double.tryParse('$v');
+      return parsed != null && parsed.isFinite ? parsed : fb;
+    }
     showGridLinesCache = s['showGridLines'] != false;
     showOtherWeeksCache = s['showOtherWeeks'] == true;
     otherWeeksDimCache = d(s['otherWeeksDim'], 0.75).clamp(0.45, 0.85);
@@ -1193,10 +1316,15 @@ class CourseStorage {
     weekCountCache = d(s['weekCount'], kDefaultWeekCount.toDouble())
         .round()
         .clamp(minWeekCount, maxWeekCount);
-    // 56 是 2026-10-26 之前的默认值，用户反馈偏高，统一降到 48
-    if (dateRowHeightCache == 56) dateRowHeightCache = 48;
     final prevImg = backgroundImageCache;
     final prevColor = backgroundColorCache;
+    final prevEnd = gradientEndCache;
+    final end = s['gradientEnd'];
+    gradientEndCache = end is int && end >= 0 && end <= 0xFFFFFFFF ? end : null;
+    compactHeaderCache = s['compactHeader'] == true;
+    todayLastCache = s['todayLast'] == true;
+    chalkCardsCache = s['chalkCards'] == true;
+    weekLabelsCache = s['weekLabels'] == true;
     backgroundImageCache = (s['backgroundImage'] ?? '').toString();
     final bgc = s['backgroundColor'];
     backgroundColorCache = bgc is num ? bgc.toInt() : null;
@@ -1205,38 +1333,38 @@ class CourseStorage {
     bgGradientCache = s['bgGradient'] != false;
     bgGradientStrengthCache =
         d(s['bgGradientStrength'], 0.78).clamp(0.0, 1.0);
+    bgGradientStyleCache = switch (s['bgGradientStyle']) {
+      'diagonal' => 'diagonal',
+      'glow' => 'glow',
+      _ => 'vertical',
+    };
     // 只在背景真的变了才通知：否则每次拖滑杆都会重建外层，直接卡
-    if (prevImg != backgroundImageCache || prevColor != backgroundColorCache) {
+    if (prevImg != backgroundImageCache ||
+        prevColor != backgroundColorCache ||
+        prevEnd != gradientEndCache) {
       bgRevision.value++;
     }
-    gridLineWidthCache = d(s['gridLineWidth'], 1.0);
-    gridLineDepthCache = d(s['gridLineDepth'], 0.5);
-    blockRadiusCache = d(s['blockRadius'], 6);
-    blockPadCache = d(s['blockPad'], 3.0);
-    blockMarginCache = d(s['blockMargin'], 1.8);
-    blockOpacityCache = d(s['blockOpacity'], 1.0);
-    blockBorderWidthCache = d(s['blockBorderWidth'], 0.8);
+    gridLineWidthCache = d(s['gridLineWidth'], 1.0).clamp(0.5, 2.5);
+    gridLineDepthCache = d(s['gridLineDepth'], 0.5).clamp(0, 1);
+    blockRadiusCache = d(s['blockRadius'], 6).clamp(0, 24);
+    blockPadCache = d(s['blockPad'], 3.0).clamp(0, 8);
+    blockMarginCache = d(s['blockMargin'], 1.8).clamp(0, 6);
+    blockOpacityCache = d(s['blockOpacity'], 1.0).clamp(0.35, 1);
+    blockBorderWidthCache = d(s['blockBorderWidth'], 0.8).clamp(0, 2);
     blockBorderDashedCache = s['blockBorderDashed'] == true;
-    blockDashDensityCache = d(s['blockDashDensity'], 1.0);
+    blockDashDensityCache = d(s['blockDashDensity'], 1.0).clamp(0.5, 2);
     showTeacherOnCardCache = s['showTeacherOnCard'] != false;
     showClassroomOnCardCache = s['showClassroomOnCard'] != false;
     showNameOnCardCache = s['showNameOnCard'] != false;
     highlightTodayCache = s['highlightToday'] != false;
-    cardFontScaleCache =
-        (double.tryParse('${s['cardFontScale']}') ?? 1.0).clamp(0.85, 1.3);
+    cardFontScaleCache = d(s['cardFontScale'], 1.0).clamp(0.85, 1.3);
     cardMaxLinesCache =
         (int.tryParse('${s['cardMaxLines']}') ?? 2).clamp(1, 3);
     final overflow = (s['cardOverflow'] ?? 'ellipsis').toString();
     cardOverflowCache =
         ['ellipsis', 'clip', 'fade'].contains(overflow) ? overflow : 'ellipsis';
-    final rawOrder = s['cardFieldOrder'];
-    if (rawOrder is List) {
-      final order = rawOrder
-          .map((e) => e.toString())
-          .where((e) => ['name', 'teacher', 'classroom'].contains(e))
-          .toList();
-      if (order.length == 3) cardFieldOrderCache = order;
-    }
+    cardFieldOrderCache = cardFieldOrder(s['cardFieldOrder']);
+    classroomFirstOnCardCache = s['cardPriority'] == 'classroom';
     hideSectionTimeCache = s['hideSectionTime'] == true;
     hideDateRowCache = s['hideDateRow'] == true;
     autoUpdateOnLaunchCache = s['autoUpdateOnLaunch'] != false;
@@ -1244,7 +1372,9 @@ class CourseStorage {
 
   static Future<void> saveDisplaySettings(Map<String, dynamic> s) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kDisplaySettings, jsonEncode(s));
+    if (!await prefs.setString(_kDisplaySettings, jsonEncode(s))) {
+      throw StateError('Could not save display settings');
+    }
   }
 
   // ---------------- 自定义外观方案（2026-10-29）----------------
@@ -1253,6 +1383,11 @@ class CourseStorage {
 
   /// 可随外观方案保存/导入导出的键；不含本机背景图路径。
   static const List<String> appearanceKeys = [
+    'compactHeader',
+    'todayLast',
+    'chalkCards',
+    'weekLabels',
+    'gradientEnd',
     'scheme',
     'showGridLines',
     'gridLineWidth',
@@ -1275,6 +1410,7 @@ class CourseStorage {
     'backgroundColor',
     'bgGradient',
     'bgGradientStrength',
+    'bgGradientStyle',
     'backgroundDim',
     'showNameOnCard',
     'showTeacherOnCard',
@@ -1283,16 +1419,157 @@ class CourseStorage {
     'cardMaxLines',
     'cardOverflow',
     'cardFieldOrder',
+    'cardPriority',
   ];
+
+  static Map<String, dynamic> localAppearanceOf(Map<String, dynamic> display) => {
+        ...appearanceOfDisplay(display),
+        if (display['backgroundImage'] is String)
+          'backgroundImage': display['backgroundImage'],
+      };
+
+  /// 旧方案没有图片字段，只在明确选用背景色时替换原背景图。
+  static Map<String, dynamic> applyAppearance(
+      Map<String, dynamic> display, Map<String, dynamic> patch) {
+    final appearance = localAppearanceOf(patch);
+    return {
+      ...display,
+      if (!appearance.containsKey('backgroundImage') &&
+          appearance['backgroundColor'] is num)
+        'backgroundImage': '',
+      // 旧外观只指定了底色时，不能沿用全局方案的第二个色标。
+      if (appearance.containsKey('backgroundColor') &&
+          !patch.containsKey('gradientEnd'))
+        'gradientEnd': null,
+      ...appearance,
+      'schemeUserPicked': true,
+    };
+  }
+
+  static const _kTableAppearances = 'course_table_appearances_v1';
+
+  static Future<Map<String, dynamic>> _tableAppearances() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final value = jsonDecode(prefs.getString(_kTableAppearances) ?? '{}');
+      return value is Map<String, dynamic> ? value : {};
+    } on FormatException {
+      return {};
+    }
+  }
+
+  static Future<({String? name, Map<String, dynamic> overrides})>
+      loadTableAppearance(String id) async {
+    final value = (await _tableAppearances())[id];
+    return (
+      name: value is Map && value['name'] is String
+          ? value['name'] as String
+          : null,
+      overrides: value is Map && value['overrides'] is Map<String, dynamic>
+          ? localAppearanceOf(value['overrides'] as Map<String, dynamic>)
+          : <String, dynamic>{},
+    );
+  }
+
+  static Future<void> saveTableAppearance(String id, String? name,
+      {Map<String, dynamic> overrides = const {}}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = await _tableAppearances();
+    final local = localAppearanceOf(overrides);
+    if (name == null && local.isEmpty) {
+      if (all.remove(id) == null) return;
+    } else {
+      all[id] = {'name': name, 'overrides': local};
+    }
+    if (!await prefs.setString(_kTableAppearances, jsonEncode(all))) {
+      throw StateError('Could not save timetable appearance');
+    }
+  }
+
+  static Map<String, dynamic> resolveTableAppearance(
+    Map<String, dynamic> global,
+    Map<String, dynamic>? preset,
+    Map<String, dynamic> overrides,
+  ) {
+    final base = preset == null ? global : applyAppearance(global, preset);
+    return overrides.isEmpty ? base : applyAppearance(base, overrides);
+  }
+
+  /// 课表页独立解析外观。全局设置仍供同步和其他入口读取。
+  static Future<Map<String, dynamic>> loadDisplayForTable(String id) async {
+    final display = await loadDisplaySettings();
+    final binding = await loadTableAppearance(id);
+    final preset = binding.name == null
+        ? null
+        : (await loadAppearancePresets())[binding.name];
+    return resolveTableAppearance(display, preset, binding.overrides);
+  }
+
+  static Future<void> renameAppearanceBinding(
+      String oldName, String? newName) async {
+    final prefs = await SharedPreferences.getInstance();
+    final all = await _tableAppearances();
+    if (newName == null) {
+      all.removeWhere((_, value) => value is Map && value['name'] == oldName);
+    } else {
+      for (final value in all.values.whereType<Map>()) {
+        if (value['name'] == oldName) value['name'] = newName;
+      }
+    }
+    await prefs.setString(_kTableAppearances, jsonEncode(all));
+  }
 
   static Map<String, dynamic> appearanceOfDisplay(Map<String, dynamic> d) {
     return <String, dynamic>{
       for (final k in appearanceKeys)
-        if (d.containsKey(k)) k: d[k],
+        if (d.containsKey(k) && _validAppearanceValue(k, d[k])) k: d[k],
     };
   }
 
-  static Future<Map<String, Map<String, dynamic>>> loadAppearancePresets() async {
+  static bool _validAppearanceValue(String key, Object? value) {
+    switch (key) {
+      case 'gradientEnd':
+        return value == null ||
+            (value is int && value >= 0 && value <= 0xFFFFFFFF);
+      case 'backgroundColor':
+        return value == null || (value is num && value.isFinite);
+      case 'cardFieldOrder':
+        return value is List &&
+            value.length == 3 &&
+            value.toSet().containsAll(const ['name', 'classroom', 'teacher']);
+      case 'scheme':
+        return CourseColorScheme.values.any((scheme) => scheme.name == value);
+      case 'cardPriority':
+        return value == 'name' || value == 'classroom';
+      case 'cardOverflow':
+        return value == 'ellipsis' || value == 'fade' || value == 'clip';
+      case 'bgGradient':
+        return value is bool;
+      case 'bgGradientStyle':
+        return value == 'vertical' || value == 'diagonal' || value == 'glow';
+    }
+    const switches = {
+      'compactHeader',
+      'todayLast',
+      'chalkCards',
+      'weekLabels',
+      'showGridLines',
+      'showOtherWeeks',
+      'highlightToday',
+      'hideSectionTime',
+      'hideDateRow',
+      'blockBorderDashed',
+      'showNameOnCard',
+      'showTeacherOnCard',
+      'showClassroomOnCard',
+    };
+    return switches.contains(key)
+        ? value is bool
+        : value is num && value.isFinite;
+  }
+
+  static Future<Map<String, Map<String, dynamic>>>
+      loadAppearancePresets() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kAppearancePresets);
     if (raw == null || raw.isEmpty) return {};

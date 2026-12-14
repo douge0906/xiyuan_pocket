@@ -173,7 +173,8 @@ class NavPrefs {
     }
   }
 
-  static NavPreset _inferPreset() {
+  static NavPreset _inferPreset([NavLayout? candidate]) {
+    final layout = candidate ?? NavPrefs.layout;
     final hidden = layout.hidden;
     if (hidden.isEmpty) {
       var sameOrder = layout.order.length == kCustomizableNavPages.length;
@@ -224,11 +225,13 @@ class NavPrefs {
     final backup = await _readBackup();
     await _clearBackup();
     if (backup != null) {
+      // 用户手动只留课表和我的也属于普通模式的自定义布局。
+      // 先更新模式再通知，避免监听器仍读到旧的「极简」。
+      _preset = _inferPreset(backup) == NavPreset.full ? NavPreset.full : NavPreset.custom;
       notifier.value = backup;
-      _preset = _inferPreset();
     } else {
-      notifier.value = NavLayout.initial;
       _preset = NavPreset.full;
+      notifier.value = NavLayout.initial;
     }
     await _persist();
     return _preset;

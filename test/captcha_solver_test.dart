@@ -1,6 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
+import 'package:xiyuan_pocket/services/campus/aolan_captcha_solver.dart';
 import 'package:xiyuan_pocket/services/campus/captcha_solver.dart';
 import 'package:xiyuan_pocket/services/campus/captcha_templates.g.dart';
 
@@ -16,6 +20,30 @@ import 'package:xiyuan_pocket/services/campus/captcha_templates.g.dart';
 /// ⚠️ **不锁「不认识的字符返回 null」** —— 见本文件末尾的已知缺口说明。
 /// 定阈值需要真实样本的距离分布，凭合成图拍一个数会把正常登录一起打死。
 void main() {
+  test('奥蓝独立的四位数字模板能识别留出的站点样本', () {
+    // 样本只保留用于回归的黑白像素，未参与模板生成。
+    const samples = {
+      '6934':
+          'iVBORw0KGgoAAAANSUhEUgAAAGgAAAAUAQAAAABJh0W2AAAAhklEQVR42rWQIQ7CQAAE504hK5Ak9An8gK/1CTyFD6D4QGUFIU0QBNUGQ0mvNwhoAg9g3YjNbDbIVyL/oB13KLACog0TNmQA8sOz+eqgGvMCCMXcKwEG0ptqMuzpAWIY6GHDDSAmWEJJPdtXAJcKYOo8OHY+VaMtJ3L7mZbXHk1bR9Xw88QLNg9AyRGT83QAAAAASUVORK5CYII=',
+      '5389':
+          'iVBORw0KGgoAAAANSUhEUgAAAGgAAAAUAQAAAABJh0W2AAAAgElEQVR42rWQsQ2CYBgFj8+GxIYJZAUXcC87N3EUGxawtDK4gBoSA9Gf/yyURAbwdVe8e8kr5CfBP6ikg4oOINzywhMjAFmzqfe8UyPPexWZGCZqecD6S4uBJfnIFQB7k+PNVjW4E6SBFUA8Sw5Qsp8sF2zZfNZrG1Nto1rMnngDMJY/KNg6ppEAAAAASUVORK5CYII=',
+    };
+    for (final entry in samples.entries) {
+      final png = base64Decode(entry.value);
+      expect(AolanCaptchaSolver.solve(png), entry.key);
+      expect(CaptchaSolver.solve(png), isNull);
+    }
+  });
+
+  test('奥蓝识别跳过尺寸不同、没有字形和损坏的图像', () {
+    for (final (width, height) in [(104, 20), (100, 25)]) {
+      final blank = img.Image(width: width, height: height);
+      img.fill(blank, color: img.ColorRgb8(255, 255, 255));
+      expect(AolanCaptchaSolver.solve(img.encodePng(blank)), isNull);
+    }
+    expect(AolanCaptchaSolver.solve(Uint8List.fromList([1, 2, 3])), isNull);
+  });
+
   void paintBits(img.Image canvas, String bits,
       {required int x0, required int x1}) {
     const tw = kCaptchaTplW;

@@ -212,11 +212,16 @@ class _WeatherPageState extends State<WeatherPage>
               ),
             ],
           ),
-          if (w.isStale)
-            Text('${S.tr("离线数据")} · ${w.updateLabel}',
-                style: TextStyle(
-                    fontSize: AppTheme.fontCaption,
-                    color: context.textSecondary)),
+          const SizedBox(height: 8),
+          Text(
+            [
+              if (w.isStale) S.tr('离线数据'),
+              S.tr(w.observed ? '无锡站实况' : w.campusForecast ? '校区气温估算' : '无锡气温估算'),
+              w.updateLabel,
+            ].join(' · '),
+            style: TextStyle(
+                fontSize: AppTheme.fontCaption, color: context.textSecondary),
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
@@ -394,7 +399,7 @@ class _WeatherPageState extends State<WeatherPage>
                         ),
                       ),
                       WeatherGlyph(
-                        code: h.code,
+                        code: isNow ? w.code : h.code,
                         isDay: day,
                         size: 18,
                         color: isNow
@@ -403,7 +408,7 @@ class _WeatherPageState extends State<WeatherPage>
                       ),
                       Text(
                         maxLines: 1,
-                        '${h.temp.round()}°',
+                        '${(isNow ? w.temp : h.temp).round()}°',
                         style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
@@ -669,26 +674,16 @@ class _WeatherPageState extends State<WeatherPage>
   }
 
   Widget _footer(BuildContext context, WeatherSnapshot w) {
-    final hm = w.updateLabel;
-    return Column(
-      children: [
-        Text(
-          S.trArgs('更新于 {t}', {'t': hm}) +
-              (w.isStale ? ' · ${S.tr('离线数据')}' : ''),
-          style: TextStyle(
-            fontSize: AppTheme.fontCaption,
-            color: context.textTertiary,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          S.tr('天气数据来自 Open-Meteo'),
-          style: TextStyle(
-            fontSize: AppTheme.fontCaption,
-            color: context.textTertiary,
-          ),
-        ),
-      ],
+    return Text(
+      [
+        if (w.observed) S.tr('气温、体感、湿度和风速来自中央气象台无锡站。'),
+        S.tr(w.campusForecast
+            ? '天气状况和预报来自 Open-Meteo，取无锡学院附近的网格数据。'
+            : '校区预报暂不可用，当前显示 Open-Meteo 无锡市预报。'),
+      ].join('\n'),
+      textAlign: TextAlign.center,
+      style: TextStyle(
+          height: 1.5, fontSize: AppTheme.fontCaption, color: context.textTertiary),
     );
   }
 

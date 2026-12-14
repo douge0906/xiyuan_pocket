@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:xiyuan_pocket/services/campus/jwgl_client.dart'
     show CampusException;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xiyuan_pocket/services/dorm_bridge.dart';
+import 'package:xiyuan_pocket/services/dorm_service.dart';
 import 'package:xiyuan_pocket/services/dorm_web_client.dart';
 
 /// Web 端「浏览器内网桥接」的单测（2026-11-25）。
@@ -76,6 +78,38 @@ void main() {
   setUp(() {
     DormBridge.resetWarm();
     DormBridge.resultTimeout = const Duration(seconds: 30);
+  });
+
+  test('网页版往返详情页复用流水，手动刷新绕过缓存并替换旧结果', () async {
+    SharedPreferences.setMockInitialValues({});
+    DormService.debugWebPlatform = true;
+    DormService.debugSno = 'demo';
+    DormService.debugPwd = 'test';
+    addTearDown(() {
+      DormService.clearToken();
+      DormService.debugWebPlatform = false;
+      DormService.debugSno = null;
+      DormService.debugPwd = null;
+    });
+    DormWebClient.debugClient = _FakeClient({...ticketBody, 'session_id': 'demo'});
+    final driver = _FakeDriver();
+    DormBridge.driver = driver;
+    void respond(int total) {
+      driver.onBridgeOpen = () => scheduleMicrotask(() => driver.emit({
+            'source': 'xiyuan-bridge',
+            'type': 'dorm-result',
+            'payload': {'ok': true, 'total': total},
+          }));
+    }
+
+    respond(1);
+    expect((await DormService.fetchTurnover())?.total, 1);
+    final calls = driver.opened.length;
+    expect((await DormService.fetchTurnover())?.total, 1);
+    expect(driver.opened, hasLength(calls));
+    respond(2);
+    expect((await DormService.fetchTurnover(forceRefresh: true))?.total, 2);
+    expect((await DormService.fetchTurnover())?.total, 2);
   });
 
   group('DormBridge', () {

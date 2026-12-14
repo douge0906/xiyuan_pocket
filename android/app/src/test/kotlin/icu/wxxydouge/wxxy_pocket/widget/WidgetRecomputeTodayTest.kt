@@ -313,6 +313,16 @@ class WidgetRecomputeTodayTest {
     }
 
     @Test
+    fun `跨夜考试过零点仍优先显示到结束`() {
+        val root = JSONObject(
+            """{"hasExam":true,"date":"2000-01-01","name":"跨夜考试","startsAt":1000,"endsAt":2000,"following":[{"name":"下一场","startsAt":2500}]}"""
+        )
+        assertEquals("跨夜考试", InfoWidgetRenderer.nextExam(root, 1500L)?.first?.getString("name"))
+        assertEquals(0, InfoWidgetRenderer.nextExam(root, 1500L)?.second)
+        assertEquals("下一场", InfoWidgetRenderer.nextExam(root, 2000L)?.first?.getString("name"))
+    }
+
+    @Test
     fun `同日考试在结束时切到下一场`() {
         val root = JSONObject(
             """{"hasExam":true,"name":"上午","startsAt":1000,"endsAt":2000,"following":[{"name":"下午","startsAt":3000,"endsAt":4000}]}"""

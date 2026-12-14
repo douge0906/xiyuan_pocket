@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/notebook_store.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/coach_tip.dart';
 
@@ -97,8 +98,7 @@ class _NotebookPageState extends State<NotebookPage> {
             .toList() ??
         [];
     return Stack(children: [
-      Scaffold(
-        backgroundColor: context.scaffoldColor,
+      StyledPageScaffold(
         appBar: AppBar(
           centerTitle: true,
           title: Text(S.tr('记事本')),
@@ -120,7 +120,7 @@ class _NotebookPageState extends State<NotebookPage> {
                 shape: const StadiumBorder(),
                 elevation: 1,
                 backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.onPrimaryColor,
                 onPressed: () => _edit(),
                 label: Text(S.tr('新建笔记')),
                 icon: const Icon(Icons.add_rounded)),
@@ -258,7 +258,7 @@ class _NotebookPageState extends State<NotebookPage> {
             IconButton(
                 tooltip: S.tr(note.pinned ? '取消置顶' : '置顶'),
                 color:
-                    note.pinned ? AppTheme.primaryColor : context.textTertiary,
+                    note.pinned ? context.actionColor : context.textTertiary,
                 icon: Icon(
                     note.pinned
                         ? Icons.push_pin_rounded

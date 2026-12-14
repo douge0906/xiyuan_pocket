@@ -10,6 +10,8 @@ import '../models/course_table.dart';
 import 'course_reminder_service.dart';
 import 'course_storage.dart';
 import 'widget_sync_service.dart';
+import 'web_window_stub.dart'
+    if (dart.library.js_util) 'web_window_web.dart';
 
 /// 课表方案导出 / 导入。
 ///
@@ -48,6 +50,25 @@ class CourseTransferService {
   static const int maxTables = 20;
   static const int maxCourses = 2000;
 
+  static Future<void> _exportJson(
+      Map<String, dynamic> payload, String kind, String title) async {
+    final stamp = DateTime.now()
+        .toIso8601String()
+        .substring(0, 19)
+        .replaceAll(':', '')
+        .replaceAll('-', '');
+    final name = 'xiyuan_${kind}_$stamp.json';
+    final json = const JsonEncoder.withIndent('  ').convert(payload);
+    if (kIsWeb) {
+      downloadJson(name, json);
+      return;
+    }
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/$name');
+    await file.writeAsString(json, encoding: utf8);
+    await Share.shareXFiles([XFile(file.path)], text: title);
+  }
+
   static Future<int> exportTables() async {
     final tables = await CourseStorage.loadTables();
     if (tables.isEmpty) throw const CourseTransferException('本机还没有课表');
@@ -61,22 +82,7 @@ class CourseTransferService {
       'tables': tables.map((t) => t.toJson()).toList(),
     };
 
-    final dir = await getTemporaryDirectory();
-    final stamp = DateTime.now()
-        .toIso8601String()
-        .substring(0, 19)
-        .replaceAll(':', '')
-        .replaceAll('-', '');
-    final file = File('${dir.path}/xiyuan_course_tables_$stamp.json');
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(payload),
-      encoding: utf8,
-    );
-
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      text: '掌上锡院 · 课程表方案',
-    );
+    await _exportJson(payload, 'course_tables', '掌上锡院 · 课程表方案');
     return tables.length;
   }
 
@@ -85,7 +91,16 @@ class CourseTransferService {
     final tables = await CourseStorage.loadTables();
     final activeId = await CourseStorage.activeTableId();
     final display = await CourseStorage.loadDisplaySettings();
-    final presets = await CourseStorage.loadAppearancePresets();
+    final presets = await _portablePresets();
+    final bindings = <String, dynamic>{};
+    for (final table in tables) {
+      final binding = await CourseStorage.loadTableAppearance(table.id);
+      final name = presets.containsKey(binding.name) ? binding.name : null;
+      final overrides = CourseStorage.appearanceOfDisplay(binding.overrides);
+      if (name != null || overrides.isNotEmpty) {
+        bindings[table.id] = {'name': name, 'overrides': overrides};
+      }
+    }
 
     final payload = <String, dynamic>{
       'schema': bundleSchema,
@@ -95,23 +110,10 @@ class CourseTransferService {
       'tables': tables.map((t) => t.toJson()).toList(),
       'appearance': CourseStorage.appearanceOfDisplay(display),
       'appearancePresets': presets,
+      if (bindings.isNotEmpty) 'tableAppearances': bindings,
     };
 
-    final dir = await getTemporaryDirectory();
-    final stamp = DateTime.now()
-        .toIso8601String()
-        .substring(0, 19)
-        .replaceAll(':', '')
-        .replaceAll('-', '');
-    final file = File('${dir.path}/xiyuan_bundle_$stamp.json');
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(payload),
-      encoding: utf8,
-    );
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      text: '掌上锡院 · 完整方案（课表 + 外观）',
-    );
+    await _exportJson(payload, 'bundle', '掌上锡院 · 完整方案（课表 + 外观）');
     return tables.length;
   }
 
@@ -120,8 +122,8 @@ class CourseTransferService {
   /// 2026-11-04（用户 m20455 #3）：换主题、调完配色想同步到另一台手机时，
   /// 不该连课表一起带走（会覆盖对方已有的课表）。
   static Future<int> exportAppearance() async {
-    final display = await CourseStorage.loadDisplaySettings();
-    final presets = await CourseStorage.loadAppearancePresets();
+    final display = await CourseStorage.loadDisplayForTable(await CourseStorage.activeTableId());
+    final presets = await _portablePresets();
 
     final payload = <String, dynamic>{
       'schema': appearanceSchema,
@@ -131,21 +133,7 @@ class CourseTransferService {
       'appearancePresets': presets,
     };
 
-    final dir = await getTemporaryDirectory();
-    final stamp = DateTime.now()
-        .toIso8601String()
-        .substring(0, 19)
-        .replaceAll(':', '')
-        .replaceAll('-', '');
-    final file = File('${dir.path}/xiyuan_appearance_$stamp.json');
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(payload),
-      encoding: utf8,
-    );
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      text: '掌上锡院 · 仅外观方案',
-    );
+    await _exportJson(payload, 'appearance', '掌上锡院 · 仅外观方案');
     return payload['appearance'] is Map ? (payload['appearance'] as Map).length : 0;
   }
 
@@ -163,7 +151,7 @@ class CourseTransferService {
     }
     final pickedFile = picked.files.first;
     final bytes = pickedFile.bytes ??
-        (pickedFile.path == null
+        (kIsWeb || pickedFile.path == null
             ? null
             : await File(pickedFile.path!).readAsBytes());
     if (bytes == null) throw const CourseTransferException('无法读取文件');
@@ -186,59 +174,36 @@ class CourseTransferService {
       throw CourseTransferException('方案版本不支持：$version');
     }
 
-    // ---- 外观（完整方案才有）----
-    var appliedAppearance = false;
-    final appearance = map['appearance'];
-    if (appearance is Map) {
-      final patch = Map<String, dynamic>.from(appearance);
-      if (patch.isNotEmpty) {
-        final display = await CourseStorage.loadDisplaySettings();
-        final merged = <String, dynamic>{...display, ...patch};
-        // 用户主动导入 = 明确选了这套外观，打上标记防止默认方案覆盖回去
-        merged['schemeUserPicked'] = true;
-        await CourseStorage.saveDisplaySettings(merged);
-        CourseStorage.applyDisplayToCache(merged);
-        appliedAppearance = true;
+    final rawTables = map['tables'];
+    final tables = <CourseTable>[];
+    if (rawTables is List && rawTables.isNotEmpty) {
+      if (rawTables.length > maxTables) {
+        throw const CourseTransferException('课表数量超过上限');
       }
-    }
-    final presets = map['appearancePresets'];
-    if (presets is Map && presets.isNotEmpty) {
-      final existing = await CourseStorage.loadAppearancePresets();
-      final merged = <String, Map<String, dynamic>>{...existing};
-      presets.forEach((k, v) {
-        if (v is Map) merged['$k'] = Map<String, dynamic>.from(v);
-      });
-      await CourseStorage.saveAppearancePresets(merged);
-      appliedAppearance = true;
+      var courseCount = 0;
+      for (final raw in rawTables) {
+        final table = CourseTable.fromJson(raw);
+        if (table == null) continue;
+        courseCount += table.courses.length;
+        if (courseCount > maxCourses) {
+          throw const CourseTransferException('课程数量超过上限');
+        }
+        tables.add(table);
+      }
+      if (tables.isEmpty) throw const CourseTransferException('没有可导入的课表');
+    } else if (rawTables != null && rawTables is! List) {
+      throw const CourseTransferException('课表方案格式不正确');
     }
 
-    // ---- 课表 ----
-    final rawTables = map['tables'];
-    if (rawTables is! List || rawTables.isEmpty) {
-      // 2026-11-04（用户 m20455 #3）：只导外观的文件没有 tables —— 这不是错误。
-      // 只要前面成功应用了外观就按「仅外观」成功返回。
-      if (appliedAppearance) {
-        await CourseReminderService.rescheduleAll();
-        await WidgetSyncService.syncTodayCourses();
-        return (tables: 0, appearance: true);
-      }
+    // 先校验整份课表内容，再修改本机外观。
+    final imported = await _importPortableAppearance(map, forActiveTable: tables.isEmpty);
+    final appliedAppearance = imported.count > 0;
+    if (tables.isEmpty && !appliedAppearance) {
       throw const CourseTransferException('方案里没有课表，也没有外观');
     }
-    if (rawTables.length > maxTables) {
-      throw const CourseTransferException('课表数量超过上限');
-    }
-    final tables = <CourseTable>[];
-    var courseCount = 0;
-    for (final raw in rawTables) {
-      final table = CourseTable.fromJson(raw);
-      if (table == null) continue;
-      courseCount += table.courses.length;
-      if (courseCount > maxCourses) {
-        throw const CourseTransferException('课程数量超过上限');
-      }
-      tables.add(table);
-    }
-    if (tables.isEmpty) throw const CourseTransferException('没有可导入的课表');
+    final bindings = map['tableAppearances'];
+    final presets = bindings is Map ? await CourseStorage.loadAppearancePresets()
+        : const <String, Map<String, dynamic>>{};
 
     final idMap = <String, String>{};
     for (final table in tables) {
@@ -250,6 +215,19 @@ class CourseTransferService {
         kind: table.kind,
       );
       idMap[table.id] = newId;
+      final binding = bindings is Map ? bindings[table.id] : null;
+      final name = binding is Map ? binding['name'] : null;
+      final presetName = imported.presetNames[name] ?? name;
+      if (binding is Map) {
+        final overrides = binding['overrides'];
+        await CourseStorage.saveTableAppearance(
+          newId,
+          presetName is String && presets.containsKey(presetName) ? presetName : null,
+          overrides: overrides is Map<String, dynamic>
+              ? CourseStorage.appearanceOfDisplay(overrides)
+              : const {},
+        );
+      }
     }
     final wanted = (map['activeId'] ?? '').toString();
     final mapped = idMap[wanted];
@@ -281,7 +259,7 @@ class CourseTransferService {
 
     final pickedFile = picked.files.first;
     final bytes = pickedFile.bytes ??
-        (pickedFile.path == null
+        (kIsWeb || pickedFile.path == null
             ? null
             : await File(pickedFile.path!).readAsBytes());
     if (bytes == null) throw const CourseTransferException('无法读取文件');
@@ -304,35 +282,62 @@ class CourseTransferService {
       throw CourseTransferException('方案版本不支持：$version');
     }
 
-    var applied = 0;
-    final appearance = map['appearance'];
-    if (appearance is Map) {
-      final patch = Map<String, dynamic>.from(appearance);
-      if (patch.isNotEmpty) {
-        final display = await CourseStorage.loadDisplaySettings();
-        final merged = <String, dynamic>{...display, ...patch};
-        // 用户主动导入 = 明确选了这套外观，打上标记防止默认方案覆盖回去
-        merged['schemeUserPicked'] = true;
-        await CourseStorage.saveDisplaySettings(merged);
-        CourseStorage.applyDisplayToCache(merged);
-        applied += patch.length;
-      }
-    }
-    final presets = map['appearancePresets'];
-    if (presets is Map && presets.isNotEmpty) {
-      final existing = await CourseStorage.loadAppearancePresets();
-      final merged = <String, Map<String, dynamic>>{...existing};
-      presets.forEach((k, v) {
-        if (v is Map) merged['$k'] = Map<String, dynamic>.from(v);
-      });
-      await CourseStorage.saveAppearancePresets(merged);
-      applied += presets.length;
-    }
+    final applied = (await _importPortableAppearance(map, forActiveTable: true)).count;
 
     if (applied == 0) {
       throw const CourseTransferException('文件里没有外观设置');
     }
     return applied;
+  }
+
+  static Future<Map<String, Map<String, dynamic>>> _portablePresets() async {
+    final presets = await CourseStorage.loadAppearancePresets();
+    return presets.map((name, value) =>
+        MapEntry(name, CourseStorage.appearanceOfDisplay(value)));
+  }
+
+  static Future<({int count, Map<String, String> presetNames})>
+      _importPortableAppearance(Map<String, dynamic> map,
+          {required bool forActiveTable}) async {
+    final appearance = map['appearance'];
+    final patch = appearance is Map
+        ? CourseStorage.appearanceOfDisplay(Map<String, dynamic>.from(appearance))
+        : <String, dynamic>{};
+    final presets = await CourseStorage.loadAppearancePresets();
+    final importedNames = <String, String>{};
+    if (map['appearancePresets'] case final Map raw) {
+      for (final entry in raw.entries) {
+        final value = entry.value;
+        final name = entry.key;
+        if (value is! Map || name is! String || name.trim().isEmpty) continue;
+        final portable = CourseStorage.appearanceOfDisplay(Map<String, dynamic>.from(value));
+        if (portable.isEmpty) continue;
+        var target = name;
+        var n = 2;
+        while (presets.containsKey(target) &&
+            jsonEncode(CourseStorage.appearanceOfDisplay(presets[target]!)) !=
+                jsonEncode(portable)) {
+          target = '$name ($n)';
+          n++;
+        }
+        presets.putIfAbsent(target, () => portable);
+        importedNames[name] = target;
+      }
+      if (importedNames.isNotEmpty) await CourseStorage.saveAppearancePresets(presets);
+    }
+    if (patch.isNotEmpty) {
+      final id = forActiveTable ? await CourseStorage.activeTableId() : null;
+      final binding = id == null ? null : await CourseStorage.loadTableAppearance(id);
+      if (id != null && binding != null &&
+          (binding.overrides.isNotEmpty || presets.containsKey(binding.name))) {
+        final overrides = CourseStorage.applyAppearance(binding.overrides, patch);
+        await CourseStorage.saveTableAppearance(id, binding.name, overrides: overrides);
+      } else {
+        final display = await CourseStorage.loadDisplaySettings();
+        await CourseStorage.saveDisplaySettings(CourseStorage.applyAppearance(display, patch));
+      }
+    }
+    return (count: patch.length + importedNames.length, presetNames: importedNames);
   }
 
   static Future<int> importTables() async {
@@ -348,7 +353,7 @@ class CourseTransferService {
     // 文案完全指错方向。
     final pickedFile = picked.files.first;
     final bytes = pickedFile.bytes ??
-        (pickedFile.path == null
+        (kIsWeb || pickedFile.path == null
             ? null
             : await File(pickedFile.path!).readAsBytes());
     if (bytes == null) throw const CourseTransferException('无法读取文件');

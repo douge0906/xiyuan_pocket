@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../services/haptics.dart';
@@ -50,11 +52,12 @@ class _TapHapticsScopeState extends State<TapHapticsScope> {
         if (down == null) return;
         final ms = DateTime.now().difference(down.time).inMilliseconds;
         if (ms > TapHapticsScope.maxTapMs) return;
-        if ((e.position - down.position).distance >
-            TapHapticsScope.maxMovePx) {
+        if ((e.position - down.position).distance > TapHapticsScope.maxMovePx) {
           return;
         }
-        Haptics.tap();
+        // 外层 Listener 会先于手势识别器收到抬手事件。等本次 onTap 处理完
+        // 再读取档位，避免点「关闭」仍震或试震被旧档抢先触发。
+        scheduleMicrotask(Haptics.tap);
       },
       onPointerCancel: (PointerCancelEvent e) => _downs.remove(e.pointer),
       child: widget.child,

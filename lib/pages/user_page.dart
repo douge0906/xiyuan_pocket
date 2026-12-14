@@ -15,7 +15,6 @@ import '../services/campus/cas_diagnostics.dart';
 import '../services/campus/cas_session_center.dart';
 import '../services/campus/cprint_client.dart';
 import '../services/campus/cprint_scan_storage.dart';
-import '../services/campus/cprint_session_store.dart';
 import '../services/api_service.dart';
 import '../services/control_service.dart';
 import '../services/course_sync_service.dart';
@@ -40,6 +39,7 @@ import '../providers/user_config_provider.dart';
 import '../services/campus/campus_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
 
 /// 「我的」页。
 ///
@@ -178,7 +178,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   /// 但用户还没真正切过来；只有在 `notifyEntered(NavPageRef.user)` 之后
   /// 打开设置才符合「点了齿轮就该看到设置」。
   void _consumePendingSettings() {
-    if (!AppTabs.pendingOpenSettings) return;
+    if (_loading || !AppTabs.pendingOpenSettings) return;
     if (CurrentTab.current != NavPageRef.user) return;
     AppTabs.pendingOpenSettings = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -216,6 +216,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshWidgetStatus() async {
+    if (kIsWeb) return;
     final kinds = await WidgetSyncService.installedComponents();
     if (!mounted) return;
     setState(() {
@@ -307,8 +308,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       final reason = DormService.lastLoginError.trim();
       _snack(reason.isEmpty
           ? S.trArgs('已记录 {name}', {'name': d.display})
-          : S.trArgs('已记录 {name}，电费：{reason}',
-              {'name': d.display, 'reason': reason}));
+          : S.trArgs(
+              '已记录 {name}，电费：{reason}', {'name': d.display, 'reason': reason}));
     }
   }
 
@@ -354,7 +355,9 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   Future<void> _load() async {
     final config = await StorageService.loadUserConfig();
     final name = await StorageService.loadStudentName();
-    final widgetKinds = await WidgetSyncService.installedComponents();
+    final widgetKinds = kIsWeb
+        ? const <WidgetComponent>{}
+        : await WidgetSyncService.installedComponents();
     final widgetInstalled = widgetKinds.contains(WidgetComponent.schedule);
     final examWidgetInstalled = widgetKinds.contains(WidgetComponent.exam);
     final cardWidgetInstalled = widgetKinds.contains(WidgetComponent.card);
@@ -380,6 +383,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       _dorm = dorm;
       _loading = false;
     });
+    _consumePendingSettings();
     if (config.username.trim().isNotEmpty) {
       _ensureStudentName();
     }
@@ -431,8 +435,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title:
-            Text(S.tr('连接诊断'), style: const TextStyle(fontSize: AppTheme.fontTitle)),
+        title: Text(S.tr('连接诊断'),
+            style: const TextStyle(fontSize: AppTheme.fontTitle)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -738,6 +742,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => SettingsPage(
           onLogout: ({bool wipe = false}) => _logout(wipe: wipe),
+          signedIn: _config.username.trim().isNotEmpty,
           themeMode: _config.themeMode,
           onThemeChanged: _toggleTheme,
           primaryColor: AppTheme.primaryNotifier,
@@ -764,22 +769,6 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     // 否则同进程内继续查询仍会复用上一个账号的会话（配合 DataWipe 清落盘部分）。
     LocalCampusService.clear();
 
-    // 会话类数据无论哪种退出都要断：电费/一卡通、云打印 cookie 罐、
-    // CAS TGT、已下载的扫描件都带上一个账号的痕迹。
-    try {
-      DormService.clearToken();
-    } catch (_) {}
-    try {
-      CprintSessionStore.clear();
-      CprintClient.clearSessionOnly();
-    } catch (_) {}
-    try {
-      CasSessionCenter.clear();
-    } catch (_) {}
-    try {
-      await CprintScanStorage.clear();
-    } catch (_) {}
-
     if (wipe) {
       // 全量清空本地数据（含待办、课表、成绩、已读、订阅、教程标记）
       await DataWipe.wipeAll();
@@ -799,6 +788,18 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       resetAppearanceInMemory();
     } else {
       // 只清账号与会话；主题、字号、课表、待办都还在。
+      try {
+        DormService.clearToken();
+      } catch (_) {}
+      try {
+        await CprintClient.clear();
+      } catch (_) {}
+      try {
+        await CasSessionCenter.clear();
+      } catch (_) {}
+      try {
+        await CprintScanStorage.clear();
+      } catch (_) {}
       await StorageService.clearCredentials();
     }
 
@@ -816,9 +817,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(wipe
-            ? S.tr('已退出登录，本地数据已清空')
-            : S.tr('已退出登录，本机课表、待办和成绩仍保留')),
+        content:
+            Text(wipe ? S.tr('已退出登录，本地数据已清空') : S.tr('已退出登录，本机课表、待办和成绩仍保留')),
       ),
     );
   }
@@ -925,206 +925,206 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     }
     return Scaffold(
       backgroundColor: context.scaffoldColor,
-      body: SafeArea(
+      body: StyleAtmosphereBackdrop(
+          child: SafeArea(
         child: Stack(
           key: _loginStackKey,
           fit: StackFit.expand,
           children: [
-            SingleChildScrollView(
-              // 2026-11-25 Web UX 审查 P0：软键盘避让。
-              // 手机上键盘弹起后，可视高度只剩一半，密码框与登录按钮容易被顶到
-              // 屏幕外（表现为一打开键盘就「看不见要输的框」）。这里在滚动内容
-              // 底部补一段键盘高度，保证内容能完整滚上来。
-              padding: EdgeInsets.fromLTRB(
-                24,
-                0,
-                24,
-                24 + MediaQuery.of(context).viewInsets.bottom,
-              ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 40),
-
-              // 顶部：名称 + 版本
-              Center(
+            Padding(
+              padding: const EdgeInsets.only(top: 48),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  24, 0, 24, kIsWeb ? 24 + MediaQuery.viewInsetsOf(context).bottom : 0,
+                ),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(Icons.code_rounded,
-                        size: 34, color: context.textTertiary),
-                    const SizedBox(height: 10),
-                    Text(
-                      S.tr('掌上锡院'),
-                      style: TextStyle(
-                        fontSize: AppTheme.fontBody,
-                        color: context.textSecondary,
+                    const SizedBox(height: 8),
+
+                    // 顶部：名称 + 版本
+                    Center(
+                      child: Column(
+                        children: [
+                          Icon(Icons.code_rounded,
+                              size: 34, color: context.textTertiary),
+                          const SizedBox(height: 10),
+                          Text(
+                            S.tr('掌上锡院'),
+                            style: TextStyle(
+                              fontSize: AppTheme.fontBody,
+                              color: context.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Ver: $_appVersion',
+                            style: TextStyle(
+                              fontSize: AppTheme.fontSmall,
+                              color: context.textTertiary,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          // 项目主页（点击在浏览器打开）
+                          GestureDetector(
+                            onTap: () => launchUrl(
+                              Uri.parse(_repoUrl),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                            child: Text(
+                              _repoUrl.replaceFirst('https://', ''),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: AppTheme.fontSmall,
+                                color: context.textTertiary,
+                                decoration: TextDecoration.underline,
+                                decorationColor: context.borderColor,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Ver: $_appVersion',
-                      style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        color: context.textTertiary,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    // 项目主页（点击在浏览器打开）
-                    GestureDetector(
-                      onTap: () => launchUrl(
-                        Uri.parse(_repoUrl),
-                        mode: LaunchMode.externalApplication,
-                      ),
+
+                    const SizedBox(height: 32),
+
+                    // 标题
+                    Center(
                       child: Text(
-                        _repoUrl.replaceFirst('https://', ''),
+                        S.tr('统一身份认证'),
                         style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          color: context.textTertiary,
-                          decoration: TextDecoration.underline,
-                          decorationColor: context.borderColor,
+                          fontSize: AppTheme.fontDisplay,
+                          fontWeight: FontWeight.bold,
+                          color: context.textPrimary,
                         ),
                       ),
                     ),
+
+                    const SizedBox(height: 28),
+
+                    _fieldLabel(S.tr('学号')),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _usernameCtl,
+                      enabled: !_loggingIn,
+                      textInputAction: TextInputAction.next,
+                      decoration: _inputDecoration(
+                        isDark: isDark,
+                        hint: S.tr('请输入学号'),
+                        icon: Icons.person_outline_rounded,
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    _fieldLabel(S.tr('密码')),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _passwordCtl,
+                      enabled: !_loggingIn,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _login(),
+                      decoration: _inputDecoration(
+                        isDark: isDark,
+                        hint: S.tr('请输入密码'),
+                        icon: Icons.lock_outline_rounded,
+                        suffix: IconButton(
+                          onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword),
+                          tooltip:
+                              _obscurePassword ? S.tr('显示密码') : S.tr('隐藏密码'),
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: 20,
+                            color: context.textTertiary,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    if (_loginError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        _loginError!,
+                        style: const TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            color: AppTheme.danger,
+                            height: 1.5),
+                      ),
+                    ],
+
+                    const SizedBox(height: 28),
+
+                    SizedBox(
+                      height: 50,
+                      child: ElevatedButton(
+                        onPressed: _loggingIn ? null : _login,
+                        child: _loggingIn
+                            ? SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: context.tokens.ctaForeground),
+                              )
+                            : Text(
+                                S.tr('登录'),
+                                style: const TextStyle(
+                                    fontSize: AppTheme.fontTitle,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // v1.7.2：**替换**掉原来那句合规小字（“登录即表示已阅读并同意相关说明…
+                    // 密码仅保存在本机，不发送给任何服务器。”）—— 用户当时的原话是
+                    // 「统一认证登录页面下方小字修改 修改为 新生需要进行统一认证登录账户激活
+                    // 点击跳转（…）直接这样就行」，即只留这一行可点击指引，不再有两行小字。
+                    // v1.6.5：新生账户激活指引 + 同一跳转地址）
+                    GestureDetector(
+                      key: _loginLinkKey,
+                      onTap: () => launchUrl(
+                        Uri.parse('https://wxcas.cwxu.edu.cn/lyuapServer/login'
+                            '?service=https://my.cwxu.edu.cn/shiro-cas'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          S.tr('新生需要进行统一认证登录账户激活 点击跳转'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            height: 1.6,
+                            color: context.actionColor,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 40),
                   ],
                 ),
               ),
-
-              const SizedBox(height: 32),
-
-              // 标题
-              Center(
-                child: Text(
-                  S.tr('统一身份认证'),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontDisplay,
-                    fontWeight: FontWeight.bold,
-                    color: context.textPrimary,
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              _fieldLabel(S.tr('学号')),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _usernameCtl,
-                enabled: !_loggingIn,
-                textInputAction: TextInputAction.next,
-                decoration: _inputDecoration(
-                  isDark: isDark,
-                  hint: S.tr('请输入学号'),
-                  icon: Icons.person_outline_rounded,
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              _fieldLabel(S.tr('密码')),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _passwordCtl,
-                enabled: !_loggingIn,
-                obscureText: _obscurePassword,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _login(),
-                decoration: _inputDecoration(
-                  isDark: isDark,
-                  hint: S.tr('请输入密码'),
-                  icon: Icons.lock_outline_rounded,
-                  suffix: IconButton(
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                    tooltip:
-                        _obscurePassword ? S.tr('显示密码') : S.tr('隐藏密码'),
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      size: 20,
-                      color: context.textTertiary,
-                    ),
-                  ),
-                ),
-              ),
-
-              if (_loginError != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _loginError!,
-                  style: const TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: AppTheme.danger,
-                      height: 1.5),
-                ),
-              ],
-
-              const SizedBox(height: 28),
-
-              SizedBox(
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: _loggingIn ? null : _login,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor:
-                        AppTheme.primaryColor.withValues(alpha: 0.5),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    ),
-                  ),
-                  child: _loggingIn
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : Text(
-                          S.tr('登录'),
-                          style: const TextStyle(
-                              fontSize: AppTheme.fontTitle,
-                              fontWeight: FontWeight.w600),
-                        ),
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              // v1.7.2：**替换**掉原来那句合规小字（“登录即表示已阅读并同意相关说明…
-              // 密码仅保存在本机，不发送给任何服务器。”）—— 用户当时的原话是
-              // 「统一认证登录页面下方小字修改 修改为 新生需要进行统一认证登录账户激活
-              // 点击跳转（…）直接这样就行」，即只留这一行可点击指引，不再有两行小字。
-              // v1.6.5：新生账户激活指引 + 同一跳转地址）
-              GestureDetector(
-                key: _loginLinkKey,
-                onTap: () => launchUrl(
-                  Uri.parse('https://wxcas.cwxu.edu.cn/lyuapServer/login'
-                      '?service=https://my.cwxu.edu.cn/shiro-cas'),
-                  mode: LaunchMode.externalApplication,
-                ),
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(
-                    S.tr('新生需要进行统一认证登录账户激活 点击跳转'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      height: 1.6,
-                      color: AppTheme.primaryColor,
-                      decoration: TextDecoration.underline,
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 40),
-            ],
-          ),
-        ),
+            ),
+            Positioned(
+                top: 0,
+                right: 8,
+                child: TextButton.icon(
+                  key: const ValueKey('login-settings'),
+                  onPressed: _openSettings,
+                  style: TextButton.styleFrom(
+                      foregroundColor: context.textPrimary),
+                  icon: const Icon(Icons.settings_outlined),
+                  label: Text(S.t('set_title')),
+                )),
             if (!_loginTipHidden && _tipBottom != null)
               CoachTipOverlay(
                 bottom: _tipBottom!,
@@ -1138,7 +1138,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
               ),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -1159,8 +1159,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   }) =>
       InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(
-            fontSize: AppTheme.fontBody, color: context.textTertiary),
+        hintStyle:
+            TextStyle(fontSize: AppTheme.fontBody, color: context.textTertiary),
         prefixIcon: Icon(icon, size: 20, color: context.textTertiary),
         suffixIcon: suffix,
         filled: true,
@@ -1173,7 +1173,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-          borderSide: BorderSide(color: AppTheme.primaryColor, width: 1.5),
+          borderSide: BorderSide(color: context.actionColor, width: 1.5),
         ),
         disabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -1186,154 +1186,175 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   Widget _buildProfilePage(bool isDark) {
     return Scaffold(
       backgroundColor: context.scaffoldColor,
-      body: CustomScrollView(
-        slivers: [
-          // 顶部：居中加粗「掌上锡院」+ 右上角设置齿轮
-          SliverToBoxAdapter(
-            child: UserTitleHeader(
-              key: _kHeader,
-              onOpenSettings: _openSettings,
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 8),
-                  _sectionTitle(S.tr('我的信息')),
-                  UserInfoCard(
-                    key: _kBind,
-                    name: _studentName,
-                    studentId: _config.username,
-                    dormText: _dorm?.display ?? '',
-                    onDormTap: _editDorm,
-                  ),
-                  // 2026-12-08：删掉「主题」入口。
-                  // 它只是跳到设置页，而设置页本身就在下面，主题偏好
-                  // 应该只有一个家。这一组现在只剩「极简模式」，分区名
-                  // 也从「外观」改成「导航」。
-                  _sectionTitle(S.tr('导航')),
-                  _card(
-                    child: Column(
-                      children: [
-                        InkWell(
-                          onTap: () => _setMinimalMode(!_minimalMode),
-                          child: _listTile(
-                            icon: Icons.visibility_off_outlined,
-                            title: S.tr('极简模式'),
-                            trailing: Switch(
-                              value: _minimalMode,
-                              onChanged: _setMinimalMode,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _sectionTitle(S.tr('桌面小组件')),
-                  _card(
-                    child: Builder(builder: (context) {
-                      final added = (_widgetInstalled == true ? 1 : 0) +
-                          (_examWidgetInstalled == true ? 1 : 0) +
-                          (_cardWidgetInstalled == true ? 1 : 0);
-                      // 2026-11-23：副标题按用户要求去掉 —— 右侧的
-                      // 「已添加 / 未添加」胶囊已经把状态说清了，再加一行
-                      // 小字只是把行高从 42 撑到 62，卡片显得空。
-                      return _widgetEntry(
-                        icon: Icons.widgets_rounded,
-                        title: S.tr('桌面小组件'),
-                        installed: added > 0,
-                        compact: true,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const WidgetHubPage(),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 8),
-                  // 邀请同学入口放在桌面小组件入口下方：用户先看到小组件，
-                  // 再看到邀请；符合「功能入口 → 拉新入口」的层级。
-                  _card(
-                    child: _widgetEntry(
-                      icon: Icons.people_alt_rounded,
-                      title: S.tr('邀请同学'),
-                      // 2026-12-08：副标题「让更多人使用到掌上锡院吧！」已删 ——
-                      // 用户明确要求这两行入口不要小字。额度规则仍只在
-                      // invite_page 里说明，入口保持单行。
-                      installed: null,
-                      compact: true,
-                      onTap: () => _openInvite(context),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _sectionTitle(S.tr('关于')),
-                  _card(
-                    child: Column(
-                      children: [
-                        // 2026-11-04（m18409 #8）：版本号**只显示版本号**。
-                        // 原来整行可点「检查更新」并带一个刷新图标 —— 用户明确
-                        // 要求去掉：更新检查在 App 里已有三处自动触发
-                        // （启动、回前台、登录后），这一行不该再承担入口。
-                        _listTile(
-                          icon: Icons.info_outline_rounded,
-                          title: S.tr('版本号'),
-                          trailing: Text('v$_appVersion',
-                              style: TextStyle(
-                                  fontSize: AppTheme.fontSmall,
-                                  color: context.textTertiary)),
-                        ),
-
-                        _divider(),
-                        // 交流群号从首页头部搬来：它属于「关于」，
-                        // 不该占着首屏最贵的位置。
-                        _listTile(
-                          icon: Icons.groups_rounded,
-                          title: S.tr('QQ内测交流群'),
-                          trailing: Text('853204403',
-                              style: TextStyle(
-                                  fontSize: AppTheme.fontSmall,
-                                  color: context.textTertiary)),
-                        ),
-                        _divider(),
-                        // 引导页只有第一次会自己弹。想再看一遍、或者演示给别人看，
-                        // 从这里进去；不会重置任何设置。
-                        InkWell(
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<bool>(
-                              builder: (_) => const OnboardingPage(),
-                            ),
-                          ),
-                          child: _listTile(
-                            icon: Icons.auto_awesome_rounded,
-                            title: S.tr('再看一遍快速开始'),
-                            trailing: Icon(Icons.chevron_right,
-                                color: context.textTertiary),
-                          ),
-                        ),
-                        _divider(),
-                        InkWell(
-                          onTap: _openSettings,
-                          child: _listTile(
-                            icon: Icons.settings_rounded,
-                            title: S.tr('设置'),
-                            trailing: Icon(Icons.chevron_right,
-                                color: context.textTertiary),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                ],
+      body: StyleAtmosphereBackdrop(
+        child: CustomScrollView(
+          slivers: [
+            // 顶部：居中加粗「掌上锡院」+ 右上角设置齿轮
+            SliverToBoxAdapter(
+              child: UserTitleHeader(
+                key: _kHeader,
+                onOpenSettings: _openSettings,
               ),
             ),
-          ),
-        ],
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 8),
+                    _sectionTitle(S.tr('我的信息')),
+                    UserInfoCard(
+                      key: _kBind,
+                      name: _studentName,
+                      studentId: _config.username,
+                      dormText: _dorm?.display ?? '',
+                      onDormTap: _editDorm,
+                    ),
+                    // 2026-12-08：删掉「主题」入口。
+                    // 它只是跳到设置页，而设置页本身就在下面，主题偏好
+                    // 应该只有一个家。这一组现在只剩「极简模式」，分区名
+                    // 也从「外观」改成「导航」。
+                    _sectionTitle(S.tr('导航')),
+                    _card(
+                      patchIndex: 1,
+                      child: Column(
+                        children: [
+                          InkWell(
+                            onTap: () => _setMinimalMode(!_minimalMode),
+                            child: _listTile(
+                              icon: Icons.visibility_off_outlined,
+                              title: S.tr('极简模式'),
+                              trailing: Switch(
+                                key: const ValueKey('minimal-mode'),
+                                value: _minimalMode,
+                                activeTrackColor: Colors.black,
+                                activeColor: Colors.white,
+                                inactiveThumbColor: Colors.black,
+                                trackOutlineColor:
+                                    WidgetStateProperty.resolveWith((states) =>
+                                        states.contains(WidgetState.selected)
+                                            ? (isDark
+                                                ? Colors.white70
+                                                : Colors.black)
+                                            : context.textTertiary),
+                                onChanged: _setMinimalMode,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (!kIsWeb) ...[
+                      _sectionTitle(S.tr('桌面小组件')),
+                      _card(
+                        patchIndex: 2,
+                        child: Builder(builder: (context) {
+                          final added = (_widgetInstalled == true ? 1 : 0) +
+                              (_examWidgetInstalled == true ? 1 : 0) +
+                              (_cardWidgetInstalled == true ? 1 : 0);
+                          // 2026-11-23：副标题按用户要求去掉 —— 右侧的
+                          // 「已添加 / 未添加」胶囊已经把状态说清了，再加一行
+                          // 小字只是把行高从 42 撑到 62，卡片显得空。
+                          return _widgetEntry(
+                            icon: Icons.widgets_rounded,
+                            title: S.tr('桌面小组件'),
+                            installed: added > 0,
+                            compact: true,
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const WidgetHubPage(),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    // 邀请同学入口放在桌面小组件入口下方：用户先看到小组件，
+                    // 再看到邀请；符合「功能入口 → 拉新入口」的层级。
+                    _card(
+                      patchIndex: 3,
+                      child: _widgetEntry(
+                        icon: Icons.people_alt_rounded,
+                        title: S.tr('邀请同学'),
+                        // 2026-12-08：副标题「让更多人使用到掌上锡院吧！」已删 ——
+                        // 用户明确要求这两行入口不要小字。额度规则仍只在
+                        // invite_page 里说明，入口保持单行。
+                        installed: null,
+                        compact: true,
+                        onTap: () => _openInvite(context),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _sectionTitle(S.tr('关于')),
+                    _card(
+                      patchIndex: 4,
+                      child: Column(
+                        children: [
+                          // 2026-11-04（m18409 #8）：版本号**只显示版本号**。
+                          // 原来整行可点「检查更新」并带一个刷新图标 —— 用户明确
+                          // 要求去掉：更新检查在 App 里已有三处自动触发
+                          // （启动、回前台、登录后），这一行不该再承担入口。
+                          _listTile(
+                            icon: Icons.info_outline_rounded,
+                            title: S.tr('版本号'),
+                            trailing: Text('v$_appVersion',
+                                style: TextStyle(
+                                    fontSize: AppTheme.fontSmall,
+                                    color: context.textTertiary)),
+                          ),
+
+                          _divider(),
+                          // 交流群号从首页头部搬来：它属于「关于」，
+                          // 不该占着首屏最贵的位置。
+                          _listTile(
+                            icon: Icons.groups_rounded,
+                            title: S.tr('QQ内测交流群'),
+                            trailing: Text('853204403',
+                                style: TextStyle(
+                                    fontSize: AppTheme.fontSmall,
+                                    color: context.textTertiary)),
+                          ),
+                          _divider(),
+                          // 引导页只有第一次会自己弹。想再看一遍、或者演示给别人看，
+                          // 从这里进去；不会重置任何设置。
+                          InkWell(
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<bool>(
+                                builder: (_) => const OnboardingPage(),
+                              ),
+                            ),
+                            child: _listTile(
+                              icon: Icons.auto_awesome_rounded,
+                              title: S.tr('再看一遍快速开始'),
+                              trailing: Icon(Icons.chevron_right,
+                                  color: context.textTertiary),
+                            ),
+                          ),
+                          _divider(),
+                          InkWell(
+                            onTap: _openSettings,
+                            child: _listTile(
+                              icon: Icons.settings_rounded,
+                              title: S.tr('设置'),
+                              trailing: Icon(Icons.chevron_right,
+                                  color: context.textTertiary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      height: MediaQuery.paddingOf(context).bottom + 24,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1371,18 +1392,19 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(14, compact ? 8 : 13, 10, compact ? 8 : 13),
+        padding:
+            EdgeInsets.fromLTRB(14, compact ? 8 : 13, 10, compact ? 8 : 13),
         child: Row(
           children: [
             Container(
               width: compact ? 36 : 42,
               height: compact ? 36 : 42,
               decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: .10),
+                color: context.actionColor.withValues(alpha: .10),
                 borderRadius: BorderRadius.circular(AppTheme.radiusSm),
               ),
               child: Icon(icon,
-                  size: compact ? 19 : 22, color: AppTheme.primaryColor),
+                  size: compact ? 19 : 22, color: context.actionColor),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1408,9 +1430,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: (installed
-                          ? AppTheme.success
-                          : context.textTertiary)
+                  color: (installed ? AppTheme.success : context.textTertiary)
                       .withValues(alpha: .10),
                   borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                 ),
@@ -1419,9 +1439,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                   style: TextStyle(
                     fontSize: AppTheme.fontCaption,
                     fontWeight: FontWeight.w600,
-                    color: installed
-                        ? AppTheme.success
-                        : context.textTertiary,
+                    color: installed ? AppTheme.success : context.textTertiary,
                   ),
                 ),
               ),
@@ -1433,9 +1451,10 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _card({required Widget child}) => AppCard(
+  Widget _card({required Widget child, int patchIndex = 0}) => AppCard(
         clipBehavior: Clip.antiAlias,
         radius: AppTheme.radiusLg,
+        patchIndex: patchIndex,
         child: child,
       );
 
@@ -1455,7 +1474,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
               const EdgeInsets.symmetric(horizontal: UserInfoCard.rowPadding),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: AppTheme.primaryColor),
+              Icon(icon, size: 20, color: context.actionColor),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(title,

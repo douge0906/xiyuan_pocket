@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../models/gomoku.dart';
 import '../../widgets/gomoku_board_view.dart';
 import '../../services/app_locale.dart';
+import '../../services/gomoku_ai.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import 'gomoku_game_page.dart';
 import 'gomoku_online_page.dart';
@@ -12,10 +14,100 @@ import 'gomoku_online_page.dart';
 class GomokuPage extends StatelessWidget {
   const GomokuPage({super.key});
 
+  Future<void> _startSinglePlayer(BuildContext context) async {
+    var playerSeat = GomokuBoard.black;
+    final difficulty = await showDialog<GomokuDifficulty>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ctx.surfaceColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppTheme.radiusLgAll,
+          side: BorderSide(color: ctx.borderColor),
+        ),
+        title: Row(
+          children: [
+            Expanded(child: Text(S.tr('选择难度'))),
+            IconButton(
+              tooltip: S.tr('关闭'),
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+          ],
+        ),
+        scrollable: true,
+        contentPadding: const EdgeInsets.fromLTRB(
+            AppTheme.gapLg, 0, AppTheme.gapLg, AppTheme.gapLg),
+        content: StatefulBuilder(
+            builder: (ctx, update) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<int>(
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final seat in [
+                            GomokuBoard.black,
+                            GomokuBoard.white
+                          ])
+                            ButtonSegment(
+                              value: seat,
+                              label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                          width: 14,
+                                          height: 14,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: seat == GomokuBoard.black
+                                                ? const Color(0xff17191c)
+                                                : Colors.white,
+                                            border: Border.all(
+                                                color: const Color(0xff94969b)),
+                                          )),
+                                      const SizedBox(width: 6),
+                                      Text(S.tr(seat == GomokuBoard.black
+                                          ? '执黑先手'
+                                          : '执白后手')),
+                                    ],
+                                  )),
+                            ),
+                        ],
+                        selected: {playerSeat},
+                        onSelectionChanged: (selected) =>
+                            update(() => playerSeat = selected.single),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final level in GomokuDifficulty.values)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppTheme.gapSm),
+                        title: Text(S.tr(level.label)),
+                        subtitle: Text(S.tr(level.description)),
+                        trailing: Icon(Icons.chevron_right_rounded,
+                            color: ctx.textTertiary),
+                        onTap: () => Navigator.of(ctx).pop(level),
+                      ),
+                  ],
+                )),
+      ),
+    );
+    if (difficulty == null || !context.mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+          builder: (_) =>
+              GomokuGamePage(difficulty: difficulty, playerSeat: playerSeat)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('五子棋')),
@@ -30,10 +122,8 @@ class GomokuPage extends StatelessWidget {
               icon: Icons.smart_toy_rounded,
               title: S.tr('单人模式'),
               subtitle: S.tr('和电脑下一局，不需要联网'),
-              color: AppTheme.primaryColor,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const GomokuGamePage()),
-              ),
+              color: context.actionColor,
+              onTap: () => _startSinglePlayer(context),
             ),
             const SizedBox(height: 12),
             _ModeCard(

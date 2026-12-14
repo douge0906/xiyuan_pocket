@@ -1,0 +1,119 @@
+import 'package:flutter/material.dart';
+
+import '../services/app_locale.dart';
+import '../theme/app_theme.dart';
+import 'style_chrome.dart';
+
+/// 引导和设置共享同一组预览。只有缩略图固定比例，风格名称跟随系统字号。
+class DesignStylePicker extends StatelessWidget {
+  const DesignStylePicker(
+      {super.key, required this.selected, required this.onChanged});
+
+  final AppDesignStyle selected;
+  final ValueChanged<AppDesignStyle> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final english = AppLocale.current == AppLanguage.en;
+    return LayoutBuilder(builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final columns = constraints.maxWidth >= 260 && scale <= 1.35 ? 2 : 1;
+      final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          for (final style in AppDesignStyle.values)
+            SizedBox(
+              width: width,
+              child: _tile(context, style, english),
+            ),
+        ],
+      );
+    });
+  }
+
+  Widget _tile(BuildContext context, AppDesignStyle style, bool english) {
+    final active = style == selected;
+    final t = context.tokens;
+    final accent = t.style.isClassic ? context.textPrimary : t.accent;
+    final label = english ? style.englishLabel : style.label;
+    final radius =
+        BorderRadius.circular(style == AppDesignStyle.stompboxGig ? 3 : 16);
+    return Semantics(
+      button: true,
+      selected: active,
+      inMutuallyExclusiveGroup: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: () => onChanged(style),
+      child: Material(
+        color: context.surfaceColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+              color: active ? accent : context.borderColor,
+              width: active ? 2 : 1),
+        ),
+        child: InkWell(
+          key: ValueKey('style-${style.id}'),
+          borderRadius: radius,
+          onTap: () => onChanged(style),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Stack(children: [
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 190),
+                      child: AspectRatio(
+                        aspectRatio: 1.6,
+                        child: FittedBox(
+                          child: SizedBox(
+                            width: 153.6,
+                            height: 96,
+                            child: MediaQuery.withNoTextScaling(
+                              child: DesignStyleMiniPreview(
+                                  style: style, isDark: context.isDark),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (active)
+                    Positioned(
+                      right: 4,
+                      top: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                            color: context.surfaceColor,
+                            shape: BoxShape.circle),
+                        child: Icon(Icons.check_circle_rounded,
+                            color: accent, size: 22),
+                      ),
+                    ),
+                ]),
+                const SizedBox(height: 8),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: context.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: AppTheme.fontSmall)),
+                const SizedBox(height: 3),
+                Text(S.tr(style.tagline),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: context.textSecondary,
+                        fontSize: AppTheme.fontCaption)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

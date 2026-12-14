@@ -32,8 +32,14 @@ List<String> weatherAdvice(WeatherSnapshot w) {
 
 /// 未来 12 小时里最高的降水概率（日级数据缺失时兜底）。
 int? _rainSoon(WeatherSnapshot w) {
-  final values =
-      w.hours.take(12).map((h) => h.rainChance).whereType<int>().toList();
+  final now = WeatherService.nowWuxi;
+  final from = DateTime(now.year, now.month, now.day, now.hour);
+  final until = DateTime(now.year, now.month, now.day, now.hour + 12);
+  final values = w.hours
+      .where((h) => !h.time.isBefore(from) && h.time.isBefore(until))
+      .map((h) => h.rainChance)
+      .whereType<int>()
+      .toList();
   if (values.isEmpty) return null;
   return values.reduce((a, b) => a > b ? a : b);
 }

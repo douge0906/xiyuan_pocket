@@ -6,6 +6,7 @@ import '../services/app_locale.dart';
 import '../services/control_service.dart';
 import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 
 /// 一位贡献者：名字 + 可选备注（如「设计」「测试」）。
 class Contributor {
@@ -13,6 +14,12 @@ class Contributor {
 
   final String name;
   final String note;
+
+  static const defaults = [
+    Contributor(name: 'dddouge', note: '主要开发'),
+    Contributor(name: '盐泡', note: '项目建议与资金支持'),
+    Contributor(name: 'JOKER文', note: '三种 UI 风格方案的开发'),
+  ];
 }
 
 /// 贡献者名单：像电影片尾一样缓缓上滚。
@@ -35,10 +42,7 @@ class _ContributorsPageState extends State<ContributorsPage>
   AnimationController? _roll;
   Timer? _resume;
   bool _paused = false;
-  List<Contributor> _people = const [
-    Contributor(name: '豆泡'),
-    Contributor(name: '盐泡'),
-  ];
+  List<Contributor> _people = Contributor.defaults;
 
   @override
   void initState() {
@@ -130,8 +134,7 @@ class _ContributorsPageState extends State<ContributorsPage>
   @override
   Widget build(BuildContext context) {
     final h = MediaQuery.sizeOf(context).height;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(
           S.tr('贡献者'),
@@ -192,7 +195,7 @@ class _ContributorsPageState extends State<ContributorsPage>
                 if (person.note.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    person.note,
+                    S.tr(person.note),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: AppTheme.fontCaption,

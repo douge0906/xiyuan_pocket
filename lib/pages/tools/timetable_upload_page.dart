@@ -14,6 +14,7 @@ import '../../services/timetable/timetable_import_service.dart';
 import '../../services/timetable/timetable_models.dart';
 import '../../services/timetable/timetable_prefs.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state_art.dart';
 import '../../widgets/state_views.dart';
@@ -350,8 +351,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('上传班级课表'),
             style: const TextStyle(
@@ -418,13 +418,13 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                     style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: i <= _step ? Colors.white : context.textTertiary)),
+                        color: i <= _step ? AppTheme.onPrimaryColor : context.textTertiary)),
               ),
               const SizedBox(height: 3),
               Text(S.tr(labels[i]),
                   style: TextStyle(
                       fontSize: 10.5,
-                      color: i <= _step ? AppTheme.primaryColor : context.textTertiary)),
+                      color: i <= _step ? context.actionColor : context.textTertiary)),
             ]),
           ],
         ],
@@ -503,10 +503,10 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         decoration: BoxDecoration(
-          color: AppTheme.primaryColor.withValues(alpha: .07),
+          color: context.actionColor.withValues(alpha: .07),
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border:
-              Border.all(color: AppTheme.primaryColor.withValues(alpha: .45)),
+              Border.all(color: context.actionColor.withValues(alpha: .45)),
         ),
         child: Row(children: [
           if (_quickBusy)
@@ -514,10 +514,10 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
               width: 19,
               height: 19,
               child: CircularProgressIndicator(
-                  strokeWidth: 2, color: AppTheme.primaryColor),
+                  strokeWidth: 2, color: context.actionColor),
             )
           else
-            Icon(Icons.bolt_rounded, size: 21, color: AppTheme.primaryColor),
+            Icon(Icons.bolt_rounded, size: 21, color: context.actionColor),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -527,7 +527,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.primaryColor)),
+                          color: context.actionColor)),
                   const SizedBox(height: 2),
                   Text(
                       S.tr('自动带出学院、专业、年级和班级，用本机当前课表'),
@@ -537,7 +537,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                 ]),
           ),
           Icon(Icons.arrow_forward_rounded,
-              size: 18, color: AppTheme.primaryColor),
+              size: 18, color: context.actionColor),
         ]),
       ),
     );
@@ -559,14 +559,14 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
-            color: on ? AppTheme.primaryColor.withValues(alpha: .06) : context.cardColor,
+            color: on ? context.actionColor.withValues(alpha: .06) : context.cardColor,
             borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             border: Border.all(
-                color: on ? AppTheme.primaryColor : context.borderColor,
+                color: on ? context.actionColor : context.borderColor,
                 width: on ? 1.4 : 1),
           ),
           child: Row(children: [
-            Icon(icon, size: 19, color: on ? AppTheme.primaryColor : context.textSecondary),
+            Icon(icon, size: 19, color: on ? context.actionColor : context.textSecondary),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -574,14 +574,14 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                        color: on ? AppTheme.primaryColor : context.textPrimary)),
+                        color: on ? context.actionColor : context.textPrimary)),
                 const SizedBox(height: 1),
                 Text(hint,
                     maxLines: 2,
                     style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
               ]),
             ),
-            if (on) Icon(Icons.check_circle_rounded, size: 18, color: AppTheme.primaryColor),
+            if (on) Icon(Icons.check_circle_rounded, size: 18, color: context.actionColor),
           ]),
         ),
       ),
@@ -827,7 +827,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(_agreed ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
                 size: 20,
-                color: _agreed ? AppTheme.primaryColor : context.textTertiary),
+                color: _agreed ? context.actionColor : context.textTertiary),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -881,7 +881,7 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-        borderSide: BorderSide(color: AppTheme.primaryColor),
+        borderSide: BorderSide(color: context.actionColor),
       ),
     );
   }
@@ -918,17 +918,17 @@ class _TimetableUploadPageState extends State<TimetableUploadPage> {
                       : (_step == 0 ? _nextFromStep1 : () => setState(() => _step = 2))),
               style: FilledButton.styleFrom(
                 backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.onPrimaryColor,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
               ),
               child: _busy
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                      child: CircularProgressIndicator(strokeWidth: 2.2, color: AppTheme.onPrimaryColor),
                     )
                   : Text(isLast ? S.tr('提交审核') : S.tr('下一步'),
                       style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -1101,14 +1101,14 @@ class _SimpleTermDialogState extends State<_SimpleTermDialog> {
                         style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           color: t == widget.current
-                              ? AppTheme.primaryColor
+                              ? context.actionColor
                               : context.textPrimary,
                           fontWeight:
                               t == widget.current ? FontWeight.w600 : FontWeight.w400,
                         )),
                   ),
                   if (t == widget.current)
-                    Icon(Icons.check_rounded, size: 18, color: AppTheme.primaryColor),
+                    Icon(Icons.check_rounded, size: 18, color: context.actionColor),
                 ]),
               ),
             ),
@@ -1200,8 +1200,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('我的上传'),
             style: const TextStyle(
@@ -1245,17 +1244,17 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: _filter == key
-                      ? AppTheme.primaryColor.withValues(alpha: .08)
+                      ? context.actionColor.withValues(alpha: .08)
                       : context.subtleFill,
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   border: Border.all(
-                      color: _filter == key ? AppTheme.primaryColor : context.borderColor),
+                      color: _filter == key ? context.actionColor : context.borderColor),
                 ),
                 child: Text('${S.tr(label)} ${_countOf(key)}',
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: _filter == key
-                            ? AppTheme.primaryColor
+                            ? context.actionColor
                             : context.textSecondary)),
               ),
             ),
@@ -1374,7 +1373,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
                 onPressed: () => _resubmit(u),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppTheme.onPrimaryColor,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   shape: RoundedRectangleBorder(
@@ -1512,7 +1511,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
             onPressed: () => Navigator.of(context).pop(true),
             style: FilledButton.styleFrom(
               backgroundColor: danger ? context.dangerColor : AppTheme.primaryColor,
-              foregroundColor: Colors.white,
+              foregroundColor: danger ? AppTheme.foregroundOn(context.dangerColor) : AppTheme.onPrimaryColor,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
               shape: RoundedRectangleBorder(
@@ -1697,8 +1696,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('改完重提'),
             style: const TextStyle(
@@ -1847,7 +1845,7 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                             ? Icons.check_box_rounded
                             : Icons.check_box_outline_blank_rounded,
                         size: 20,
-                        color: _agreed ? AppTheme.primaryColor : context.textTertiary),
+                        color: _agreed ? context.actionColor : context.textTertiary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(S.tr('我确认内容已经按驳回意见改好了。'),
@@ -1863,18 +1861,18 @@ class _TimetableResubmitPageState extends State<TimetableResubmitPage> {
                     onPressed: _busy || !_agreed ? null : _submit,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppTheme.onPrimaryColor,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
                     ),
                     child: _busy
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2.2, color: Colors.white),
+                                strokeWidth: 2.2, color: AppTheme.onPrimaryColor),
                           )
                         : Text(S.tr('重新提交'),
                             style: TextStyle(fontWeight: FontWeight.w600)),

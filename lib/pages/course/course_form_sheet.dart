@@ -3,6 +3,7 @@ import '../../models/course_model.dart';
 import '../../services/app_locale.dart';
 import '../../services/course_storage.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/course_day_header.dart';
 import '../../widgets/course_grid_widgets.dart';
 import 'course_import_dialogs.dart' show courseField;
@@ -146,11 +147,11 @@ class _CourseFormPageState extends State<_CourseFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        backgroundColor: context.scaffoldColor,
+        backgroundColor: context.designStyle.isClassic
+            ? context.scaffoldColor
+            : Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -165,19 +166,16 @@ class _CourseFormPageState extends State<_CourseFormPage> {
               style: TextStyle(
                   fontSize: AppTheme.fontHeading,
                   fontWeight: FontWeight.bold,
-                  color: isDark
-                      ? Colors.white
-                      : AppTheme.textPrimaryLight), // 顶层函数无 context
+                  color: context.textPrimary),
             ),
             const SizedBox(height: 12),
             courseField(
                 S.tr('课程名称'),
                 TextField(
                   controller: nameCtl,
-                  decoration:
-                      InputDecoration(hintText: S.tr('如：高等数学')),
+                  decoration: InputDecoration(hintText: S.tr('如：高等数学')),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             courseField(
                 S.tr('教师'),
@@ -185,16 +183,15 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                   controller: teacherCtl,
                   decoration: InputDecoration(hintText: S.tr('选填')),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             courseField(
                 S.tr('教室'),
                 TextField(
                   controller: roomCtl,
-                  decoration:
-                      InputDecoration(hintText: S.tr('如：尚善楼 201')),
+                  decoration: InputDecoration(hintText: S.tr('如：尚善楼 201')),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             courseField(
                 S.tr('星期'),
@@ -207,23 +204,19 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                   onChanged: (v) => setState(() => weekday = v ?? weekday),
                   decoration: const InputDecoration(),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             _expandSection(
               context,
               title: S.trArgs(
-                  '节数：第 {s} 节 到 第 {e} 节',
-                  {'s': startSlot, 'e': endSlot}),
-              isDark: isDark,
+                  '节数：第 {s} 节 到 第 {e} 节', {'s': startSlot, 'e': endSlot}),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(S.tr('从第几节开始'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
-                          color: isDark
-                              ? Colors.grey.shade400
-                              : const Color(0xFF6B7280))),
+                          color: context.textSecondary)),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
@@ -245,9 +238,7 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                   Text(S.tr('到第几节结束'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
-                          color: isDark
-                              ? Colors.grey.shade400
-                              : const Color(0xFF6B7280))),
+                          color: context.textSecondary)),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
@@ -274,25 +265,20 @@ class _CourseFormPageState extends State<_CourseFormPage> {
               title: weekType == CourseWeekType.every
                   ? (selectedWeeks.isEmpty
                       ? S.tr('请选择上课周数')
-                      : S.trArgs(
-                          '上课周数：{weeks}',
+                      : S.trArgs('上课周数：{weeks}',
                           {'weeks': formatWeeks(selectedWeeks)}))
-                  : S.trArgs('上课周数：{label}（1-16周）',
-                      {'label': S.tr(weekType.label)}),
-              isDark: isDark,
+                  : S.trArgs(
+                      '上课周数：{label}（1-16周）', {'label': S.tr(weekType.label)}),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (weekType != CourseWeekType.every)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: Text(
-                          S.tr('选择「单周」或「双周」时，默认覆盖 1-16 周，无需再选具体周数。'),
+                      child: Text(S.tr('选择「单周」或「双周」时，默认覆盖 1-16 周，无需再选具体周数。'),
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall,
-                              color: isDark
-                                  ? Colors.grey.shade500
-                                  : const Color(0xFF9CA3AF))),
+                              color: context.textSecondary)),
                     )
                   else
                     Column(
@@ -360,17 +346,15 @@ class _CourseFormPageState extends State<_CourseFormPage> {
             _expandSection(
               context,
               title: S.tr('主题色'),
-              isDark: isDark,
               leading: Container(
                 width: 20,
                 height: 20,
                 decoration: BoxDecoration(
                   // v1.6.9：跟随课节色块色彩方案，选到的颜色 = 课表里真实看到的颜色
-                  color: courseColorFor(colorValue, CourseStorage.schemeCache),
+                  color: courseColorFor(colorValue, CourseStorage.schemeCache,
+                      chalk: CourseStorage.chalkCardsCache),
                   shape: BoxShape.circle,
-                  border: Border.all(
-                      color:
-                          isDark ? Colors.grey.shade600 : context.borderColor),
+                  border: Border.all(color: context.borderColor),
                 ),
               ),
               child: Wrap(
@@ -378,21 +362,23 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                 runSpacing: 8,
                 children: coursePalette.map((c) {
                   final selected = c == colorValue;
+                  final swatch = courseColorFor(c, CourseStorage.schemeCache,
+                      chalk: CourseStorage.chalkCardsCache);
                   return GestureDetector(
                     onTap: () => setState(() => colorValue = c),
                     child: Container(
                       width: 30,
                       height: 30,
                       decoration: BoxDecoration(
-                        color: courseColorFor(c, CourseStorage.schemeCache),
+                        color: swatch,
                         shape: BoxShape.circle,
                         border: selected
                             ? Border.all(color: context.textPrimary, width: 2.5)
                             : null,
                       ),
                       child: selected
-                          ? const Icon(Icons.check_rounded,
-                              color: Colors.white, size: 18)
+                          ? Icon(Icons.check_rounded,
+                              color: AppTheme.foregroundOn(swatch), size: 18)
                           : null,
                     ),
                   );
@@ -422,8 +408,8 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                         widget.onDelete(course);
                       },
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                        side: const BorderSide(color: Colors.red),
+                        foregroundColor: context.dangerColor,
+                        side: BorderSide(color: context.dangerColor),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius:
@@ -439,8 +425,8 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                     onPressed: () {
                       final name = nameCtl.text.trim();
                       if (name.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text(S.tr('请填写课程名称'))));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(S.tr('请填写课程名称'))));
                         return;
                       }
                       // 周次文本（与 parseWeeks 互转）
@@ -463,8 +449,8 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                         //    与用户「清空」的意图正好相反。落盘前必须拦住，
                         //    否则救不回来（界面上看不出哪门课是坏的）。
                         if (selectedWeeks.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                              content: Text(S.tr('请至少选择一周'))));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(S.tr('请至少选择一周'))));
                           return;
                         }
                         weeksText = formatWeeks(selectedWeeks);
@@ -498,14 +484,14 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppTheme.onPrimaryColor,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                           borderRadius:
                               BorderRadius.circular(AppTheme.radiusMd)),
                     ),
-                    child: Text(
-                        widget.course == null ? S.tr('添加') : S.tr('保存')),
+                    child:
+                        Text(widget.course == null ? S.tr('添加') : S.tr('保存')),
                   ),
                 ),
               ],
@@ -525,7 +511,6 @@ void showCourseDetailSheet(
   required void Function(Course course) onDelete,
   required void Function(Course course) onEdit,
 }) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
   showDialog<void>(
     context: context,
     builder: (ctx) => Dialog(
@@ -533,8 +518,7 @@ void showCourseDetailSheet(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        side: BorderSide(
-            color: isDark ? Colors.white12 : const Color(0xFFE8E8EE)),
+        side: BorderSide(color: context.borderColor),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420, maxHeight: 560),
@@ -553,7 +537,8 @@ void showCourseDetailSheet(
                     decoration: BoxDecoration(
                       // v1.6.9：详情卡里的小色块同样跟随色彩方案
                       color: courseColorFor(
-                          course.colorValue, CourseStorage.schemeCache),
+                          course.colorValue, CourseStorage.schemeCache,
+                          chalk: CourseStorage.chalkCardsCache),
                       borderRadius: BorderRadius.circular(3),
                     ),
                   ),
@@ -570,10 +555,7 @@ void showCourseDetailSheet(
                   IconButton(
                     onPressed: () => Navigator.of(ctx).pop(),
                     icon: Icon(Icons.close_rounded,
-                        size: 20,
-                        color: isDark
-                            ? Colors.grey.shade500
-                            : const Color(0xFF9CA3AF)),
+                        size: 20, color: context.textSecondary),
                     tooltip: S.tr('关闭'),
                     visualDensity: VisualDensity.compact,
                   ),
@@ -589,29 +571,31 @@ void showCourseDetailSheet(
                     children: [
                       if (course.teacher.isNotEmpty)
                         _detailRow(Icons.person_outline_rounded, S.tr('教师'),
-                            course.teacher, isDark),
+                            course.teacher, context),
                       if (course.className.isNotEmpty)
                         _detailRow(Icons.groups_outlined, S.tr('班级'),
-                            course.className, isDark),
+                            course.className, context),
                       if (course.academicYear.isNotEmpty)
                         _detailRow(
                             Icons.school_outlined,
                             S.tr('学年'),
                             '${course.academicYear}'
-                                '${course.academicTerm.isEmpty ? '' : ' ${course.academicTerm}'}',
-                            isDark),
+                            '${course.academicTerm.isEmpty ? '' : ' ${course.academicTerm}'}',
+                            context),
                       if (course.classroom.isNotEmpty)
                         _detailRow(Icons.place_outlined, S.tr('地点'),
-                            course.classroom, isDark),
+                            course.classroom, context),
                       _detailRow(
                           Icons.schedule_rounded,
                           S.tr('节次'),
                           S.trArgs('第{s}-{e}节',
                               {'s': course.startSlot, 'e': course.endSlot}),
-                          isDark),
-                      _detailRow(Icons.date_range_outlined, S.tr('周次'),
+                          context),
+                      _detailRow(
+                          Icons.date_range_outlined,
+                          S.tr('周次'),
                           course.weeks.isEmpty ? S.tr('全部') : course.weeks,
-                          isDark),
+                          context),
                     ],
                   ),
                 ),
@@ -626,8 +610,8 @@ void showCourseDetailSheet(
                         onDelete(course);
                       },
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                        side: const BorderSide(color: Colors.red),
+                        foregroundColor: context.dangerColor,
+                        side: BorderSide(color: context.dangerColor),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius:
@@ -646,7 +630,7 @@ void showCourseDetailSheet(
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryColor,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppTheme.onPrimaryColor,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius:
@@ -676,15 +660,14 @@ Future<bool> askDeleteCourse(BuildContext context, Course course) async {
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(S.tr('删除课程')),
-      content: Text(
-          S.trArgs('确定要删除「{name}」吗？', {'name': course.name})),
+      content: Text(S.trArgs('确定要删除「{name}」吗？', {'name': course.name})),
       actions: [
         TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(S.tr('取消'))),
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(S.tr('删除'), style: TextStyle(color: Colors.red)),
+          child: Text(S.tr('删除'), style: TextStyle(color: context.dangerColor)),
         ),
       ],
     ),
@@ -702,30 +685,24 @@ Future<void> confirmDeleteCourse(
 }
 
 /// 详情卡里的一行「图标 + 标签 + 值」。
-Widget _detailRow(IconData icon, String label, String value, bool isDark) =>
+Widget _detailRow(
+        IconData icon, String label, String value, BuildContext context) =>
     Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon,
-              size: 18,
-              color: isDark ? Colors.grey.shade500 : const Color(0xFF6B7280)),
+          Icon(icon, size: 18, color: context.textSecondary),
           const SizedBox(width: 10),
           Text(label,
               style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  color:
-                      isDark ? Colors.grey.shade400 : const Color(0xFF6B7280))),
+                  fontSize: AppTheme.fontBody, color: context.textSecondary)),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  color: isDark
-                      ? Colors.white
-                      : AppTheme.textPrimaryLight), // 顶层函数无 context
+                  fontSize: AppTheme.fontBody, color: context.textPrimary),
             ),
           ),
         ],
@@ -737,12 +714,11 @@ Widget _expandSection(
   BuildContext context, {
   required String title,
   required Widget child,
-  required bool isDark,
   Widget? leading,
 }) {
   return Container(
     decoration: BoxDecoration(
-      color: isDark ? Colors.grey.shade900 : Colors.grey.shade50,
+      color: context.surfaceColor,
       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
       border: Border.all(color: context.borderColor),
     ),
@@ -754,12 +730,11 @@ Widget _expandSection(
           style: TextStyle(
               fontSize: AppTheme.fontBody,
               fontWeight: FontWeight.w600,
-              color: isDark ? Colors.grey.shade300 : const Color(0xFF374151)),
+              color: context.textSecondary),
         ),
         leading: leading,
-        iconColor: AppTheme.primaryColor,
-        collapsedIconColor:
-            isDark ? Colors.grey.shade500 : Colors.grey.shade600,
+        iconColor: context.actionColor,
+        collapsedIconColor: context.textSecondary,
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,

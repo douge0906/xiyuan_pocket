@@ -8,6 +8,8 @@ import '../services/app_locale.dart';
 import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import 'empty_todo_art.dart';
+import 'liquid_glass.dart';
+import 'tie_dye_patchwork.dart';
 
 /// 首页待办列表：负责增删、切日期的过渡动画。
 ///
@@ -538,23 +540,130 @@ class _HomeTodoListState extends State<HomeTodoList>
           ),
         ),
         const SizedBox(height: 10),
-        OutlinedButton(
-          onPressed: _onCheckAllDone,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppTheme.primaryColor,
-            side: BorderSide(color: context.borderColor),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            minimumSize: const Size(0, 38),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
-          ),
-          child: Text(
-            _showAllDoneArt ? S.tr('不对，我作业还没写完') : S.tr('你今天的任务都完成了吗？'),
-            style: const TextStyle(fontSize: AppTheme.fontSmall),
-          ),
-        ),
+        _buildCheckAllDoneButton(context),
         const SizedBox(height: 8),
       ],
+    );
+  }
+
+  Widget _buildCheckAllDoneButton(BuildContext context) {
+    final t = context.tokens;
+    final label =
+        _showAllDoneArt ? S.tr('不对，我作业还没写完') : S.tr('你今天的任务都完成了吗？');
+    if (t.style == AppDesignStyle.native) {
+      return Center(
+        child: LiquidGlassInteractive(
+          onTap: _onCheckAllDone,
+          growPx: 8.0,
+          builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
+            variant: LiquidGlassVariant.clear,
+            borderRadius: 999,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+            pointerNorm: pointerNorm,
+            pressStrength: pressStrength,
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTheme.fontSmall,
+                fontWeight: FontWeight.w500,
+                color: t.ink,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.evenKeel) {
+      return Center(
+        child: GestureDetector(
+          onTap: _onCheckAllDone,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  TieDyePalette.indigo,
+                  TieDyePalette.magenta,
+                  TieDyePalette.tangerine,
+                ],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: TieDyePalette.magenta.withValues(alpha: 0.30),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: AppTheme.fontSmall,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.stompboxGig) {
+      final borderColor =
+          t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk;
+      return GestureDetector(
+        onTap: _onCheckAllDone,
+        child: Container(
+          margin: const EdgeInsets.only(right: 3, bottom: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: t.surface,
+            border: Border.all(color: borderColor, width: 2.2),
+            boxShadow: [
+              BoxShadow(
+                color: borderColor,
+                offset: const Offset(3, 3),
+                blurRadius: 0,
+              ),
+            ],
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: FontWeight.w800,
+              color: t.ink,
+            ),
+          ),
+        ),
+      );
+    }
+    return OutlinedButton(
+      onPressed: _onCheckAllDone,
+      style: OutlinedButton.styleFrom(
+        backgroundColor:
+            t.style.isClassic ? null : t.surface,
+        foregroundColor:
+            t.style.isClassic ? AppTheme.primaryColor : t.ink,
+        side: t.style == AppDesignStyle.evenKeel
+            ? BorderSide.none
+            : BorderSide(color: context.borderColor),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        minimumSize: const Size(0, 38),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            t.style.isClassic ? AppTheme.radiusSm : t.radiusPill,
+          ),
+        ),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: AppTheme.fontSmall),
+      ),
     );
   }
 }

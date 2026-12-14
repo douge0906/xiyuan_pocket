@@ -38,8 +38,8 @@ class CountdownItem {
   ///    今天 09:00 到明天 08:00 只有 23 小时 → `inDays == 0`，
   ///    界面上会显示成「今天」。改成两端都截到当地零点再算。
   int daysFrom(DateTime now) {
-    final a = DateTime(now.year, now.month, now.day);
-    final b = DateTime(date.year, date.month, date.day);
+    final a = DateTime.utc(now.year, now.month, now.day);
+    final b = DateTime.utc(date.year, date.month, date.day);
     return b.difference(a).inDays;
   }
 
@@ -97,10 +97,12 @@ class CountdownItem {
     if (y == null || m == null || d == null) return null;
     // 损坏日期不能进模型：否则 Calendar/DateTime 会溢出到未来几十年。
     if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    final date = DateTime(y, m, d);
+    if (date.month != m || date.day != d) return null;
     return CountdownItem(
       id: id,
       title: title,
-      date: DateTime(y, m, d),
+      date: date,
       note: '${json['note'] ?? ''}',
       pinned: json['pinned'] == true,
       emoji: '${json['emoji'] ?? ''}',

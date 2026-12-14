@@ -6,6 +6,8 @@ import 'home/home_cards.dart';
 import '../widgets/home_week_strip.dart';
 import '../widgets/home_todo_list.dart';
 import '../widgets/home_weather_card.dart';
+import '../widgets/liquid_glass.dart';
+import '../widgets/tie_dye_patchwork.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/todo.dart';
 import '../repositories/todo_repository.dart';
@@ -22,12 +24,11 @@ import '../services/notification_health.dart';
 import '../services/notification_service.dart';
 import '../services/campus_net_service.dart';
 import '../services/home_prefs.dart';
-import '../services/ui_prefs.dart';
-import '../services/haptics.dart';
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 
 import 'add_todo_dialog.dart';
-import 'home_layout_settings_page.dart';
+import '../app.dart' show AppTabs;
 import 'todo_calendar_page.dart';
 
 class _DaySnapshot {
@@ -332,11 +333,6 @@ class HomePageState extends ConsumerState<HomePage>
   }
 
   Future<void> _toggleTodo(Todo todo) async {
-    // 勾待办给一次更重的触感：这是一个「有结果」的动作，比普通点击值钱。
-    // 普通点击已由 TapHapticsScope 统一处理，这里显式补一次「强」。
-    if (UiPrefs.haptics) {
-      Haptics.fire(UiPrefs.hapticLevel > 2 ? 3 : 2);
-    }
     // 重复待办的完成态存在 completedDates（按天），非重复才用 completed 布尔位。
     // 🔴 之前统一调 toggleComplete → 重复待办只翻了 completed 布尔位，
     //    而读取端 isDoneOn 读的是 completedDates → 勾了也不算数，
@@ -697,23 +693,6 @@ class HomePageState extends ConsumerState<HomePage>
     );
   }
 
-  /// 打开**首页卡片设置**（右上角齿轮）。
-  ///
-  /// 2026-12-08：齿轮不再跳到全局设置页。全局设置归「我的」页，从首页
-  /// 跳过去会让用户以为设置只有一个入口，也挡住了以后往首页加卡片
-  /// （天气等）的路。这里只管理首页自己的卡片显隐。
-  void _openSettings() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const HomeLayoutSettingsPage(),
-      ),
-    );
-  }
-
-
-
-  /// 退出登录：清会话 + 清本地数据 + 重置内存态 provider（与用户页同一套）。
-
   Widget _homeActions() {
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -727,7 +706,7 @@ class HomePageState extends ConsumerState<HomePage>
         _overlayAction(
           icon: Icons.settings_outlined,
           tooltip: S.tr('设置'),
-          onTap: _openSettings,
+          onTap: AppTabs.openSettings,
         ),
         const SizedBox(width: 4),
       ],
@@ -739,6 +718,93 @@ class HomePageState extends ConsumerState<HomePage>
     required String tooltip,
     required VoidCallback onTap,
   }) {
+    final t = context.tokens;
+    if (t.style == AppDesignStyle.stompboxGig) {
+      final borderColor =
+          t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk;
+      return Tooltip(
+          message: tooltip,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4, bottom: 3),
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  border: Border.all(color: borderColor, width: 2.2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: borderColor,
+                      offset: const Offset(2.5, 2.5),
+                      blurRadius: 0,
+                    ),
+                  ],
+                ),
+                child: Icon(icon, size: 19, color: t.ink),
+              ),
+            ),
+          ));
+    }
+    if (t.style == AppDesignStyle.native) {
+      return Tooltip(
+          message: tooltip,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: LiquidGlassInteractive(
+              onTap: onTap,
+              growPx: 7.0,
+              builder: (context, pointerNorm, pressStrength) =>
+                  LiquidGlassSurface(
+                variant: LiquidGlassVariant.clear,
+                borderRadius: 999,
+                width: 40,
+                height: 40,
+                pointerNorm: pointerNorm,
+                pressStrength: pressStrength,
+                child: Center(child: Icon(icon, size: 19, color: t.ink)),
+              ),
+            ),
+          ));
+    }
+    if (t.style == AppDesignStyle.evenKeel) {
+      final isSettings =
+          icon == Icons.settings_rounded || icon == Icons.settings_outlined;
+      return Tooltip(
+          message: tooltip,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isSettings
+                        ? const [TieDyePalette.magenta, TieDyePalette.tangerine]
+                        : const [TieDyePalette.cerulean, TieDyePalette.indigo],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (isSettings
+                              ? TieDyePalette.magenta
+                              : TieDyePalette.indigo)
+                          .withValues(alpha: t.isDark ? 0.42 : 0.28),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Icon(icon, size: 19, color: Colors.white),
+              ),
+            ),
+          ));
+    }
     return IconButton(
       onPressed: onTap,
       tooltip: tooltip,
@@ -755,235 +821,254 @@ class HomePageState extends ConsumerState<HomePage>
   Widget _body(bool isDark) {
     final order = HomePrefs.order.where(HomePrefs.isShown);
     final headerFirst = order.firstOrNull == HomePrefs.idHeader;
+    final t = context.tokens;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: Padding(
-              padding: EdgeInsets.only(
-                  top: MediaQuery.paddingOf(context).top +
-                      (headerFirst ? 0 : 48)),
-              child: CustomScrollView(
-                slivers: [
-                  for (final block in order) ...[
-                    if (block == HomePrefs.idHeader)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // 🔴 2026-11-03（UI P0 / A1-1 + A1-2）：顶部原本是四行字
-                              //   「掌上锡院 31px」+「周一 20px + MON 10.5px」+
-                              //   「问候语 18px」+「年月日 11px」，四种字号、四种颜色，
-                              //   全是 textPrimary —— 没有主次，眼睛不知道先看哪。
-                              //   收成两行：标题独占一行，其余压成一行元信息；
-                              //   问候语降级到 12.5px textSecondary 挪到标题右侧（不删，见方案 A1-2）。
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
-                                children: [
-                                  Text(
-                                    S.tr('掌上锡院'),
-                                    style: TextStyle(
-                                      fontSize: AppTheme.fontHero,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.6,
-                                      height: AppTheme.lineTight,
-                                      color: context.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      S.trArgs('{greeting}，同学',
-                                          {'greeting': _greeting}),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: AppTheme.fontSmall,
-                                        height: AppTheme.lineTitle,
-                                        color: context.textSecondary,
+      body: StyleAtmosphereBackdrop(
+        scenic: true,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.only(
+                    top: MediaQuery.paddingOf(context).top +
+                        (headerFirst ? 0 : 48)),
+                child: CustomScrollView(
+                  slivers: [
+                    for (final block in order) ...[
+                      if (block == HomePrefs.idHeader)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // 顶部操作固定在右上角，大字或窄屏时问候语另起一行。
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                      right: headerFirst ? 84 : 0),
+                                  child: Wrap(
+                                    crossAxisAlignment: WrapCrossAlignment.end,
+                                    spacing: 10,
+                                    runSpacing: 4,
+                                    children: [
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          S.tr('掌上锡院'),
+                                          style: TextStyle(
+                                            fontSize: AppTheme.fontHero,
+                                            fontWeight: t.style ==
+                                                    AppDesignStyle.stompboxGig
+                                                ? FontWeight.w900
+                                                : (t.style ==
+                                                        AppDesignStyle.native
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w800),
+                                            letterSpacing: -0.6,
+                                            height: AppTheme.lineTight,
+                                            color: context.textPrimary,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      if (t.style == AppDesignStyle.stompboxGig)
+                                        StompboxSticker(
+                                          text: 'W$_selectedWeek',
+                                          color: DesignTokens.stompboxGreen,
+                                          angleDegrees: -4,
+                                          fontSize: 11,
+                                        )
+                                      else
+                                        Text(
+                                          S.trArgs('{greeting}，同学',
+                                              {'greeting': _greeting}),
+                                          style: TextStyle(
+                                            fontSize: AppTheme.fontSmall,
+                                            height: AppTheme.lineTitle,
+                                            color: context.textSecondary,
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                S.trArgs('周{wd} · {m}月{d}日 · 第{w}周', {
-                                  'wd': S.tr(_weekdayLabel),
-                                  'm': _selectedDate.month,
-                                  'd': _selectedDate.day,
-                                  'w': _selectedWeek,
-                                }),
-                                style: TextStyle(
-                                  fontSize: AppTheme.fontSmall,
-                                  height: AppTheme.lineTitle,
-                                  color: context.textSecondary,
                                 ),
-                              ),
-                              const SizedBox(height: 10),
-                              // 2026-12-08：交流群号搬去「我的 → 关于」。
-                              // 首页头部是「今天要做什么」，群号和它无关，还占着首屏。
-                              Row(
-                                children: [
-                                  // Web 端没有「校园网」这个概念，指示器点下去又是空的
-                                  // （_refreshCampusNet 在 Web 上直接 return），用户只会
-                                  // 以为界面卡住了。改成静态标签，不做成可点的样式。
-                                  if (kIsWeb) const _WebVersionTag() else
-                                    HomeCampusNetStatus(
-                                      isDark: isDark,
-                                      status: _campusNetStatus,
-                                      onRefresh: _refreshCampusNet,
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    // ---------------- 周次选择栏（首页个性化：可隐藏）----------------
-                    if (block == HomePrefs.idWeekStrip)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                          child: HomeWeekStrip(
-                            selected: _selectedDate,
-                            onSelected: _selectDate,
-                            onPreviousWeek: () => _shiftWeek(-1),
-                            onNextWeek: () => _shiftWeek(1),
-                          ),
-                        ),
-                      ),
-                    // ---------------- 今日待办小卡片 · 今日概览（首页个性化：可隐藏）----------------
-                    if (block == HomePrefs.idOverview)
-                      SliverToBoxAdapter(
-                        child: KeyedSubtree(
-                          key: _kOverview,
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 320),
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: _fadeOnly,
-                            child: HomeTodayOverview(
-                              key: ValueKey(
-                                  '$_todayCourseCount-$_todayTodoTotal-$_todayTodoDone-${_nextExam?.date}'),
-                              isDark: isDark,
-                              loaded: _overviewLoaded,
-                              todayCourseCount: _todayCourseCount,
-                              todoDone: _todayTodoDone,
-                              todoTotal: _todayTodoTotal,
-                              nextExam: _nextExam,
-                              courseLabel:
-                                  _sameDay(_selectedDate, DateTime.now())
-                                      ? S.tr('今天课程')
-                                      : S.tr('当天课程'),
+                                const SizedBox(height: 6),
+                                Text(
+                                  S.trArgs('周{wd} · {m}月{d}日 · 第{w}周', {
+                                    'wd': S.tr(_weekdayLabel),
+                                    'm': _selectedDate.month,
+                                    'd': _selectedDate.day,
+                                    'w': _selectedWeek,
+                                  }),
+                                  style: TextStyle(
+                                    fontSize: AppTheme.fontSmall,
+                                    height: AppTheme.lineTitle,
+                                    color: context.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                // 2026-12-08：交流群号搬去「我的 → 关于」。
+                                // 首页头部是「今天要做什么」，群号和它无关，还占着首屏。
+                                Row(
+                                  children: [
+                                    if (kIsWeb)
+                                      const _WebVersionTag()
+                                    else
+                                      HomeCampusNetStatus(
+                                        isDark: isDark,
+                                        status: _campusNetStatus,
+                                        onRefresh: _refreshCampusNet,
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                    // ---------------- 天气简报卡（首页个性化：可隐藏）----------------
-                    if (block == HomePrefs.idWeather)
-                      const SliverToBoxAdapter(
-                          key: ValueKey(HomePrefs.idWeather),
-                          child: HomeWeatherCard()),
-                    // ---------------- 待办事项：标题栏（含 + 号）（首页个性化：可隐藏）----------------
-                    if (block == HomePrefs.idTodos) ...[
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  S.tr('待办事项'),
-                                  style: TextStyle(
-                                      fontSize: AppTheme.fontHeading,
-                                      fontWeight: FontWeight.bold,
-                                      color: context.textPrimary),
-                                ),
+                      // ---------------- 周次选择栏（首页个性化：可隐藏）----------------
+                      if (block == HomePrefs.idWeekStrip)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                            child: HomeWeekStrip(
+                              selected: _selectedDate,
+                              onSelected: _selectDate,
+                              onPreviousWeek: () => _shiftWeek(-1),
+                              onNextWeek: () => _shiftWeek(1),
+                            ),
+                          ),
+                        ),
+                      // ---------------- 今日待办小卡片 · 今日概览（首页个性化：可隐藏）----------------
+                      if (block == HomePrefs.idOverview)
+                        SliverToBoxAdapter(
+                          child: KeyedSubtree(
+                            key: _kOverview,
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 320),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: _fadeOnly,
+                              child: HomeTodayOverview(
+                                key: ValueKey(
+                                    '$_todayCourseCount-$_todayTodoTotal-$_todayTodoDone-${_nextExam?.date}'),
+                                isDark: isDark,
+                                loaded: _overviewLoaded,
+                                todayCourseCount: _todayCourseCount,
+                                todoDone: _todayTodoDone,
+                                todoTotal: _todayTodoTotal,
+                                nextExam: _nextExam,
+                                courseLabel:
+                                    _sameDay(_selectedDate, DateTime.now())
+                                        ? S.tr('今天课程')
+                                        : S.tr('当天课程'),
                               ),
-                              // 排序切换（2026-11-03）：时间 ⇄ 优先级。
-                              // 列表里 priority 只能靠左侧色条看，排不到前面就等于白设。
-                              Material(
-                                color: Colors.transparent,
-                                shape: const CircleBorder(),
-                                child: InkWell(
-                                  borderRadius:
-                                      BorderRadius.circular(AppTheme.radiusLg),
-                                  onTap: () => _setSortMode(_sortMode == 'time'
-                                      ? 'priority'
-                                      : 'time'),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(6),
-                                    child: Icon(
-                                      _sortMode == 'time'
-                                          ? Icons.schedule_rounded
-                                          : Icons.sort_rounded,
-                                      size: 22,
-                                      color: _sortMode == 'time'
-                                          ? context.textTertiary
-                                          : AppTheme.primaryColor,
+                            ),
+                          ),
+                        ),
+                      // ---------------- 天气简报卡（首页个性化：可隐藏）----------------
+                      if (block == HomePrefs.idWeather)
+                        const SliverToBoxAdapter(
+                            key: ValueKey(HomePrefs.idWeather),
+                            child: HomeWeatherCard()),
+                      // ---------------- 待办事项：标题栏（含 + 号）（首页个性化：可隐藏）----------------
+                      if (block == HomePrefs.idTodos) ...[
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    S.tr('待办事项'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontHeading,
+                                        fontWeight: FontWeight.bold,
+                                        color: context.textPrimary),
+                                  ),
+                                ),
+                                // 排序切换（2026-11-03）：时间 ⇄ 优先级。
+                                // 列表里 priority 只能靠左侧色条看，排不到前面就等于白设。
+                                Material(
+                                  color: Colors.transparent,
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(
+                                        AppTheme.radiusLg),
+                                    onTap: () => _setSortMode(
+                                        _sortMode == 'time'
+                                            ? 'priority'
+                                            : 'time'),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(6),
+                                      child: Icon(
+                                        _sortMode == 'time'
+                                            ? Icons.schedule_rounded
+                                            : Icons.sort_rounded,
+                                        size: 22,
+                                        color: _sortMode == 'time'
+                                            ? context.textTertiary
+                                            : context.actionColor,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 2),
-                              Material(
-                                color: Colors.transparent,
-                                shape: const CircleBorder(),
-                                child: InkWell(
-                                  borderRadius:
-                                      BorderRadius.circular(AppTheme.radiusLg),
-                                  key: _kAddTodo, // v2.4.0 教程锚点
-                                  onTap: () => showAddTodoSheet(),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(6),
-                                    child: Icon(Icons.add_rounded,
-                                        size: 24, color: AppTheme.primaryColor),
+                                const SizedBox(width: 2),
+                                Material(
+                                  color: Colors.transparent,
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(
+                                        AppTheme.radiusLg),
+                                    key: _kAddTodo, // v2.4.0 教程锚点
+                                    onTap: () => showAddTodoSheet(),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(6),
+                                      child: Icon(Icons.add_rounded,
+                                          size: 24,
+                                          color: context.actionColor),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      // ---------------- 待办事项：列表本体（首页个性化：可隐藏）----------------
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                        sliver: SliverToBoxAdapter(
-                          child: _loadingTodos
-                              // 加载中：显示骨架占位，**绝不显示上一天的旧数据**
-                              // （否则切到明天会看到「今天早上的课已完成」）。
-                              // 2026-11-29：静态灰块换成柔和扫光 —— 有动的东西才像「在加载」。
-                              ? const TodoSkeleton()
-                              : HomeTodoList(
-                                  key: ValueKey(_dataDay),
-                                  todos: _todos,
-                                  date: _dataDay,
-                                  restPhrase: _restPhrase,
-                                  refreshTick: _refreshTick,
-                                  onToggle: _toggleTodo,
-                                  onDelete: _deleteTodo,
-                                  onEdit: _editTodo,
-                                ),
+                        // ---------------- 待办事项：列表本体（首页个性化：可隐藏）----------------
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                          sliver: SliverToBoxAdapter(
+                            child: _loadingTodos
+                                // 加载中：显示骨架占位，**绝不显示上一天的旧数据**
+                                // （否则切到明天会看到「今天早上的课已完成」）。
+                                // 2026-11-29：静态灰块换成柔和扫光 —— 有动的东西才像「在加载」。
+                                ? const TodoSkeleton()
+                                : HomeTodoList(
+                                    key: ValueKey(_dataDay),
+                                    todos: _todos,
+                                    date: _dataDay,
+                                    restPhrase: _restPhrase,
+                                    refreshTick: _refreshTick,
+                                    onToggle: _toggleTodo,
+                                    onDelete: _deleteTodo,
+                                    onEdit: _editTodo,
+                                  ),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
+                    SliverToBoxAdapter(
+                        child: SizedBox(
+                            height: 24 + MediaQuery.paddingOf(context).bottom)),
                   ],
-                  const SliverToBoxAdapter(child: SizedBox(height: 88)),
-                ],
+                ),
               ),
             ),
-          ),
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 2,
-            right: 6,
-            child: _homeActions(),
-          ),
-        ],
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 2,
+              right: 6,
+              child: _homeActions(),
+            ),
+          ],
+        ),
       ),
     );
   }

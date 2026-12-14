@@ -1,7 +1,16 @@
-/// 引导页（欢迎 / 功能 / 模式 / 语言 / 权限 / 隐私）的中文→英文文案。
+/// 引导页（欢迎 / 功能 / 模式 / 风格 / 语言 / 权限 / 隐私）的中文→英文文案。
 ///
 /// key 是界面上的中文原文，value 是英文译文；中文模式下不会用到这张表。
 const Map<String, String> enOnboarding = {
+  '选一种界面风格': 'Choose a style',
+  '点选即可预览，之后可在「设置 → 界面与显示」中更改。': 'Tap to preview. Change it later in Settings → Interface & Display.',
+  '切回默认经典，可继续使用自定义配色、手绘背景和圆角。': 'Switch to Classic to use your custom colors, paper texture and corners.',
+  '界面风格、明暗模式、配色、手绘背景和圆角将恢复默认。课表和待办不受影响。': 'Reset style, theme, colors, paper texture and corners? Your timetable and tasks will stay unchanged.',
+  '纯白留白 · 细描边 · 自由配色': 'Clean lines · Custom colors',
+  '液态玻璃 · 折射高光': 'Glass · Refraction',
+  '报刊海报 · 粗黑硬影': 'Poster · Bold shadows',
+  '扎染拼接 · 鲜艳撞色': 'Tie-dye · Vibrant colors',
+
   // ---- 顶栏 / 底栏 ----
   '跳过': 'Skip',
   '上一步': 'Back',
@@ -56,6 +65,10 @@ const Map<String, String> enOnboarding = {
   // ---- 隐私同意 ----
   '最后一步': 'Last step',
   '看清这三件事就可以用了': 'Three things to know before you start',
+  '网页版将学号和密码发送给掌上锡院服务器，代你登录学校系统':
+      'The web app sends your student ID and password to the app server to sign in to the university on your behalf.',
+  '课表、成绩等查询结果经服务器中转，并缓存在此浏览器中':
+      'Timetables, grades and other results pass through the app server and are cached in this browser.',
   '账号密码只发给学校，不经过开发者':
       'Your credentials go only to the university, never to the developer',
   '课表、成绩这些数据都存在你的手机上':

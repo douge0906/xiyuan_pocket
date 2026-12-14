@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../models/gomoku.dart';
 import '../../services/app_locale.dart';
+import '../../services/game_player_name.dart';
 import '../../services/auth_gate.dart';
 import '../../services/gomoku_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/gomoku_actions.dart';
 import '../../widgets/entry_dialog.dart';
@@ -151,20 +153,28 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
     required bool create,
     String? code,
     bool official = false,
+    bool direct = false,
   }) async {
     if (_openingRoom) return;
     _openingRoom = true;
     try {
       GomokuRoom? result;
-      if (official && _officialRoom?.joined == true && code != null) {
-        final snapshot = await widget.service.room(code);
+      if ((official || direct) && code != null) {
+        final returning = official && _officialRoom?.joined == true;
+        final nickname = returning ? null : await localGamePlayerName();
         if (!mounted) return;
-        result = snapshot.room;
+        final snapshot = nickname == null
+            ? await widget.service.room(code)
+            : await widget.service.joinRoom(code, nickname: nickname);
+        if (!mounted) return;
+        result = snapshot.ok ? snapshot.room : null;
         if (result == null) {
           await _refreshLobby();
           if (mounted) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(S.tr('未能进入房间，请重试'))));
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(S.tr(snapshot.message.isEmpty
+                    ? '未能进入房间，请重试'
+                    : snapshot.message))));
           }
           return;
         }
@@ -176,7 +186,6 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
             service: widget.service,
             create: create,
             initialCode: code,
-            official: official,
           ),
         );
       }
@@ -201,8 +210,7 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('多人联机')),
@@ -338,7 +346,8 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
             for (final room in _rooms) ...[
               _RoomTile(
                 room: room,
-                onTap: () => _openRoom(create: false, code: room.code),
+                onTap: () => _openRoom(
+                    create: false, code: room.code, direct: !room.hasPassword),
               ),
               const SizedBox(height: 10),
             ],
@@ -409,13 +418,11 @@ class _RoomEntryDialog extends StatefulWidget {
     required this.service,
     required this.create,
     this.initialCode,
-    this.official = false,
   });
 
   final GomokuService service;
   final bool create;
   final String? initialCode;
-  final bool official;
 
   @override
   State<_RoomEntryDialog> createState() => _RoomEntryDialogState();
@@ -423,8 +430,6 @@ class _RoomEntryDialog extends StatefulWidget {
 
 class _RoomEntryDialogState extends State<_RoomEntryDialog> {
   late final _code = TextEditingController(text: widget.initialCode);
-  final _nickname = TextEditingController();
-  final _name = TextEditingController();
   final _password = TextEditingController();
   String? _error;
   bool _busy = false;
@@ -433,8 +438,6 @@ class _RoomEntryDialogState extends State<_RoomEntryDialog> {
   @override
   void dispose() {
     _code.dispose();
-    _nickname.dispose();
-    _name.dispose();
     _password.dispose();
     super.dispose();
   }
@@ -452,11 +455,12 @@ class _RoomEntryDialogState extends State<_RoomEntryDialog> {
       _error = null;
     });
     try {
-      final nickname = _nickname.text.trim();
+      final nickname = await localGamePlayerName();
+      if (!mounted) return;
       final password = _password.text.trim();
       final reply = widget.create
-          ? await widget.service.createRoom(
-              nickname: nickname, name: _name.text.trim(), password: password)
+          ? await widget.service
+              .createRoom(nickname: nickname, name: '', password: password)
           : await widget.service
               .joinRoom(code, nickname: nickname, password: password);
       if (!mounted) return;
@@ -474,36 +478,18 @@ class _RoomEntryDialogState extends State<_RoomEntryDialog> {
     }
   }
 
-  Widget _field(TextEditingController controller, String hint, IconData icon,
-      {int? maxLength}) {
-    return TextField(
-      controller: controller,
-      enabled: !_busy,
-      maxLength: maxLength,
-      textInputAction:
-          widget.official ? TextInputAction.done : TextInputAction.next,
-      onSubmitted: widget.official ? (_) => _submit() : null,
-      decoration: EntryDialog.field(context, S.tr(hint), icon: icon)
-          .copyWith(counterText: ''),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_busy,
       child: EntryDialog(
-        title: S.tr(widget.official
-            ? '官方公开房间'
-            : widget.create
-                ? '开房间'
-                : '加入房间'),
+        title: S.tr(widget.create ? '开房间' : '加入房间'),
         action: S.tr(widget.create ? '创建' : '加入'),
         busy: _busy,
         onSave: _submit,
         error: _error,
         children: [
-          if (!widget.create && !widget.official) ...[
+          if (!widget.create) ...[
             TextField(
               controller: _code,
               enabled: !_busy,
@@ -516,40 +502,32 @@ class _RoomEntryDialogState extends State<_RoomEntryDialog> {
             ),
             const SizedBox(height: 10),
           ],
-          _field(_nickname, '昵称（选填）', Icons.person_outline_rounded,
-              maxLength: 12),
-          if (widget.create) ...[
-            const SizedBox(height: 10),
-            _field(_name, '房间名（选填）', Icons.meeting_room_outlined,
-                maxLength: 20),
-          ],
-          if (!widget.official) ...[
-            const SizedBox(height: 10),
-            TextField(
-              controller: _password,
-              enabled: !_busy,
-              obscureText: !_showPassword,
-              autocorrect: false,
-              enableSuggestions: false,
-              maxLength: 64,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-              decoration: EntryDialog.field(context, S.tr('房间密码（可选）'),
-                      icon: Icons.lock_outline_rounded)
-                  .copyWith(
-                counterText: '',
-                suffixIcon: IconButton(
-                  tooltip: S.tr(_showPassword ? '隐藏密码' : '显示密码'),
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() => _showPassword = !_showPassword),
-                  icon: Icon(_showPassword
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined),
-                ),
+          TextField(
+            controller: _password,
+            enabled: !_busy,
+            obscureText: !_showPassword,
+            autocorrect: false,
+            enableSuggestions: false,
+            maxLength: 64,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: EntryDialog.field(
+                    context, S.tr(widget.initialCode == null ? '密码（可选）' : '密码'),
+                    icon: Icons.lock_outline_rounded)
+                .copyWith(
+              counterText: '',
+              hintMaxLines: 2,
+              suffixIcon: IconButton(
+                tooltip: S.tr(_showPassword ? '隐藏密码' : '显示密码'),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() => _showPassword = !_showPassword),
+                icon: Icon(_showPassword
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined),
               ),
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -596,9 +574,7 @@ class _RoomTile extends StatelessWidget {
                       Text(
                         official
                             ? S.tr('官方公开房间')
-                            : room.name.isEmpty
-                                ? S.trArgs('房间 {code}', {'code': room.code})
-                                : room.name,
+                            : S.trArgs('房间 {code}', {'code': room.code}),
                         maxLines: official ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -615,7 +591,8 @@ class _RoomTile extends StatelessWidget {
                                 'cap': room.capacity,
                               })
                             : S.trArgs('房主 {host} · {n}/{cap} 人', {
-                                'host': room.host,
+                                'host': numberedPlayerLabel(room.host,
+                                    fallback: S.tr('玩家')),
                                 'n': room.players,
                                 'cap': room.capacity,
                               }),

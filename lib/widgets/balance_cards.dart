@@ -13,6 +13,8 @@ import '../services/auth_gate.dart';
 import '../services/widget_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'app_card.dart';
+import 'style_chrome.dart';
+import 'tie_dye_patchwork.dart';
 
 /// 一卡通 / 电费余额卡片区（**放在服务页顶部**）。
 ///
@@ -477,6 +479,7 @@ class UserBalanceCards extends StatelessWidget {
   final String? balanceError;
 
   final bool campusOnline;
+
   /// 是否已探完内网路径（false = 还在探，hint 留空）。
   final bool probed;
   final ElectricityInfo? elec;
@@ -556,6 +559,7 @@ class UserBalanceCards extends StatelessWidget {
             icon: Icons.credit_card_rounded,
             label: '一卡通余额',
             color: const Color(0xFF3B82F6),
+            patchIndex: 1,
             value: cardValue,
             numericValue: cardBalance,
             hint: cardHint,
@@ -577,13 +581,13 @@ class UserBalanceCards extends StatelessWidget {
                   : elecValue;
               // 只有「元」模式才走数字滚动：kwh 模式的字符串带「度」后缀，
               // 滚动组件只渲染数字会把单位吃掉。
-              final numeric =
-                  unit == ElecUnit.kwh ? null : elec?.balance;
+              final numeric = unit == ElecUnit.kwh ? null : elec?.balance;
               return _BalanceCard(
                 isDark: isDark,
                 icon: Icons.bolt_rounded,
                 label: '电费余额',
                 color: const Color(0xFFF59E0B),
+                patchIndex: 3,
                 value: shown,
                 numericValue: numeric,
                 hint: elecHint,
@@ -624,6 +628,7 @@ class _BalanceCard extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.color,
+    this.patchIndex = 0,
     this.value = '¥ --',
     this.numericValue,
     this.hint = '待接入',
@@ -637,6 +642,7 @@ class _BalanceCard extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
+  final int patchIndex;
   final String value;
 
   /// 数值（用于数字滚动动效）；null = 没有数值，走纯文本。
@@ -655,57 +661,108 @@ class _BalanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
+    final evenSwatch = TieDyePalette.swatchOf(patchIndex);
     final Widget content = AppCard(
       padding: const EdgeInsets.all(14),
       radius: AppTheme.radiusLg,
+      isPedal: t.style == AppDesignStyle.stompboxGig,
+      patchIndex: patchIndex,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                ),
-                child: Icon(icon, size: 17, color: color),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.grey.shade300 : const Color(0xFF6B7280),
+          LayoutBuilder(builder: (context, box) {
+            final compact = box.maxWidth <
+                68 +
+                    MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) *
+                        5;
+            return Row(
+              children: [
+                if (!compact && t.useBareIcons)
+                  Icon(icon, size: 18, color: t.accent)
+                else if (!compact)
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: t.style == AppDesignStyle.stompboxGig
+                          ? DesignTokens.stompboxYellow
+                          : (t.style == AppDesignStyle.evenKeel
+                              ? null
+                              : color.withValues(alpha: 0.15)),
+                      gradient: t.style == AppDesignStyle.evenKeel
+                          ? LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                evenSwatch.boldPrimary,
+                                evenSwatch.boldAccent,
+                              ],
+                            )
+                          : null,
+                      borderRadius: BorderRadius.circular(
+                        t.style == AppDesignStyle.stompboxGig
+                            ? 0
+                            : AppTheme.radiusSm,
+                      ),
+                      border: t.style == AppDesignStyle.stompboxGig
+                          ? Border.all(
+                              color: DesignTokens.stompboxInk, width: 1.8)
+                          : null,
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 17,
+                      color: t.style == AppDesignStyle.stompboxGig
+                          ? DesignTokens.stompboxInk
+                          : (t.style == AppDesignStyle.evenKeel
+                              ? Colors.white
+                              : color),
+                    ),
                   ),
+                if (!compact) const SizedBox(width: 8),
+                Expanded(
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          fontWeight: FontWeight.w600,
+                          color: context.textSecondary,
+                        ),
+                      )),
                 ),
-              ),
-              if (onRefresh != null)
-                _RefreshDot(
-                  onTap: onRefresh!,
-                  spinning: refreshing,
-                  color: color,
-                )
-              else
-                Icon(Icons.chevron_right,
-                    size: 16,
-                    color: isDark ? Colors.grey.shade600 : Colors.grey.shade400),
-            ],
-          ),
+                if (onRefresh != null)
+                  _RefreshDot(
+                    onTap: onRefresh!,
+                    spinning: refreshing,
+                    color: t.style.isClassic ? color : t.accent,
+                  )
+                else
+                  Icon(Icons.chevron_right,
+                      size: 16, color: context.textTertiary),
+              ],
+            );
+          }),
           const SizedBox(height: 12),
           if (skeleton)
             Container(
               width: 88,
               height: 20,
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF0F1F3),
+                color: context.subtleFill,
                 borderRadius: BorderRadius.circular(6),
               ),
+            )
+          else if (!t.style.isClassic)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: StyledAmountText(value: value, fontSize: 21),
             )
           else if (numericValue != null)
             // 数值刷新时走**数字滚动**：旧数向上滚出、新数从下方滚入。
@@ -736,7 +793,10 @@ class _BalanceCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             hint,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: Colors.grey.shade500),
+            style: TextStyle(
+              fontSize: AppTheme.fontCaption,
+              color: context.textTertiary,
+            ),
           ),
         ],
       ),
@@ -749,6 +809,7 @@ class _BalanceCard extends StatelessWidget {
     );
   }
 }
+
 /// 卡片右上角的刷新小圆点：静止时显示 ↻，刷新中转圈。
 class _RefreshDot extends StatefulWidget {
   const _RefreshDot({

@@ -13,11 +13,15 @@ import '../services/tool_usage_storage.dart';
 import '../theme/app_theme.dart';
 import '../widgets/balance_cards.dart';
 import '../widgets/empty_state_art.dart';
+import '../widgets/liquid_glass.dart';
+import '../widgets/app_card.dart';
 import '../widgets/service_entry.dart';
+import '../widgets/tie_dye_patchwork.dart';
 import '../widgets/service_intro_overlay.dart';
 import '../widgets/coach_tip.dart';
 import '../widgets/service_tile.dart';
 import '../widgets/state_views.dart';
+import '../widgets/style_chrome.dart';
 import 'balance_detail_pages.dart';
 import 'service_settings_page.dart';
 
@@ -104,12 +108,13 @@ class _ToolboxPageState extends State<ToolboxPage> {
   /// 优先级按 exam > card > countdown（同一次点击只会置一个）。
   void _onEntered(NavPageRef page) {
     if (page != NavPageRef.service || !mounted) return;
-    _maybeShowIntro();
+    // 服务管理也可从应用设置进入，保活的服务页需要读取最新的排序与收藏。
+    final refresh = _loadAll();
     final openExam = AppTabs.pendingOpenExam;
     final openCard = AppTabs.pendingOpenCard;
     final openCountdown = AppTabs.pendingOpenCountdown;
     if (!openExam && !openCard && !openCountdown) {
-      _maybeShowIntro();
+      refresh.then((_) => _maybeShowIntro());
       return;
     }
     _openingWidget = true;
@@ -119,7 +124,6 @@ class _ToolboxPageState extends State<ToolboxPage> {
     AppTabs.pendingOpenCountdown = false;
     AppTabs.pendingCountdownSlot = -1;
     // 延后一帧：此刻正是 Tab 切换那一帧，直接 push 会和 setState 打架
-    // （与课表页 _consumePendingSettings 同一处理）。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       try {
@@ -295,10 +299,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
     // 全部当成「未处理」并默认隐藏；卡片里选一个才启用一个，
     // 「一键加入全部」则一次全启用。
     if (!await StorageService.loadServiceDecidedSeeded()) {
-      final hidden = await StorageService.loadHiddenServices();
-      for (final t in mainServices) {
-        if (!decided.contains(t.id) && !hidden.contains(t.id)) hidden.add(t.id);
-      }
+      final hidden = await ServiceSettingsPage.managedHidden();
       await StorageService.saveHiddenServices(hidden);
       await StorageService.saveServiceDecidedSeeded();
       if (!mounted) return;
@@ -651,7 +652,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
       //    是那块灰 —— 切 Tab 时是一道明显的色带，看起来像设置没生效。
       //    `context.scaffoldColor` 会读 backgroundNotifier / backgroundDarkNotifier。
       backgroundColor: context.scaffoldColor,
-      body: Stack(
+      body: StyleAtmosphereBackdrop(
+        child: Stack(
         children: [
           SafeArea(
             child: Column(
@@ -677,12 +679,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
                       ),
                     ),
                   ),
-                  IconButton(
-                    onPressed: _openServiceSettings,
-                    tooltip: S.tr('服务管理'),
-                    iconSize: 22,
-                    icon: Icon(Icons.tune_rounded, color: context.textSecondary),
-                  ),
+                  _buildManageActionButton(context),
                 ],
               ),
             ),
@@ -713,6 +710,91 @@ class _ToolboxPageState extends State<ToolboxPage> {
             ),
         ],
       ),
+      ),
+    );
+  }
+
+  Widget _buildManageActionButton(BuildContext context) {
+    final t = context.tokens;
+    if (t.style == AppDesignStyle.stompboxGig) {
+      final borderColor =
+          t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk;
+      return Padding(
+        padding: const EdgeInsets.only(right: 12, bottom: 3),
+        child: GestureDetector(
+          onTap: _openServiceSettings,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: t.surface,
+              border: Border.all(color: borderColor, width: 2.2),
+              boxShadow: [
+                BoxShadow(
+                  color: borderColor,
+                  offset: const Offset(2.5, 2.5),
+                  blurRadius: 0,
+                ),
+              ],
+            ),
+            child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.native) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: LiquidGlassInteractive(
+          onTap: _openServiceSettings,
+          growPx: 7.0,
+          builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
+            variant: LiquidGlassVariant.clear,
+            borderRadius: 999,
+            width: 40,
+            height: 40,
+            pointerNorm: pointerNorm,
+            pressStrength: pressStrength,
+            child: Center(
+              child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
+            ),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.evenKeel) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: GestureDetector(
+          onTap: _openServiceSettings,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [TieDyePalette.cerulean, TieDyePalette.magenta],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: TieDyePalette.magenta.withValues(alpha: 0.30),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.tune_rounded, size: 19, color: Colors.white),
+          ),
+        ),
+      );
+    }
+    return IconButton(
+      onPressed: _openServiceSettings,
+      tooltip: S.tr('服务管理'),
+      iconSize: 22,
+      icon: Icon(Icons.tune_rounded, color: context.textSecondary),
     );
   }
 
@@ -764,7 +846,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
         for (final g in ServiceGroup.order)
           if ((groups[g] ?? const <ToolModel>[]).isNotEmpty) ...[
             _groupHeader(S.tr(ServiceGroup.titleOf(g))),
-            _grid(groups[g]!),
+            _grid(groups[g]!, patch: ServiceGroup.order.indexOf(g) + 1),
             const SizedBox(height: 16),
           ],
       ],
@@ -781,32 +863,38 @@ class _ToolboxPageState extends State<ToolboxPage> {
             )),
       );
 
-  Widget _grid(List<ToolModel> tools) {
+  Widget _grid(List<ToolModel> tools, {int patch = 0}) {
     return LayoutBuilder(builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context).scale(AppTheme.fontBody);
       final columns = constraints.maxWidth >= 2 * (64 + 5 * scale) ? 2 : 1;
-      final line = BorderSide(color: context.borderColor);
-      return Material(
-        color: context.cardColor,
-        shape: RoundedRectangleBorder(
-          side: line,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        ),
+      final t = context.tokens;
+      final line = BorderSide(
+        color: t.useHardShadow ? t.cardStrokeColor : context.borderColor,
+        width: t.useHardShadow ? t.smallBorderWidth : 1,
+      );
+      final grid = Table(
+        border: TableBorder(horizontalInside: line, verticalInside: line),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          for (var offset = 0; offset < tools.length; offset += columns)
+            TableRow(children: [
+              for (var index = offset; index < offset + columns; index++)
+                if (index < tools.length)
+                  _groupItem(tools[index])
+                else
+                  const SizedBox.shrink(),
+            ]),
+        ],
+      );
+      return AppCard(
+        key: ValueKey('service-group-$patch'),
+        radius: AppTheme.radiusLg,
+        patchIndex: patch,
+        bordered: t.style.isClassic,
         clipBehavior: Clip.antiAlias,
-        child: Table(
-          border: TableBorder(horizontalInside: line, verticalInside: line),
-          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-          children: [
-            for (var offset = 0; offset < tools.length; offset += columns)
-              TableRow(children: [
-                for (var index = offset; index < offset + columns; index++)
-                  if (index < tools.length)
-                    _groupItem(tools[index])
-                  else
-                    const SizedBox.shrink(),
-              ]),
-          ],
-        ),
+        child: t.style.isClassic
+            ? Material(type: MaterialType.transparency, child: grid)
+            : grid,
       );
     });
   }
@@ -837,45 +925,44 @@ class _ToolboxPageState extends State<ToolboxPage> {
   Widget _searchBar() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-      child: Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: context.surfaceColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: Border.all(color: context.borderColor),
-        ),
-        child: TextField(
-          controller: _searchCtl,
-          textInputAction: TextInputAction.search,
-          onChanged: (v) => setState(() => _query = v),
-          style: TextStyle(
-            fontSize: AppTheme.fontBody,
-            color: context.textPrimary,
-          ),
-          decoration: InputDecoration(
-            isDense: true,
-            border: InputBorder.none,
-            hintText: S.tr('搜索服务'),
-            hintStyle: TextStyle(
-              fontSize: AppTheme.fontBody,
-              color: context.textTertiary,
-            ),
-            prefixIcon: Icon(Icons.search_rounded,
-                size: 20, color: context.textTertiary),
-            suffixIcon: _query.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: S.tr('清除搜索'),
-                    icon: Icon(Icons.close_rounded,
-                        size: 18, color: context.textTertiary),
-                    onPressed: () {
-                      _searchCtl.clear();
-                      setState(() => _query = '');
-                    },
-                  ),
-            contentPadding: const EdgeInsets.symmetric(vertical: 11),
-          ),
-        ),
+      child: AppCard(
+        radius: AppTheme.radiusMd,
+        bordered: context.designStyle.isClassic,
+        child: SizedBox(
+            height: 40,
+            child: TextField(
+              controller: _searchCtl,
+              textInputAction: TextInputAction.search,
+              onChanged: (v) => setState(() => _query = v),
+              style: TextStyle(
+                fontSize: AppTheme.fontBody,
+                color: context.textPrimary,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: S.tr('搜索服务'),
+                hintStyle: TextStyle(
+                  fontSize: AppTheme.fontBody,
+                  color: context.textTertiary,
+                ),
+                prefixIcon: Icon(Icons.search_rounded,
+                    size: 20, color: context.textTertiary),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: S.tr('清除搜索'),
+                        icon: Icon(Icons.close_rounded,
+                            size: 18, color: context.textTertiary),
+                        onPressed: () {
+                          _searchCtl.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                filled: false,
+                contentPadding: const EdgeInsets.symmetric(vertical: 11),
+              ),
+            )),
       ),
     );
   }

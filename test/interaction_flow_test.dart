@@ -186,7 +186,7 @@ void main() {
         ],
       );
       SharedPreferences.setMockInitialValues(
-          {'weather_cache_v2': jsonEncode(snapshot.toJson())});
+          {'weather_cache_v3': jsonEncode(snapshot.toJson())});
       await narrow(tester, const WeatherPage(), dark: daytime);
       final expected = daytime ? Brightness.light : Brightness.dark;
       for (final label in ['无锡', '未来 24 小时', '未来 7 天']) {

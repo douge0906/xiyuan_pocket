@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_locale.dart';
@@ -44,13 +45,11 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('底部导航'),
             style: TextStyle(
-                fontSize: AppTheme.fontHeading,
-                fontWeight: FontWeight.w600)),
+                fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
       body: ValueListenableBuilder<NavLayout>(
         valueListenable: NavPrefs.notifier,
@@ -78,17 +77,20 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
                           selected: NavPrefs.preset == p,
                           onSelected: (_) => _applyPreset(p),
                           showCheckmark: false,
-                          selectedColor:
-                              AppTheme.primaryColor.withValues(alpha: 0.14),
+                          selectedColor: p == NavPreset.minimal
+                              ? Colors.black
+                              : context.actionColor.withValues(alpha: 0.14),
                           side: BorderSide(
                             color: NavPrefs.preset == p
-                                ? AppTheme.primaryColor
+                                ? context.actionColor
                                 : context.borderColor,
                           ),
                           backgroundColor: context.surfaceColor,
                           labelStyle: TextStyle(
                             color: NavPrefs.preset == p
-                                ? AppTheme.primaryColor
+                                ? (p == NavPreset.minimal
+                                    ? Colors.white
+                                    : context.actionColor)
                                 : context.textSecondary,
                           ),
                         ),
@@ -144,7 +146,7 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
           children: [
             Icon(page.icon,
                 size: 20,
-                color: on ? AppTheme.primaryColor : context.textTertiary),
+                color: on ? context.actionColor : context.textTertiary),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -160,8 +162,6 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
               child: Switch(
                 value: on,
                 onChanged: (v) => NavPrefs.setHidden(page, !v),
-                activeColor: Colors.white,
-                activeTrackColor: AppTheme.primaryColor,
               ),
             ),
             // 热区 48：40 宽的手柄在真机上很难拖中。
@@ -189,13 +189,12 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
         padding: const EdgeInsets.only(left: 16),
         child: Row(
           children: [
-            Icon(kPinnedNavPage.icon, size: 20, color: AppTheme.primaryColor),
+            Icon(kPinnedNavPage.icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(kPinnedNavPage.label,
                   style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      color: context.textPrimary)),
+                      fontSize: AppTheme.fontBody, color: context.textPrimary)),
             ),
             Transform.scale(
               scale: 0.8,
@@ -203,8 +202,6 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
                 value: true,
                 // 不可关：用户页是账号设置的唯一入口，藏掉就没地方找回来
                 onChanged: null,
-                activeColor: Colors.white,
-                activeTrackColor: AppTheme.primaryColor,
               ),
             ),
             SizedBox(
@@ -243,7 +240,7 @@ class _NavPreview extends StatelessWidget {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(p.activeIcon, size: 20, color: AppTheme.primaryColor),
+                Icon(p.activeIcon, size: 20, color: context.actionColor),
                 const SizedBox(height: 2),
                 Text(
                   p.label,

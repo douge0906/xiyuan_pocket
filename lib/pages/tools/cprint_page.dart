@@ -10,15 +10,18 @@ import '../../services/dorm_service.dart';
 import '../../services/dorm_web_client.dart';
 import '../../services/web_window_stub.dart'
     if (dart.library.js_util) '../../services/web_window_web.dart';
-import '../../services/campus/webvpn.dart';
 import '../../services/net_mode.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import 'cprint_jobs_tab.dart';
 import 'cprint_records_tab.dart';
 import 'cprint_scan_tab.dart';
 import 'cprint_shared.dart';
 import 'cprint_upload_tab.dart';
+
+/// 网页版打开云打印用的命名窗口（同一个窗口先登网关、再进云打印网页）。
+const String _kWebWindow = 'xiyuan_cprint';
 
 /// 图书馆云打印。
 ///
@@ -34,12 +37,7 @@ import 'cprint_upload_tab.dart';
 ///
 /// 五个功能共用同一个 OSESSIONID，所以授权统一在这一层做：
 /// 没登录时显示一张登录卡，登录一次五个页签都能用。
-/// 会话过期（`code:4`）时子页签回调 [onNeedAuth]，这里统一退回登录态。
-const String _kWebUnsupported = '网页版暂不支持云打印，请在校园网内打开云打印网页';
-
-/// 网页版打开云打印用的命名窗口（同一个窗口先登网关、再进云打印网页）。
-const String _kWebWindow = 'xiyuan_cprint';
-
+/// 会话过期时子页签通知父页面退回登录态。
 class CprintPage extends StatefulWidget {
   const CprintPage({super.key});
 
@@ -68,16 +66,7 @@ class _CprintPageState extends State<CprintPage>
   }
 
   Future<void> _boot() async {
-    // 网页版没有本机文件系统：上传要选文件、扫描件要落盘，整条链路都跑不通。
-    // 与其让用户对着转圈，不如直接说清楚去哪用。
-    if (kIsWeb) {
-      setState(() {
-        _booting = false;
-        _authed = false;
-        _authError = _kWebUnsupported;
-      });
-      return;
-    }
+    if (kIsWeb) return;
     setState(() {
       _booting = true;
       _authError = '';
@@ -195,8 +184,7 @@ class _CprintPageState extends State<CprintPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(
           S.tr('图书馆云打印'),
@@ -214,7 +202,7 @@ class _CprintPageState extends State<CprintPage>
           // 出任何问题，用户还有一条看得见的路。
           IconButton(
             tooltip: '在网页打开',
-            onPressed: _openWeb,
+            onPressed: _openingWeb ? null : _openWeb,
             icon: const Icon(Icons.open_in_new_rounded, size: 20),
           ),
         ],
@@ -245,7 +233,7 @@ class _CprintPageState extends State<CprintPage>
                       size: 18, color: AppTheme.primaryColor),
                   const SizedBox(width: 8),
                   Text(
-                    '网页版暂不支持云打印',
+                    '前往学校云打印',
                     style: TextStyle(
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w600,
@@ -256,9 +244,9 @@ class _CprintPageState extends State<CprintPage>
               ),
               const SizedBox(height: 10),
               Text(
-                '上传文件打印、下载扫描件都要读写本机文件，网页版做不到。'
+                '上传文件、查看任务和下载扫描件请在学校云打印网页操作。'
                 '点下面的按钮会自动通过 WebVPN 网关打开图书馆的云打印网页，'
-                '校外也能用；云打印自己的统一身份认证第一次仍需在页面里登录一次。',
+                '首次使用可能需要在学校页面完成统一认证。',
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   height: 1.55,
@@ -269,7 +257,7 @@ class _CprintPageState extends State<CprintPage>
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _openingWeb ? null : () => _openCprintWeb(context),
+                  onPressed: _openingWeb ? null : _openCprintWeb,
                   child: Text(_openingWeb ? '正在打开…' : '打开云打印网页'),
                 ),
               ),
@@ -290,7 +278,6 @@ class _CprintPageState extends State<CprintPage>
     );
   }
 
-  /// 跳到图书馆自己的云打印网页（`zzwy` 内网站点，必须连校园网）。
   /// 网页版云打印：**先自动过 WebVPN 网关**，再打开云打印网页。
   ///
   /// 云打印正文（上传/取件/下载扫描件）必须由图书馆自己的网页做，而那个网页在
@@ -302,8 +289,8 @@ class _CprintPageState extends State<CprintPage>
   /// 3. 2.5s 后再导航到云打印地址 —— 网关已经认人，直接把页面转过去。
   ///
   /// 云打印自己还有一层统一身份认证：第一次仍需用户在页面里登录一次（之后浏览
-  /// 器记着）。拿不到票（没登录 / 网关异常）时退回直连地址，不让用户卡在按钮上。
-  Future<void> _openCprintWeb(BuildContext context) async {
+  /// 器记着）。网关失败时保留页面供用户重试。
+  Future<void> _openCprintWeb() async {
     if (_openingWeb) return;
     // 占位窗必须在手势里**同步**开，晚一步就被弹窗拦截。
     if (!openNamedWindow('about:blank', _kWebWindow)) {
@@ -314,15 +301,20 @@ class _CprintPageState extends State<CprintPage>
     try {
       final sid = await DormService.webSessionId();
       final link = await DormWebClient.cprintLink(sid);
-      openNamedWindow(link.loginUrl, _kWebWindow);
+      if (!openNamedWindow(link.loginUrl, _kWebWindow)) {
+        throw StateError('无法打开网关');
+      }
       await Future<void>.delayed(const Duration(milliseconds: 2500));
       // 第二步打开包装后的云打印页：云打印会自己发起统一身份认证，网关会把
       // 那一跳也包装进网关域，所以校外登录完照样能回跳到云打印首页。
-      openNamedWindow(link.targetUrl, _kWebWindow);
-    } catch (e) {
+      // 旧代理可能仍返回扫描文档页。与安卓共用客户端目录入口。
+      final home = CprintClient.webHome(CampusNetMode.webvpn);
+      if (!openNamedWindow(home.toString(), _kWebWindow)) {
+        throw StateError('无法打开云打印');
+      }
+    } catch (_) {
       // 失败**不要**退回 http 直连：本页是 https，`http://zzwy...:9130` 会被
       // 浏览器按混合内容直接拦掉，用户只会看到一个空白窗（2026-11-30 实测）。
-      debugPrint('[cprint] open via webvpn failed: $e');
       if (mounted) {
         _snack(
           context,
@@ -346,14 +338,11 @@ class _CprintPageState extends State<CprintPage>
   /// 校外时站点在内网，必须套学校 WebVPN —— 和 App 内走的是同一个网关，
   /// 只是让用户在浏览器里自己登录一次。
   Future<void> _openWeb() async {
-    const base =
-        'http://zzwy.cwxu.edu.cn:9130/api/client/new/cprintPc/printDoc.html';
-    final url = NetMode.current == CampusNetMode.webvpn
-        ? WebVpn.wrapUrl(base)
-        : base;
+    if (kIsWeb) return _openCprintWeb();
+    final url = CprintClient.webHome(NetMode.current);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
       if (!ok) {
         messenger.showSnackBar(
             const SnackBar(content: Text('没能打开浏览器，请稍后重试')));
@@ -379,14 +368,20 @@ class _CprintPageState extends State<CprintPage>
               Row(
                 children: [
                   Icon(Icons.lock_outline_rounded,
-                      size: 18, color: AppTheme.primaryColor),
+                      size: 18, color: context.actionColor),
                   const SizedBox(width: 8),
-                  Text(
-                    S.tr('登录一次图书馆云打印'),
-                    style: TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary,
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        S.tr('登录一次图书馆云打印'),
+                        style: TextStyle(
+                          fontSize: AppTheme.fontTitle,
+                          fontWeight: FontWeight.w600,
+                          color: context.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -410,6 +405,12 @@ class _CprintPageState extends State<CprintPage>
                   child: Text(S.tr('用统一认证登录')),
                 ),
               ),
+              if (_authError.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _openingWeb ? null : _openWeb,
+                  icon: const Icon(Icons.open_in_new, size: 17),
+                  label: Text(S.tr('打开学校打印网页')),
+                ),
               const SizedBox(height: 8),
               Text(
                 '用你登录掌上锡院的统一认证账号，不用另外注册。'
@@ -430,7 +431,7 @@ class _CprintPageState extends State<CprintPage>
   List<(String, Widget)> _entries() {
     // 学校关掉扫描时，网页版的顺序是 云打印 / 打印文档 / 打印点 / 使用记录。
     return <(String, Widget)>[
-      ('云打印', CprintUploadTab(onUploaded: _switchToJobs)),
+      ('云打印', CprintUploadTab(onUploaded: _switchToJobs, onOpenWeb: _openWeb)),
       (
         '打印文档',
         CprintJobsTab(

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/chaoxing/chaoxing_sync_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 
 import '../../widgets/state_views.dart';
@@ -261,8 +262,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(
           S.tr('学习通同步'),
@@ -358,20 +358,28 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.end,
                 children: [
-                  Icon(Icons.sync_rounded,
-                      size: 18, color: AppTheme.primaryColor),
-                  const SizedBox(width: 8),
-                  Text(
-                    S.tr('绑定学习通账号'),
-                    style: TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.sync_rounded,
+                          size: 18, color: context.actionColor),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          S.tr('绑定学习通账号'),
+                          style: TextStyle(
+                            fontSize: AppTheme.fontTitle,
+                            fontWeight: FontWeight.w600,
+                            color: context.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const Spacer(),
                   TextButton(
                     onPressed: () => setState(() => _showHints = !_showHints),
                     style: TextButton.styleFrom(
@@ -447,6 +455,7 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: AppTheme.onPrimaryColor,
                     minimumSize: const Size(0, 44),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
@@ -454,12 +463,12 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
                   ),
                   onPressed: _busy ? null : _bind,
                   child: _busy
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(Colors.white),
+                            color: AppTheme.onPrimaryColor,
                           ),
                         )
                       : Text(

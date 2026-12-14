@@ -16,6 +16,30 @@ const Map<String, String> enSettings = {
   '去设置': 'Open Settings',
 
   // ---------------- 设置首页 ----------------
+  '清理临时预览和图片缓存。已下载的资料、账号和课表会保留。':
+      'Clear temporary previews and cached images. Downloads, your account and your timetable will be kept.',
+  '退出后，本机课表、待办、成绩和外观设置会保留。':
+      'Your local timetable, tasks, grades and appearance settings will be kept when you sign out.',
+  '基础设置': 'Basics',
+  '点按切换到{level}': 'Tap to switch to {level}',
+  '布局管理': 'Manage layout',
+  '夜间模式跟随系统': 'Follow system appearance',
+  '日间模式': 'Day mode',
+  '夜间模式': 'Night mode',
+  '页面布局': 'Page layout',
+  '显示与交互': 'Display and interaction',
+  '外观与字体': 'Appearance and fonts',
+  '模式选择': 'Mode',
+  '普通模式': 'Normal mode',
+  '桌面与小组件': 'Home screen & widgets',
+  '弱': 'Weak',
+  '中': 'Medium',
+  '开': 'On',
+  '关': 'Off',
+  '此设备不支持振动': 'Vibration is unavailable on this device',
+  '隐私与协议': 'Privacy and terms',
+  '帮助与关于': 'Help and about',
+  '主题与背景': 'Theme and background',
   '个人信息收集清单': 'Personal Information Collected',
   '确定要退出登录吗？\n\n只退出账号：本机的课表、待办、成绩和外观设置都会保留。如果你想连本机数据一起清掉，请用上面的「清除所有数据与登录状态」。':
       'Log out?\n\nLogging out only: your timetable, tasks, grades and appearance settings stay on this device. To also erase local data, use "Clear All Data & Sign Out" above.',
@@ -59,7 +83,8 @@ const Map<String, String> enSettings = {
   '只影响使用主题圆角的组件；个别页面里写死的圆角不会跟随。':
       'Only affects components that use the theme corner radius; hard-coded radii on some pages will not follow.',
   '自定义主题色': 'Custom Accent Color',
-  '自定义背景色': 'Custom Background Color',
+  '藤紫': 'Lilac',
+  '色彩浓度': 'Intensity',
 
   // ---------------- 通用设置 ----------------
   '触感与动效': 'Haptics & Motion',

@@ -54,3 +54,21 @@ void triggerBrowserDownload(String url) {
     } catch (_) {}
   }
 }
+
+/// 课表和外观方案仅在浏览器本地生成，不经过服务器。
+void downloadJson(String name, String json) {
+  final blob = html.Blob([json], 'application/json;charset=utf-8');
+  final url = html.Url.createObjectUrlFromBlob(blob);
+  final anchor = html.AnchorElement(href: url)
+    ..download = name
+    ..style.display = 'none';
+  try {
+    html.document.body?.children.add(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    // 等浏览器接手下载后再释放对象地址。
+    Future<void>.delayed(const Duration(seconds: 30),
+        () => html.Url.revokeObjectUrl(url));
+  }
+}

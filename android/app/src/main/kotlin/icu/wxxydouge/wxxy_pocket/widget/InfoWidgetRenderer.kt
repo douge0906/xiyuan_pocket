@@ -89,7 +89,9 @@ object InfoWidgetRenderer {
             val days = CountdownWidgetRenderer.daysFromToday(exam.optString("date"))
                 ?: exam.optInt("daysLeft", 0)
             val end = exam.optLong("endsAt")
-            if (days < 0 || end > 0 && end <= now) null else exam to days
+            if (end > 0 && end <= now) return@mapNotNull null
+            if (days < 0 && rank(exam, now) != 0) return@mapNotNull null
+            exam to days.coerceAtLeast(0)
         }.minWithOrNull(compareBy({ it.second }, { rank(it.first, now) },
             { it.first.optLong("startsAt", Long.MAX_VALUE) }))
 

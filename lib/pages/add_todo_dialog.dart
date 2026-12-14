@@ -132,20 +132,25 @@ class AddTodoDialog extends StatefulWidget {
   ///    统一由 `CourseReminderService` 负责（见
   ///    course_todo_service.dart:310 的审查说明），写了会与「距上课 N 分钟」
   ///    重复响铃；而过去的上课时刻又会让 [shouldBlockPastReminder] 把
-  ///    「只改错别字」的编辑拦死。其余待办（含新建）一律带准点提醒。
+  ///    「只改错别字」的编辑拦死。新建待办准点提醒，编辑已有待办时保留原来的提前量。
   @visibleForTesting
   static DateTime? submitReminder({
     required DateTime dueAt,
     required Todo? editTodo,
   }) {
     final isCourseTodo = editTodo?.id.startsWith('course_') ?? false;
-    return isCourseTodo ? null : dueAt;
+    if (isCourseTodo) return null;
+    final previousDue = editTodo?.dueAt;
+    final previousReminder = editTodo?.reminderTime;
+    if (previousDue == null || previousReminder == null) return dueAt;
+    return dueAt.subtract(previousDue.difference(previousReminder));
   }
 }
 
 class _AddTodoDialogState extends State<AddTodoDialog> {
   final TextEditingController _titleCtrl = TextEditingController();
   final TextEditingController _descCtrl = TextEditingController();
+  final _notesFocus = FocusNode();
 
   late DateTime _day;
   late int _hour;
@@ -187,8 +192,8 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
     if (edit != null) {
       // 编辑模式：预填已有数据。
       _day = DateTime(edit.date.year, edit.date.month, edit.date.day);
-      // 时间口径与首页显示一致：`reminderTime ?? dueAt`。
-      final t = edit.reminderTime ?? edit.dueAt;
+      // 时间滚轮显示截止时间，只有旧记录缺截止时间时才回退到提醒。
+      final t = edit.dueAt ?? edit.reminderTime;
       _hour = t?.hour ?? now.hour;
       _minute = t?.minute ?? now.minute;
       _titleCtrl.text = edit.title;
@@ -236,6 +241,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
   void dispose() {
     _titleCtrl.dispose();
     _descCtrl.dispose();
+    _notesFocus.dispose();
     _hourCtrl.dispose();
     _minuteCtrl.dispose();
     super.dispose();
@@ -243,7 +249,10 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
 
   // 2026-10-18：日期选择改为**在本弹窗内切换内容**，不再开第二层 Dialog
   //（两层叠加时下层白底会从上层四周透出一圈灰边）。
-  void _pickDay() => setState(() => _pickingDate = true);
+  void _pickDay() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _pickingDate = true);
+  }
 
   DateTime get _pickFirst {
     final now = DateTime.now();
@@ -361,7 +370,9 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
             dueAt: dueAt,
             reminderTime: reminder,
             clearReminder: clearReminder,
-            remindLeadMinutes: 0,
+            remindLeadMinutes: reminder == null
+                ? 0
+                : dueAt.difference(reminder).inMinutes,
             priority: _priority,
             repeatType: _repeatType,
             clearRepeat: _repeatType == null,
@@ -572,15 +583,32 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
       action: _isEdit ? S.tr('保存修改') : S.tr('保存'),
       onSave: _submit,
       error: _err,
+      pinActionAboveKeyboard: true,
       children: [
         TextField(
           controller: _titleCtrl,
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => _notesFocus.requestFocus(),
           style: const TextStyle(
               fontSize: AppTheme.fontTitle,
               fontWeight: FontWeight.w500,
               height: 1.3),
           decoration: EntryDialog.field(context, S.tr('要做什么？'),
               icon: Icons.task_alt_rounded),
+        ),
+        const SizedBox(height: 16),
+
+        // 备注
+        sectionLabel(S.tr('备注')),
+        TextField(
+          controller: _descCtrl,
+          focusNode: _notesFocus,
+          scrollPadding: const EdgeInsets.all(12),
+          minLines: 1,
+          maxLines: 4,
+          style: const TextStyle(fontSize: AppTheme.fontBody, height: 1.4),
+          decoration: EntryDialog.field(context, S.tr('补充说明（可选）'),
+              icon: Icons.notes_rounded),
         ),
         const SizedBox(height: 16),
 
@@ -696,18 +724,6 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
             ],
           ),
         ],
-        const SizedBox(height: 16),
-
-        // ⑤ 备注
-        sectionLabel(S.tr('备注')),
-        TextField(
-          controller: _descCtrl,
-          minLines: 1,
-          maxLines: 4,
-          style: const TextStyle(fontSize: AppTheme.fontBody, height: 1.4),
-          decoration: EntryDialog.field(context, S.tr('补充说明（可选）'),
-              icon: Icons.notes_rounded),
-        ),
       ],
     );
   }

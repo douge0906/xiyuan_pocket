@@ -8,6 +8,7 @@ import '../../services/api_service.dart';
 import '../../services/app_locale.dart';
 import '../../services/campus/empty_classroom_fetcher.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../widgets/empty_state_art.dart';
@@ -404,8 +405,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(title: Text(S.tr('空教室查询'))),
       body: Stack(
         children: [
@@ -449,7 +449,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppTheme.primaryColor,
+                          color: context.actionColor,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -523,6 +523,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                     onPressed: _querying ? null : _query,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: AppTheme.onPrimaryColor,
                       shape: RoundedRectangleBorder(
                         borderRadius: AppTheme.radiusMdAll,
                       ),
@@ -646,7 +647,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                 height: 14,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppTheme.primaryColor,
+                  color: context.actionColor,
                 ),
               )
             else
@@ -887,6 +888,7 @@ class _MultiPickerDialogState extends State<_MultiPickerDialog> {
                     onPressed: () => Navigator.of(context).pop(_draft),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: AppTheme.onPrimaryColor,
                       minimumSize: const Size(0, 42),
                       shape: RoundedRectangleBorder(
                         borderRadius: AppTheme.radiusMdAll,
@@ -1027,6 +1029,7 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
                     onPressed: () => Navigator.of(context).pop(_draft),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: AppTheme.onPrimaryColor,
                       minimumSize: const Size(0, 42),
                       shape: RoundedRectangleBorder(
                         borderRadius: AppTheme.radiusMdAll,

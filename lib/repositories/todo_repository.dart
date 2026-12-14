@@ -590,30 +590,23 @@ class TodoRepository {
         if (one == null) return const [];
         return [TodoReminderPlan(id: todo.notifyId, when: one)];
       }
-      final today = DateTime(now.year, now.month, now.day);
-      final doneToday = todo.isDoneOn(today);
+      final start = todo.date.isAfter(now) ? todo.date : now;
       final out = <TodoReminderPlan>[];
       for (final d in days) {
         if (d < DateTime.monday || d > DateTime.sunday) continue;
-        var day = today;
-        for (var i = 0; i < 8 && day.weekday != d; i++) {
-          day = day.add(const Duration(days: 1));
+        final offset = (d - start.weekday + 7) % 7;
+        var when = DateTime(
+            start.year, start.month, start.day + offset, wall.hour, wall.minute);
+        while (!when.isAfter(now) || todo.isDoneOn(when)) {
+          when = DateTime(when.year, when.month, when.day + 7, wall.hour, wall.minute);
         }
-        final at = DateTime(day.year, day.month, day.day, wall.hour, wall.minute);
-        // 🔴 「今天这一周已经勾完成」时不能再用 dayOfWeekAndTime ——
-        //    系统的重复组件只保留时分与星期，日期被丢弃（Java 侧用 now 的年月日
-        //    加 when 的时分重建），所以今天 08:00 依然会响。
-        //    退化成一次性、推到下一周的同一时刻；App 下次启动/回前台
-        //    rescheduleAll 会把它重新升回重复计划。
-        final skipToday = doneToday && day == today;
-        final when = skipToday ? at.add(const Duration(days: 7)) : at;
         out.add(TodoReminderPlan(
           // 🔴 2026-11-04 审查 P1：这里原为 `* 1000000`，与
           // [reminderIdsFor] 必须**逐字一致**，否则 cancel 的 id 与
           // schedule 的 id 不是同一个 → 旧通知取消不掉（幽灵通知）。
           id: todo.notifyId + d * 1000,
           when: when,
-          match: skipToday ? null : DateTimeComponents.dayOfWeekAndTime,
+          match: DateTimeComponents.dayOfWeekAndTime,
         ));
       }
       return out;
@@ -622,15 +615,11 @@ class TodoRepository {
     // daily
     final one = nextReminderFor(todo, now);
     if (one == null) return const [];
-    // 🔴 同上：今天已经勾完成，而 nextReminderFor 只是「跳过今天」返回明天，
-    //    用 DateTimeComponents.time 排下去系统仍然会在今天 wall 时刻响一次。
-    //    这种情况下改成一次性排程；App 下次启动/回前台会重建每日重复。
-    final doneToday = todo.isDoneOn(DateTime(now.year, now.month, now.day));
     return [
       TodoReminderPlan(
         id: todo.notifyId,
         when: one,
-        match: doneToday ? null : DateTimeComponents.time,
+        match: DateTimeComponents.time,
       ),
     ];
   }
@@ -725,9 +714,9 @@ class TodoRepository {
     //   上限 366 天，防「weekly 但 repeatDays 为空」这类脏数据死循环。
     final due = todo.dueAt;
     final lead = due == null ? Duration.zero : due.difference(base);
-    final startDay = DateTime(now.year, now.month, now.day);
+    final start = todo.date.isAfter(now) ? todo.date : now;
     for (var i = 0; i < 366; i++) {
-      final day = startDay.add(Duration(days: i));
+      final day = DateTime(start.year, start.month, start.day + i);
       if (!todo.occursOn(day)) continue;
       if (todo.isDoneOn(day)) continue;
       final instanceDue = due == null

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:xiyuan_pocket/models/todo.dart';
@@ -11,6 +12,60 @@ import 'package:xiyuan_pocket/pages/add_todo_dialog.dart';
 ///    弹「提醒时间已过」→ **待办存不进去**。
 ///    用户看到的是「打开新增待办就这样，还得先瞎改一下才能保存」。
 void main() {
+  test('编辑带提前量的待办，改期后仍在截止前 30 分钟提醒', () {
+    final due = DateTime(2026, 12, 12, 20);
+    final todo = Todo(
+      id: 'homework',
+      title: '课程报告',
+      date: due,
+      dueAt: due,
+      reminderTime: DateTime(2026, 12, 12, 19, 30),
+    );
+    final moved = DateTime(2026, 12, 13, 19);
+    expect(AddTodoDialog.submitReminder(dueAt: moved, editTodo: todo),
+        DateTime(2026, 12, 13, 18, 30));
+  });
+
+  testWidgets('待办键盘打开时保存按钮可见，下一项聚焦备注', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewInsets);
+
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+      builder: (context) => Scaffold(
+        body: TextButton(
+          onPressed: () => AddTodoDialog.show(context),
+          child: const Text('打开待办'),
+        ),
+      ),
+    )));
+    await tester.tap(find.text('打开待办'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.first, '交课程报告');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 330);
+    await tester.pumpAndSettle();
+
+    expect(tester.getBottomLeft(find.widgetWithText(FilledButton, '保存')).dy,
+        lessThan(310));
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).at(1))
+            .focusNode
+            .hasFocus,
+        isTrue);
+    await tester.tap(find.byTooltip('收起键盘'));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('交课程报告'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   group('默认时刻必须落在未来', () {
     test('16:57 → 17:00（不是 16:57，也不是 16:30）', () {
       final r = AddTodoDialog.defaultDueAt(DateTime(2026, 11, 2, 16, 57));
@@ -66,10 +121,8 @@ void main() {
       for (var m = 0; m < 1440; m++) {
         final now = base.add(Duration(minutes: m));
         final r = AddTodoDialog.defaultDueAt(now);
-        expect(r.isAfter(now), isTrue,
-            reason: '$now 算出的默认时刻 $r 不在未来');
-        expect(r.minute, anyOf(0, 30),
-            reason: '$now 算出的 $r 不是整点或半点');
+        expect(r.isAfter(now), isTrue, reason: '$now 算出的默认时刻 $r 不在未来');
+        expect(r.minute, anyOf(0, 30), reason: '$now 算出的 $r 不是整点或半点');
       }
     });
   });

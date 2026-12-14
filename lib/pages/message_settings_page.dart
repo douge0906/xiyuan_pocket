@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,9 @@ class MessageSettingsSignals {
 
   /// 自增即代表「每次进入自动更新」这个开关被改过。
   static final ValueNotifier<int> autoRefreshChanged = ValueNotifier<int>(0);
+  static final styleChanged = ValueNotifier<int>(0);
+  static final syncCountChanged =
+      ValueNotifier<({int before, int after})?>(null);
 }
 
 /// 消息设置（独立页面）。
@@ -99,6 +103,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
     if (!mounted) return; // 弹窗期间页面可能已被关闭
     setState(() => _style = picked); // 立即生效，不回读存储 → 选中态不闪
     await StorageService.saveMessageStyle(picked);
+    MessageSettingsSignals.styleChanged.value++;
   }
 
   // ---------------- 最多同步条数 ----------------
@@ -121,14 +126,17 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
     await StorageService.saveMessageSyncCount(picked);
 
     final repo = widget.repository;
-    if (!mounted || repo == null) return;
+    if (repo == null) {
+      MessageSettingsSignals.syncCountChanged.value =
+          (before: old, after: picked);
+      return;
+    }
+    if (!mounted) return;
 
     if (picked <= old) {
       // 调小：**不用联网**。展示条数由设置决定，档案里的多余部分被截掉即可
       // （用户已明确接受「调小会真的丢弃多出来的条目」）。
-      for (final s in repo.registeredSources) {
-        await repo.load(s.channel.id, mode: FetchMode.archive);
-      }
+      await repo.primeArchives();
       if (mounted) Navigator.of(context).maybePop();
       return;
     }
@@ -147,8 +155,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(S.tr('消息设置'),
             style: const TextStyle(
@@ -208,7 +215,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
@@ -230,6 +237,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
       ),
     );
   }
+
   /// 开关行：与 [_row] 同壳，但右侧是 Switch 而非「值 + 箭头」。
   ///
   /// 为什么不复用 [_row] 弹窗：开关只有两态，为它再弹一层窗是多余的一次点击。
@@ -245,7 +253,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
         padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
@@ -256,10 +264,8 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
             ),
             const SizedBox(width: 8),
             Switch(
-              // Flutter 3.24 只有 activeColor（更新的 SDK 才叫 activeThumbColor）。
               value: value,
               onChanged: onChanged,
-              activeColor: AppTheme.primaryColor,
             ),
           ],
         ),
@@ -285,7 +291,8 @@ class _DialogShell extends StatelessWidget {
     return Dialog(
       backgroundColor: context.cardColor,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Padding(
@@ -370,12 +377,12 @@ class _StyleDialog extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(
-            color: on ? AppTheme.primaryColor : context.borderColor,
+            color: on ? context.actionColor : context.borderColor,
           ),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
@@ -388,7 +395,7 @@ class _StyleDialog extends StatelessWidget {
               width: 24,
               child: on
                   ? Icon(Icons.check_rounded,
-                      size: 20, color: AppTheme.primaryColor)
+                      size: 20, color: context.actionColor)
                   : null,
             ),
           ],
@@ -469,7 +476,8 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
+            style: TextStyle(
+                fontSize: AppTheme.fontBody, color: context.textPrimary),
             decoration: InputDecoration(
               isDense: true,
               labelText: S.tr('自定义条数'),
@@ -487,8 +495,6 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
             child: ElevatedButton(
               onPressed: _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppTheme.radiusMd),
@@ -513,10 +519,11 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: on ? AppTheme.primaryColor : Colors.transparent,
+          color:
+              on ? Theme.of(context).colorScheme.primary : Colors.transparent,
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           border: Border.all(
-            color: on ? AppTheme.primaryColor : context.borderColor,
+            color: on ? context.actionColor : context.borderColor,
           ),
         ),
         child: Text(
@@ -524,7 +531,9 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
             fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-            color: on ? Colors.white : Colors.grey.shade700,
+            color: on
+                ? Theme.of(context).colorScheme.onPrimary
+                : context.textSecondary,
           ),
         ),
       ),

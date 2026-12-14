@@ -20,6 +20,18 @@ import 'notification_service.dart';
 /// - 提前量：默认 10 分钟，可在设置页配置（`_kLeadMinutes`，v2.3.0 起）；
 /// - 所有异常静默吞掉，绝不影响 App 主体。
 class CourseReminderService {
+  static Future<void>? _scheduleTail;
+
+  static Future<T> _serialize<T>(Future<T> Function() action) {
+    final result = (_scheduleTail ?? Future<void>.value()).then((_) => action());
+    final tail = result.then<void>((_) {}, onError: (Object _) {});
+    _scheduleTail = tail;
+    tail.then((_) {
+      if (identical(_scheduleTail, tail)) _scheduleTail = null;
+    });
+    return result;
+  }
+
   static const String _kEnabled = 'course_reminder_enabled';
   static const int _idBase = 100000;
   static const int _dayStride = 20; // 每天预留 20 个 id（最多 12 节课）
@@ -50,16 +62,16 @@ class CourseReminderService {
     return prefs.getBool(_kEnabled) ?? true;
   }
 
-  static Future<void> setEnabled(bool value) async {
+  static Future<void> setEnabled(bool value) => _serialize(() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kEnabled, value);
     if (!value) {
       await _cancelAll();
       await clearStats();
     } else {
-      await rescheduleAll();
+      await _reschedule();
     }
-  }
+  });
 
   /// 是否长时间悬挂倒计时（v2.3.7，默认关）：
   /// 开 = 通知常驻并实时倒数到上课时刻，上课瞬间自动消失；
@@ -103,7 +115,9 @@ class CourseReminderService {
   }
 
   /// 重排未来 7 天的课程提醒。返回成功排上的条数（供测试/设置页展示）。
-  static Future<int> rescheduleAll() async {
+  static Future<int> rescheduleAll() => _serialize(_reschedule);
+
+  static Future<int> _reschedule() async {
     try {
       if (!await isEnabled()) return 0;
       // 🔴 先读课程、确认数据可用，再清空历史排程。
@@ -193,12 +207,6 @@ class CourseReminderService {
           }
           usedIds.add(id);
 
-          // v2.3.8：记录最早一条提醒，供提醒设置页展示「下一条提醒」
-          if (nextAt == null || remindAt.isBefore(nextAt)) {
-            nextAt = remindAt;
-            nextCourse = c.name;
-          }
-
           // v2.3.0 通知信息优化：大标题=课程名，正文=教室/节次/时刻，展开显示完整信息
           // v2.3.3 系统原生实时倒计时：通知由系统逐秒倒数到上课时刻，上课瞬间自动消失
           final room = c.classroom.trim();
@@ -230,7 +238,13 @@ class CourseReminderService {
           );
           // 🔴 只有真的排上了才计数：schedule 在通知初始化失败 / 三级降级
           //    全崩时会静默放弃，一律 +1 会让设置页的「已排程 N 条」虚高。
-          if (ok) scheduled++;
+          if (ok) {
+            scheduled++;
+            if (nextAt == null || remindAt.isBefore(nextAt)) {
+              nextAt = remindAt;
+              nextCourse = c.name;
+            }
+          }
         }
       }
       await _saveStats(scheduled, nextAt, nextCourse);

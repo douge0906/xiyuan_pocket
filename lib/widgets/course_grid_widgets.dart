@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import '../../models/course_model.dart';
 import '../../theme/app_theme.dart';
 import '../services/course_storage.dart';
+import '../services/app_locale.dart';
 import '../../widgets/course_day_header.dart';
+import 'liquid_glass.dart';
+import 'tie_dye_patchwork.dart';
 
 /// 网格线颜色（v1.3.0：连续深浅，0 最淡 → 1 最深）。
 ///
@@ -13,6 +16,13 @@ import '../../widgets/course_day_header.dart';
 /// 数值对应关系（亮色）：0 ≈ #F0F0F0、0.5 ≈ #DCDCDC、1 ≈ #C4C4C4。
 Color gridLineColorFor(BuildContext context, double depth) {
   final d = depth.clamp(0.0, 1.0);
+  final t = context.tokens;
+  if (!t.style.isClassic) {
+    if (t.style == AppDesignStyle.stompboxGig) {
+      return t.cardStrokeColor.withValues(alpha: 0.22 + 0.35 * d);
+    }
+    return t.hairline.withValues(alpha: 0.55 + 0.45 * d);
+  }
   final isDark = Theme.of(context).brightness == Brightness.dark;
   return isDark
       ? const Color(0xFF8C8C8C).withValues(alpha: 0.15 + 0.55 * d)
@@ -26,6 +36,35 @@ Color gridLineColorFor(BuildContext context, double depth) {
 // （_Block → CourseBlock 等），不改动任何渲染逻辑。
 //
 // 主类通过构造参数传入 onOpenAdd / onOpenDetail 回调用，语义不变。
+
+/// 以默认节次为骨架覆盖用户保存的时刻，并保留额外节次。
+List<CourseBlock> mergeCourseBlocks(List<Map<String, dynamic>>? saved) {
+  if (saved == null || saved.isEmpty) return kDefaultCourseBlocks;
+    final rest = <int, CourseBlock>{};
+    for (final j in saved) {
+      final b = CourseBlock.fromJson(j);
+      rest[b.start] = b;
+    }
+    final merged = <CourseBlock>[];
+    for (final def in kDefaultCourseBlocks) {
+      final s = rest.remove(def.start);
+      if (s == null) {
+        merged.add(def);
+      } else {
+        // label / period / start / end 取骨架的（用户只改时刻，不改结构）
+        merged.add(CourseBlock(
+          label: def.label,
+          period: def.period,
+          start: def.start,
+          end: def.end,
+          time: s.time,
+        ));
+      }
+    }
+    // 默认表里没有的节次（用户自己加过的）保留，排在最后
+    merged.addAll(rest.values);
+  return merged;
+}
 
 /// 节次块：每个块代表相邻的两节课（如 1-2 节）
 class CourseBlock {
@@ -122,9 +161,9 @@ class CourseBlockRow extends StatelessWidget {
           ),
         for (int d = 0; d < 7; d++)
           CourseDayCell(
-            weekday: d + 1,
+            weekday: CourseStorage.weekdayAt(d, todayWeekday),
             block: block,
-            isToday: d + 1 == todayWeekday,
+            isToday: CourseStorage.weekdayAt(d, todayWeekday) == todayWeekday,
             isDark: isDark,
             transparent: transparent,
             onOpenAdd: onOpenAdd,
@@ -157,18 +196,17 @@ class CourseTimeCell extends StatelessWidget {
     final times = block.time.split('\n');
     final start = times.isNotEmpty ? times[0] : '';
     final end = times.length > 1 ? times[1] : '';
-    // 对齐参考 App A：节次数字 + 起止时间竖向居中，统一中性灰，无彩色圆点。
-    final fg = isDark ? Colors.grey.shade400 : const Color(0xFF58686F);
-    final subFg = isDark ? Colors.grey.shade600 : Colors.grey.shade400;
-    // v1.4.0（2026-10-13 用户澄清）：关闭「显示网格线」时**不应有任何竖线** ——
-    // 结构线（时间列右边线）也跟随开关；颜色/粗细与贯穿线、横线共用同一套参数。
+    final t = context.tokens;
+    final ink =
+        transparent || !t.style.isClassic ? courseBackgroundInk(context) : null;
+    final compact = CourseStorage.compactHeaderCache;
+    final fg = ink ?? (compact ? context.textPrimary : t.inkSecondary);
+    final subFg = ink?.withValues(alpha: .82) ?? t.inkSecondary;
     final showLines = CourseStorage.showGridLinesCache;
     return Container(
-      // 🔴 v1.6.5 修复：此前写死 kCourseTimeColWidth —— 调「时间列宽度」滑杆时
-      //    只有竖线和课程卡移动了，**灰色时间列区域本身纹丝不动**（用户反馈）。
       width: width ?? activeTimeColWidth,
       decoration: BoxDecoration(
-        color: transparent
+        color: (transparent || !t.style.isClassic)
             ? Colors.transparent
             : (isDark ? const Color(0xFF202020) : Colors.grey.shade50),
         border: showLines
@@ -176,41 +214,56 @@ class CourseTimeCell extends StatelessWidget {
                 right: BorderSide(
                     color: gridLineColorFor(
                         context, CourseStorage.gridLineDepthCache),
-                    width: CourseStorage.gridLineWidthCache))
+                    width: t.style == AppDesignStyle.stompboxGig
+                        ? 1.5
+                        : CourseStorage.gridLineWidthCache))
             : null,
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            block.label,
-            // v1.7.2 回退：上轮误将 11 改为 12.5，而该栏所在行的高度由「可用高度 ÷ 节次数」动态计算，
-            //          字号变大后文字撑破格子（用户反馈的课表溢出）。恢复 11 并显式写行高。
-            // v1.4.0：三行文字统一 maxLines:1 —— 系统字号放大时「08:00」可能换行撑破
-            //         格子（widget 测试实测 Ahem 宽字体下溢出 23px），单行裁剪更稳。
-            // 🔴 2026-11-04 审查 P1：`maxLines: 1` 只阻止换行、**不限制高度**，
-            //    而 `Text` 默认跟随全局 textScaler（设置里 14~24 档 → 0.78~1.33）。
-            //    三行内容高 3×14+2 = 44px，行高被「日期栏拉到 88」或「字号放大」
-            //    压到 44 以下时，每行都会画黄黑 overflow 条纹。时间列是**布局
-            //    固定尺寸**，不该跟随字号缩放 —— 显式关掉 textScaler。
-            maxLines: 1,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: AppTheme.fontCaption, fontWeight: FontWeight.w600, color: fg, height: 14 / 11),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            start,
-            maxLines: 1,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: fg, height: 14 / 11),
-          ),
-          Text(
-            end,
-            maxLines: 1,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: subFg, height: 14 / 11),
-          ),
-        ],
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              block.label,
+              // v1.7.2 回退：上轮误将 11 改为 12.5，而该栏所在行的高度由「可用高度 ÷ 节次数」动态计算，
+              //          字号变大后文字撑破格子（用户反馈的课表溢出）。恢复 11 并显式写行高。
+              // v1.4.0：三行文字统一 maxLines:1 —— 系统字号放大时「08:00」可能换行撑破
+              //         格子（widget 测试实测 Ahem 宽字体下溢出 23px），单行裁剪更稳。
+              // 🔴 2026-11-04 审查 P1：`maxLines: 1` 只阻止换行、**不限制高度**，
+              //    而 `Text` 默认跟随全局 textScaler（设置里 14~24 档 → 0.78~1.33）。
+              //    三行内容高 3×14+2 = 44px，行高被「日期栏拉到 88」或「字号放大」
+              //    压到 44 以下时，每行都会画黄黑 overflow 条纹。时间列是**布局
+              //    固定尺寸**，不该跟随字号缩放 —— 显式关掉 textScaler。
+              maxLines: 1,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                  fontSize: compact ? 14 : AppTheme.fontCaption,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                  height: 14 / 11),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              start,
+              maxLines: 1,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                  fontSize: compact ? 10 : AppTheme.fontCaption,
+                  color: compact ? subFg : fg,
+                  height: 14 / 11),
+            ),
+            Text(
+              end,
+              maxLines: 1,
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                  fontSize: compact ? 10 : AppTheme.fontCaption,
+                  color: subFg,
+                  height: 14 / 11),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -237,8 +290,7 @@ class CourseDayCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // v1.4.0：结构线（格子右边线）跟随「显示网格线」开关与深浅/粗细滑杆
-    // —— 关闭网格线时整张表不该有任何竖线（用户 2026-10-13 澄清）。
+    final t = context.tokens;
     final showLines = CourseStorage.showGridLinesCache;
     return Expanded(
       child: GestureDetector(
@@ -246,12 +298,14 @@ class CourseDayCell extends StatelessWidget {
         behavior: HitTestBehavior.translucent,
         child: Container(
           decoration: BoxDecoration(
-            // 🔴 自定义背景色时格子必须**透明**：
-            // 每个格子原本各自铺 surfaceColor，会把外层背景色整片盖住，
-            // 只剩没格子的地方透色 —— 表现就是「只有一列变色」（2026-10-26 反馈）。
-            color: isToday && CourseStorage.highlightTodayCache
-                ? AppTheme.primaryColor.withValues(alpha: 0.05)
-                : (transparent
+            color: isToday &&
+                    CourseStorage.highlightTodayCache &&
+                    !CourseStorage.compactHeaderCache
+                ? (t.style == AppDesignStyle.stompboxGig
+                    ? DesignTokens.stompboxYellow.withValues(alpha: 0.14)
+                    : (t.style.isClassic ? AppTheme.primaryColor : t.accent)
+                        .withValues(alpha: 0.05))
+                : ((transparent || !t.style.isClassic)
                     ? Colors.transparent
                     : (CourseStorage.backgroundColorCache != null
                         ? Colors.transparent
@@ -343,6 +397,7 @@ class CourseWeekGrid extends StatelessWidget {
   final int todayWeekday;
   final int selectedWeek;
   final List<Course> courses;
+  final Set<String> examIds;
   final bool isDark;
   final Color surfaceColor;
   final void Function(int weekday, int startSlot, int endSlot) onOpenAdd;
@@ -350,6 +405,7 @@ class CourseWeekGrid extends StatelessWidget {
 
   /// 点击「冲突格」（同一时段多门课）→ 打开冲突解决弹窗（v1.6.0）。
   final void Function(List<Course> conflicting) onResolveConflict;
+  final void Function(List<Course>, int)? onResolveForWeek;
 
   /// 是否套用「课节高度」滑杆（v1.6.4）。课表页为 true；
   /// 设置页顶部的小预览传 false（预览格子固定高，套用会溢出）。
@@ -359,6 +415,7 @@ class CourseWeekGrid extends StatelessWidget {
   /// 让「时间列宽度 / 课节高度 / 日期栏高度」滑杆在预览里**实时可见**。
   /// 课表页恒为 1.0。
   final double previewScale;
+  final bool animateConflicts;
 
   const CourseWeekGrid({
     super.key,
@@ -366,13 +423,16 @@ class CourseWeekGrid extends StatelessWidget {
     required this.todayWeekday,
     required this.selectedWeek,
     required this.courses,
+    this.examIds = const {},
     required this.isDark,
     required this.surfaceColor,
     required this.onOpenAdd,
     required this.onOpenDetail,
     required this.onResolveConflict,
+    this.onResolveForWeek,
     this.useFixedRowHeight = true,
     this.previewScale = 1.0,
+    this.animateConflicts = true,
   });
 
   @override
@@ -406,12 +466,8 @@ class CourseWeekGrid extends StatelessWidget {
             List<({Course course, int startIdx, int endIdx, bool active})>>{};
         for (final course in courses) {
           // v1.1.0：「显示非本周课程」开启时不再直接跳过非本周课程，改为淡化显示
-          final activeThisWeek = course.isActiveOnWeek(selectedWeek);
-          if (!activeThisWeek && !CourseStorage.showOtherWeeksCache) continue;
-          // v1.0.9：改成**区间命中**而不是「首尾精确等于」。自定义时段块可以被
-          // 用户改成 [1-4] 这种合并块，此时 startSlot=2 的课用 `b.start == 2`
-          // 永远找不到 → 整门课静默从表上消失（历史事故的同一类）。
-          final startIdx = _indexForSlot(blocks, course.startSlot, isEnd: false);
+          final startIdx =
+              _indexForSlot(blocks, course.startSlot, isEnd: false);
           final endIdx = _indexForSlot(blocks, course.endSlot, isEnd: true);
           if (startIdx == -1 || endIdx == -1 || endIdx < startIdx) {
             // 越界数据不再一声不响地丢掉：调试期打日志，便于定位脏数据来源。
@@ -423,45 +479,40 @@ class CourseWeekGrid extends StatelessWidget {
             continue;
           }
 
-          // 🔴 统一走 [Course.occursOn]：它是「某门课在第 N 周的星期 W 是否上课」
-          //    的**唯一真相源**（课表渲染 / 提醒 / 待办 / 小组件共用）。
-          //
-          //    之前这里自己解析 weekday 哨兵（0=每天 / -1=工作日），而课程表单
-          //    保存时会把哨兵改写成 1（pattern 却是 daily/workday）→
-          //    网格只画周一，而提醒按 7 天算 → 同一门课「表上 1 天、提醒 7 天」。
-          // 🔴 2026-11-04（用户 m20455 #1）：非本周课程必须单独取星期。
-          //    `occursOn` 内部**第一行就卡 `isActiveOnWeek(week)`**，非本周课程
-          //    恒返回 false → weekdays 为空 → 这门课压根不进 byWeekday。
-          //    于是「显示非本周课程」开关即使打开也什么都不会出现，
-          //    预览里更是永远只有本周课。这里按 pattern 直接取候选星期。
-          final weekdays = <int>[];
-          if (activeThisWeek) {
-            for (var wd = 1; wd <= 7; wd++) {
-              if (course.occursOn(wd, selectedWeek)) weekdays.add(wd);
+          // 今天排在最后时，同一屏会跨两个教学周。每列用实际日期判断单双周。
+          for (var wd = 1; wd <= 7; wd++) {
+            final week =
+                CourseStorage.weekOfColumn(selectedWeek, wd, todayWeekday);
+            if (selectedWeek > CourseStorage.weekCountCache &&
+                week == selectedWeek) {
+              continue;
             }
-          } else {
-            switch (course.pattern) {
-              case CoursePattern.fixed:
-                if (course.weekday >= 1 && course.weekday <= 7) {
-                  weekdays.add(course.weekday);
-                }
-              case CoursePattern.daily:
-                weekdays.addAll(const [1, 2, 3, 4, 5, 6, 7]);
-              case CoursePattern.workday:
-                weekdays.addAll(const [1, 2, 3, 4, 5]);
+            final active = course.occursOn(wd, week);
+            if (!active) {
+              if (!CourseStorage.showOtherWeeksCache ||
+                  examIds.contains(course.id)) {
+                continue;
+              }
+              final matches = switch (course.pattern) {
+                CoursePattern.fixed => course.weekday == wd,
+                CoursePattern.daily => true,
+                CoursePattern.workday => wd <= 5,
+              };
+              if (!matches) continue;
             }
-          }
-          for (final wd in weekdays) {
             byWeekday.putIfAbsent(wd, () => []).add((
               course: course,
               startIdx: startIdx,
               endIdx: endIdx,
-              active: activeThisWeek,
+              active: active,
             ));
           }
         }
+
         for (final entry in byWeekday.entries) {
           final wd = entry.key;
+          final cellWeek =
+              CourseStorage.weekOfColumn(selectedWeek, wd, todayWeekday);
           final items = entry.value..sort((a, b) => a.startIdx - b.startIdx);
           // 🔴 2026-11-04（用户 m20950 #4）：「显示的非本周课程无法触发冲突切换」。
           //    上一轮为了让非本周课不参与冲突判定，把它们**各自单独成组** →
@@ -495,20 +546,28 @@ class CourseWeekGrid extends StatelessWidget {
             final maxEnd = g.map((e) => e.endIdx).reduce((a, b) => a > b ? a : b);
             final height = (maxEnd - g.first.startIdx + 1) * rowHeight +
                 (maxEnd - g.first.startIdx) * dividerHeight;
-            final cellCourses = g.map((e) => e.course).toList();
+            final hasExam = g.any((e) => examIds.contains(e.course.id));
+            final displayOrder = hasExam
+                ? [
+                    ...g.where((e) => examIds.contains(e.course.id)),
+                    ...g.where((e) => !examIds.contains(e.course.id)),
+                  ]
+                : g;
+            final cellCourses = displayOrder.map((e) => e.course).toList();
             overlays.add(Positioned(
               // 加 key：组增删/重排时避免 State 串到别的格子（轮播停在别人的 _i）
               key: ValueKey('cell-$wd-${g.first.startIdx}-${g.first.endIdx}-'
                   '${cellCourses.first.id}'),
               top: top,
-              left: timeColW + (wd - 1) * dayWidth,
+              left: timeColW +
+                  CourseStorage.columnOf(wd, todayWeekday) * dayWidth,
               width: dayWidth,
               height: height,
               child: cellCourses.length == 1
                   ? CourseCardWidget(
                       course: cellCourses.first,
                       onTap: () => onOpenDetail(cellCourses.first),
-                      dimmed: !cellCourses.first.isActiveOnWeek(selectedWeek),
+                      dimmed: !displayOrder.first.active,
                     )
                   : ConflictCell(
                       courses: cellCourses,
@@ -516,17 +575,27 @@ class CourseWeekGrid extends StatelessWidget {
                       //    每门卡片必须按**自己的**节次定位与撑高，不能再 fill
                       //    整组 —— 否则短课会被拉到长课的高度。这里把各门
                       //    自己的 startIdx/endIdx 一并传下去。
-                      startIdxs: g.map((e) => e.startIdx).toList(),
-                      endIdxs: g.map((e) => e.endIdx).toList(),
+                      startIdxs: displayOrder.map((e) => e.startIdx).toList(),
+                      endIdxs: displayOrder.map((e) => e.endIdx).toList(),
                       groupStartIdx: g.first.startIdx,
                       rowHeight: rowHeight,
                       dividerHeight: dividerHeight,
-                      selectedWeek: selectedWeek,
+                      selectedWeek: cellWeek,
                       // 点击先看详情（用户以为是卡片）；解决冲突走长按，
                       // 避免「想看一眼是什么课，结果直接被问要不要删掉」。
                       // 2026-11-04：传**当前轮播到的那门**，不是恒取 first。
                       onOpenDetailOf: (c) => onOpenDetail(c),
-                      onResolve: () => onResolveConflict(cellCourses),
+                      // 考试只是显示在课表上，不参与保留或删除课程的流程。
+                      onResolve: hasExam
+                          ? null
+                          : () {
+                              if (onResolveForWeek != null) {
+                                onResolveForWeek!(cellCourses, cellWeek);
+                              } else {
+                                onResolveConflict(cellCourses);
+                              }
+                            },
+                      animate: animateConflicts,
                     ),
             ));
           }
@@ -551,7 +620,8 @@ class CourseWeekGrid extends StatelessWidget {
         // 薄膜既让背景图能看见，又保证时间列文字 / 空格依然可读。
         // 🔴 背景已统一提升到**页面层**（course_table_home_page 的 Stack 底层）：
         // 网格这里必须透明，否则会和页面层叠两层 → 色差 + 滚动错位。
-        final hasFullBg = CourseStorage.backgroundImageCache.isNotEmpty ||
+        final hasFullBg = !context.designStyle.isClassic ||
+            CourseStorage.backgroundImageCache.isNotEmpty ||
             CourseStorage.backgroundColorCache != null;
 
         return Container(
@@ -636,231 +706,360 @@ class CourseCardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 复刻参考 App A 的课程卡：浅色背景 + 黑线细边框 + 黑色字体（课程名加粗）+ 内容从顶部开始、完整展示。
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final t = context.tokens;
 
-    // v1.6.9：色彩方案只在**渲染期**转换（不改课程数据）——
-    // 方案一 = 课程原色；方案二 / 三 = 提饱和 + 压明度（2026-10-16 按参考图重定的 S/L）。
-    final bg = courseColorFor(course.colorValue, CourseStorage.schemeCache);
+    final chalk = CourseStorage.chalkCardsCache;
+    final rawBg = courseColorFor(course.colorValue, CourseStorage.schemeCache,
+        chalk: chalk);
+    final weekType = course.weekType == CourseWeekType.every
+        ? CourseWeekTypeX.fromOldText(course.weeks)
+        : course.weekType;
+    final badge = !CourseStorage.weekLabelsCache
+        ? null
+        : dimmed
+            ? S.tr('非本周')
+            : weekType == CourseWeekType.every
+                ? null
+                : S.tr(weekType.label);
+    final paletteIdx = (course.name.hashCode ^ course.colorValue).abs() %
+        t.accentPalette.length;
 
-    // 2026-10-13 v1.3.0：圆角 / 内边距 / 块间距 / 不透明度 / 边框（粗细·实虚·虚线密度）
-    // 全部读连续滑杆值 —— 课表页与设置页顶部实时预览共用这一份渲染。
-    final radius = CourseStorage.blockRadiusCache;
+    double radius = CourseStorage.blockRadiusCache;
     final pad = CourseStorage.blockPadCache;
     final outerMargin = CourseStorage.blockMarginCache;
     final opacity = CourseStorage.blockOpacityCache;
-    final borderW = CourseStorage.blockBorderWidthCache; // 0 = 无边框
-    final dashed = CourseStorage.blockBorderDashedCache;
-    final dashDensity = CourseStorage.blockDashDensityCache; // 越大越密
-    final borderColor =
-        isDark ? Colors.white.withValues(alpha: 0.25) : Colors.black.withValues(alpha: 0.30);
+    double borderW = CourseStorage.blockBorderWidthCache;
+    bool dashed = CourseStorage.blockBorderDashedCache;
+    final dashDensity = CourseStorage.blockDashDensityCache;
+    Color borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.25)
+        : Colors.black.withValues(alpha: 0.30);
+    List<BoxShadow>? cardShadows;
+    Color surface;
+    Color fg;
+    Color? nativeAccentBar;
 
-    // v1.6.9：非本周课程 = **淡灰**（不再是「向背景色混合」）；
-    // 保留各课原色的明暗差异，滑杆控制整体灰的深浅。文字色按最终底色重算。
-    var surface = dimmed
-        ? otherWeekGrayFor(bg, CourseStorage.otherWeeksDimCache, isDark)
-        : bg;
-    // 🔴 2026-11-04 审查 P2：文字色必须按**实际看到的颜色**选。
-    //    原来直接把带 alpha 的 `surface` 丢给 `textOnColor`，而它只读
-    //    `.r/.g/.b`（忽略 alpha）→ 半透明卡片按「纯色」取字色，实际叠在
-    //    页面背景上可能整体更暗/更亮，出现白字压浅底。
-    //    先按卡片透明度合成到页面底色上，再据此选字色。
-    final pageBg = context.scaffoldColor;
-    final solid = surface.a < 1.0
-        ? Color.alphaBlend(surface, pageBg)
-        : surface;
-    final fg = textOnColor(solid);
-    if (opacity < 1.0) surface = surface.withValues(alpha: opacity);
+    if (chalk) {
+      final fill =
+          isDark ? Color.lerp(rawBg, const Color(0xff111b30), .33)! : rawBg;
+      surface = fill.withValues(
+          alpha: opacity * (dimmed ? 1 - CourseStorage.otherWeeksDimCache : 1));
+      fg = Colors.white.withValues(alpha: dimmed ? .60 : 1);
+      borderColor = Colors.white.withValues(alpha: dimmed ? .34 : .72);
+    } else if (t.style == AppDesignStyle.stompboxGig) {
+      radius = 0;
+      dashed = false;
+      borderW = 2.0;
+      borderColor =
+          t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk;
+      final posterColor = t.accentPalette[paletteIdx];
+      surface = dimmed
+          ? (t.isDark ? const Color(0xFF2B2A25) : DesignTokens.stompboxSteel)
+          : posterColor;
+      fg = dimmed
+          ? t.inkSecondary
+          : (posterColor == DesignTokens.stompboxCobalt
+              ? Colors.white
+              : DesignTokens.stompboxInk);
+      cardShadows = [
+        BoxShadow(
+          color: borderColor,
+          offset: const Offset(2.5, 2.5),
+          blurRadius: 0,
+        ),
+      ];
+    } else if (t.style == AppDesignStyle.native) {
+      radius = math.max(radius, 15.0);
+      dashed = false;
+      borderW = 0; // 由 LiquidGlassOpticalSheen 绘制定向镜面高光与细轮廓
+      borderColor = t.rimTop;
+      nativeAccentBar = dimmed ? t.inkTertiary : rawBg;
+      surface = dimmed
+          ? (isDark ? const Color(0x70262A35) : const Color(0x78E5ECF5))
+          : Color.alphaBlend(
+              rawBg.withValues(alpha: isDark ? 0.30 : 0.22),
+              isDark ? const Color(0x9E242938) : const Color(0xADFFFFFF),
+            );
+      fg = dimmed ? t.inkSecondary : t.ink;
+      cardShadows = isDark
+          ? [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.28),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ]
+          : [
+              BoxShadow(
+                color: const Color(0xFF0E1B30).withValues(alpha: 0.075),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ];
+    } else if (t.style == AppDesignStyle.evenKeel) {
+      radius = math.max(radius, 16.0);
+      dashed = false;
+      borderW = 0;
+      final boldTile =
+          TieDyeCourseTile.isBoldContrastTile(paletteIdx, dimmed: dimmed);
+      final swatch = TieDyePalette.swatchOf(paletteIdx);
+      surface = dimmed ? t.well : swatch.washA;
+      fg = dimmed
+          ? t.inkSecondary
+          : (boldTile ? Colors.white : t.ink);
+      cardShadows = [
+        BoxShadow(
+          color: (boldTile ? swatch.boldPrimary : TieDyePalette.deepIndigo)
+              .withValues(alpha: isDark ? 0.32 : (boldTile ? 0.24 : 0.08)),
+          blurRadius: boldTile ? 12 : 9,
+          offset: const Offset(0, 4),
+        ),
+      ];
+    } else {
+      surface = dimmed
+          ? otherWeekGrayFor(rawBg, CourseStorage.otherWeeksDimCache, isDark)
+          : rawBg;
+      final pageBg = context.scaffoldColor;
+      final solid = surface.a < 1.0 ? Color.alphaBlend(surface, pageBg) : surface;
+      fg = textOnColor(solid);
+      if (opacity < 1.0) surface = surface.withValues(alpha: opacity);
+    }
 
-    Widget card = Container(
-      width: double.infinity,
-      height: double.infinity,
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(radius),
-        border: (borderW > 0 && !dashed)
-            ? Border.all(color: borderColor, width: borderW)
+    // 2026-10-16（用户：「非本周课程 颜色灰白虚度增加 并且打上多道斜线」）：
+    // 非本周课程在底色上再叠一层 **45° 多道斜线**。
+    // 注意结构：斜线画在 **padding 之外 + ClipRRect 裁到圆角内**，
+    // 且用 `painter`（背景层）而不是 foregroundPainter ⇒ 斜线**在文字下面**，
+    // 不会糊住课程名。
+    final Widget cardContent = ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: CustomPaint(
+        painter: dimmed && !chalk
+            ? _DiagonalHatchPainter(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : Colors.black.withValues(alpha: 0.07),
+                spacing: 7,
+                strokeWidth: 1,
+              )
             : null,
-      ),
-      // 2026-10-16（用户：「非本周课程 颜色灰白虚度增加 并且打上多道斜线」）：
-      // 非本周课程在底色上再叠一层 **45° 多道斜线**。
-      // 注意结构：斜线画在 **padding 之外 + ClipRRect 裁到圆角内**，
-      // 且用 `painter`（背景层）而不是 foregroundPainter ⇒ 斜线**在文字下面**，
-      // 不会糊住课程名。
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: CustomPaint(
-          painter: dimmed
-              ? _DiagonalHatchPainter(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.10)
-                      : Colors.black.withValues(alpha: 0.07),
-                  spacing: 7,
-                  strokeWidth: 1,
-                )
-              : null,
-          child: Padding(
-            padding: EdgeInsets.only(
-                left: pad,
-                right: pad,
-                top: pad,
-                bottom: pad > 1 ? pad - 1 : pad),
-            // 按**可用高度**决定显示几行：放不下就整条不显示，
-            // 而不是画出去被 ClipRRect 硬切（截图里教师名只剩半行 —— 2026-10-26）。
-            child: LayoutBuilder(
-              builder: (ctx, box) {
-                final availH =
-                    box.maxHeight.isFinite ? box.maxHeight : 240.0;
-                final scale = CourseStorage.cardFontScaleCache;
-                // 🔴 2026-11-04（用户 m20128 #1）：课程块是**固定尺寸的格子**，
-                //    里面每一行 Text 都显式 `TextScaler.noScaling`，所以行高估算
-                //    绝不能乘全局 textScaler —— 上一版乘了，估算比实际高，
-                //    收缩循环先把教室行砍成 0（「科教中心313」两行直接消失）。
-                //    估算与实际渲染必须同一口径：字号 × 行高系数，不乘缩放。
-                final nameLineH = AppTheme.fontSmall * scale * 1.25;
-                final subLineH = AppTheme.fontCaption * scale * 1.2;
-                const gap = 1.5;
-                final overflow = switch (CourseStorage.cardOverflowCache) {
-                  'clip' => TextOverflow.clip,
-                  'fade' => TextOverflow.fade,
-                  _ => TextOverflow.ellipsis,
-                };
+        child: Padding(
+          padding: EdgeInsets.only(
+              left: nativeAccentBar != null ? pad + 3 : pad,
+              right: pad,
+              top: pad,
+              bottom: pad > 1 ? pad - 1 : pad),
+          // 按**可用高度**决定显示几行：放不下就整条不显示，
+          // 而不是画出去被 ClipRRect 硬切（截图里教师名只剩半行 —— 2026-10-26）。
+          child: LayoutBuilder(
+            builder: (ctx, box) {
+              final showBadge = badge != null &&
+                  box.maxHeight.isFinite &&
+                  box.maxHeight >= 48;
+              final availH = (box.maxHeight.isFinite ? box.maxHeight : 240.0) -
+                  (showBadge ? 16 : 0);
+              final scale = CourseStorage.cardFontScaleCache;
+              final gap = chalk ? 5.0 : 1.5;
+              final overflow = switch (CourseStorage.cardOverflowCache) {
+                'clip' => TextOverflow.clip,
+                'fade' => TextOverflow.fade,
+                _ => TextOverflow.ellipsis,
+              };
 
-                final order = CourseStorage.cardFieldOrderCache;
-                final showName = CourseStorage.showNameOnCardCache;
-                final showTeacher = course.teacher.isNotEmpty &&
-                    CourseStorage.showTeacherOnCardCache;
-                final showClassroom = course.classroom.isNotEmpty &&
-                    CourseStorage.showClassroomOnCardCache;
-                final rendered = <String>[
-                  for (final key in order)
-                    if ((key == 'name' && showName) ||
-                        (key == 'teacher' && showTeacher) ||
-                        (key == 'classroom' && showClassroom))
-                      key,
-                ];
-                if (rendered.isEmpty) rendered.add('name');
-
-                var nameLines = showName ? CourseStorage.cardMaxLinesCache : 0;
-                if (nameLines < 1 && rendered.contains('name')) nameLines = 1;
-                var teacherLines = showTeacher ? 1 : 0;
-
-                // 教室不设固定行数上限：按文本实际换行行数显示。
-                // 空间不足时优先压课程名和教师，尽量把教室完整放完。
-                final classroomText = '@${course.classroom}';
-                final classroomWidth =
-                    box.maxWidth.isFinite ? box.maxWidth : 180.0;
-                final classroomPainter = TextPainter(
-                  text: TextSpan(
-                    text: classroomText,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontCaption * scale,
+              final order = CourseStorage.cardFieldOrderCache;
+              final showName = CourseStorage.showNameOnCardCache;
+              final showTeacher = course.teacher.isNotEmpty &&
+                  CourseStorage.showTeacherOnCardCache;
+              final showClassroom = course.classroom.isNotEmpty &&
+                  CourseStorage.showClassroomOnCardCache;
+              final rendered = <String>[
+                for (final key in order)
+                  if ((key == 'name' && showName) ||
+                      (key == 'teacher' && showTeacher) ||
+                      (key == 'classroom' && showClassroom))
+                    key,
+              ];
+              final labels = {
+                'name': course.name,
+                'classroom': '@${course.classroom}',
+                'teacher': course.teacher,
+              };
+              final whiteStyle = TextStyle(
+                fontSize: 12.5 * scale,
+                fontWeight: FontWeight.w500,
+                height: 1.18,
+                color: fg,
+                shadows: dimmed
+                    ? null
+                    : const [Shadow(blurRadius: 2, color: Color(0x37000000))],
+              );
+              final subStyle = chalk
+                  ? whiteStyle
+                  : TextStyle(
+                      fontSize: AppTheme.fontCaption * scale,
+                      color: fg,
+                      height: 1.2);
+              final styles = {
+                'name': chalk
+                    ? whiteStyle
+                    : TextStyle(
+                        fontSize: AppTheme.fontSmall * scale,
+                        fontWeight: FontWeight.w700,
                         color: fg,
-                        height: 1.2),
-                  ),
-                  maxLines: null,
-                  textDirection: TextDirection.ltr,
-                )..layout(maxWidth: classroomWidth);
-                var classroomLines = showClassroom
-                    ? (classroomPainter.size.height / subLineH).ceil()
-                    : 0;
-                if (showClassroom && classroomLines < 1) classroomLines = 1;
+                        height: 1.25,
+                      ),
+                'classroom': subStyle,
+                'teacher': subStyle,
+              };
 
-                double lineH(String key) =>
-                    key == 'name' ? nameLineH : subLineH;
-                int linesOf(String key) => switch (key) {
-                      'name' => nameLines,
-                      'classroom' => classroomLines,
-                      _ => teacherLines,
-                    };
+              final inherited = DefaultTextStyle.of(ctx);
+              final lineHeights = <String, List<double>>{};
+              for (final key in rendered) {
+                final painter = TextPainter(
+                  text: TextSpan(
+                      text: labels[key],
+                      style: inherited.style.merge(styles[key])),
+                  maxLines: key == 'name'
+                      ? CourseStorage.cardMaxLinesCache
+                      : key == 'teacher'
+                          ? 1
+                          : null,
+                  textDirection: Directionality.of(ctx),
+                  textHeightBehavior: inherited.textHeightBehavior,
+                )..layout(maxWidth: box.maxWidth.isFinite ? box.maxWidth : 180);
+                lineHeights[key] = painter
+                    .computeLineMetrics()
+                    .map((line) => line.height)
+                    .toList();
+                painter.dispose();
+              }
+              var nameLines = lineHeights['name']?.length ?? 0;
+              var teacherLines = lineHeights['teacher']?.length ?? 0;
+              var classroomLines = lineHeights['classroom']?.length ?? 0;
 
-                double usedHeight() {
-                  var total = 0.0;
-                  var first = true;
-                  for (final key in rendered) {
-                    final lines = linesOf(key);
-                    if (lines <= 0) continue;
-                    if (!first) total += gap;
-                    total += lines * lineH(key);
-                    first = false;
-                  }
-                  return total;
-                }
+              int linesOf(String key) => switch (key) {
+                    'name' => nameLines,
+                    'classroom' => classroomLines,
+                    _ => teacherLines,
+                  };
 
-                // 收缩优先级：**先砍教师/教室，最后才动课程名**。
-                // 之前课程名先被砍，导致「课程名最大行数」设置形同虚设（永远 1~2 行）。
-                while (usedHeight() > availH) {
-                  if (teacherLines > 0) {
-                    teacherLines = 0;
-                  } else if (classroomLines > 1) {
-                    classroomLines--;
-                  } else if (nameLines > 1) {
-                    nameLines--;
-                  } else {
-                    break;
-                  }
-                }
-
-                final children = <Widget>[];
+              double usedHeight() {
+                var total = 0.0;
+                var first = true;
                 for (final key in rendered) {
                   final lines = linesOf(key);
                   if (lines <= 0) continue;
-                  if (children.isNotEmpty) {
-                    children.add(const SizedBox(height: gap));
-                  }
-                  if (key == 'name') {
-                    children.add(Text(
-                      course.name,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall * scale,
-                          fontWeight: FontWeight.w700,
-                          color: fg,
-                          height: 1.25),
-                      maxLines: lines,
-                      overflow: overflow,
-                      // 固定格子：不跟随系统字号缩放，否则估算了也控制不住
-                      textScaler: TextScaler.noScaling,
-                    ));
-                  } else if (key == 'classroom') {
-                    children.add(Text(
-                      classroomText,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontCaption * scale, color: fg, height: 1.2),
-                      // 行数按实际文本换行计算，不设固定 2 行上限。
-                      maxLines: lines,
-                      overflow: overflow,
-                      textScaler: TextScaler.noScaling,
-                    ));
-                  } else {
-                    children.add(Text(
-                      course.teacher,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontCaption * scale, color: fg, height: 1.2),
-                      maxLines: lines,
-                      overflow: overflow,
-                      textScaler: TextScaler.noScaling,
-                    ));
-                  }
+                  if (!first) total += gap;
+                  total += lineHeights[key]!
+                      .take(lines)
+                      .fold<double>(0, (a, b) => a + b);
+                  first = false;
                 }
+                return total;
+              }
 
-                // 🔴 2026-11-04 审查 P2：上面的 `break` 用尽所有收缩档后，
-                //    若 `usedHeight()` 仍大于 `availH`（行高很小 / blockPad
-                //    拉满 / 字号放大），直接返回 Column 会画出卡片边界，再被
-                //    外层 `ClipRRect` 硬切半行 —— 表现为「课程名下半截被削掉」。
-                //    包一层 ClipRect 保证最多只丢整行，不越界绘制。
-                return ClipRect(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    children: children,
+              // 保留顺序与展示顺序分开。字段缺失时，只压缩实际存在的字段。
+              final classroomFirst = CourseStorage.classroomFirstOnCardCache;
+              while (usedHeight() > availH) {
+                if (teacherLines > 0) {
+                  teacherLines = 0;
+                } else if (classroomFirst &&
+                    nameLines > 0 &&
+                    classroomLines > 0) {
+                  nameLines--;
+                } else if (!classroomFirst &&
+                    classroomLines > 0 &&
+                    nameLines > 0) {
+                  classroomLines--;
+                } else if (nameLines > 0) {
+                  nameLines--;
+                } else if (classroomLines > 0) {
+                  classroomLines--;
+                } else {
+                  break;
+                }
+              }
+
+              final children = <Widget>[];
+              for (final key in rendered) {
+                final lines = linesOf(key);
+                if (lines <= 0) continue;
+                if (children.isNotEmpty) {
+                  children.add(SizedBox(height: gap));
+                }
+                children.add(Text(
+                  labels[key]!,
+                  style: styles[key],
+                  maxLines: lines,
+                  overflow: overflow,
+                  textScaler: TextScaler.noScaling,
+                ));
+              }
+
+              if (showBadge) {
+                children.add(const Spacer());
+                children.add(Center(
+                    child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Container(
+                    height: 14,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: fg.withValues(alpha: .16),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(badge,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(fontSize: 8.5, height: 1, color: fg)),
                   ),
-                );
-              },
-            ),
+                )));
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: showBadge ? MainAxisSize.max : MainAxisSize.min,
+                children: children,
+              );
+            },
           ),
         ),
       ),
     );
+
+    Widget card = !chalk && t.style == AppDesignStyle.native
+        ? SizedBox.expand(
+            child: LiquidGlassOpticalSheen(
+              borderRadius: radius,
+              tint: surface,
+              isDark: isDark,
+              shadows: cardShadows,
+              child: cardContent,
+            ),
+          )
+        : (!chalk && t.style == AppDesignStyle.evenKeel
+            ? SizedBox.expand(
+                child: TieDyeCourseTile(
+                  radius: radius,
+                  paletteIndex: paletteIdx,
+                  dimmed: dimmed,
+                  isDark: isDark,
+                  shadows: cardShadows,
+                  child: cardContent,
+                ),
+              )
+            : Container(
+                width: double.infinity,
+                height: double.infinity,
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(radius),
+                  border: (borderW > 0 && !dashed)
+                      ? Border.all(color: borderColor, width: borderW)
+                      : null,
+                  boxShadow: cardShadows,
+                ),
+                child: cardContent,
+              ));
 
     // 虚线边框（v1.3.0 真正实现 —— 此前只是个没生效的占位选项）：
     // 实线太规矩，虚线更"轻"。用 PathMetric 按段长/间隔自绘，密度越大段越短、越密。
@@ -877,11 +1076,39 @@ class CourseCardWidget extends StatelessWidget {
       );
     }
 
+    if (nativeAccentBar != null) {
+      card = Stack(
+        fit: StackFit.expand,
+        children: [
+          card,
+          Positioned(
+            left: 3,
+            top: 8,
+            bottom: 8,
+            child: Container(
+              width: 2.5,
+              decoration: BoxDecoration(
+                color: nativeAccentBar,
+                borderRadius: BorderRadius.circular(99),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final stompCardOff =
+        !chalk && t.style == AppDesignStyle.stompboxGig ? 2.5 : 0.0;
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
       child: Container(
-        margin: EdgeInsets.all(outerMargin),
+        margin: EdgeInsets.fromLTRB(
+          outerMargin,
+          outerMargin,
+          outerMargin + stompCardOff,
+          outerMargin + stompCardOff,
+        ),
         child: card,
       ),
     );
@@ -1000,6 +1227,7 @@ class ConflictCell extends StatefulWidget {
     required this.selectedWeek,
     required this.onOpenDetailOf,
     required this.onResolve,
+    this.animate = true,
   });
 
   /// 该时段重叠的课程（>=2 门，可能混合「教务 + 手动」两种来源）。
@@ -1027,7 +1255,8 @@ class ConflictCell extends StatefulWidget {
   final void Function(Course course) onOpenDetailOf;
 
   /// 长按卡片 → 打开冲突解决弹窗。
-  final VoidCallback onResolve;
+  final VoidCallback? onResolve;
+  final bool animate;
 
   @override
   State<ConflictCell> createState() => _ConflictCellState();
@@ -1052,8 +1281,11 @@ class _ConflictCellState extends State<ConflictCell>
   @override
   void initState() {
     super.initState();
-    _tick.forward();
-    _startTimer();
+    final tick = _tick;
+    if (widget.animate) {
+      tick.forward();
+      _startTimer();
+    }
   }
 
   void _startTimer() {
@@ -1084,7 +1316,10 @@ class _ConflictCellState extends State<ConflictCell>
       return;
     }
     if (_i >= widget.courses.length) _i = 0;
-    if (old.courses.length != widget.courses.length) {
+    if (!widget.animate) {
+      _timer?.cancel();
+      _tick.stop();
+    } else if (!old.animate || old.courses.length != widget.courses.length) {
       _startTimer();
       _tick.forward(from: 0);
     }
@@ -1115,9 +1350,11 @@ class _ConflictCellState extends State<ConflictCell>
     //    于是在浅色课程卡上画出了一条**近黑色**的进度条，用户反馈
     //    「冲突加载进度条也是黑的」（2026-11-04 m18409 #2）。
     //    改成叠 32% 黑：同色相、深一档，看得清但不抢眼。
-    final cardBase =
-        courseColorFor(course.colorValue, CourseStorage.schemeCache);
-    final trackFg = Color.alphaBlend(Colors.black.withValues(alpha: 0.32), cardBase);
+    final cardBase = courseColorFor(
+        course.colorValue, CourseStorage.schemeCache,
+        chalk: CourseStorage.chalkCardsCache);
+    final trackFg =
+        Color.alphaBlend(Colors.black.withValues(alpha: 0.32), cardBase);
     return Stack(
       children: [
         Positioned(
@@ -1132,7 +1369,8 @@ class _ConflictCellState extends State<ConflictCell>
             // 2026-11-04：把**轮播到的那门**传出去，不再恒为 first。
             onTap: () => widget.onOpenDetailOf(course),
             onLongPress: widget.onResolve,
-            dimmed: !course.isActiveOnWeek(widget.selectedWeek),
+            dimmed: widget.selectedWeek < 1 ||
+                !course.isActiveOnWeek(widget.selectedWeek),
           ),
         ),
         // 顶部倒计时进度条（当前门的剩余停留时间）
@@ -1141,7 +1379,8 @@ class _ConflictCellState extends State<ConflictCell>
         //    `coursePalette`（24 色**全浅**），白条叠在浅色卡上对比度约
         //    1.1:1，几乎看不见 —— 用户只觉得「冲突格在闪但不知道为什么」。
         //    改按卡片实际底色的对比色绘制。
-        Positioned(
+        if (widget.animate)
+          Positioned(
           top: cardTop,
           left: 0,
           right: 0,
