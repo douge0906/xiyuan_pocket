@@ -112,12 +112,8 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
     _applyDorm(d);
   }
 
-  /// 网页版刚查过电费时跳过自动查询。
-  ///
-  /// 电费查询在网页版要把浏览器窗口开到校园网网关，进出服务页/详情页都自动拉
-  /// 一次的话，用户会被反复弹窗打断（2026-11-27 反馈）。10 分钟内直接沿用上次
-  /// 结果，用户点「手动更新」仍然强制重查。
-  bool get _skipAutoElec => kIsWeb && DormService.webElecFresh;
+  // Safari 要求由手势触发新标签页。电费在详情页由用户主动查询。
+  bool get _skipAutoElec => kIsWeb;
 
   Future<void> _applyDorm(DormInfo? d) async {
     // 先取新宿舍自己的缓存（按楼栋+房号分键，换房间不会串）
@@ -367,7 +363,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
 
   Future<void> _loadElec() async {
     final dorm = _dorm;
-    if (dorm == null || _elecLoading) return;
+    if (kIsWeb || dorm == null || _elecLoading) return;
     setState(() {
       _elecLoading = true;
       _elecError = null;
@@ -549,7 +545,7 @@ class UserBalanceCards extends StatelessWidget {
     } else if (elecLoading) {
       elecHint = '获取中…';
     } else {
-      elecHint = elecError ?? '暂不可用';
+      elecHint = elecError ?? (kIsWeb ? '点进详情查询' : '暂不可用');
     }
     final Widget cards = Row(
       children: [
@@ -609,8 +605,7 @@ class UserBalanceCards extends StatelessWidget {
         cards,
         const SizedBox(height: 8),
         Text(
-          '网页版查电费、一卡通明细和充值时，会在新标签页里完成校内访问。'
-          '点了没反应就是被浏览器拦了，允许本站弹窗后再点一次。',
+          '点进详情后，按「手动更新」查询电费或交易明细。查询和充值需要允许浏览器打开新标签页。',
           style: TextStyle(
             fontSize: AppTheme.fontCaption,
             height: 1.5,

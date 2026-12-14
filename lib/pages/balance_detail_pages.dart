@@ -52,6 +52,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
   bool _loading = true;
   bool _loadingMore = false;
   bool _failed = false;
+  bool _requestedHistory = false;
   bool _moreFailed = false;
   bool _updating = false;
   bool _openingRecharge = false;
@@ -73,17 +74,22 @@ class _CardBalancePageState extends State<CardBalancePage> {
   Future<void> _init() async {
     // 详情页也可能在切网后打开：先确认直连/网关路径，再拉流水。
     final ensureFresh = DormService.debugEnsureNetworkFresh ?? NetMode.ensureFresh;
-    await ensureFresh();
+    if (!kIsWeb) await ensureFresh();
     final cached = await DormService.loadTurnoverCache();
     if (cached != null && mounted) {
       setState(() {
         _items
           ..clear()
           ..addAll(_dedupe(cached.items));
+        _total = cached.total;
         _page = cached.current;
         _pages = cached.pages;
         _loading = false;
       });
+    }
+    if (kIsWeb) {
+      if (mounted) setState(() => _loading = false);
+      return;
     }
     // 有缓存就原地刷新，保留列表并更新页码；没有缓存才走首屏加载态。
     // 缓存的 current 已在上面同步到 _page，避免随后请求下一页时再次追加首页。
@@ -103,6 +109,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
       setState(() {
         _loading = true;
         _failed = false;
+        _requestedHistory = true;
         _moreFailed = false;
         _page = 1;
       });
@@ -224,6 +231,10 @@ class _CardBalancePageState extends State<CardBalancePage> {
                 ],
               ),
             ),
+            if (kIsWeb && !_requestedHistory && _items.isNotEmpty)
+              const Text('上次查询结果，点「手动更新」获取最新流水'),
+            if (kIsWeb && _failed && _items.isNotEmpty)
+              const Text('更新失败，以下为上次查询结果'),
             _historyCard(context),
           ],
         ),
@@ -347,8 +358,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
         padding: const EdgeInsets.symmetric(vertical: 18),
         child: AppEmptyState(
           variant: _failed ? EmptyArtVariant.offline : EmptyArtVariant.wallet,
-          title: _failed ? '暂时无法获取' : '暂无交易记录',
-          subtitle: _failed ? '检查网络后重试' : '有过消费记录后会显示在这里',
+          title: kIsWeb && !_requestedHistory ? '查询交易明细' : (_failed ? '暂时无法获取' : '暂无交易记录'),
+          subtitle: kIsWeb && !_requestedHistory ? '点「手动更新」打开学校查询页' : (_failed ? '检查网络后重试' : '有过消费记录后会显示在这里'),
           compact: true,
         ),
       ));
@@ -526,7 +537,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
         const Duration(seconds: 30),
         onTimeout: () => const CardQueryResult(reason: '更新超时，请稍后重试'),
       );
-      if (res.balance == null && _isTransient(res.reason)) {
+      if (!kIsWeb && res.balance == null && _isTransient(res.reason)) {
         await NetMode.probe(force: true);
         if (!mounted) return;
         res = await DormService.fetchCardBalanceDetailed().timeout(
@@ -545,11 +556,13 @@ class _CardBalancePageState extends State<CardBalancePage> {
           SnackBar(content: Text(res.reason ?? '更新失败，请重试')),
         );
       }
-      final updated = await (webHistory ?? _fetch(refresh: true))
-          .timeout(const Duration(seconds: 30), onTimeout: () => false);
+      final updated = webHistory != null
+          ? await webHistory
+          : await _fetch(refresh: true)
+              .timeout(const Duration(seconds: 30), onTimeout: () => false);
       if (kIsWeb && !updated && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('交易明细未更新，请允许本站弹出窗口后重试。'),
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(DormService.lastLoginError.isEmpty ? '交易明细未更新，请重试' : DormService.lastLoginError),
         ));
       }
     } finally {
@@ -637,7 +650,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
     setState(() => _updating = true);
     try {
       // 先重读宿舍：用户可能刚在「我的」页改过，这里必须跟上
-      final latest = await DormStore.load();
+      final latest = kIsWeb ? DormStore.current.value : await DormStore.load();
       if (latest != null && latest.display != _dorm.display) {
         if (!mounted) return;
         setState(() {
@@ -646,11 +659,11 @@ class _ElectricityPageState extends State<ElectricityPage> {
         });
       }
 
-      var fresh = await DormService.query(_dorm).timeout(
+      var fresh = kIsWeb ? await DormService.query(_dorm) : await DormService.query(_dorm).timeout(
         const Duration(seconds: 30),
         onTimeout: () => null,
       );
-      if (fresh == null) {
+      if (fresh == null && !kIsWeb) {
         // 可能是网络模式刚变（如从校外回到校园网），重探一次再试
         await NetMode.probe(force: true);
         fresh = await DormService.query(_dorm).timeout(
@@ -770,6 +783,8 @@ class _ElectricityPageState extends State<ElectricityPage> {
             ),
           ),
           const SizedBox(height: 10),
+          if (kIsWeb)
+            const Text('点「手动更新」查询余额。查询页会自动关闭，充值请在新标签页完成。'),
           Text(S.tr('缴费后没看到结果？先点「手动更新」核对电费余额，再查看支付记录。已扣款请勿重复缴费。'),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall, height: 1.5, color: context.textSecondary)),

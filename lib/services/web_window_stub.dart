@@ -13,3 +13,5 @@ bool openNamedWindow(String url, String name) => false;
 void triggerBrowserDownload(String url) {}
 
 void downloadJson(String name, String json) => throw UnsupportedError('仅限浏览器');
+
+void releaseNamedWindow(String name, {bool close = false}) {}

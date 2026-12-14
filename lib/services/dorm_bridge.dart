@@ -19,7 +19,7 @@ import 'dorm_web_client.dart';
 /// 1. 控制端用 CAS 的 TGT 现铸两张一次性票（网关票 `st_gw` + 平台票 `st_plat`），
 ///    连同「网关上的桥页路径」一起下发（`bridge-ticket` 端点）；
 /// 2. 浏览器先顶层打开网关登录页换 cookie（`{gw}/login?cas_login=true&ticket=`）；
-/// 3. 再让**同一个命名窗口**导航到桥页 —— 桥页虽是我们的代码，但**经网关加载**，
+/// 3. 再让**同一个窗口**导航到桥页 —— 桥页虽是我们的代码，但**经网关加载**，
 ///    所以它的 origin 是 `https://webvpn.cwxu.edu.cn`，与内网平台同源，
 ///    页内的 `fetch` 天然带得上网关票据 cookie，没有跨域问题；
 /// 4. 桥页跑完 CAS → 平台票 → oauth → `getThirdData`（或拼充值地址），把结果
@@ -32,13 +32,13 @@ import 'dorm_web_client.dart';
 ///   任何 `await` 之后再 `window.open` 都会被拦。所以本类每个入口的第一条语句
 ///   就是开窗。
 ///
-/// ### 为什么用命名窗口而不是 iframe
+/// ### 为什么用顶层窗口
 /// 网关票据 cookie 的 `Set-Cookie` **没有 SameSite**（默认 `Lax`），
 /// 第三方 iframe 里带不上 ⇒ 只能是顶层窗口。
 class DormBridge {
   DormBridge._();
 
-  /// 命名窗口名：后续导航都复用这一个窗口，不新开标签页。
+  /// 桥接窗口标识。每次操作单独开窗，操作期间通过句柄导航。
   static const String windowName = 'xiyuan_bridge';
 
   /// 网关登录页换 cookie 后等多久再导航桥页。
@@ -72,21 +72,18 @@ class DormBridge {
   @visibleForTesting
   static BridgeDriver driver = const RealBridgeDriver();
 
-  /// 桥窗「已经换过网关票据 cookie」了吗。
-  ///
-  /// 一旦为真，后续查询就**不再新开窗口、也不再重复登网关**：把同一个命名窗口
-  /// 直接导航到桥页就行。之前每次查电费/流水都开一个新标签页，用户来回切页面
-  /// 时被反复打断（2026-11-27 反馈），这里靠常驻窗口消掉。
-  static bool _warm = false;
+  // 同一时刻只允许一项操作。排队会丢掉 Safari 的用户点击权限。
+  static bool _busy = false;
+  static int _generation = 0;
+  static const busyMessage = '正在访问学校系统，请稍后再试';
 
-  /// 串行闸门：桥页回执只有 `source` / `type` 标记、没有请求号，两个请求同时
-  /// 在飞会互相吃掉对方的回执，所以一次只放一个进去。
-  static Future<void> _queue = Future<void>.value();
+  static void cancelActive() {
+    _generation++;
+    if (_busy) driver.close();
+  }
 
-  /// 单测用：把「已登录网关」状态清掉（模拟用户手动关掉了桥窗）。
-  @visibleForTesting
-  static void resetWarm() {
-    _warm = false;
+  static void _check(int generation) {
+    if (generation != _generation) throw CampusException('登录状态已变化');
   }
 
   /// 用浏览器桥接查电费，返回桥页透传的 `getThirdData` 的 `map`。
@@ -95,14 +92,15 @@ class DormBridge {
   /// [building] 必须是种子里的**完整值**（形如 `A5&李园壹號A5`），只传 `A5`
   /// 平台会回「无法获取房间信息」。
   static Future<Map<String, dynamic>> query({
-    required String sessionId,
+    String? sessionId,
+    Future<String> Function()? session,
     required int feeitemid,
     required String campus,
     required String building,
     required String room,
   }) async {
     final payload = await _exchange(
-      session: () async => sessionId,
+      session: session ?? () async => sessionId!,
       action: 'query',
       feeitemid: feeitemid,
       campus: campus,
@@ -146,43 +144,19 @@ class DormBridge {
     int? feeitemid,
     bool card = false,
   }) async {
-    Map<String, dynamic> payload;
     try {
-      payload = await _exchange(
+      await _exchange(
         session: session,
         action: card ? 'card' : 'recharge',
         feeitemid: feeitemid,
-        // 窗口要留给后面的充值页：这里不能关。
         keepWindow: true,
       );
+      return null;
     } on CampusException catch (e) {
-      driver.close();
       return e.message;
     } catch (_) {
-      driver.close();
       return rechargeFailureMessage;
     }
-
-    final url = '${payload['url'] ?? ''}';
-    final warmup = '${payload['warmup_url'] ?? ''}';
-    if (url.isEmpty) {
-      driver.close();
-      return rechargeFailureMessage;
-    }
-    // 一卡通：先让平台把登录态种进浏览器，再进充值页。
-    if (warmup.isNotEmpty) {
-      if (!driver.open(warmup)) {
-        driver.close();
-        return popupBlockedMessage;
-      }
-      await driver.wait(warmupSettle);
-    }
-    if (!driver.open(url)) {
-      driver.close();
-      return popupBlockedMessage;
-    }
-    // 成功：窗口停在充值页，不关。
-    return null;
   }
 
   /// 走一遍「占位窗 → 铸票 → 网关登录 → 桥页 → 等回执」。
@@ -201,24 +175,20 @@ class DormBridge {
     String type = '',
     bool keepWindow = false,
   }) {
-    final completer = Completer<Map<String, dynamic>>();
-    final previous = _queue;
-    _queue = completer.future.then<void>((_) {}, onError: (_) {});
-    previous.whenComplete(() {
-      _runExchange(
-        session: session,
-        action: action,
-        feeitemid: feeitemid,
-        campus: campus,
-        building: building,
-        room: room,
-        current: current,
-        pageSize: pageSize,
-        type: type,
-        keepWindow: keepWindow,
-      ).then(completer.complete, onError: completer.completeError);
-    });
-    return completer.future;
+    if (_busy) return Future.error(CampusException(busyMessage));
+    _busy = true;
+    return _runExchange(
+      session: session,
+      action: action,
+      feeitemid: feeitemid,
+      campus: campus,
+      building: building,
+      room: room,
+      current: current,
+      pageSize: pageSize,
+      type: type,
+      keepWindow: keepWindow,
+    ).whenComplete(() => _busy = false);
   }
 
   /// 真正跑一遍「（首次）占位窗 → 铸票 → 网关登录 → 桥页 → 等回执」。
@@ -237,29 +207,25 @@ class DormBridge {
     String type = '',
     bool keepWindow = false,
   }) async {
-    // 首次：必须在用户手势内**同步**占一个窗（Chrome 只看手势还在不在）。
-    // 之后窗口已经常驻，直接复用，不再新开。
-    if (!_warm && !driver.open('about:blank')) {
-      throw CampusException(popupBlockedMessage);
-    }
-
+    // 先开窗再进行任何网络操作。充值完成导航后交给用户，后续查询不再复用它。
+    final generation = _generation;
+    if (!driver.open('about:blank')) throw CampusException(popupBlockedMessage);
     void Function()? cancel;
+    var handedOff = false;
     try {
-      // ① 现铸一次性票（票是一次性的，每次都铸）。
       final sid = await session();
+      _check(generation);
       final ticket = await DormWebClient.bridgeTicket(sid);
-
-      // ② 首次：先打开网关登录页，让浏览器拿到自己的网关票据 cookie。
-      if (!_warm) {
-        if (!driver.open(
-          '${ticket.gatewayOrigin}/login?cas_login=true'
-          '&ticket=${Uri.encodeQueryComponent(ticket.stGw)}',
-        )) {
-          throw CampusException(popupBlockedMessage);
-        }
-        await driver.wait(gatewaySettle);
-        _warm = true;
+      _check(generation);
+      if (ticket.gatewayOrigin != 'https://webvpn.cwxu.edu.cn') {
+        throw CampusException('网关地址异常');
       }
+      if (!driver.open('${ticket.gatewayOrigin}/login?cas_login=true'
+          '&ticket=${Uri.encodeQueryComponent(ticket.stGw)}')) {
+        throw CampusException(popupBlockedMessage);
+      }
+      await driver.wait(gatewaySettle);
+      _check(generation);
 
       // ③ 先挂监听再导航，避免桥页太快回执时漏掉消息。
       final completer = Completer<Map<String, dynamic>>();
@@ -284,7 +250,7 @@ class DormBridge {
         completer.complete(body);
       });
 
-      // ④ 同名窗口导航到桥页（参数全在 fragment：票据不进 query、不进访问日志）。
+      // ④ 同一窗口导航到桥页（参数全在 fragment：票据不进 query、不进访问日志）。
       final fragment = _fragment(
         ticket: ticket,
         action: action,
@@ -296,8 +262,8 @@ class DormBridge {
         pageSize: pageSize,
         type: type,
       );
-      if (!driver.open('${ticket.gatewayOrigin}${ticket.bridgePath}#$fragment')) {
-        _warm = false;
+      if (!driver
+          .open('${ticket.gatewayOrigin}${ticket.bridgePath}#$fragment')) {
         throw CampusException(popupBlockedMessage);
       }
 
@@ -305,15 +271,34 @@ class DormBridge {
         resultTimeout,
         onTimeout: () => throw CampusException(timeoutMessage),
       );
-      // 取完数把窗口复位成空白页：窗口留着（下次免开窗），但不残留桥页。
-      if (!keepWindow) driver.open('about:blank');
+      _check(generation);
+      if (keepWindow) {
+        final url = '${payload['url'] ?? ''}';
+        final warmup = '${payload['warmup_url'] ?? ''}';
+        bool trusted(String target) {
+          final uri = Uri.tryParse(target);
+          return uri != null &&
+              uri.scheme == 'https' &&
+              uri.host.isNotEmpty &&
+              uri.origin == ticket.gatewayOrigin &&
+              uri.userInfo.isEmpty;
+        }
+
+        if (!trusted(url) || (warmup.isNotEmpty && !trusted(warmup))) {
+          throw CampusException(rechargeFailureMessage);
+        }
+        if (warmup.isNotEmpty) {
+          if (!driver.open(warmup)) throw CampusException(popupBlockedMessage);
+          await driver.wait(warmupSettle);
+          _check(generation);
+        }
+        if (!driver.open(url)) throw CampusException(popupBlockedMessage);
+        handedOff = true;
+      }
       return payload;
-    } catch (_) {
-      // 状态不明（超时 / 回执异常 / 窗口被关）：下一次重新走一遍网关登录最稳。
-      _warm = false;
-      rethrow;
     } finally {
       cancel?.call();
+      if (!handedOff) driver.close();
     }
   }
 

@@ -76,7 +76,6 @@ void main() {
   }
 
   setUp(() {
-    DormBridge.resetWarm();
     DormBridge.resultTimeout = const Duration(seconds: 30);
   });
 
@@ -112,7 +111,42 @@ void main() {
     expect((await DormService.fetchTurnover())?.total, 2);
   });
 
+  test('网页版换账号不展示旧余额，也不信任没有账号的旧缓存', () async {
+    SharedPreferences.setMockInitialValues({'card_balance_cache_v2': 10.0});
+    DormService.debugWebPlatform = true;
+    DormService.debugSno = 'demo';
+    addTearDown(() {
+      DormService.debugWebPlatform = false;
+      DormService.debugSno = null;
+    });
+    expect(await DormService.loadCardCache(), isNull);
+    await DormService.saveCardCache(12.0);
+    expect(await DormService.loadCardCache(), 12.0);
+    DormService.debugSno = 'other';
+    expect(await DormService.loadCardCache(), isNull);
+  });
+
   group('DormBridge', () {
+    test('点击同步开窗，等待会话时不允许另一个查询抢占，退出时关闭窗口', () async {
+      final driver = _FakeDriver();
+      DormBridge.driver = driver;
+      final ready = Completer<String>();
+      Future<Map<String, dynamic>> query() => DormBridge.query(
+        session: () => ready.future, feeitemid: 448,
+        campus: '1', building: 'A', room: '1',
+      );
+      final first = query();
+      expect(driver.opened, ['about:blank']);
+      await expectLater(query(), throwsA(isA<CampusException>().having(
+          (e) => e.message, 'message', DormBridge.busyMessage)));
+      expect(driver.opened, hasLength(1));
+      DormBridge.cancelActive();
+      ready.complete('expired');
+      await expectLater(first, throwsA(isA<CampusException>()));
+      expect(driver.closed, isTrue);
+      expect(driver.opened, hasLength(1));
+    });
+
     test('成功链路：占位窗 → 网关登录页 → 桥页，返回 map', () async {
       final driver = _FakeDriver();
       final map = await run(
@@ -141,9 +175,7 @@ void main() {
           bridge,
           contains(
               'building=A5%26%E6%9D%8E%E5%9B%AD%E5%A3%B9%E8%99%9FA5'));
-      // 窗口留着复用（下次查询不再新开），但要复位成空白页。
-      expect(driver.closed, isFalse);
-      expect(driver.opened.last, 'about:blank');
+      expect(driver.closed, isTrue);
     });
 
     test('弹窗被拦截：第一枪就失败，不再发网络请求', () async {
@@ -171,7 +203,7 @@ void main() {
         throwsA(isA<CampusException>()
             .having((e) => e.message, 'message', '平台未授权，请重新登录')),
       );
-      expect(driver.closed, isFalse);
+      expect(driver.closed, isTrue);
     });
 
     test('桥页超时：抛超时文案，窗口仍会关', () async {
@@ -182,7 +214,7 @@ void main() {
         throwsA(isA<CampusException>()
             .having((e) => e.message, 'message', DormBridge.timeoutMessage)),
       );
-      expect(driver.closed, isFalse);
+      expect(driver.closed, isTrue);
     });
 
     test('忽略非本桥来源的消息（防止别处 postMessage 串味）', () async {
@@ -201,7 +233,7 @@ void main() {
       );
     });
 
-    test('第二次查询复用桥窗：不再开占位窗、不再登网关', () async {
+    test('每次查询在手势内打开独立窗口，结束后关闭，不覆盖充值页', () async {
       final driver = _FakeDriver();
       final payload = {
         'source': 'xiyuan-bridge',
@@ -232,10 +264,10 @@ void main() {
       };
       await once();
       final secondCall = driver.opened.sublist(firstCall);
-      // 第二次：只有导航桥页 + 复位空白页，没有占位窗、没有再登网关。
-      expect(secondCall.length, 2);
-      expect(secondCall.first, contains('/api/v1/campus/dorm/bridge#'));
-      expect(secondCall.last, 'about:blank');
+      expect(secondCall.length, 3);
+      expect(secondCall.first, 'about:blank');
+      expect(secondCall.last, contains('/api/v1/campus/dorm/bridge#'));
+      expect(driver.closed, isTrue);
     });
 
     test('bridge-ticket 缺字段：明确报票据失败，不导航桥页', () async {
@@ -250,7 +282,7 @@ void main() {
       );
       // 只开了占位窗，没走到网关登录页。
       expect(driver.opened, ['about:blank']);
-      expect(driver.closed, isFalse);
+      expect(driver.closed, isTrue);
     });
   });
 
@@ -292,8 +324,8 @@ void main() {
       expect(bridgeUrl, contains('type=1'));
       expect((payload['records'] as List).length, 1);
       expect(payload['total'], 204);
-      // 流水只是取数据：同样复用窗口，不关。
-      expect(driver.closed, isFalse);
+      // 流水查询完自动关闭临时窗口。
+      expect(driver.closed, isTrue);
     });
 
     test('弹窗被拦截：直接抛拦截文案，不发网络请求', () async {
@@ -418,7 +450,7 @@ class _FakeDriver extends BridgeDriver {
   bool open(String url) {
     if (blockOpen) return false;
     opened.add(url);
-    if (onBridgeOpen != null && opened.length >= 3) {
+    if (onBridgeOpen != null && url.contains('/bridge#')) {
       final cb = onBridgeOpen!;
       onBridgeOpen = null;
       cb();

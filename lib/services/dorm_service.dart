@@ -183,6 +183,7 @@ class DormService {
   ///
   /// 返回 null = 登录成功；非 null = 失败原因（中文）。
   static Future<String?> _webLoginRun() async {
+    final generation = _authVersion;
     lastLoginError = '';
     String sno;
     String pwd;
@@ -194,8 +195,9 @@ class DormService {
       sno = cfg.username.trim();
       pwd = cfg.password;
     }
+    if (_authVersion != generation) return '登录状态已变化';
     if (sno.isEmpty || pwd.isEmpty) {
-      lastLoginError = '登录失败(缺账密)';
+      lastLoginError = sno.isEmpty ? '请先登录' : '请在「我的」重新登录后使用此服务';
       return lastLoginError;
     }
 
@@ -203,6 +205,7 @@ class DormService {
     final sid = _webSid;
     if (sid != null && sid.isNotEmpty && _webSidUser == sno) {
       final probe = await DormWebClient.ping(sid);
+      if (_authVersion != generation || _webSid != sid) return '登录状态已变化';
       if (probe == SessionProbe.alive) return null;
       if (probe == SessionProbe.unreachable) {
         // 控制端不可达：会话状态未知，**不要**作废（否则断网就等于掉登录）。
@@ -216,6 +219,10 @@ class DormService {
       // mode=bridge：只做 CAS 登录拿 TGT —— 服务端出口 IP 被 WebVPN 网关 403，
       // 内网这最后一段只能由浏览器经网关去读（见 `dorm_bridge.dart`）。
       final start = await DormWebClient.startSession(sno, pwd, mode: 'bridge');
+      if (_authVersion != generation) {
+        unawaited(DormWebClient.logout(start.sessionId));
+        return '登录状态已变化';
+      }
       if (!start.loggedIn) {
         // 服务端自动识别验证码失败 → 需要人工回填。
         _webPendingSid = start.sessionId;
@@ -253,6 +260,7 @@ class DormService {
     }
     try {
       await DormWebClient.submitCaptcha(sid, code.trim());
+      if (sid != _webPendingSid) return '登录状态已变化';
       _webPendingSid = null;
       _webPendingUser = null;
       _webCaptchaB64 = null;
@@ -281,10 +289,22 @@ class DormService {
   /// - unreachable → 保留 sid，提示「服务暂不可用，请稍后重试」（不是掉登录）。
   static Future<String?> _webSessionId() async {
     if (!_isWeb) return null;
-    await _restoreWebSid();
+    final generation = _authVersion;
+    final owner = (debugSno ?? (await StorageService.loadUserConfig()).username).trim();
+    if (generation != _authVersion || owner.isEmpty) {
+      lastLoginError = '请先登录';
+      return null;
+    }
+    await _restoreWebSid(owner);
+    if (generation != _authVersion) return null;
+    if (_webSid != null && _webSidUser != owner) {
+      lastLoginError = '账号已变化，请重新登录';
+      return null;
+    }
     var sid = _webSid;
     if (sid != null && sid.isNotEmpty) {
       final probe = await DormWebClient.ping(sid);
+      if (generation != _authVersion || _webSid != sid) return null;
       if (probe == SessionProbe.alive) {
         _webSidAt = DateTime.now();
         await _persistWebSid();
@@ -296,6 +316,7 @@ class DormService {
       }
       // expired：先试静默续期（免验证码）。
       final refreshed = await DormWebClient.refresh(sid);
+      if (generation != _authVersion || _webSid != sid) return null;
       if (refreshed == SessionProbe.alive) {
         _webSidAt = DateTime.now();
         await _persistWebSid();
@@ -309,7 +330,7 @@ class DormService {
       sid = null;
     }
     final err = await loginOrError();
-    if (err != null) return null;
+    if (err != null || generation != _authVersion || _webSidUser != owner) return null;
     return _webSid;
   }
 
@@ -318,23 +339,25 @@ class DormService {
       final p = await SharedPreferences.getInstance();
       final sid = _webSid;
       if (sid == null || sid.isEmpty) {
-        await p.remove(_kWebSid);
-        await p.remove(_kWebSidUser);
-        await p.remove(_kWebSidAt);
+        await Future.wait([p.remove(_kWebSid), p.remove(_kWebSidUser), p.remove(_kWebSidAt)]);
         return;
       }
-      await p.setString(_kWebSid, sid);
-      await p.setString(_kWebSidUser, _webSidUser ?? '');
-      await p.setInt(_kWebSidAt, _webSidAt?.millisecondsSinceEpoch ?? 0);
+      await Future.wait([
+        p.setString(_kWebSid, sid),
+        p.setString(_kWebSidUser, _webSidUser ?? ''),
+        p.setInt(_kWebSidAt, _webSidAt?.millisecondsSinceEpoch ?? 0),
+      ]);
     } catch (_) {
       // 存储失败不影响本次会话使用（内存里还有）。
     }
   }
 
-  static Future<void> _restoreWebSid() async {
+  static Future<void> _restoreWebSid(String owner) async {
+    final generation = _authVersion;
     if (_webSid != null) return;
     try {
       final p = await SharedPreferences.getInstance();
+      if (generation != _authVersion || p.getString(_kWebSidUser) != owner) return;
       final sid = p.getString(_kWebSid);
       final at = p.getInt(_kWebSidAt) ?? 0;
       if (sid == null || sid.isEmpty || at <= 0) return;
@@ -489,17 +512,20 @@ class DormService {
 
   static void clearToken() {
     if (_isWeb) {
+      _authVersion++;
+      DormBridge.cancelActive();
       // Web 端会话在服务端：本地 token 一律清掉，并**释放服务端会话**。
       final sid = _webSid;
       _webSid = null;
       _webSidUser = null;
       _webSidAt = null;
+      final pending = _webPendingSid;
+      if (pending != null) unawaited(DormWebClient.logout(pending));
       _webPendingSid = null;
       _webPendingUser = null;
       _webCaptchaB64 = null;
       _webCardBundle = null;
       _webRechargeBundle = null;
-      _webElecAt = null;
       _webTurnoverCache = null;
       _webTurnoverAt = null;
       _persistWebSid();
@@ -554,15 +580,10 @@ class DormService {
   /// 解析口径与安卓端**完全一致**（同一个 [parseMoney] / [parseKwh] /
   /// [parseUnitPrice] / [defaultUnitPrice]），所以两端结果一模一样。
   static Future<ElectricityInfo?> _webQuery(DormInfo dorm) async {
-    final sid = await _webSessionId();
-    if (sid == null) {
-      if (lastLoginError.isEmpty) lastLoginError = '暂不可用';
-      return null;
-    }
     Map<String, dynamic> map;
     try {
       map = await DormBridge.query(
-        sessionId: sid,
+        session: _webSessionForBridge,
         feeitemid: dorm.feeitemid,
         campus: dorm.campus,
         building: dorm.buildingValue,
@@ -591,7 +612,6 @@ class DormService {
       final price = parseUnitPrice(text) ?? defaultUnitPrice;
       if (price > 0) kwh = balance / price;
     }
-    _webElecAt = DateTime.now();
     return ElectricityInfo(
       text: text,
       balance: balance,
@@ -841,14 +861,30 @@ class DormService {
   static const String _kCardCache = 'card_balance_cache_v2';
   static const String _kElecCache = 'elec_balance_cache_v1';
 
+  static String _currentOwner(SharedPreferences prefs) =>
+      (debugSno ?? prefs.getString('user_username') ?? '').trim();
+
   static Future<double?> loadCardCache() async {
     final p = await SharedPreferences.getInstance();
+    if (_isWeb) {
+      final owner = _currentOwner(p);
+      if (owner.isEmpty || p.getString('web_card_owner') != owner) return null;
+    }
     final v = p.getDouble(_kCardCache);
     return v;
   }
 
   static Future<void> saveCardCache(double v) async {
     final p = await SharedPreferences.getInstance();
+    if (_isWeb) {
+      final owner = _currentOwner(p);
+      if (owner.isEmpty) return;
+      await Future.wait([
+        p.setDouble(_kCardCache, v),
+        p.setString('web_card_owner', owner),
+      ]);
+      return;
+    }
     await p.setDouble(_kCardCache, v);
     // 同步到旧缓存键，桌面小组件读的是这份。
     await StorageService.saveCardBalanceCache(v);
@@ -870,12 +906,6 @@ class DormService {
         final sameBuilding = (m['building'] ?? '') == dorm.buildingName;
         final sameRoom = (m['room'] ?? '') == dorm.room;
         if (!sameBuilding || !sameRoom) return null;
-      }
-      // 记下「这份缓存是什么时候查的」：网页版据此判断要不要再开窗查一次。
-      final ts = (m['ts'] as num?)?.toInt() ?? 0;
-      if (ts > 0) {
-        final at = DateTime.fromMillisecondsSinceEpoch(ts);
-        if (_webElecAt == null || at.isAfter(_webElecAt!)) _webElecAt = at;
       }
       return ElectricityInfo(
         text: (m['text'] ?? '').toString(),
@@ -930,7 +960,10 @@ class DormService {
       // 手动核对扣款时必须重新查询，不能把旧流水当作刚更新的结果。
       if (!forceRefresh && page == 1 && type.isEmpty &&
           cached != null && _webFresh(_webTurnoverAt)) {
-        return cached;
+        final owner = _currentOwner(await SharedPreferences.getInstance());
+        if (owner.isNotEmpty && owner == _webSidUser) return cached;
+        lastLoginError = '账号已变化，请重新登录';
+        return null;
       }
       try {
         final payload = await DormBridge.turnover(
@@ -945,9 +978,11 @@ class DormService {
           _webTurnoverAt = DateTime.now();
         }
         return parsed;
-      } on CampusException {
+      } on CampusException catch (e) {
+        lastLoginError = e.message;
         return null;
       } catch (_) {
+        lastLoginError = '交易明细查询失败，请重试';
         return null;
       }
     }
@@ -1082,21 +1117,17 @@ class DormService {
   /// 和充值页 —— 所以三段地址都要用：网关登录 → 预热 → 充值页。
   static DormCardRechargeUrl? get webCardBundle => _webCardBundle;
 
-  /// Web 端电费/流水「刚查过」的标记。
+  /// Web 端流水「刚查过」的标记。
   ///
   /// 网页版每次真正查询都要把浏览器窗口开到网关去，**代价高**（还会打断用户）。
   /// 所以查过之后 10 分钟内直接沿用结果：进出服务页、来回切详情页都不再开窗，
   /// 用户点「手动更新」才强制重查。
   static const Duration _webCacheTtl = Duration(minutes: 10);
-  static DateTime? _webElecAt;
   static CardTurnoverPage? _webTurnoverCache;
   static DateTime? _webTurnoverAt;
 
   static bool _webFresh(DateTime? at) =>
       at != null && DateTime.now().difference(at) < _webCacheTtl;
-
-  /// 电费是不是刚查过（网页版据此跳过自动刷新，避免反复开新窗口）。
-  static bool get webElecFresh => _webFresh(_webElecAt);
 
   /// 取 Web 会话 id，拿不到就按「上次错误」抛出去（供桥接层复用）。
   static Future<String> _webSessionForBridge() async {
@@ -1226,6 +1257,9 @@ class DormService {
     if (raw == null || raw.isEmpty) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
+      if (_isWeb && (_currentOwner(p).isEmpty || m['owner'] != _currentOwner(p))) {
+        return null;
+      }
       final list = (m['items'] as List<dynamic>? ?? const [])
           .whereType<Map>()
           .map((e) => CardTxn(
@@ -1254,6 +1288,7 @@ class DormService {
     await p.setString(
       _kTxnCache,
       jsonEncode({
+        if (_isWeb) 'owner': _currentOwner(p),
         'items': [
           for (final t in page.items)
             {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/academic_term.dart';
@@ -199,6 +200,7 @@ class LoginPrefetchService {
 
     // 电费：已绑定则直接查询；未绑定先由登录流程弹出宿舍选择，等用户填完
     // 再继续抓取。回调只返回宿舍，不持有 BuildContext，服务层不直接弹窗。
+    if (kIsWeb) return;
     LoginSyncProgress.running(LoginSyncStep.elec);
     try {
       var dorm = await DormStore.load();

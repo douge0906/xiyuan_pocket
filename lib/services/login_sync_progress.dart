@@ -83,7 +83,9 @@ class LoginSyncProgress {
   LoginSyncProgress._();
 
   /// 整条流程的所有步骤（固定顺序 = 实际执行顺序）。
-  static const List<LoginSyncStep> order = LoginSyncStep.values;
+  static final List<LoginSyncStep> order = LoginSyncStep.values
+      .where((step) => !kIsWeb || step != LoginSyncStep.elec)
+      .toList(growable: false);
 
   static final ValueNotifier<List<LoginSyncItem>> notifier =
       ValueNotifier<List<LoginSyncItem>>(_blank());

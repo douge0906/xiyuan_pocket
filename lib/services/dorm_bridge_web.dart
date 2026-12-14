@@ -14,20 +14,24 @@
 import 'dart:html' as html;
 import 'dart:js_util' as js_util;
 
-/// 当前打开的命名窗口的原始句柄（关窗时要用）。
+/// 当前打开的桥接窗口的原始句柄（关窗时要用）。
 Object? _openHandle;
 
-/// 打开（或复用）命名窗口。
-///
-/// 返回 false = 浏览器拦截了这个调用（弹窗拦截器）。
+/// Safari 跨域导航后可能丢失窗口名。保留点击时获得的句柄，不再二次开窗。
 bool openBridgeWindow(String url, String name) {
   try {
-    final w =
-        js_util.callMethod<Object?>(html.window, 'open', <Object?>[url, name]);
-    _openHandle = w;
-    return w != null;
+    if (url == 'about:blank') {
+      _openHandle =
+          js_util.callMethod<Object?>(html.window, 'open', [url, '_blank']);
+      return _openHandle != null;
+    }
+    final handle = _openHandle;
+    if (handle == null || js_util.getProperty<bool>(handle, 'closed')) {
+      return false;
+    }
+    js_util.setProperty(handle, 'location', url);
+    return true;
   } catch (_) {
-    _openHandle = null;
     return false;
   }
 }
@@ -40,7 +44,12 @@ void Function() listenBridgeMessages(
   void Function(Map<String, dynamic>) onMessage,
 ) {
   final sub = html.window.onMessage.listen((event) {
-    if (event.origin != origin) return;
+    if (event.origin != origin ||
+        _openHandle == null ||
+        !identical(
+            js_util.getProperty<Object?>(event, 'source'), _openHandle)) {
+      return;
+    }
     final data = event.data;
     if (data is! Map) return;
     onMessage(data.map((k, v) => MapEntry(k.toString(), v)));
@@ -50,7 +59,7 @@ void Function() listenBridgeMessages(
   };
 }
 
-/// 关闭命名窗口。
+/// 关闭桥接窗口。
 ///
 /// 只在**确实打开过**的时候才关：`window.open('', name)` 在窗口不存在时
 /// 会凭空造一个空白窗口（闪一下），所以这里只关自己持有的句柄。

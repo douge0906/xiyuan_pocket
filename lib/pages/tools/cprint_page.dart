@@ -263,8 +263,7 @@ class _CprintPageState extends State<CprintPage>
               ),
               const SizedBox(height: 8),
               Text(
-                '这一步失败多半是没连上校园网或登录已过期；'
-                '也可以回安卓 App 里直接打印与取件。',
+                '如果自动登录失败，请在学校网页上手动登录。',
                 style: TextStyle(
                   fontSize: AppTheme.fontCaption,
                   height: 1.5,
@@ -298,31 +297,27 @@ class _CprintPageState extends State<CprintPage>
       return;
     }
     setState(() => _openingWeb = true);
+    var opened = false;
+    final home = CprintClient.webHome(CampusNetMode.webvpn).toString();
     try {
       final sid = await DormService.webSessionId();
       final link = await DormWebClient.cprintLink(sid);
-      if (!openNamedWindow(link.loginUrl, _kWebWindow)) {
+      if (Uri.tryParse(link.loginUrl)?.host != 'webvpn.cwxu.edu.cn' ||
+          !link.loginUrl.startsWith('https://') ||
+          !openNamedWindow(link.loginUrl, _kWebWindow)) {
         throw StateError('无法打开网关');
       }
       await Future<void>.delayed(const Duration(milliseconds: 2500));
       // 第二步打开包装后的云打印页：云打印会自己发起统一身份认证，网关会把
       // 那一跳也包装进网关域，所以校外登录完照样能回跳到云打印首页。
       // 旧代理可能仍返回扫描文档页。与安卓共用客户端目录入口。
-      final home = CprintClient.webHome(CampusNetMode.webvpn);
-      if (!openNamedWindow(home.toString(), _kWebWindow)) {
-        throw StateError('无法打开云打印');
-      }
+      opened = openNamedWindow(home, _kWebWindow);
     } catch (_) {
-      // 失败**不要**退回 http 直连：本页是 https，`http://zzwy...:9130` 会被
-      // 浏览器按混合内容直接拦掉，用户只会看到一个空白窗（2026-11-30 实测）。
-      if (mounted) {
-        _snack(
-          context,
-          '自动过网关失败，请在校园网内直接访问 zzwy.cwxu.edu.cn:9130，'
-          '或回安卓 App 里打印与取件',
-        );
-      }
+      // 部分环境尚未提供自动登录接口，仍可从 HTTPS 网关手动登录。
+      opened = openNamedWindow(home, _kWebWindow);
     } finally {
+      releaseNamedWindow(_kWebWindow, close: !opened);
+      if (!opened && mounted) _snack(context, '窗口已关闭，请重新打开云打印网页');
       if (mounted) setState(() => _openingWeb = false);
     }
   }
