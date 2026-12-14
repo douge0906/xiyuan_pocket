@@ -459,7 +459,7 @@ int colorForName(String name) {
 // ---------------- 课节色块「色彩方案」（v1.6.9，2026-10-13）----------------
 //
 // 用户需求：「课节色块提供不同色彩方案」。v1.7.1 起名字统一为
-// **方案一 / 方案二 / 方案三**（不再叫「默认色彩 / 清淡 / 鲜明」）。
+// **方案一 / 方案二 / wakeup**（不再叫「默认色彩 / 清淡 / 鲜明」）。
 //
 // 🔴 关键设计：方案只在**渲染期**转换，绝不写回 `course.colorValue`。
 //    这样切方案立即全局生效、随时切回来，也完全不需要数据迁移；
@@ -474,7 +474,7 @@ int colorForName(String name) {
 enum CourseColorScheme {
   soft('方案一'),
   standard('方案二'),
-  vivid('方案三');
+  vivid('wakeup');
 
   const CourseColorScheme(this.label);
 

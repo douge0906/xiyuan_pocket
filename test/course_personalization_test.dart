@@ -122,9 +122,9 @@ void main() {
     await tester.tap(find.text('方案二'));
     await tester.pumpAndSettle();
     expect(find.text('暖白纸面'), findsOneWidget);
-    await tester.tap(find.text('方案三'));
+    await tester.tap(find.text('wakeup'));
     await tester.pumpAndSettle();
-    expect(find.text('WakeUp'), findsOneWidget);
+    expect(find.text('wakeup'), findsOneWidget);
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
     expect(applied, isNull);
@@ -132,7 +132,7 @@ void main() {
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text('清透蓝'), findsOneWidget);
-    await tester.tap(find.text('方案三'));
+    await tester.tap(find.text('wakeup'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('应用此方案'));
     await tester.pumpAndSettle();
@@ -145,7 +145,7 @@ void main() {
     CourseStorage.applyDisplayToCache(CourseStorage.defaultDisplaySettings());
   });
 
-  test('日常使用晴空渐变，只升级旧的默认背景，暖白和 WakeUp 独立', () async {
+  test('日常使用晴空渐变，只升级旧的默认背景，暖白和 wakeup 独立', () async {
     final daily = await CourseStorage.loadDisplaySettings();
     expect(daily['backgroundColor'], 0xffe3f6ff);
     expect(daily['gradientEnd'], 0xffadc9f8);
@@ -184,7 +184,7 @@ void main() {
         isNull);
   });
 
-  test('日常方案手调后可完整复现 WakeUp，旧方案三不受影响', () async {
+  test('日常方案手调后可完整复现 wakeup，旧方案三不受影响', () async {
     final initial = await CourseStorage.loadDisplaySettings();
     final old = {...initial, 'scheme': 'vivid', 'rowHeight': 38.0}
       ..remove('gradientEnd')
@@ -357,7 +357,7 @@ void main() {
     expect((await CourseStorage.loadDisplaySettings())['scheme'],
         initial['scheme']);
 
-    await tester.tap(find.text('WakeUp'));
+    await tester.tap(find.text('wakeup'));
     await tester.pumpAndSettle();
     expect(find.text('单张卡片'), findsNothing);
     expect(find.byType(CourseWeekGrid), findsOneWidget);
@@ -377,7 +377,7 @@ void main() {
     await _openSettings(tester);
     await tester.tap(find.text('方案'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('WakeUp'));
+    await tester.tap(find.text('wakeup'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('布局'));
     await tester.pumpAndSettle();
@@ -457,7 +457,7 @@ void main() {
     await tester.ensureVisible(find.text('方案一').last);
     await tester.tap(find.text('方案一').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('方案三').last);
+    await tester.tap(find.text('wakeup').last);
     await tester.pumpAndSettle();
     final saved = await CourseStorage.loadDisplaySettings();
     expect(saved['scheme'], 'vivid');

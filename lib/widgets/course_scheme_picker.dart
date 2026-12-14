@@ -22,7 +22,7 @@ class CourseSchemeChoices extends StatelessWidget {
   static const _choices = [
     (CourseColorScheme.soft, '日常', '清透蓝'),
     (CourseColorScheme.standard, '易读', '暖白纸面'),
-    (CourseColorScheme.vivid, 'WakeUp', 'WakeUp'),
+    (CourseColorScheme.vivid, 'wakeup', 'wakeup'),
   ];
 
   static String nameOf(CourseColorScheme scheme) =>
@@ -195,8 +195,10 @@ class _CourseSchemePickerState extends State<CourseSchemePicker> {
           showNumbers: true,
         ),
         const SizedBox(height: AppTheme.gapMd),
-        Text(S.tr(title), style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: AppTheme.gapXs),
+        if (title != _selected.label) ...[
+          Text(S.tr(title), style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: AppTheme.gapXs),
+        ],
         Text(S.tr(description), style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: AppTheme.gapMd),
         _SchemeExample(scheme: _selected),
