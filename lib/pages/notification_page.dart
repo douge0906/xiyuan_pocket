@@ -12,6 +12,7 @@ import '../services/message_source.dart';
 import '../services/nav_prefs.dart';
 import '../services/storage_service.dart';
 import '../widgets/lilac_bento_chrome.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/stub_club_chrome.dart';
 import '../theme/app_theme.dart';
 import 'message/channel_picker_dialog.dart';
@@ -407,23 +408,39 @@ class _NotificationPageState extends State<NotificationPage>
               ],
             ),
           ),
-          GestureDetector(
-            onTap: _openSettings,
-            child: Container(
+          if (context.tokens.style == AppDesignStyle.native)
+            LiquidChromeMetalButton(
+              onTap: _openSettings,
+              tooltip: '消息设置',
+              tone: LiquidChromeMetalTone.silver,
+              borderRadius: 999,
               width: 40,
               height: 40,
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                border: Border.all(color: context.borderColor),
-              ),
+              padding: EdgeInsets.zero,
               child: Icon(
                 Icons.settings_outlined,
                 size: 20,
-                color: context.textSecondary,
+                color: context.tokens.ink,
+              ),
+            )
+          else
+            GestureDetector(
+              onTap: _openSettings,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).cardColor,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  border: Border.all(color: context.borderColor),
+                ),
+                child: Icon(
+                  Icons.settings_outlined,
+                  size: 20,
+                  color: context.textSecondary,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -465,6 +482,26 @@ class _NotificationPageState extends State<NotificationPage>
     required String label,
   }) {
     final t = context.tokens;
+    if (t.style == AppDesignStyle.native) {
+      return Center(
+        child: LiquidChromeMetalButton(
+          onTap: onTap,
+          tone: selected
+              ? LiquidChromeMetalTone.solid
+              : LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? LiquidChromePalette.rimBright : t.ink,
+            ),
+          ),
+        ),
+      );
+    }
     final isStomp = t.style == AppDesignStyle.stompboxGig;
     final evenChipColor =
         t.accentPalette[label.hashCode.abs() % t.accentPalette.length];
@@ -529,6 +566,25 @@ class _NotificationPageState extends State<NotificationPage>
 
   /// 「＋」：打开订阅面板。
   Widget _buildAddChannelButton() {
+    if (context.tokens.style == AppDesignStyle.native) {
+      return Center(
+        key: _kAddChannelBtn,
+        child: LiquidChromeMetalButton(
+          onTap: _showChannelPicker,
+          tooltip: '订阅栏目',
+          tone: LiquidChromeMetalTone.solid,
+          borderRadius: 999,
+          width: 34,
+          height: 34,
+          padding: EdgeInsets.zero,
+          child: const Icon(
+            Icons.add_rounded,
+            size: 19,
+            color: LiquidChromePalette.rimBright,
+          ),
+        ),
+      );
+    }
     return Center(
       key: _kAddChannelBtn,
       child: Material(
@@ -553,38 +609,48 @@ class _NotificationPageState extends State<NotificationPage>
   }
 
   Widget _buildSearchBox() {
+    final t = context.tokens;
+    final field = TextField(
+      controller: _searchController,
+      onChanged: _onSearchChanged,
+      style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
+      decoration: InputDecoration(
+        isDense: true,
+        filled: false,
+        hintText: '搜索标题',
+        hintStyle: TextStyle(
+            fontSize: AppTheme.fontBody, color: context.textTertiary),
+        prefixIcon:
+            Icon(Icons.search_rounded, size: 20, color: context.textTertiary),
+        suffixIcon: _searchQuery.isNotEmpty
+            ? IconButton(
+                icon: Icon(Icons.close_rounded,
+                    size: 18, color: context.textTertiary),
+                onPressed: _clearSearch,
+              )
+            : null,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-      child: Container(
-        height: 44,
-        decoration: BoxDecoration(
-          color: context.cardColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: Border.all(color: context.borderColor),
-        ),
-        child: TextField(
-          controller: _searchController,
-          onChanged: _onSearchChanged,
-          style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: '搜索标题',
-            hintStyle: TextStyle(
-                fontSize: AppTheme.fontBody, color: context.textTertiary),
-            prefixIcon:
-                Icon(Icons.search_rounded, size: 20, color: context.textTertiary),
-            suffixIcon: _searchQuery.isNotEmpty
-                ? IconButton(
-                    icon: Icon(Icons.close_rounded,
-                        size: 18, color: context.textTertiary),
-                    onPressed: _clearSearch,
-                  )
-                : null,
-            border: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          ),
-        ),
-      ),
+      child: t.style == AppDesignStyle.native
+          ? LiquidChromeSurface(
+              borderRadius: AppTheme.radiusMd,
+              child: SizedBox(height: 44, child: field),
+            )
+          : Container(
+              height: 44,
+              decoration: BoxDecoration(
+                color: context.cardColor,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                border: Border.all(color: context.borderColor),
+              ),
+              child: field,
+            ),
     );
   }
 

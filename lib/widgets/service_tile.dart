@@ -3,6 +3,7 @@ import '../models/tool_model.dart';
 import '../theme/app_theme.dart';
 import 'bisque_drip_chrome.dart';
 import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
@@ -292,24 +293,32 @@ class _ServiceTileState extends State<ServiceTile>
       ],
     );
 
-    final Widget tileBody = t.style == AppDesignStyle.evenKeel
-        ? TieDyePatchworkCard(
-            radius: AppTheme.radiusMd,
-            patchIndex: tool.id.hashCode,
+    final Widget tileBody = t.style == AppDesignStyle.native
+        ? LiquidChromeSurface(
+            borderRadius: AppTheme.radiusMd,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             child: rowContent,
           )
-        : Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            decoration: t.style.isClassic
-                ? BoxDecoration(
-                    color: bgColor,
-                    borderRadius: tileRadius,
-                    border: Border.all(color: borderColor, width: 1),
-                  )
-                : t.cardDecoration(radius: AppTheme.radiusMd),
-            child: rowContent,
-          );
+        : (t.style == AppDesignStyle.evenKeel
+            ? TieDyePatchworkCard(
+                radius: AppTheme.radiusMd,
+                patchIndex: tool.id.hashCode,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                child: rowContent,
+              )
+            : Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: t.style.isClassic
+                    ? BoxDecoration(
+                        color: bgColor,
+                        borderRadius: tileRadius,
+                        border: Border.all(color: borderColor, width: 1),
+                      )
+                    : t.cardDecoration(radius: AppTheme.radiusMd),
+                child: rowContent,
+              ));
 
     return AnimatedBuilder(
       animation: _press,

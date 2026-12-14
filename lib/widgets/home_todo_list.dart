@@ -7,7 +7,7 @@ import '../pages/home/home_widgets.dart';
 import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import 'empty_todo_art.dart';
-import 'liquid_glass.dart';
+import 'liquid_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
 /// 首页待办列表：负责增删、切日期的过渡动画。
@@ -551,23 +551,25 @@ class _HomeTodoListState extends State<HomeTodoList>
         _showAllDoneArt ? '不对，我作业还没写完' : '你今天的任务都完成了吗？';
     if (t.style == AppDesignStyle.native) {
       return Center(
-        child: LiquidGlassInteractive(
+        child: LiquidChromeMetalButton(
           onTap: _onCheckAllDone,
-          growPx: 8.0,
-          builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
-            variant: LiquidGlassVariant.clear,
-            borderRadius: 999,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-            pointerNorm: pointerNorm,
-            pressStrength: pressStrength,
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                fontWeight: FontWeight.w500,
-                color: t.ink,
-              ),
+          tone: LiquidChromeMetalTone.solid,
+          borderRadius: 999,
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: FontWeight.w700,
+              color: LiquidChromePalette.rimBright,
+              shadows: [
+                Shadow(
+                  color: Color(0x66000000),
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+              ],
             ),
           ),
         ),

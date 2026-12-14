@@ -2000,7 +2000,44 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 样式刻意与旁边「今日 N 门」**区分开**：那个是填充底（状态徽标，不可点），
   /// 这个是描边（可点入口）。两个长得一样的话，用户不知道哪个能点。
   Widget _buildTableChip(bool isDark) {
+    final t = context.tokens;
     final fg = AppTheme.primaryColor;
+    if (t.style == AppDesignStyle.native) {
+      return LiquidChromeMetalButton(
+        onTap: () => setState(() => _tablePanelOpen = !_tablePanelOpen),
+        tone: LiquidChromeMetalTone.silver,
+        borderRadius: 999,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        elevated: false,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                _tableName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontSmall,
+                  fontWeight: FontWeight.w600,
+                  color: t.ink,
+                ),
+              ),
+            ),
+            const SizedBox(width: 1),
+            AnimatedRotation(
+              turns: _tablePanelOpen ? 0.5 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: t.ink,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return InkWell(
       onTap: () => setState(() => _tablePanelOpen = !_tablePanelOpen),
       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -3111,6 +3148,22 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           ),
         );
       }
+      if (t.style == AppDesignStyle.native) {
+        return Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: LiquidChromeMetalButton(
+            key: key,
+            onTap: onPressed,
+            tooltip: tooltip,
+            tone: LiquidChromeMetalTone.silver,
+            borderRadius: 999,
+            width: 36,
+            height: 36,
+            padding: EdgeInsets.zero,
+            child: icon,
+          ),
+        );
+      }
       return IconButton(
         key: key,
         icon: icon,
@@ -3214,16 +3267,30 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                           ),
                         ),
                       )
+                    else if (t.style == AppDesignStyle.native)
+                      LiquidChromeMetalBox(
+                        tone: LiquidChromeMetalTone.solid,
+                        borderRadius: 999,
+                        elevated: false,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 3),
+                        child: Text(
+                          '今日 $todayCount 门',
+                          style: const TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            fontWeight: FontWeight.w700,
+                            color: LiquidChromePalette.rimBright,
+                          ),
+                        ),
+                      )
                     else
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: t.style == AppDesignStyle.native
-                              ? t.ctaFill
-                              : (t.style == AppDesignStyle.evenKeel
-                                  ? null
-                                  : AppTheme.primaryColor.withValues(alpha: 0.1)),
+                          color: t.style == AppDesignStyle.evenKeel
+                              ? null
+                              : AppTheme.primaryColor.withValues(alpha: 0.1),
                           gradient: t.style == AppDesignStyle.evenKeel
                               ? const LinearGradient(
                                   colors: [
@@ -3241,11 +3308,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                           style: TextStyle(
                             fontSize: AppTheme.fontCaption,
                             fontWeight: FontWeight.w600,
-                            color: t.style == AppDesignStyle.native
-                                ? t.ctaForeground
-                                : (t.style == AppDesignStyle.evenKeel
-                                    ? Colors.white
-                                    : AppTheme.primaryColor),
+                            color: t.style == AppDesignStyle.evenKeel
+                                ? Colors.white
+                                : AppTheme.primaryColor,
                           ),
                         ),
                       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
@@ -57,7 +58,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
       AppDesignStyle.classic => ink,
     };
     final activeLabelColor = switch (t.style) {
-      AppDesignStyle.native => t.ctaForeground,
+      AppDesignStyle.native => LiquidChromePalette.rimBright,
       AppDesignStyle.stompboxGig =>
         t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow,
       AppDesignStyle.evenKeel => Colors.white,
@@ -68,7 +69,8 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
         isDark ? const Color(0xFF111827) : Colors.white,
     };
     final activeSubColor = switch (t.style) {
-      AppDesignStyle.native => t.ctaForeground.withValues(alpha: 0.80),
+      AppDesignStyle.native =>
+        LiquidChromePalette.rimBright.withValues(alpha: 0.84),
       AppDesignStyle.stompboxGig => activeLabelColor.withValues(alpha: 0.85),
       AppDesignStyle.evenKeel => Colors.white70,
       AppDesignStyle.bisqueDrip => t.ctaForeground.withValues(alpha: 0.78),
@@ -88,7 +90,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
     };
     final todayDotColor = t.style.isClassic ? const Color(0xFF3B82F6) : t.accent;
 
-    return LayoutBuilder(
+    final strip = LayoutBuilder(
       builder: (_, box) {
         final cell = (box.maxWidth - _arrowW * 2) / 7;
         void pick(double dx, {bool fromDrag = false}) {
@@ -141,7 +143,14 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
                   top: 2,
                   width: cell - 6,
                   height: 48,
-                  child: DecoratedBox(
+                  child: t.style == AppDesignStyle.native
+                      ? LiquidChromeMetalBox(
+                          tone: LiquidChromeMetalTone.solid,
+                          borderRadius: pillRadius,
+                          elevated: true,
+                          child: const SizedBox.expand(),
+                        )
+                      : DecoratedBox(
                     decoration: BoxDecoration(
                       color: t.style == AppDesignStyle.evenKeel
                           ? null
@@ -285,6 +294,15 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
         );
       },
     );
+
+    if (t.style == AppDesignStyle.native) {
+      return LiquidChromeSurface(
+        borderRadius: 22,
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+        child: strip,
+      );
+    }
+    return strip;
   }
 
   Widget _arrow({

@@ -7,6 +7,7 @@ import '../services/message_repository.dart';
 import '../services/message_source.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 import '../widgets/app_card.dart';
 
 /// 消息设置的**跨页信号**。
@@ -150,37 +151,39 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
         title: const Text('消息设置',
             style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              children: [
-                _card([
-                  _switchRow(
-                    icon: Icons.sync_rounded,
-                    title: '每次进入自动更新',
-                    value: _autoRefresh,
-                    onChanged: _toggleAutoRefresh,
-                  ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
-                    icon: Icons.view_agenda_outlined,
-                    title: '栏目样式',
-                    value: _style == StorageService.kMessageStyleCard
-                        ? '圆角卡片'
-                        : '纯白列表',
-                    onTap: _pickStyle,
-                  ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
-                    icon: Icons.download_rounded,
-                    title: '最多同步条数',
-                    value: '$_count 条',
-                    onTap: _pickSyncCount,
-                  ),
-                ]),
-              ],
-            ),
+      body: StyleAtmosphereBackdrop(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                children: [
+                  _card([
+                    _switchRow(
+                      icon: Icons.sync_rounded,
+                      title: '每次进入自动更新',
+                      value: _autoRefresh,
+                      onChanged: _toggleAutoRefresh,
+                    ),
+                    Divider(height: 1, color: context.borderColor),
+                    _row(
+                      icon: Icons.view_agenda_outlined,
+                      title: '栏目样式',
+                      value: _style == StorageService.kMessageStyleCard
+                          ? '圆角卡片'
+                          : '纯白列表',
+                      onTap: _pickStyle,
+                    ),
+                    Divider(height: 1, color: context.borderColor),
+                    _row(
+                      icon: Icons.download_rounded,
+                      title: '最多同步条数',
+                      value: '$_count 条',
+                      onTap: _pickSyncCount,
+                    ),
+                  ]),
+                ],
+              ),
+      ),
     );
   }
 

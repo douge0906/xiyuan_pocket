@@ -6,6 +6,7 @@ import '../services/storage_service.dart';
 import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
+import '../widgets/style_chrome.dart';
 
 /// 通用设置（子页，v1.0.9 新增）。
 ///
@@ -45,7 +46,8 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
       ),
-      body: SafeArea(
+      body: StyleAtmosphereBackdrop(
+        child: SafeArea(
         top: false,
         child: ListView(
           padding: EdgeInsets.fromLTRB(
@@ -114,6 +116,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

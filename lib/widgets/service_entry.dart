@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/tool_model.dart';
 import '../theme/app_theme.dart';
+import 'liquid_chrome.dart';
 
 /// 服务页的**单个功能入口**（网页端「常用章节」那种格子，不是整行列表）。
 ///
@@ -34,21 +35,9 @@ class ServiceEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = context.isDark;
+    final t = context.tokens;
     final tint = AppTheme.primaryColor;
-    final body = Material(
-      color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            border: Border.all(color: context.borderColor),
-          ),
-          child: Column(
+    final innerColumn = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -94,10 +83,40 @@ class ServiceEntry extends StatelessWidget {
                 ),
               ],
             ],
-          ),
-        ),
-      ),
-    );
+          );
+
+    final body = t.style == AppDesignStyle.native
+        ? Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              child: LiquidChromeSurface(
+                borderRadius: AppTheme.radiusMd,
+                padding: const EdgeInsets.all(12),
+                child: innerColumn,
+              ),
+            ),
+          )
+        : Material(
+            color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                  border: Border.all(color: context.borderColor),
+                ),
+                child: innerColumn,
+              ),
+            ),
+          );
 
     if (highlightTick <= 0) return body;
     // 新功能卡片被滑掉时亮一下：光晕从有到无，900ms 收干净。

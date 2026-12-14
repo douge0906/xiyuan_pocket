@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/message.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/liquid_chrome.dart';
 import '../../widgets/tie_dye_patchwork.dart';
 import 'msg_style.dart';
 
@@ -170,18 +171,23 @@ class MessageCard extends StatelessWidget {
       padding: MsgStyle.card
           ? EdgeInsets.only(bottom: AppTheme.gapSm + stompOff, right: stompOff)
           : EdgeInsets.zero,
-      child: (MsgStyle.card && isEven)
-          ? TieDyePatchworkCard(
-              radius: AppTheme.radiusLg,
-              patchIndex: message.key.hashCode,
+      child: (MsgStyle.card && t.style == AppDesignStyle.native)
+          ? LiquidChromeSurface(
+              borderRadius: AppTheme.radiusLg,
               child: inkBody,
             )
-          : DecoratedBox(
-              decoration: (MsgStyle.card && !t.style.isClassic)
-                  ? t.cardDecoration(radius: AppTheme.radiusLg)
-                  : const BoxDecoration(),
-              child: inkBody,
-            ),
+          : ((MsgStyle.card && isEven)
+              ? TieDyePatchworkCard(
+                  radius: AppTheme.radiusLg,
+                  patchIndex: message.key.hashCode,
+                  child: inkBody,
+                )
+              : DecoratedBox(
+                  decoration: (MsgStyle.card && !t.style.isClassic)
+                      ? t.cardDecoration(radius: AppTheme.radiusLg)
+                      : const BoxDecoration(),
+                  child: inkBody,
+                )),
     );
   }
 

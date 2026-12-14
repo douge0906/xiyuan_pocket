@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -1002,7 +1003,7 @@ class _EdgeMagneticNavIslandState extends State<EdgeMagneticNavIsland>
                       for (var i = 0; i < _count; i++)
                         _itemState(g, i, size.width, topInset),
                     ];
-                    return CustomPaint(
+                    final paintLayer = CustomPaint(
                       size: size,
                       painter: _EdgeIslandPainter(
                         pages: widget.visible,
@@ -1025,6 +1026,27 @@ class _EdgeMagneticNavIslandState extends State<EdgeMagneticNavIsland>
                         palette: palette,
                       ),
                     );
+                    final blurSigma = (palette.style == AppDesignStyle.native &&
+                            _sheet.x > 0.02)
+                        ? (_smooth(_sheet.x) * 18.0)
+                        : 0.0;
+                    if (blurSigma > 0.4) {
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          BackdropFilter(
+                            filter: ui.ImageFilter.blur(
+                              sigmaX: blurSigma,
+                              sigmaY: blurSigma,
+                              tileMode: TileMode.clamp,
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+                          paintLayer,
+                        ],
+                      );
+                    }
+                    return paintLayer;
                   },
                 ),
               ),

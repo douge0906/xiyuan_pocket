@@ -474,7 +474,595 @@ class _LiquidChromePillPainter extends CustomPainter {
       oldDelegate.cornerRadius != cornerRadius;
 }
 
-/// 轻量液态铬金属表面（用于普通卡片、按钮与列表项，零每帧重绘、120fps 丝滑滚动）。
+/// 液态铬金属按钮的材质明暗档位。
+///
+/// 利用 `shaders/liquid_chrome.frag` 同一套光学相位数学：
+///   · [solid]  —— 深邃流光铬金属（高 `dAmt` 黑铬/钢蓝/蜜桃反射，配亮白文字与图标，用于主按钮与激活胶囊）
+///   · [silver] —— 拉丝珠光液态银铬（低 `dAmt` 珠光/奶油/浅蜜桃/钢蓝反光，在亮暗模式下自适应清晰文字，用于次级/图标/边框/文字按钮）
+enum LiquidChromeMetalTone {
+  solid,
+  silver,
+}
+
+/// 静态/轻交互液态铬金属表面（供按钮背景、激活胶囊、标签及全局 Theme `backgroundBuilder` 使用）。
+///
+/// 优先走真机 Impeller GLSL 着色器 `shaders/liquid_chrome.frag`；
+/// 在 `flutter test` 或无着色器环境下自动平滑回落为多段液态铬金属高光渐变 + Fresnel 描边。
+class LiquidChromeMetalBox extends StatelessWidget {
+  const LiquidChromeMetalBox({
+    super.key,
+    required this.child,
+    this.tone = LiquidChromeMetalTone.solid,
+    this.borderRadius = 999.0,
+    this.padding,
+    this.margin,
+    this.width,
+    this.height,
+    this.pressed = false,
+    this.disabled = false,
+    this.phaseOffset = 0.0,
+    this.elevated = true,
+  });
+
+  final Widget child;
+  final LiquidChromeMetalTone tone;
+  final double borderRadius;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final double? width;
+  final double? height;
+  final bool pressed;
+  final bool disabled;
+  final double phaseOffset;
+  final bool elevated;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final radiusObj = BorderRadius.circular(borderRadius);
+    final effectiveOpacity = disabled ? 0.45 : 1.0;
+
+    Widget content = padding != null
+        ? Padding(padding: padding!, child: child)
+        : child;
+    if (width != null || height != null) {
+      content = SizedBox(width: width, height: height, child: content);
+    }
+
+    return Opacity(
+      opacity: effectiveOpacity,
+      child: Container(
+        margin: margin,
+        decoration: BoxDecoration(
+          borderRadius: radiusObj,
+          boxShadow: elevated
+              ? [
+                  BoxShadow(
+                    color: (isDark ? Colors.black : const Color(0xFF141C2B))
+                        .withValues(
+                      alpha: tone == LiquidChromeMetalTone.solid
+                          ? (isDark ? 0.54 : 0.24)
+                          : (isDark ? 0.40 : 0.14),
+                    ),
+                    blurRadius: pressed ? 8 : (tone == LiquidChromeMetalTone.solid ? 16 : 12),
+                    spreadRadius: -2,
+                    offset: Offset(0, pressed ? 2 : (tone == LiquidChromeMetalTone.solid ? 7 : 4)),
+                  ),
+                  BoxShadow(
+                    color: LiquidChromePalette.steel.withValues(
+                      alpha: isDark ? 0.16 : 0.14,
+                    ),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: radiusObj,
+          child: CustomPaint(
+            painter: _LiquidChromeMetalPainter(
+              tone: tone,
+              isDark: isDark,
+              dpr: dpr,
+              cornerRadius: borderRadius,
+              theta: _thetaFor(tone, isDark, pressed) + phaseOffset,
+              press: pressed ? 0.85 : 0.0,
+              rippleX: 0,
+              rippleY: 0,
+              rippleAge: -1,
+              touchX: 0,
+              touchY: 0,
+            ),
+            child: content,
+          ),
+        ),
+      ),
+    );
+  }
+
+  static double _thetaFor(
+    LiquidChromeMetalTone tone,
+    bool isDark,
+    bool pressed,
+  ) {
+    final shift = pressed ? 0.28 : 0.0;
+    if (tone == LiquidChromeMetalTone.solid) {
+      // 深邃黑铬 + 钢蓝双反射 + 蜜桃回光
+      return (isDark ? 1.46 : 1.54) + shift;
+    }
+    // silver：亮色下珠光银铬（dAmt≈0），暗色下深钛钢蓝银铬
+    return (isDark ? 1.06 : 0.26) + shift;
+  }
+}
+
+/// 交互式「液态铬金属按钮」：按压产生金属凹陷、抬起触发液态铬涟漪与轻触觉，零空转 Ticker。
+class LiquidChromeMetalButton extends StatefulWidget {
+  const LiquidChromeMetalButton({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.tone = LiquidChromeMetalTone.solid,
+    this.borderRadius = 999.0,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    this.width,
+    this.height,
+    this.tooltip,
+    this.elevated = true,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final LiquidChromeMetalTone tone;
+  final double borderRadius;
+  final EdgeInsetsGeometry padding;
+  final double? width;
+  final double? height;
+  final String? tooltip;
+  final bool elevated;
+
+  @override
+  State<LiquidChromeMetalButton> createState() => _LiquidChromeMetalButtonState();
+}
+
+class _LiquidChromeMetalButtonState extends State<LiquidChromeMetalButton>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  final ValueNotifier<int> _repaint = ValueNotifier<int>(0);
+  Duration? _lastTick;
+  double _clock = 0.0;
+  double _press = 0.0;
+  double _pressTarget = 0.0;
+  double _phaseShift = 0.0;
+  double _touchX = 0.0;
+  double _touchY = 0.0;
+  double _rippleX = 0.0;
+  double _rippleY = 0.0;
+  double _rippleStart = -100.0;
+
+  @override
+  void initState() {
+    super.initState();
+    LiquidChromeShader.ensureLoaded().then((_) {
+      if (mounted) _repaint.value++;
+    });
+    _ticker = createTicker(_onTick);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _repaint.dispose();
+    super.dispose();
+  }
+
+  void _ensureTick() {
+    if (!_ticker.isActive) {
+      _lastTick = null;
+      _ticker.start();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final dtRaw = _lastTick == null
+        ? 1 / 60
+        : (elapsed - _lastTick!).inMicroseconds / 1000000.0;
+    _lastTick = elapsed;
+    if (dtRaw <= 0) return;
+    final dt = math.min(dtRaw, 1 / 20);
+    _clock += dt;
+    _press += (_pressTarget - _press) * (1 - math.exp(-dt * 16));
+    _phaseShift += (_pressTarget * 0.34 - _phaseShift) * (1 - math.exp(-dt * 10));
+    _repaint.value++;
+
+    final rippleDone = (_clock - _rippleStart) > 1.4;
+    if (_pressTarget == 0 &&
+        _press < 0.004 &&
+        _phaseShift.abs() < 0.004 &&
+        rippleDone) {
+      _press = 0;
+      _phaseShift = 0;
+      _ticker.stop();
+    }
+  }
+
+  void _onTapDown(TapDownDetails d) {
+    if (widget.onTap == null) return;
+    _touchX = d.localPosition.dx;
+    _touchY = d.localPosition.dy;
+    _pressTarget = 1.0;
+    _ensureTick();
+  }
+
+  void _onTapUp(TapUpDetails d) {
+    if (widget.onTap == null) return;
+    _touchX = d.localPosition.dx;
+    _touchY = d.localPosition.dy;
+    _rippleX = d.localPosition.dx;
+    _rippleY = d.localPosition.dy;
+    _rippleStart = _clock;
+    _pressTarget = 0.0;
+    HapticFeedback.lightImpact();
+    _ensureTick();
+    widget.onTap?.call();
+  }
+
+  void _onTapCancel() {
+    _pressTarget = 0.0;
+    _ensureTick();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final disabled = widget.onTap == null;
+    final radiusObj = BorderRadius.circular(widget.borderRadius);
+    final baseTheta = LiquidChromeMetalBox._thetaFor(widget.tone, isDark, false);
+
+    Widget inner = Padding(padding: widget.padding, child: widget.child);
+    if (widget.width != null || widget.height != null) {
+      inner = SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: Center(child: inner),
+      );
+    }
+
+    Widget body = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: disabled ? null : _onTapDown,
+      onTapUp: disabled ? null : _onTapUp,
+      onTapCancel: disabled ? null : _onTapCancel,
+      child: Opacity(
+        opacity: disabled ? 0.45 : 1.0,
+        child: AnimatedBuilder(
+          animation: _repaint,
+          builder: (context, child) {
+            final scale = 1.0 - 0.032 * _press;
+            return Transform.scale(
+              scale: scale,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: radiusObj,
+                  boxShadow: widget.elevated
+                      ? [
+                          BoxShadow(
+                            color: (isDark ? Colors.black : const Color(0xFF141C2B))
+                                .withValues(
+                              alpha: widget.tone == LiquidChromeMetalTone.solid
+                                  ? (isDark ? 0.54 : 0.24)
+                                  : (isDark ? 0.38 : 0.14),
+                            ),
+                            blurRadius: 14 - 5 * _press,
+                            spreadRadius: -2,
+                            offset: Offset(0, 6 - 3 * _press),
+                          ),
+                          BoxShadow(
+                            color: LiquidChromePalette.steel.withValues(
+                              alpha: isDark ? 0.18 : 0.14,
+                            ),
+                            blurRadius: 6,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: ClipRRect(
+                  borderRadius: radiusObj,
+                  child: CustomPaint(
+                    painter: _LiquidChromeMetalPainter(
+                      tone: widget.tone,
+                      isDark: isDark,
+                      dpr: dpr,
+                      cornerRadius: widget.borderRadius,
+                      theta: baseTheta + _phaseShift,
+                      press: _press,
+                      rippleX: _rippleX,
+                      rippleY: _rippleY,
+                      rippleAge: _clock - _rippleStart,
+                      touchX: _touchX,
+                      touchY: _touchY,
+                    ),
+                    child: child,
+                  ),
+                ),
+              ),
+            );
+          },
+          child: inner,
+        ),
+      ),
+    );
+
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      body = Tooltip(message: widget.tooltip!, child: body);
+    }
+    return body;
+  }
+}
+
+/// 供 `ThemeData`（`ElevatedButton` / `FilledButton` / `OutlinedButton` / `TextButton` / `IconButton`）
+/// 统一注入的液态铬金属 `ButtonStyle.backgroundBuilder`。
+///
+/// 让全 App 60+ 页面的标准按钮在 Native 风格下自动拥有液态铬金属质感与按压流光。
+Widget liquidChromeButtonBackgroundBuilder(
+  BuildContext context,
+  Set<WidgetState> states,
+  Widget? child, {
+  LiquidChromeMetalTone tone = LiquidChromeMetalTone.solid,
+  double borderRadius = 999.0,
+}) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final dpr = MediaQuery.devicePixelRatioOf(context);
+  final pressed = states.contains(WidgetState.pressed);
+  final hovered = states.contains(WidgetState.hovered);
+  final disabled = states.contains(WidgetState.disabled);
+  final theta = LiquidChromeMetalBox._thetaFor(tone, isDark, pressed) +
+      (hovered ? 0.14 : 0.0);
+
+  return Opacity(
+    opacity: disabled ? 0.48 : 1.0,
+    child: CustomPaint(
+      painter: _LiquidChromeMetalPainter(
+        tone: tone,
+        isDark: isDark,
+        dpr: dpr,
+        cornerRadius: borderRadius,
+        theta: theta,
+        press: pressed ? 0.85 : 0.0,
+        rippleX: 0,
+        rippleY: 0,
+        rippleAge: -1,
+        touchX: 0,
+        touchY: 0,
+      ),
+      child: child,
+    ),
+  );
+}
+
+class _LiquidChromeMetalPainter extends CustomPainter {
+  const _LiquidChromeMetalPainter({
+    required this.tone,
+    required this.isDark,
+    required this.dpr,
+    required this.cornerRadius,
+    required this.theta,
+    required this.press,
+    required this.rippleX,
+    required this.rippleY,
+    required this.rippleAge,
+    required this.touchX,
+    required this.touchY,
+  });
+
+  final LiquidChromeMetalTone tone;
+  final bool isDark;
+  final double dpr;
+  final double cornerRadius;
+  final double theta;
+  final double press;
+  final double rippleX;
+  final double rippleY;
+  final double rippleAge;
+  final double touchX;
+  final double touchY;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final rect = Offset.zero & size;
+    final effectiveR = math.min(cornerRadius, size.shortestSide * 0.5);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(effectiveR));
+    final prog = LiquidChromeShader.program;
+    var paintedShader = false;
+
+    if (prog != null) {
+      try {
+        final shader = prog.fragmentShader();
+        final tx = touchX == 0 && touchY == 0 ? size.width * 0.5 : touchX;
+        final ty = touchX == 0 && touchY == 0 ? size.height * 0.5 : touchY;
+        shader
+          ..setFloat(0, size.width)
+          ..setFloat(1, size.height)
+          ..setFloat(2, theta)
+          ..setFloat(3, dpr)
+          ..setFloat(4, size.width * 0.5)
+          ..setFloat(5, size.height * 0.5)
+          ..setFloat(6, size.width * 0.5)
+          ..setFloat(7, size.height * 0.5)
+          ..setFloat(8, rippleX)
+          ..setFloat(9, rippleY)
+          ..setFloat(10, rippleAge)
+          ..setFloat(11, press)
+          ..setFloat(12, tx)
+          ..setFloat(13, ty)
+          ..setFloat(14, effectiveR)
+          ..setFloat(15, 1.0);
+        canvas.drawRRect(rrect, Paint()..shader = shader);
+        paintedShader = true;
+      } catch (_) {
+        paintedShader = false;
+      }
+    }
+
+    if (!paintedShader) {
+      // 矢量液态铬金属回落（供 flutter test / 软件光栅化环境）
+      final shift = math.sin(theta) * 0.28;
+      final List<Color> gradColors;
+      final List<double> stops;
+      if (tone == LiquidChromeMetalTone.solid) {
+        gradColors = const [
+          LiquidChromePalette.pearl,
+          Color(0xFFD9A38D),
+          LiquidChromePalette.steel,
+          Color(0xFF1A2233),
+          LiquidChromePalette.voidBlack,
+          Color(0xFF3E4E68),
+          LiquidChromePalette.steel,
+        ];
+        stops = const [0.0, 0.16, 0.34, 0.54, 0.70, 0.86, 1.0];
+      } else if (isDark) {
+        gradColors = const [
+          Color(0xFF566680),
+          Color(0xFF343E52),
+          Color(0xFF1C2230),
+          Color(0xFF2E384B),
+          Color(0xFF6B7D99),
+        ];
+        stops = const [0.0, 0.25, 0.52, 0.78, 1.0];
+      } else {
+        gradColors = const [
+          Color(0xFFFDFBF9),
+          Color(0xFFEAE3DD),
+          Color(0xFFF2DDD3),
+          Color(0xFFCFD8E6),
+          Color(0xFFF5F2F0),
+        ];
+        stops = const [0.0, 0.28, 0.52, 0.78, 1.0];
+      }
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment(-1.0 + shift, -0.9),
+            end: Alignment(1.0 + shift, 0.9),
+            colors: gradColors,
+            stops: stops,
+          ).createShader(rect),
+      );
+    }
+
+    // 文字/图标可读性金属釉面均衡层：保证 solid 档位白字清晰、silver 档位明暗文字皆清晰
+    if (tone == LiquidChromeMetalTone.solid) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              const Color(0xFF0A0F1A).withValues(alpha: 0.22 + press * 0.08),
+              const Color(0xFF060911).withValues(alpha: 0.38 + press * 0.08),
+            ],
+          ).createShader(rect),
+      );
+    } else if (isDark) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              const Color(0xFF121724).withValues(alpha: 0.44 + press * 0.08),
+              const Color(0xFF0B0E17).withValues(alpha: 0.52 + press * 0.08),
+            ],
+          ).createShader(rect),
+      );
+    } else {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withValues(alpha: 0.42 - press * 0.12),
+              const Color(0xFFEBE6E1).withValues(alpha: 0.24),
+            ],
+          ).createShader(rect),
+      );
+    }
+
+    // 顶部液态铬弧形高光带
+    final specH = math.min(size.height * 0.42, 16.0);
+    final specRect = Rect.fromLTWH(
+      effectiveR * 0.25,
+      1.0,
+      math.max(0.0, size.width - effectiveR * 0.5),
+      specH,
+    );
+    if (specRect.width > 4) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(specRect, Radius.circular(specH * 0.5)),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withValues(
+                alpha: tone == LiquidChromeMetalTone.solid
+                    ? 0.34
+                    : (isDark ? 0.24 : 0.65),
+              ),
+              Colors.transparent,
+            ],
+          ).createShader(specRect),
+      );
+    }
+
+    // Fresnel 铬金属极细外高光边
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect.deflate(0.65),
+        Radius.circular(math.max(0.0, effectiveR - 0.65)),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.15
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            LiquidChromePalette.rimBright.withValues(
+              alpha: tone == LiquidChromeMetalTone.solid
+                  ? 0.85
+                  : (isDark ? 0.46 : 0.95),
+            ),
+            LiquidChromePalette.peach.withValues(alpha: 0.42),
+            LiquidChromePalette.steel.withValues(alpha: 0.58),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidChromeMetalPainter old) =>
+      old.tone != tone ||
+      old.isDark != isDark ||
+      old.theta != theta ||
+      old.press != press ||
+      old.rippleAge != rippleAge ||
+      old.cornerRadius != cornerRadius;
+}
+
+/// 高斯模糊磨砂玻璃背景板（用于 Native 风格下的全部卡片、面板、底栏与列表容器）。
+///
+/// 采用真实 `BackdropFilter(ImageFilter.blur)` 高斯模糊折射后方液态铬画布光晕，
+/// 叠合半透明冰晶玻璃渐变、顶部 Fresnel 折光线与柔和悬浮投影。
 class LiquidChromeSurface extends StatelessWidget {
   const LiquidChromeSurface({
     super.key,
@@ -484,6 +1072,7 @@ class LiquidChromeSurface extends StatelessWidget {
     this.margin,
     this.tint,
     this.elevated = false,
+    this.blurSigma,
     this.clipBehavior = Clip.antiAlias,
   });
 
@@ -493,104 +1082,126 @@ class LiquidChromeSurface extends StatelessWidget {
   final EdgeInsetsGeometry? margin;
   final Color? tint;
   final bool elevated;
+  final double? blurSigma;
   final Clip clipBehavior;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colors = isDark
+    final sigma = blurSigma ?? (elevated ? 22.0 : 16.0);
+    final radiusObj = BorderRadius.circular(borderRadius);
+
+    final glassColors = isDark
         ? [
-            const Color(0xFF232734),
-            const Color(0xFF171A24),
-            const Color(0xFF11141C),
+            const Color(0xFF282F42).withValues(alpha: elevated ? 0.66 : 0.58),
+            const Color(0xFF171C29).withValues(alpha: elevated ? 0.58 : 0.50),
+            const Color(0xFF10141F).withValues(alpha: elevated ? 0.64 : 0.56),
           ]
         : [
-            const Color(0xFFFAF7F4),
-            const Color(0xFFF1ECE7),
-            const Color(0xFFE7E2DC),
+            Colors.white.withValues(alpha: elevated ? 0.72 : 0.64),
+            const Color(0xFFF6F2EE).withValues(alpha: elevated ? 0.56 : 0.48),
+            const Color(0xFFECE7E2).withValues(alpha: elevated ? 0.64 : 0.54),
           ];
 
     final effectiveColors = tint == null
-        ? colors
+        ? glassColors
         : [
-            for (final c in colors)
-              Color.alphaBlend(tint!.withValues(alpha: isDark ? 0.30 : 0.24), c),
+            for (final c in glassColors)
+              Color.alphaBlend(
+                tint!.withValues(alpha: isDark ? 0.24 : 0.20),
+                c,
+              ),
           ];
 
     return Container(
       margin: margin,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: effectiveColors,
-          stops: const [0.0, 0.55, 1.0],
-        ),
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(
-          color: isDark
-              ? LiquidChromePalette.rimBright.withValues(alpha: 0.20)
-              : Colors.white.withValues(alpha: 0.88),
-          width: 1.0,
-        ),
+        borderRadius: radiusObj,
         boxShadow: [
           BoxShadow(
-            color: (isDark ? Colors.black : const Color(0xFF1C2333))
-                .withValues(alpha: isDark ? 0.44 : (elevated ? 0.14 : 0.08)),
-            blurRadius: elevated ? 22 : 14,
-            spreadRadius: -2,
+            color: (isDark ? Colors.black : const Color(0xFF182236))
+                .withValues(alpha: isDark ? 0.42 : (elevated ? 0.13 : 0.08)),
+            blurRadius: elevated ? 26 : 18,
+            spreadRadius: -3,
             offset: Offset(0, elevated ? 10 : 6),
           ),
-          if (!isDark)
-            BoxShadow(
-              color: LiquidChromePalette.steel.withValues(alpha: 0.08),
-              blurRadius: 4,
-              offset: const Offset(0, 1),
-            ),
+          BoxShadow(
+            color: (isDark ? LiquidChromePalette.steel : Colors.white)
+                .withValues(alpha: isDark ? 0.10 : 0.40),
+            blurRadius: 6,
+            offset: const Offset(0, 1),
+          ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: radiusObj,
         clipBehavior: clipBehavior,
-        child: Stack(
-          children: [
-            // 顶部细铬液面高光线
-            Positioned(
-              top: 0,
-              left: 14,
-              right: 14,
-              height: 1.2,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.transparent,
-                        (isDark
-                                ? LiquidChromePalette.steel
-                                : Colors.white)
-                            .withValues(alpha: isDark ? 0.52 : 0.95),
-                        LiquidChromePalette.peach
-                            .withValues(alpha: isDark ? 0.30 : 0.38),
-                        Colors.transparent,
-                      ],
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: sigma,
+            sigmaY: sigma,
+            tileMode: TileMode.clamp,
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: effectiveColors,
+                stops: const [0.0, 0.52, 1.0],
+              ),
+              borderRadius: radiusObj,
+              border: Border.all(
+                color: isDark
+                    ? LiquidChromePalette.rimBright.withValues(alpha: 0.24)
+                    : Colors.white.withValues(alpha: 0.90),
+                width: 1.05,
+              ),
+            ),
+            child: Stack(
+              children: [
+                // 顶部玻璃折光高光线
+                Positioned(
+                  top: 0,
+                  left: 16,
+                  right: 16,
+                  height: 1.3,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.transparent,
+                            (isDark
+                                    ? LiquidChromePalette.rimBright
+                                    : Colors.white)
+                                .withValues(alpha: isDark ? 0.44 : 0.98),
+                            LiquidChromePalette.peach
+                                .withValues(alpha: isDark ? 0.26 : 0.34),
+                            LiquidChromePalette.steel
+                                .withValues(alpha: isDark ? 0.32 : 0.28),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+                Padding(
+                  padding: padding ?? EdgeInsets.zero,
+                  child: child,
+                ),
+              ],
             ),
-            Padding(
-              padding: padding ?? EdgeInsets.zero,
-              child: child,
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// 液态铬金属画布氛围绘制器（拉丝珠光白 / 黑铬暗室 + 钢蓝与蜜桃反射光晕）。
+/// 液态铬金属画布氛围绘制器（高透光感珠光白 / 黑铬暗室 + 钢蓝、蜜桃与银雾柔和光斑，
+/// 让上层高斯模糊玻璃背景板透出通透折射层次）。
 class LiquidChromeBackdropPainter extends CustomPainter {
   const LiquidChromeBackdropPainter({
     required this.isDark,
@@ -609,14 +1220,14 @@ class LiquidChromeBackdropPainter extends CustomPainter {
         end: Alignment.bottomRight,
         colors: isDark
             ? const [
-                Color(0xFF0A0D15),
-                Color(0xFF07090F),
-                Color(0xFF040509),
+                Color(0xFF0A0E18),
+                Color(0xFF070910),
+                Color(0xFF0C101B),
               ]
             : const [
-                Color(0xFFF2EEEA),
-                Color(0xFFEAE5E0),
-                Color(0xFFE5E2E6),
+                Color(0xFFECEAE8),
+                Color(0xFFE7E2DE),
+                Color(0xFFE2E6EE),
               ],
       ).createShader(rect);
     canvas.drawRect(rect, basePaint);
@@ -629,34 +1240,40 @@ class LiquidChromeBackdropPainter extends CustomPainter {
           ..shader = RadialGradient(
             colors: [
               color.withValues(alpha: alpha),
-              color.withValues(alpha: alpha * 0.35),
+              color.withValues(alpha: alpha * 0.42),
               Colors.transparent,
             ],
-            stops: const [0.0, 0.5, 1.0],
+            stops: const [0.0, 0.48, 1.0],
           ).createShader(Rect.fromCircle(center: c, radius: r)),
       );
     }
 
     final w = size.width;
     final h = size.height;
-    // 钢蓝与蜜桃反光（与液态铬着色器色域完全同源）
+    // 钢蓝、蜜桃与冷银多层次光斑，供磨砂玻璃卡片产生清晰可见的高斯模糊折射感
     orb(
-      Offset(w * 0.18, scenic ? 120 : 80),
+      Offset(w * 0.14, scenic ? 115 : 85),
+      w * 0.72,
+      LiquidChromePalette.steel,
+      isDark ? 0.34 : 0.36,
+    );
+    orb(
+      Offset(w * 0.88, scenic ? 170 : 125),
+      w * 0.62,
+      LiquidChromePalette.peach,
+      isDark ? 0.24 : 0.38,
+    );
+    orb(
+      Offset(w * 0.22, h * 0.56),
+      w * 0.58,
+      LiquidChromePalette.peach,
+      isDark ? 0.16 : 0.24,
+    );
+    orb(
+      Offset(w * 0.78, h * 0.82),
       w * 0.68,
       LiquidChromePalette.steel,
-      isDark ? 0.24 : 0.22,
-    );
-    orb(
-      Offset(w * 0.86, scenic ? 180 : 120),
-      w * 0.56,
-      LiquidChromePalette.peach,
-      isDark ? 0.16 : 0.26,
-    );
-    orb(
-      Offset(w * 0.72, h * 0.84),
-      w * 0.62,
-      LiquidChromePalette.steel,
-      isDark ? 0.18 : 0.18,
+      isDark ? 0.28 : 0.32,
     );
   }
 
@@ -665,7 +1282,7 @@ class LiquidChromeBackdropPainter extends CustomPainter {
       oldDelegate.isDark != isDark || oldDelegate.scenic != scenic;
 }
 
-/// 液态铬悬浮胶囊底栏（仅在用户切回底部导航栏模式时渲染）。
+/// 液态铬悬浮玻璃底栏（高斯模糊玻璃底板 + 液态铬金属选中胶囊）。
 class LiquidChromeDock extends StatelessWidget {
   const LiquidChromeDock({
     super.key,
@@ -691,6 +1308,7 @@ class LiquidChromeDock extends StatelessWidget {
         child: LiquidChromeSurface(
           borderRadius: 999,
           elevated: true,
+          blurSigma: 24,
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
           child: SizedBox(
             height: 48,
@@ -702,67 +1320,54 @@ class LiquidChromeDock extends StatelessWidget {
                     child: GestureDetector(
                       onTap: () => onSelect(p),
                       behavior: HitTestBehavior.opaque,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        decoration: BoxDecoration(
-                          gradient: p == current
-                              ? LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: isDark
-                                      ? const [
-                                          LiquidChromePalette.pearl,
-                                          LiquidChromePalette.steel,
-                                        ]
-                                      : const [
-                                          Color(0xFF1A202E),
-                                          LiquidChromePalette.voidBlack,
-                                        ],
-                                )
-                              : null,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Center(
-                          child: p == current
-                              ? Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      p.activeIcon,
-                                      size: 18,
-                                      color: isDark
-                                          ? LiquidChromePalette.voidBlack
-                                          : LiquidChromePalette.rimBright,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        S.t('nav_${p.id}'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: isDark
-                                              ? LiquidChromePalette.voidBlack
-                                              : LiquidChromePalette.rimBright,
+                      child: p == current
+                          ? LiquidChromeMetalBox(
+                              tone: LiquidChromeMetalTone.solid,
+                              borderRadius: 999,
+                              elevated: true,
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const SizedBox(width: 2),
+                                      Icon(
+                                        p.activeIcon,
+                                        size: 18,
+                                        color: LiquidChromePalette.rimBright,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          S.t('nav_${p.id}'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color:
+                                                LiquidChromePalette.rimBright,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                )
-                              : Icon(
-                                  p.icon,
-                                  size: 20,
-                                  color: isDark
-                                      ? LiquidChromePalette.cream
-                                          .withValues(alpha: 0.72)
-                                      : LiquidChromePalette.slate,
+                                    ],
+                                  ),
                                 ),
-                        ),
-                      ),
+                              ),
+                            )
+                          : Center(
+                              child: Icon(
+                                p.icon,
+                                size: 20,
+                                color: isDark
+                                    ? LiquidChromePalette.cream
+                                        .withValues(alpha: 0.78)
+                                    : LiquidChromePalette.slate,
+                              ),
+                            ),
                     ),
                   ),
               ],

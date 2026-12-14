@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'app_card.dart';
+import 'liquid_chrome.dart';
 
 /// 设置类页面共用的行组件（v1.0.9 收口）。
 ///
@@ -334,7 +335,24 @@ class SettingsStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     Widget btn(IconData icon, bool enabled, VoidCallback onTap) {
+      if (t.style == AppDesignStyle.native) {
+        return LiquidChromeMetalButton(
+          onTap: enabled ? onTap : null,
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          width: 30,
+          height: 30,
+          padding: EdgeInsets.zero,
+          elevated: false,
+          child: Icon(
+            icon,
+            size: 18,
+            color: enabled ? t.ink : t.inkTertiary,
+          ),
+        );
+      }
       return InkWell(
         onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -390,6 +408,26 @@ class SettingsCycleChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (t.style == AppDesignStyle.native) {
+      return LiquidChromeMetalButton(
+        onTap: onTap,
+        tone: active
+            ? LiquidChromeMetalTone.solid
+            : LiquidChromeMetalTone.silver,
+        borderRadius: 999,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        elevated: active,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTheme.fontSmall,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+            color: active ? LiquidChromePalette.rimBright : t.ink,
+          ),
+        ),
+      );
+    }
     return Material(
       color: Colors.transparent,
       child: InkWell(

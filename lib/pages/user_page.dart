@@ -901,16 +901,18 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                 height: 50,
                 child: ElevatedButton(
                   onPressed: _loggingIn ? null : _login,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor:
-                        AppTheme.primaryColor.withValues(alpha: 0.5),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    ),
-                  ),
+                  style: context.tokens.style == AppDesignStyle.native
+                      ? null
+                      : ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryColor,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor:
+                              AppTheme.primaryColor.withValues(alpha: 0.5),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                          ),
+                        ),
                   child: _loggingIn
                       ? const SizedBox(
                           width: 20,

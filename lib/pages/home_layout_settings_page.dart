@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/home_prefs.dart';
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 import 'user/user_cards.dart';
 
 /// 首页个性化设置（2026-10-16 新功能）。
@@ -30,25 +31,27 @@ class HomeLayoutSettingsPage extends StatelessWidget {
         title: const Text('首页个性化',
             style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
-      body: ValueListenableBuilder<int>(
-        valueListenable: HomePrefs.notifier,
-        builder: (context, _, __) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            userCard(
-              context,
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  for (int i = 0; i < _blocks.length; i++) ...[
-                    if (i > 0)
-                      Divider(height: 1, color: context.borderColor),
-                    _row(context, _blocks[i]),
+      body: StyleAtmosphereBackdrop(
+        child: ValueListenableBuilder<int>(
+          valueListenable: HomePrefs.notifier,
+          builder: (context, _, __) => ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            children: [
+              userCard(
+                context,
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (int i = 0; i < _blocks.length; i++) ...[
+                      if (i > 0)
+                        Divider(height: 1, color: context.borderColor),
+                      _row(context, _blocks[i]),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

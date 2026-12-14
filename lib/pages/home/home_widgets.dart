@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/todo.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/liquid_chrome.dart';
 import '../../widgets/pressable.dart';
 
 // 首页的两个独立展示组件（v1.0.0 从 home_page.dart 剥离）。
@@ -46,14 +47,7 @@ class TodoTimelineItem extends StatelessWidget {
         : todo.title;
     final t = context.tokens;
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
-    return Pressable(
-      onTap: onToggle,
-      onLongPress: onEdit,
-      child: Container(
-        margin: EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: t.cardDecoration(radius: AppTheme.radiusLg),
-        child: Row(
+    final compactInner = Row(
           children: [
             Container(
               width: 3,
@@ -87,8 +81,23 @@ class TodoTimelineItem extends StatelessWidget {
             const Icon(Icons.check_rounded,
                 color: Color(0xFF10B981), size: 18),
           ],
-        ),
-      ),
+        );
+    return Pressable(
+      onTap: onToggle,
+      onLongPress: onEdit,
+      child: t.style == AppDesignStyle.native
+          ? LiquidChromeSurface(
+              borderRadius: AppTheme.radiusLg,
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: compactInner,
+            )
+          : Container(
+              margin: EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: t.cardDecoration(radius: AppTheme.radiusLg),
+              child: compactInner,
+            ),
     );
   }
 
@@ -119,27 +128,7 @@ class TodoTimelineItem extends StatelessWidget {
 
     final t = context.tokens;
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
-    final card = compact
-        ? _compactCard(context, time, priorityColor)
-        : Pressable(
-            onTap: onToggle,
-            onLongPress: onEdit,
-                  child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-        margin: EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
-        padding: const EdgeInsets.all(12),
-        constraints: const BoxConstraints(minHeight: 74),
-        decoration: t.style.isClassic
-            ? BoxDecoration(
-                color: context.surfaceColor,
-                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                border: Border.all(color: AppTheme.cardStrokeColor(isDark)),
-                boxShadow:
-                    isDark ? const <BoxShadow>[] : AppTheme.cardShadowFor(isDark),
-              )
-            : t.cardDecoration(radius: AppTheme.radiusLg),
-        child: Row(
+    final Widget fullCardRow = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
@@ -233,9 +222,41 @@ class TodoTimelineItem extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
+        );
+
+    final card = compact
+        ? _compactCard(context, time, priorityColor)
+        : Pressable(
+            onTap: onToggle,
+            onLongPress: onEdit,
+            child: t.style == AppDesignStyle.native
+                ? LiquidChromeSurface(
+                    borderRadius: AppTheme.radiusLg,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 50),
+                      child: fullCardRow,
+                    ),
+                  )
+                : AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOut,
+                    margin: EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
+                    padding: const EdgeInsets.all(12),
+                    constraints: const BoxConstraints(minHeight: 74),
+                    decoration: t.style.isClassic
+                        ? BoxDecoration(
+                            color: context.surfaceColor,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                            border: Border.all(color: AppTheme.cardStrokeColor(isDark)),
+                            boxShadow:
+                                isDark ? const <BoxShadow>[] : AppTheme.cardShadowFor(isDark),
+                          )
+                        : t.cardDecoration(radius: AppTheme.radiusLg),
+                    child: fullCardRow,
+                  ),
+          );
 
     final row = IntrinsicHeight(
       child: Row(

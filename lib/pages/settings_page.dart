@@ -17,7 +17,9 @@ import '../services/app_locale.dart';
 import '../services/app_update_service.dart';
 import '../services/legal_consent.dart';
 import '../theme/app_theme.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/settings_rows.dart';
+import '../widgets/style_chrome.dart';
 import 'feedback_dialog.dart';
 
 /// App 设置页（唯一入口，v1.0.9 极简版）。
@@ -111,7 +113,8 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       // 🔴 SafeArea 必须加：底部那行备案号在 Android 15（targetSdk 35）
       // 强制 edge-to-edge 后会被系统导航条压住 —— 那是合规硬伤。
-      body: SafeArea(
+      body: StyleAtmosphereBackdrop(
+        child: SafeArea(
         top: false,
         child: ListView(
           padding: EdgeInsets.fromLTRB(
@@ -223,38 +226,56 @@ class _SettingsPageState extends State<SettingsPage> {
             // **只做纵深、不做描边**（描边统一走 Border.all + cardStrokeColor，
             // 因为外扩 1px 的假描边会被 ListView 的硬裁剪切掉）。这里漏了
             // Border.all，于是它就是一块没有轮廓的白片 —— 和卡片对不上。
-            Material(
-              color: Colors.transparent,
-              child: Ink(
-                decoration: BoxDecoration(
-                  color: context.cardColor,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                  border: Border.all(
-                    color: AppTheme.cardStrokeColor(context.isDark),
+            if (context.tokens.style == AppDesignStyle.native)
+              LiquidChromeMetalButton(
+                onTap: _confirmLogout,
+                tone: LiquidChromeMetalTone.silver,
+                borderRadius: AppTheme.radiusLg,
+                height: 46,
+                padding: EdgeInsets.zero,
+                child: Text(
+                  S.t('item_logout'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: AppTheme.fontBody,
+                    fontWeight: FontWeight.w700,
+                    color: context.dangerColor,
                   ),
-                  boxShadow: AppTheme.cardShadowFor(context.isDark),
                 ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                  onTap: _confirmLogout,
-                  child: SizedBox(
-                    height: 46,
-                    width: double.infinity,
-                    child: Center(
-                      child: Text(
-                        S.t('item_logout'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.danger,
+              )
+            else
+              Material(
+                color: Colors.transparent,
+                child: Ink(
+                  decoration: BoxDecoration(
+                    color: context.cardColor,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                    border: Border.all(
+                      color: AppTheme.cardStrokeColor(context.isDark),
+                    ),
+                    boxShadow: AppTheme.cardShadowFor(context.isDark),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                    onTap: _confirmLogout,
+                    child: SizedBox(
+                      height: 46,
+                      width: double.infinity,
+                      child: Center(
+                        child: Text(
+                          S.t('item_logout'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: AppTheme.fontBody,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.danger,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
 
             const SizedBox(height: 16),
             // 版本号 + 备案号合并成一行：两个都是「看着但不用点」的信息，
@@ -275,6 +296,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

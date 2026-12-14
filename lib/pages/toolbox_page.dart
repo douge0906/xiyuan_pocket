@@ -381,14 +381,15 @@ class _ToolboxPageState extends State<ToolboxPage> {
     if (t.style == AppDesignStyle.native) {
       return Padding(
         padding: const EdgeInsets.only(right: 10),
-        child: GestureDetector(
+        child: LiquidChromeMetalButton(
           onTap: _openServiceSettings,
-          child: LiquidChromeSurface(
-            borderRadius: 999,
-            elevated: true,
-            padding: const EdgeInsets.all(9),
-            child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
-          ),
+          tooltip: '服务管理',
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          width: 38,
+          height: 38,
+          padding: EdgeInsets.zero,
+          child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
         ),
       );
     }

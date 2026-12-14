@@ -521,5 +521,76 @@ void main() {
       expect(AppTheme.designStyle, AppDesignStyle.bisqueDrip);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('Native 全系液态铬金属按钮与高斯模糊玻璃背景板明暗双态零报错', (tester) async {
+      for (final isDark in [false, true]) {
+        AppTheme.setDesignStyle(AppDesignStyle.native);
+        AppTheme.setMode(isDark ? ThemeMode.dark : ThemeMode.light);
+        var clicks = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            home: Scaffold(
+              body: StyleAtmosphereBackdrop(
+                scenic: true,
+                child: Center(
+                  child: LiquidChromeSurface(
+                    borderRadius: 24,
+                    padding: const EdgeInsets.all(16),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ElevatedButton(
+                          onPressed: () => clicks++,
+                          child: const Text('Elevated'),
+                        ),
+                        FilledButton(
+                          onPressed: () => clicks++,
+                          child: const Text('Filled'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => clicks++,
+                          child: const Text('Outlined'),
+                        ),
+                        TextButton(
+                          onPressed: () => clicks++,
+                          child: const Text('TextBtn'),
+                        ),
+                        IconButton(
+                          onPressed: () => clicks++,
+                          icon: const Icon(Icons.settings_outlined),
+                        ),
+                        LiquidChromeMetalButton(
+                          onTap: () => clicks++,
+                          tone: LiquidChromeMetalTone.solid,
+                          child: const Text('CustomChrome'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+
+        expect(find.byType(BackdropFilter), findsWidgets);
+        await tester.tap(find.text('Elevated'));
+        await tester.tap(find.text('Filled'));
+        await tester.tap(find.text('Outlined'));
+        await tester.tap(find.text('TextBtn'));
+        await tester.tap(find.byIcon(Icons.settings_outlined));
+        await tester.tap(find.text('CustomChrome'));
+        await tester.pump(const Duration(milliseconds: 160));
+
+        expect(clicks, 6, reason: 'isDark=$isDark');
+        expect(tester.takeException(), isNull, reason: 'isDark=$isDark');
+      }
+    });
   });
 }

@@ -22,7 +22,7 @@ enum AppDesignStyle {
     id: 'native',
     label: 'Native 原生',
     englishLabel: 'Native',
-    tagline: '液态铬金属 · 相位流光',
+    tagline: '液态铬按钮 · 磨砂玻璃板',
   ),
   stompboxGig(
     id: 'stompbox-gig',
@@ -600,9 +600,9 @@ class DesignTokens {
     style: AppDesignStyle.native,
     isDark: false,
     canvas: Color(0xFFECE8E4), // frosted pearl-cream chrome studio
-    surface: Color(0xFFF6F2EE), // satin pearl chrome card
-    clearSurface: Color(0xFFE6E2DE), // bright pearl chrome
-    well: Color(0xFFE0DBD6), // brushed silver recess
+    surface: Color(0xBFFAF7F4), // translucent Gaussian frosted glass panel
+    clearSurface: Color(0x99FFFFFF), // luminous clear frosted glass
+    well: Color(0xB8E2DDD8), // frosted silver glass recess
     hairline: Color(0x334D596E), // slate chrome hairline
     rimTop: Color(0xF5FFFFFF), // Fresnel bright hairline rim
     rimBottom: Color(0x668599B8), // steel blue bounce rim
@@ -677,9 +677,9 @@ class DesignTokens {
     style: AppDesignStyle.native,
     isDark: true,
     canvas: Color(0xFF07090E), // black chrome void studio
-    surface: Color(0xFF161923), // dark liquid chrome panel
-    clearSurface: Color(0xFF1F2432),
-    well: Color(0xFF232836),
+    surface: Color(0xBD191E2C), // translucent smoked obsidian glass panel
+    clearSurface: Color(0x99242B3D), // frosted obsidian glass
+    well: Color(0xB3222838),
     hairline: Color(0x338599B8),
     rimTop: Color(0x52F5F2F0), // silver Fresnel rim
     rimBottom: Color(0x248599B8),

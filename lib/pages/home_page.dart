@@ -766,15 +766,16 @@ class HomePageState extends ConsumerState<HomePage>
     }
     if (t.style == AppDesignStyle.native) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: GestureDetector(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: LiquidChromeMetalButton(
           onTap: onTap,
-          child: LiquidChromeSurface(
-            borderRadius: 999,
-            elevated: true,
-            padding: const EdgeInsets.all(9),
-            child: Icon(icon, size: 19, color: t.ink),
-          ),
+          tooltip: tooltip,
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          width: 38,
+          height: 38,
+          padding: EdgeInsets.zero,
+          child: Icon(icon, size: 19, color: t.ink),
         ),
       );
     }
@@ -1060,41 +1061,81 @@ class HomePageState extends ConsumerState<HomePage>
                   ),
                   // 排序切换（2026-11-03）：时间 ⇄ 优先级。
                   // 列表里 priority 只能靠左侧色条看，排不到前面就等于白设。
-                  Material(
-                    color: Colors.transparent,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                  if (t.style == AppDesignStyle.native) ...[
+                    LiquidChromeMetalButton(
                       onTap: () => _setSortMode(
                           _sortMode == 'time' ? 'priority' : 'time'),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(
-                          _sortMode == 'time'
-                              ? Icons.schedule_rounded
-                              : Icons.sort_rounded,
-                          size: 22,
-                          color: _sortMode == 'time'
-                              ? context.textTertiary
-                              : AppTheme.primaryColor,
+                      tooltip: _sortMode == 'time' ? '按优先级排序' : '按时间排序',
+                      tone: _sortMode == 'time'
+                          ? LiquidChromeMetalTone.silver
+                          : LiquidChromeMetalTone.solid,
+                      borderRadius: 999,
+                      width: 34,
+                      height: 34,
+                      padding: EdgeInsets.zero,
+                      child: Icon(
+                        _sortMode == 'time'
+                            ? Icons.schedule_rounded
+                            : Icons.sort_rounded,
+                        size: 18,
+                        color: _sortMode == 'time'
+                            ? t.ink
+                            : LiquidChromePalette.rimBright,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    LiquidChromeMetalButton(
+                      key: _kAddTodo, // v2.4.0 教程锚点
+                      onTap: () => showAddTodoSheet(),
+                      tooltip: '添加待办',
+                      tone: LiquidChromeMetalTone.solid,
+                      borderRadius: 999,
+                      width: 34,
+                      height: 34,
+                      padding: EdgeInsets.zero,
+                      child: const Icon(
+                        Icons.add_rounded,
+                        size: 20,
+                        color: LiquidChromePalette.rimBright,
+                      ),
+                    ),
+                  ] else ...[
+                    Material(
+                      color: Colors.transparent,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                        onTap: () => _setSortMode(
+                            _sortMode == 'time' ? 'priority' : 'time'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            _sortMode == 'time'
+                                ? Icons.schedule_rounded
+                                : Icons.sort_rounded,
+                            size: 22,
+                            color: _sortMode == 'time'
+                                ? context.textTertiary
+                                : AppTheme.primaryColor,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 2),
-                  Material(
-                    color: Colors.transparent,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-                      key: _kAddTodo, // v2.4.0 教程锚点
-                      onTap: () => showAddTodoSheet(),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(Icons.add_rounded, size: 24, color: AppTheme.primaryColor),
+                    const SizedBox(width: 2),
+                    Material(
+                      color: Colors.transparent,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                        key: _kAddTodo, // v2.4.0 教程锚点
+                        onTap: () => showAddTodoSheet(),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(Icons.add_rounded, size: 24, color: AppTheme.primaryColor),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

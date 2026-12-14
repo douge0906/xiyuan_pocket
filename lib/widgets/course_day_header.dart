@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
 import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 import 'course_date_picker.dart';
@@ -143,19 +144,10 @@ class CourseDayHeader extends StatelessWidget {
                   dayTextColor = LilacBentoPalette.ink;
                   dateTextColor = LilacBentoPalette.ink.withValues(alpha: 0.82);
                 } else if (showTodayBg && t.style == AppDesignStyle.native) {
-                  cellDecor = BoxDecoration(
-                    color: t.ctaFill,
-                    borderRadius: BorderRadius.circular(14),
-                    boxShadow: [
-                      BoxShadow(
-                        color: t.ctaFill.withValues(alpha: 0.30),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  );
-                  dayTextColor = t.ctaForeground;
-                  dateTextColor = t.ctaForeground.withValues(alpha: 0.82);
+                  cellDecor = null;
+                  dayTextColor = LiquidChromePalette.rimBright;
+                  dateTextColor =
+                      LiquidChromePalette.rimBright.withValues(alpha: 0.84);
                 } else {
                   cellDecor = BoxDecoration(
                     color: showTodayBg
@@ -181,41 +173,56 @@ class CourseDayHeader extends StatelessWidget {
                           : t.inkTertiary);
                 }
 
+                final dayColumn = Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        courseDayLabels[i],
+                        style: TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          height: 1.1,
+                          fontWeight: isToday
+                              ? (isStomp ? FontWeight.w900 : FontWeight.bold)
+                              : FontWeight.w500,
+                          color: dayTextColor,
+                        ),
+                      ),
+                      if (!CourseStorage.hideDateRowCache) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          '${monday.add(Duration(days: i)).month}/${monday.add(Duration(days: i)).day}',
+                          style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: dateTextColor,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+
+                if (showTodayBg && t.style == AppDesignStyle.native) {
+                  return Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                    child: LiquidChromeMetalBox(
+                      tone: LiquidChromeMetalTone.solid,
+                      borderRadius: 14,
+                      elevated: true,
+                      child: dayColumn,
+                    ),
+                  );
+                }
+
                 return Container(
                   margin: (!t.style.isClassic && !isStomp && showTodayBg)
                       ? const EdgeInsets.symmetric(horizontal: 2, vertical: 1)
                       : EdgeInsets.zero,
                   decoration: cellDecor,
-                  child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          courseDayLabels[i],
-                          style: TextStyle(
-                            fontSize: AppTheme.fontBody,
-                            height: 1.1,
-                            fontWeight: isToday
-                                ? (isStomp ? FontWeight.w900 : FontWeight.bold)
-                                : FontWeight.w500,
-                            color: dayTextColor,
-                          ),
-                        ),
-                        if (!CourseStorage.hideDateRowCache) ...[
-                          const SizedBox(height: 1),
-                          Text(
-                            '${monday.add(Duration(days: i)).month}/${monday.add(Duration(days: i)).day}',
-                            style: TextStyle(
-                              fontSize: AppTheme.fontCaption,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                              color: dateTextColor,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                  child: dayColumn,
                 );
               }),
             ),
@@ -260,6 +267,41 @@ class CourseDayHeader extends StatelessWidget {
 
   /// 「第 N 周 ▾」按钮（点击打开周次 / 开学日期面板）。
   Widget _weekButton(BuildContext context) {
+    final t = context.tokens;
+    if (t.style == AppDesignStyle.native) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+        child: LiquidChromeMetalButton(
+          onTap: () => _pickWeek(context),
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 12,
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          elevated: false,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '第$selectedWeek周',
+                  style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    fontWeight: FontWeight.w700,
+                    color: t.ink,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 14,
+                color: t.ink,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return InkWell(
       onTap: () => _pickWeek(context),
       child: Column(

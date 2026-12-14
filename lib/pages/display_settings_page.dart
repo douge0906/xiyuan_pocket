@@ -11,6 +11,7 @@ import 'service_settings_page.dart';
 import '../widgets/app_card.dart';
 import '../widgets/hand_drawn_backgrounds.dart';
 import '../widgets/ink_drop_theme_flip.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/style_chrome.dart';
 
 /// 外观与个性化（独立页，原名「界面与显示」）。
@@ -626,28 +627,45 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
           // ---------------- 恢复默认外观 ----------------
           // 一页 8 个可调项，调花了之后没有回原点的路 —— 课表个性化页
           // 早就有「恢复默认设置」，这里补齐同一类功能。
-          AppCard(
-            radius: AppTheme.radiusLg,
-            padding: EdgeInsets.zero,
-            child: InkWell(
+          if (context.tokens.style == AppDesignStyle.native)
+            LiquidChromeMetalButton(
               onTap: _resetAppearance,
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              child: SizedBox(
-                height: 50,
-                width: double.infinity,
-                child: Center(
-                  child: Text(
-                    '恢复默认外观',
-                    style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.danger,
+              tone: LiquidChromeMetalTone.silver,
+              borderRadius: AppTheme.radiusLg,
+              height: 50,
+              padding: EdgeInsets.zero,
+              child: Text(
+                '恢复默认外观',
+                style: TextStyle(
+                  fontSize: AppTheme.fontBody,
+                  fontWeight: FontWeight.w700,
+                  color: context.dangerColor,
+                ),
+              ),
+            )
+          else
+            AppCard(
+              radius: AppTheme.radiusLg,
+              padding: EdgeInsets.zero,
+              child: InkWell(
+                onTap: _resetAppearance,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                child: SizedBox(
+                  height: 50,
+                  width: double.infinity,
+                  child: Center(
+                    child: Text(
+                      '恢复默认外观',
+                      style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.danger,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
       ),
@@ -780,53 +798,88 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   Widget _modePill(String label, IconData icon, ThemeMode mode,
       {bool expand = true}) {
     final selected = _mode == mode;
-    final content = GestureDetector(
-        onTap: () => _applyMode(mode),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: 40,
-          decoration: BoxDecoration(
-            color: selected
-                ? AppTheme.primaryColor.withValues(alpha: 0.10)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            border: Border.all(
-              color: selected ? AppTheme.primaryColor : context.borderColor,
-              width: selected ? 1.2 : 1,
-            ),
-          ),
-          // ⚠️ 这里**不能用 Flexible**：胶囊可能被放进无界宽度的容器，
-          //    Row 里的 flex 子元素遇到无界宽度会抛
-          //    「non-zero flex but unbounded constraints」→ 整页灰屏。
-          //    文字都很短（浅色/深色/中文/English），直接放即可。
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon,
+    final t = context.tokens;
+    final Widget content = t.style == AppDesignStyle.native
+        ? LiquidChromeMetalButton(
+            onTap: () => _applyMode(mode),
+            tone: selected
+                ? LiquidChromeMetalTone.solid
+                : LiquidChromeMetalTone.silver,
+            borderRadius: 999,
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            elevated: selected,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
                   size: 16,
-                  color: selected
-                      ? AppTheme.primaryColor
-                      : context.textTertiary),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.clip,
-                style: TextStyle(
-                  fontSize: AppTheme.fontSmall,
-                  fontWeight:
-                      selected ? FontWeight.w600 : FontWeight.normal,
-                  color: selected
-                      ? AppTheme.primaryColor
-                      : context.textSecondary,
+                  color: selected ? LiquidChromePalette.rimBright : t.ink,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.clip,
+                  style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? LiquidChromePalette.rimBright : t.ink,
+                  ),
+                ),
+              ],
+            ),
+          )
+        : GestureDetector(
+            onTap: () => _applyMode(mode),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              height: 40,
+              decoration: BoxDecoration(
+                color: selected
+                    ? AppTheme.primaryColor.withValues(alpha: 0.10)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                border: Border.all(
+                  color: selected ? AppTheme.primaryColor : context.borderColor,
+                  width: selected ? 1.2 : 1,
                 ),
               ),
-            ],
-          ),
-        ),
-    );
+              // ⚠️ 这里**不能用 Flexible**：胶囊可能被放进无界宽度的容器，
+              //    Row 里的 flex 子元素遇到无界宽度会抛
+              //    「non-zero flex but unbounded constraints」→ 整页灰屏。
+              //    文字都很短（浅色/深色/中文/English），直接放即可。
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon,
+                      size: 16,
+                      color: selected
+                          ? AppTheme.primaryColor
+                          : context.textTertiary),
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      fontWeight:
+                          selected ? FontWeight.w600 : FontWeight.normal,
+                      color: selected
+                          ? AppTheme.primaryColor
+                          : context.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
     // 需要等分时才包 Expanded（调用方决定）。
     return expand ? Expanded(child: content) : content;
   }

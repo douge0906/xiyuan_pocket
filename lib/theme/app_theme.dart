@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/ui_prefs.dart';
+import '../widgets/liquid_chrome.dart';
 import 'design_tokens.dart';
 
 export 'design_tokens.dart';
@@ -448,8 +449,9 @@ class AppTheme {
       AppDesignStyle.stubClub => 18.0,
       AppDesignStyle.lilacBento => t.radiusPill,
     };
-    final dialogBg = style == AppDesignStyle.native
-        ? (isDark ? const Color(0xFF1F1F23) : const Color(0xFFFBFBFA))
+    final isNative = style == AppDesignStyle.native;
+    final dialogBg = isNative
+        ? (isDark ? const Color(0xE8171C2A) : const Color(0xE8F8F5F2))
         : (style.isClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
             : t.surface);
@@ -461,6 +463,7 @@ class AppTheme {
       AppDesignStyle.stubClub => 14.0,
       AppDesignStyle.lilacBento => 26.0,
       AppDesignStyle.bisqueDrip => 24.0,
+      AppDesignStyle.native => 26.0,
       _ => radiusLg,
     };
     final snackBg = switch (style) {
@@ -468,6 +471,7 @@ class AppTheme {
       AppDesignStyle.bisqueDrip => DesignTokens.bisqueInk,
       AppDesignStyle.stubClub => DesignTokens.stubInk,
       AppDesignStyle.lilacBento => DesignTokens.lilacInk,
+      AppDesignStyle.native => const Color(0xEA121723),
       _ => isDark ? const Color(0xFF2C2C2C) : t.ink,
     };
     final snackFg = switch (style) {
@@ -475,6 +479,7 @@ class AppTheme {
       AppDesignStyle.bisqueDrip => DesignTokens.bisqueCream,
       AppDesignStyle.stubClub => DesignTokens.stubCanvas,
       AppDesignStyle.lilacBento => DesignTokens.lilacLime,
+      AppDesignStyle.native => LiquidChromePalette.rimBright,
       _ => Colors.white,
     };
     final scaffoldBg = style.isClassic
@@ -524,7 +529,43 @@ class AppTheme {
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
               : (style == AppDesignStyle.bisqueDrip
                   ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
-                  : BorderSide.none),
+                  : (isNative
+                      ? BorderSide(
+                          color: isDark
+                              ? LiquidChromePalette.rimBright
+                                  .withValues(alpha: 0.24)
+                              : Colors.white.withValues(alpha: 0.90),
+                          width: 1.1,
+                        )
+                      : BorderSide.none)),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: dialogBg,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(
+              style == AppDesignStyle.stompboxGig ? 0 : (isNative ? 28 : radiusLg),
+            ),
+          ),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: dialogBg,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig ? 0 : (isNative ? 18 : radiusMd),
+          ),
+          side: isNative
+              ? BorderSide(
+                  color: isDark
+                      ? LiquidChromePalette.rimBright.withValues(alpha: 0.22)
+                      : Colors.white.withValues(alpha: 0.88),
+                  width: 1.0,
+                )
+              : BorderSide.none,
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -539,13 +580,20 @@ class AppTheme {
         actionTextColor: snackFg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
-            style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
+            style == AppDesignStyle.stompboxGig
+                ? 0
+                : (isNative ? 18 : radiusMd),
           ),
           side: style == AppDesignStyle.stompboxGig
               ? const BorderSide(color: DesignTokens.stompboxYellow, width: 2)
               : (style == AppDesignStyle.lilacBento
                   ? const BorderSide(color: DesignTokens.lilacLime, width: 2)
-                  : BorderSide.none),
+                  : (isNative
+                      ? BorderSide(
+                          color: LiquidChromePalette.steel.withValues(alpha: 0.55),
+                          width: 1.0,
+                        )
+                      : BorderSide.none)),
         ),
         insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         elevation: hasHardBorder ? 0 : 4,
@@ -568,9 +616,10 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: ctaBg,
-          foregroundColor: ctaFg,
+          backgroundColor: isNative ? Colors.transparent : ctaBg,
+          foregroundColor: isNative ? LiquidChromePalette.rimBright : ctaFg,
           elevation: 0,
+          shadowColor: Colors.transparent,
           side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
               : BorderSide.none,
@@ -579,11 +628,105 @@ class AppTheme {
           ),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           textStyle: TextStyle(
-            fontSize: style == AppDesignStyle.native ? 16 : 14,
+            fontSize: isNative ? 15 : 14,
             fontWeight: hasHardBorder ? FontWeight.w900 : FontWeight.w600,
           ),
+        ).copyWith(
+          backgroundBuilder: isNative
+              ? (ctx, states, child) => liquidChromeButtonBackgroundBuilder(
+                    ctx,
+                    states,
+                    child,
+                    tone: LiquidChromeMetalTone.solid,
+                    borderRadius: buttonRadius,
+                  )
+              : null,
         ),
       ),
+      outlinedButtonTheme: isNative
+          ? OutlinedButtonThemeData(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: t.ink,
+                side: BorderSide.none,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(buttonRadius),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                textStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ).copyWith(
+                backgroundBuilder: (ctx, states, child) =>
+                    liquidChromeButtonBackgroundBuilder(
+                  ctx,
+                  states,
+                  child,
+                  tone: LiquidChromeMetalTone.silver,
+                  borderRadius: buttonRadius,
+                ),
+              ),
+            )
+          : null,
+      textButtonTheme: isNative
+          ? TextButtonThemeData(
+              style: TextButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: t.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(buttonRadius),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 9, horizontal: 14),
+                textStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ).copyWith(
+                backgroundBuilder: (ctx, states, child) =>
+                    liquidChromeButtonBackgroundBuilder(
+                  ctx,
+                  states,
+                  child,
+                  tone: LiquidChromeMetalTone.silver,
+                  borderRadius: buttonRadius,
+                ),
+              ),
+            )
+          : null,
+      iconButtonTheme: isNative
+          ? IconButtonThemeData(
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: t.ink,
+                shape: const CircleBorder(),
+              ).copyWith(
+                backgroundBuilder: (ctx, states, child) =>
+                    liquidChromeButtonBackgroundBuilder(
+                  ctx,
+                  states,
+                  child,
+                  tone: LiquidChromeMetalTone.silver,
+                  borderRadius: 999,
+                ),
+              ),
+            )
+          : null,
+      floatingActionButtonTheme: isNative
+          ? FloatingActionButtonThemeData(
+              backgroundColor: const Color(0xFF1A2232),
+              foregroundColor: LiquidChromePalette.rimBright,
+              elevation: 4,
+              shape: CircleBorder(
+                side: BorderSide(
+                  color: LiquidChromePalette.rimBright.withValues(alpha: 0.72),
+                  width: 1.2,
+                ),
+              ),
+            )
+          : null,
       chipTheme: ChipThemeData(
         backgroundColor: style.isClassic
             ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
@@ -601,7 +744,7 @@ class AppTheme {
         side: style == AppDesignStyle.evenKeel
             ? BorderSide.none
             : BorderSide(
-                color: t.hairline,
+                color: isNative ? t.rimTop : t.hairline,
                 width: style == AppDesignStyle.stompboxGig
                     ? t.smallBorderWidth
                     : 1,
@@ -618,10 +761,13 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: ctaBg,
-          foregroundColor: ctaFg,
-          disabledBackgroundColor: ctaBg.withValues(alpha: 0.35),
-          disabledForegroundColor: ctaFg.withValues(alpha: 0.7),
+          backgroundColor: isNative ? Colors.transparent : ctaBg,
+          foregroundColor: isNative ? LiquidChromePalette.rimBright : ctaFg,
+          disabledBackgroundColor:
+              isNative ? Colors.transparent : ctaBg.withValues(alpha: 0.35),
+          disabledForegroundColor:
+              (isNative ? LiquidChromePalette.rimBright : ctaFg)
+                  .withValues(alpha: 0.7),
           side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
               : BorderSide.none,
@@ -630,23 +776,37 @@ class AppTheme {
           ),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           textStyle: TextStyle(
-            fontSize: style == AppDesignStyle.native ? 16 : 14,
+            fontSize: isNative ? 15 : 14,
             fontWeight: hasHardBorder ? FontWeight.w900 : FontWeight.w600,
           ),
+        ).copyWith(
+          backgroundBuilder: isNative
+              ? (ctx, states, child) => liquidChromeButtonBackgroundBuilder(
+                    ctx,
+                    states,
+                    child,
+                    tone: LiquidChromeMetalTone.solid,
+                    borderRadius: buttonRadius,
+                  )
+              : null,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: style.isClassic
             ? (isDark ? const Color(0xFF2C2C2C) : Colors.white)
-            : (style == AppDesignStyle.evenKeel ? t.well : t.surface),
+            : (isNative
+                ? (isDark
+                    ? const Color(0x9E191F2E)
+                    : const Color(0xB8FFFFFF))
+                : (style == AppDesignStyle.evenKeel ? t.well : t.surface)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(
             style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
           ),
           borderSide: BorderSide(
-            color: t.hairline,
+            color: isNative ? t.rimTop : t.hairline,
             width: style == AppDesignStyle.stompboxGig ? t.smallBorderWidth : 1,
           ),
         ),
@@ -657,7 +817,7 @@ class AppTheme {
           borderSide: BorderSide(
             color: style == AppDesignStyle.evenKeel
                 ? Colors.transparent
-                : t.hairline,
+                : (isNative ? t.rimTop : t.hairline),
             width: style == AppDesignStyle.stompboxGig ? t.smallBorderWidth : 1,
           ),
         ),

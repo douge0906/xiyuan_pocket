@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/liquid_chrome.dart';
 
 // 「我的」页的各张卡片。
 //
@@ -53,12 +54,31 @@ class UserTitleHeader extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            onPressed: onOpenSettings,
-            tooltip: '设置',
-            icon: Icon(Icons.settings_rounded,
-                color: isDark ? Colors.white70 : const Color(0xFF6B7280)),
-          ),
+          if (context.tokens.style == AppDesignStyle.native)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: LiquidChromeMetalButton(
+                onTap: onOpenSettings,
+                tooltip: '设置',
+                tone: LiquidChromeMetalTone.silver,
+                borderRadius: 999,
+                width: 38,
+                height: 38,
+                padding: EdgeInsets.zero,
+                child: Icon(
+                  Icons.settings_rounded,
+                  size: 19,
+                  color: context.tokens.ink,
+                ),
+              ),
+            )
+          else
+            IconButton(
+              onPressed: onOpenSettings,
+              tooltip: '设置',
+              icon: Icon(Icons.settings_rounded,
+                  color: isDark ? Colors.white70 : const Color(0xFF6B7280)),
+            ),
         ],
       ),
     );
