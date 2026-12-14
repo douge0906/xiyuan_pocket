@@ -77,6 +77,7 @@ class ControlApi {
     bool allowRecovery = true,
     ControlReply? reply,
   }) async {
+    final generation = DeviceIdentity.sessionGeneration;
     reply
       ?..status = null
       ..data = null
@@ -111,6 +112,12 @@ class ControlApi {
             access = await DeviceIdentity.loadAccessToken();
           }
         }
+        if ((access == null || access.isEmpty) &&
+            allowRecovery &&
+            await DeviceIdentity.loadRefreshToken() == null &&
+            await _recoverSession()) {
+          access = await DeviceIdentity.loadAccessToken();
+        }
         if (access == null || access.isEmpty) return null;
         headers['Authorization'] = 'Bearer $access';
       } else if (withDeviceToken) {
@@ -120,6 +127,7 @@ class ControlApi {
         }
       }
 
+      if (generation != DeviceIdentity.sessionGeneration) return null;
       final timeout = Duration(seconds: ControlConfig.timeoutSeconds);
       final response = switch (method) {
         'POST' => await http
@@ -128,10 +136,19 @@ class ControlApi {
         _ => await http.get(uri, headers: headers).timeout(timeout),
       };
 
+      if (generation != DeviceIdentity.sessionGeneration) return null;
       // access 只有 15 分钟：过期 / 被撤销时静默续期，再把本次请求重放一次。
       if (response.statusCode == 401 && useSessionToken && allowRefresh) {
         _debugLog('$method $path → HTTP 401，尝试续期');
-        if (await refreshTokens()) {
+        final active = await DeviceIdentity.loadAccessToken();
+        if (generation != DeviceIdentity.sessionGeneration) return null;
+        if ((active != null &&
+                active.isNotEmpty &&
+                'Bearer $active' != headers['Authorization']) ||
+            (await DeviceIdentity.loadRefreshToken() == null
+                ? await _recoverSession()
+                : await refreshTokens())) {
+          if (generation != DeviceIdentity.sessionGeneration) return null;
           return _send(method, path,
               body: body,
               query: query,
@@ -139,30 +156,22 @@ class ControlApi {
               requireLogin: requireLogin,
               useSessionToken: true,
               allowRefresh: false,
-              allowRecovery: allowRecovery);
+              allowRecovery: allowRecovery,
+              reply: reply);
         }
-        // refresh 也被撤销（例如后台合并设备、封禁、用户主动退出其他设备）：
-        // 本机还存着统一认证学号，直接重新断言一次，用户无需手动登录。
-        if (allowRecovery && await _recoverSession()) {
-          _debugLog('$method $path → 续期失败，已静默重新登录');
-          return _send(method, path,
-              body: body,
-              query: query,
-              withDeviceToken: withDeviceToken,
-              requireLogin: requireLogin,
-              useSessionToken: true,
-              allowRefresh: false,
-              allowRecovery: false);
-        }
+        // 只有刷新接口明确判定失效才重新断言，断网时保留现有会话。
         _debugLog('$method $path → HTTP 401，续期失败');
         return null;
       }
 
       // 设备令牌被服务端撤销（合并设备 / 封禁 / 密钥轮换）：重新登记再试一次。
       // 之前只有资源页那条路会自愈，其它接口会一直静默失败。
-      if (response.statusCode == 401 && !useSessionToken && withDeviceToken && allowRecovery) {
+      if (response.statusCode == 401 &&
+          !useSessionToken &&
+          withDeviceToken &&
+          allowRecovery) {
         _debugLog('$method $path → HTTP 401，重新登记设备后重试');
-        final fresh = await _recoverDevice();
+        final fresh = await _recoverDevice(headers['Authorization']);
         if (fresh != null && fresh.isNotEmpty) {
           return _send(method, path,
               body: body,
@@ -211,15 +220,18 @@ class ControlApi {
   /// 续期单飞：refresh token 会被服务端轮换，并发续期会让后到的一路拿着
   /// 已作废的旧令牌再换一次，直接 401。共享同一个 Future，只发一次请求。
   static Future<bool>? _refreshing;
+  static int? _refreshGeneration;
 
   /// 用本地 refresh token 换一对新令牌并落盘。
   ///
   /// 失败（无 refresh / 已过期 / 已撤销 / 网络异常）返回 false，调用方按无会话降级。
   static Future<bool> refreshTokens() {
     final inflight = _refreshing;
-    if (inflight != null) return inflight;
+    final epoch = DeviceIdentity.sessionGeneration;
+    if (inflight != null && _refreshGeneration == epoch) return inflight;
+    _refreshGeneration = epoch;
     final fut = _refreshOnce().whenComplete(() {
-      _refreshing = null;
+      if (_refreshGeneration == epoch) _refreshing = null;
     });
     _refreshing = fut;
     return fut;
@@ -227,22 +239,33 @@ class ControlApi {
 
   static Future<bool> _refreshOnce() async {
     try {
+      final generation = DeviceIdentity.sessionGeneration;
       final refresh = await DeviceIdentity.loadRefreshToken();
       if (refresh == null || refresh.isEmpty) return false;
+      final reply = ControlReply();
       final res = await _send(
         'POST',
         ControlConfig.pathRefresh,
+        reply: reply,
         body: {'refresh_token': refresh},
         withDeviceToken: false,
         requireLogin: false,
         allowRefresh: false,
       );
+      if (generation != DeviceIdentity.sessionGeneration) return false;
+      if (refresh != await DeviceIdentity.loadRefreshToken()) {
+        final active = await DeviceIdentity.loadAccessToken();
+        return generation == DeviceIdentity.sessionGeneration && active != null;
+      }
+      if (generation != DeviceIdentity.sessionGeneration) return false;
+      if (reply.status == 401) return _recoverSession();
       final access = res?['access_token']?.toString();
       final next = res?['refresh_token']?.toString();
       if (access == null || access.isEmpty || next == null || next.isEmpty) {
         return false;
       }
-      await DeviceIdentity.saveSession(access, next);
+      await DeviceIdentity.saveSession(access, next,
+          expiresIn: int.tryParse('${res?['expires_in']}') ?? 900);
       return true;
     } catch (_) {
       return false;
@@ -250,7 +273,54 @@ class ControlApi {
   }
 
   /// 清掉服务端已不认的设备令牌，再让 ControlService 重新签名登记。
-  static Future<String?> _recoverDevice() async {
+  /// 原始响应（网页版下载直链：只关心状态码与响应体，不需要解析成业务对象）。
+  static Future<http.Response?> getRaw(
+    String path, {
+    Map<String, String>? query,
+    bool withDeviceToken = true,
+    bool requireLogin = true,
+    bool useSessionToken = false,
+  }) async {
+    if (!ControlConfig.enabled) return null;
+    if (requireLogin && !await AuthGate.isLoggedIn()) return null;
+
+    final base = Uri.parse('${ControlConfig.baseUrl}$path');
+    final uri = (query == null || query.isEmpty)
+        ? base
+        : base.replace(queryParameters: query);
+
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (useSessionToken) {
+      final access = await DeviceIdentity.loadAccessToken();
+      if (access == null || access.isEmpty) return null;
+      headers['Authorization'] = 'Bearer $access';
+    } else if (withDeviceToken) {
+      final token = await DeviceIdentity.loadToken();
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Device $token';
+      }
+    }
+
+    final timeout = Duration(seconds: ControlConfig.timeoutSeconds);
+    final epoch = DeviceIdentity.sessionGeneration;
+    final response = await http.get(uri, headers: headers).timeout(timeout);
+    if (epoch != DeviceIdentity.sessionGeneration) return null;
+    if (response.statusCode == 401 && !useSessionToken && withDeviceToken) {
+      final fresh = await _recoverDevice(headers['Authorization']);
+      if (fresh != null && fresh.isNotEmpty) {
+        final retry = Map<String, String>.from(headers)
+          ..['Authorization'] = 'Device $fresh';
+        return http.get(uri, headers: retry).timeout(timeout);
+      }
+    }
+    return response;
+  }
+
+  static Future<String?> _recoverDevice(String? rejected) async {
+    final active = await DeviceIdentity.loadToken();
+    if (active != null && active.isNotEmpty && rejected != 'Device $active') {
+      return active;
+    }
     final recover = recoverDeviceToken;
     if (recover == null) {
       await DeviceIdentity.clearToken();
