@@ -8,9 +8,67 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/control_config.dart';
 import 'control_service.dart';
 
-/// 无锡市区附近坐标（天气尺度上，校区与市中心没有差别）。
-const double _kLat = 31.49;
-const double _kLon = 120.31;
+/// 无锡学院校区（WGS84）。不读取手机位置。
+const double _kLat = 31.58517;
+const double _kLon = 120.4656;
+
+/// 两个接口都返回北京时间。明确偏移，避免随手机所在时区偏移。
+DateTime? _wuxiTime(Object? raw) {
+  if (raw is! String) return null;
+  final text = raw.trim();
+  if (!RegExp(r'^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$').hasMatch(text)) {
+    return null;
+  }
+  return DateTime.tryParse('$text+08:00');
+}
+
+/// 中央气象台无锡站。站点标识有可能变化，先验站名与时效再使用整组实况。
+class WuxiObservation {
+  const WuxiObservation._(
+      this.time, this.temp, this.feelsLike, this.humidity, this.wind);
+
+  final DateTime time;
+  final double temp;
+  final double feelsLike;
+  final int humidity;
+  final double wind;
+
+  static WuxiObservation? parse(Map<String, dynamic> data, DateTime now) {
+    final station = data['station'];
+    final weather = data['weather'];
+    final wind = data['wind'];
+    final time = _wuxiTime(data['publish_time']);
+    if (station is! Map ||
+        station['city'] != '无锡' ||
+        station['province'] != '江苏省' ||
+        weather is! Map ||
+        wind is! Map ||
+        time == null ||
+        time.isAfter(now.add(const Duration(minutes: 5))) ||
+        now.difference(time) >= WeatherService.maxAge) {
+      return null;
+    }
+    final temp = weather['temperature'];
+    final feels = weather['feelst'];
+    final humidity = weather['humidity'];
+    final speed = wind['speed'];
+    // 缺测值可能为 9999，不能当成气温或用于生成天气建议。
+    bool valid(Object? n, int min, int max) =>
+        n is num && n.isFinite && n >= min && n <= max;
+    if (!valid(temp, -60, 60) ||
+        !valid(feels, -90, 90) ||
+        !valid(humidity, 0, 100) ||
+        !valid(speed, 0, 100)) {
+      return null;
+    }
+    return WuxiObservation._(
+        time,
+        (temp as num).toDouble(),
+        (feels as num).toDouble(),
+        (humidity as num).round(),
+        (speed as num) * 3.6); // m/s → km/h
+  }
+}
 
 /// 一个小时的预报（Open-Meteo 的 hourly 数组里的一列）。
 class WeatherHour {
@@ -88,6 +146,10 @@ class WeatherSnapshot {
     required this.code,
     required this.isDay,
     required this.updatedAt,
+    this.checkedAt,
+    this.observed = false,
+    this.campusForecast = false,
+    this.staleForecast = false,
     required this.days,
     this.hours = const [],
   });
@@ -98,7 +160,13 @@ class WeatherSnapshot {
   final double wind;
   final int code;
   final bool isDay;
+
+  /// 气温对应的时刻，和客户端检查缓存的时刻分开。
   final DateTime updatedAt;
+  final DateTime? checkedAt;
+  final bool observed;
+  final bool campusForecast;
+  final bool staleForecast;
   final List<WeatherDay> days;
   final List<WeatherHour> hours;
 
@@ -121,7 +189,12 @@ class WeatherSnapshot {
   bool get previousDate => !sameDay(updatedWuxi, WeatherService.nowWuxi);
   bool get isStale =>
       previousDate ||
-      DateTime.now().difference(updatedAt) >= WeatherService.cacheTtl;
+      staleForecast ||
+      cacheAge >= WeatherService.cacheTtl ||
+      DateTime.now().difference(updatedAt) >= WeatherService.maxAge;
+
+  Duration get cacheAge => DateTime.now().difference(checkedAt ?? updatedAt);
+  bool get needsRefresh => isStale || cacheAge.isNegative;
 
   String get updateLabel {
     final stamp = updatedWuxi;
@@ -132,7 +205,7 @@ class WeatherSnapshot {
 
   /// 更新时间换算到无锡当地时间再展示。
   ///
-  /// [updatedAt] 是一个瞬间：服务端给的是带 +08:00 的时间，直连时是设备本地时间。
+  /// [updatedAt] 表示气象站发布或模型数据对应的时刻。
   /// 直接取 `.hour` 在非东八区的手机会显示成用户的时区，而不是天气所在的时区。
   DateTime get updatedWuxi => updatedAt.toUtc().add(const Duration(hours: 8));
 
@@ -143,7 +216,11 @@ class WeatherSnapshot {
         'wind': wind,
         'code': code,
         'isDay': isDay,
-        'updatedAt': updatedAt.toIso8601String(),
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
+        'checkedAt': checkedAt?.toUtc().toIso8601String(),
+        'observed': observed,
+        'campusForecast': campusForecast,
+        'staleForecast': staleForecast,
         'days': days.map((d) => d.toJson()).toList(),
         'hours': hours.map((h) => h.toJson()).toList(),
       };
@@ -156,6 +233,10 @@ class WeatherSnapshot {
         code: (j['code'] as num).toInt(),
         isDay: j['isDay'] as bool? ?? true,
         updatedAt: DateTime.parse(j['updatedAt'] as String),
+        checkedAt: DateTime.tryParse('${j['checkedAt']}'),
+        observed: j['observed'] == true,
+        campusForecast: j['campusForecast'] == true,
+        staleForecast: j['staleForecast'] == true,
         days: (j['days'] as List)
             .map((e) => WeatherDay.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -165,7 +246,8 @@ class WeatherSnapshot {
             const [],
       );
 
-  factory WeatherSnapshot.fromOpenMeteo(Map<String, dynamic> j) {
+  factory WeatherSnapshot.fromOpenMeteo(Map<String, dynamic> j,
+      {WuxiObservation? observation, bool campus = false}) {
     final cur = j['current'] as Map<String, dynamic>;
     final daily = j['daily'] as Map<String, dynamic>;
     final dates = (daily['time'] as List).cast<String>();
@@ -181,7 +263,8 @@ class WeatherSnapshot {
       final codesH = (hourly['weather_code'] as List?) ?? const [];
       final rainsH = (hourly['precipitation_probability'] as List?) ?? const [];
       final daylight = hourly['is_day'] as List? ?? const [];
-      final n = [times.length, temps.length, codesH.length].reduce((a, b) => a < b ? a : b);
+      final n = [times.length, temps.length, codesH.length]
+          .reduce((a, b) => a < b ? a : b);
       for (int i = 0; i < n; i++) {
         final temp = temps[i] as num?;
         final code = codesH[i] as num?;
@@ -198,16 +281,28 @@ class WeatherSnapshot {
         ));
       }
     }
+    final now = DateTime.now();
+    final modelTime =
+        _wuxiTime(cur['time']) ?? DateTime.tryParse('${j['updatedAt'] ?? ''}');
+    if (modelTime == null ||
+        modelTime.isAfter(now.add(const Duration(minutes: 15)))) {
+      throw const FormatException('天气数据时间无效');
+    }
     return WeatherSnapshot(
-      temp: (cur['temperature_2m'] as num).toDouble(),
-      feelsLike: (cur['apparent_temperature'] as num).toDouble(),
-      humidity: (cur['relative_humidity_2m'] as num).toInt(),
-      wind: (cur['wind_speed_10m'] as num).toDouble(),
+      temp: observation?.temp ?? (cur['temperature_2m'] as num).toDouble(),
+      feelsLike: observation?.feelsLike ??
+          (cur['apparent_temperature'] as num).toDouble(),
+      humidity:
+          observation?.humidity ?? (cur['relative_humidity_2m'] as num).toInt(),
+      wind: observation?.wind ?? (cur['wind_speed_10m'] as num).toDouble(),
       code: (cur['weather_code'] as num).toInt(),
       isDay: (cur['is_day'] as num).toInt() == 1,
-      // 一律优先用数据自己的时间：服务端缓存命中/上游失败时都靠它，
-      // 页面才能诚实地标出「离线数据」。直连 Open-Meteo 没有这个字段，才取现在。
-      updatedAt: DateTime.tryParse('${j['updatedAt'] ?? ''}') ?? DateTime.now(),
+      updatedAt: observation?.time ?? modelTime,
+      checkedAt: now,
+      observed: observation != null,
+      campusForecast: campus,
+      staleForecast: j['stale'] == true ||
+          now.difference(modelTime) >= WeatherService.maxAge,
       days: [
         for (int i = 0; i < dates.length; i++)
           WeatherDay(
@@ -223,16 +318,14 @@ class WeatherSnapshot {
   }
 }
 
-/// 天气预报：客户端直连 Open-Meteo（无需 key），结果落盘缓存。
-///
-/// 缓存策略：30 分钟内直接用缓存；过期先联网，联网失败再退回旧缓存
-/// （页面会标「离线数据」）。这样断网也能看到上一次的天气。
+/// 实况与预报并行请求。校区预报不可用时，退回控制端的无锡市预报。
 class WeatherService {
   WeatherService._();
 
-  static const String _kCache = 'weather_cache_v2';
+  static const String _kCache = 'weather_cache_v3';
   static final latest = ValueNotifier<WeatherSnapshot?>(null);
-  static const Duration cacheTtl = Duration(minutes: 30);
+  static const Duration cacheTtl = Duration(minutes: 15);
+  static const Duration maxAge = Duration(minutes: 90);
 
   /// 无锡当地的「现在」。
   ///
@@ -244,12 +337,12 @@ class WeatherService {
 
   /// 同一次加载只发一个请求。
   ///
-  /// 首页卡片和「每日消息」里的天气简报会在启动时同时读取天气；没有这个闸门，
-  /// 冷缓存下两边会各打一次上游。显式下拉刷新（[force]）不受它限制。
+  /// 首页卡片和「每日消息」里的天气简报会在启动时同时读取天气。
+  /// 显式刷新跳过磁盘缓存，同一时间也只发一组请求。
   static Future<WeatherSnapshot?>? _inflight;
 
   static Future<WeatherSnapshot?> load({bool force = false}) async {
-    if (!force && _inflight != null) return _inflight!;
+    if (_inflight != null) return _inflight!;
     final future = _load(force: force);
     _inflight = future;
     try {
@@ -273,9 +366,14 @@ class WeatherService {
         // 老版本/损坏的缓存：当作没有。
       }
     }
-    if (!force && cached != null && !cached.isStale) return cached;
+    if (!force && cached != null && !cached.needsRefresh) return cached;
     try {
       final fresh = await _fetch();
+      if (cached != null &&
+          fresh.isStale &&
+          (!cached.isStale || fresh.updatedAt.isBefore(cached.updatedAt))) {
+        return cached;
+      }
       await p.setString(_kCache, jsonEncode(fresh.toJson()));
       return fresh;
     } catch (_) {
@@ -283,21 +381,35 @@ class WeatherService {
     }
   }
 
-  static Future<WeatherSnapshot> _fetch() async {
-    // 首选控制端代理：服务端统一缓存、后续可以换数据源或加 key，
-    // 客户端也不必反复直连境外接口。拿不到就回退直连。
-    if (ControlConfig.enabled) {
-      try {
-        final server = await ControlService.fetchWeather();
-        if (server != null &&
-            server['current'] is Map &&
-            server['daily'] is Map) {
-          return WeatherSnapshot.fromOpenMeteo(server);
-        }
-      } catch (_) {
-        // 静默回退到直连。
-      }
+  static Future<WuxiObservation?> _observation() async {
+    try {
+      final uri = Uri.https('www.nmc.cn', '/rest/real/fvlMy');
+      final res = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (res.statusCode != 200) return null;
+      return WuxiObservation.parse(
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
+          DateTime.now());
+    } catch (_) {
+      return null; // 实况缺测或无法连接时保留模型数据。
     }
+  }
+
+  static Future<WeatherSnapshot> _fetch() async {
+    final observation = _observation();
+    try {
+      final data = await _campusForecast();
+      return WeatherSnapshot.fromOpenMeteo(data,
+          observation: await observation, campus: true);
+    } catch (_) {
+      if (!ControlConfig.enabled) rethrow;
+      final server = await ControlService.fetchWeather();
+      if (server == null) rethrow;
+      return WeatherSnapshot.fromOpenMeteo(server,
+          observation: await observation);
+    }
+  }
+
+  static Future<Map<String, dynamic>> _campusForecast() async {
     final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
       'latitude': '$_kLat',
       'longitude': '$_kLon',
@@ -310,12 +422,11 @@ class WeatherService {
       'timezone': 'Asia/Shanghai',
       'forecast_days': '7',
     });
-    final res = await http.get(uri).timeout(const Duration(seconds: 10));
+    final res = await http.get(uri).timeout(const Duration(seconds: 6));
     if (res.statusCode != 200) {
       throw Exception('weather http ${res.statusCode}');
     }
-    return WeatherSnapshot.fromOpenMeteo(
-        jsonDecode(res.body) as Map<String, dynamic>);
+    return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
   }
 
   /// WMO 天气代码 → 中文短描述（UI 层再包 S.tr）。

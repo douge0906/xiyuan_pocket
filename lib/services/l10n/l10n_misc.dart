@@ -1,5 +1,11 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  '无锡站实况': 'Wuxi station',
+  '校区气温估算': 'Campus estimate',
+  '无锡气温估算': 'Wuxi estimate',
+  '气温、体感、湿度和风速来自中央气象台无锡站。': 'Temperature, feels-like, humidity and wind from the Wuxi station of the National Meteorological Centre.',
+  '天气状况和预报来自 Open-Meteo，取无锡学院附近的网格数据。': 'Conditions and forecast from Open-Meteo near Wuxi University.',
+  '校区预报暂不可用，当前显示 Open-Meteo 无锡市预报。': 'Campus forecast unavailable. Showing the Open-Meteo forecast for Wuxi.',
   '主要开发': 'Lead developer',
   '项目建议与资金支持': 'Project feedback and financial support',
   '三种 UI 风格方案的开发': 'Development of three UI styles',

@@ -168,11 +168,15 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
                   Icon(Icons.location_on_rounded,
                       size: 13, color: context.textTertiary),
                   const SizedBox(width: 3),
-                  Text(
-                    S.tr('无锡'),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontCaption,
-                        color: context.textTertiary),
+                  Flexible(
+                    child: Text(
+                      '${S.tr(w.observed ? "无锡站实况" : "无锡气温估算")} · ${w.updateLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textTertiary),
+                    ),
                   ),
                 ],
               ),
@@ -205,7 +209,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
               const SizedBox(height: 4),
               Text(
                 w.isStale
-                    ? '${w.updateLabel} · ${S.tr("离线数据")} · $detail'
+                    ? '${S.tr("离线数据")} · $detail'
                     : detail,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
