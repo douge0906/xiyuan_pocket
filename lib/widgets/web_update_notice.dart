@@ -11,22 +11,22 @@ class WebUpdateNotice {
   WebUpdateNotice._();
 
   static const date = '2026-12-14';
-  static const _key = 'web_update_seen_$date-1';
+  static const _key = 'web_update_seen_$date-2';
   static bool _presenting = false;
 
   static const _items = [
-    (Icons.calendar_month_outlined, '课表导入与背景', '改进 PDF 和截图导入，支持裁剪照片作为课表背景。'),
-    (Icons.upload_file_rounded, '资源中心', '可以直接上传教材、试卷和答案，查看进度或取消上传。'),
-    (Icons.cloud_outlined, '校园天气', '首页可查看校区预报，点进天气卡片查看短时降水趋势。'),
     (
       Icons.account_balance_wallet_outlined,
-      '电费与一卡通',
-      '在详情页点「手动更新」查电费或流水。查询页会自动关闭，充值页单独保留。'
+      '一卡通余额和流水',
+      '在一卡通详情页点「手动更新」一起查余额和流水。点「查看更多」每次取一页，关闭查询页后可重试。'
     ),
+    (Icons.calendar_month_outlined, '课表样式', '原来的「方案三」更名为 wakeup，已选的配色和布局保持不变。'),
+    (Icons.cloud_outlined, '校园天气', '首页精简为可点开的来源名称，逐时估算和备用预报会单独标明。'),
+    (Icons.pets_outlined, '探头鹿图标', '欢迎页和首页图标预览已换成紫色探头鹿。'),
     (
       Icons.lock_outline_rounded,
       '登录与账号',
-      '可自行选择是否记住密码。取消验证码会停止登录，切换账号后不再显示旧余额和流水。'
+      '网页在前台会自动续期。登录时默认在此浏览器记住密码，共用设备请取消勾选。'
     ),
   ];
 

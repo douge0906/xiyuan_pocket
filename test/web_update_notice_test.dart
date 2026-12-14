@@ -24,13 +24,15 @@ void main() {
   }
 
   testWidgets('已有用户首次打开显示一次，关闭后仍可在设置中回看', (tester) async {
-    SharedPreferences.setMockInitialValues({'web_update_seen_previous': true});
+    SharedPreferences.setMockInitialValues({'web_update_seen_2026-12-14-1': true});
     final context = await mount(tester);
     final first = WebUpdateNotice.onStartup(context, returning: true);
     WebUpdateNotice.onStartup(context, returning: true);
     await tester.pumpAndSettle();
     expect(find.text('网页版已更新'), findsOneWidget);
     expect(find.textContaining('无需安装'), findsOneWidget);
+    expect(find.textContaining('wakeup'), findsOneWidget);
+    expect(find.textContaining('自动续期'), findsOneWidget);
     await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
     await first;
