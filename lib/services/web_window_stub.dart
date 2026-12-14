@@ -15,3 +15,5 @@ void triggerBrowserDownload(String url) {}
 void downloadJson(String name, String json) => throw UnsupportedError('仅限浏览器');
 
 void releaseNamedWindow(String name, {bool close = false}) {}
+
+void downloadCalendar(String name, String text) => throw UnsupportedError('仅限浏览器');

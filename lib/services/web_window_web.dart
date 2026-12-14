@@ -59,7 +59,15 @@ void triggerBrowserDownload(String url) {
 
 /// 课表和外观方案仅在浏览器本地生成，不经过服务器。
 void downloadJson(String name, String json) {
-  final blob = html.Blob([json], 'application/json;charset=utf-8');
+  _downloadText(name, json, 'application/json;charset=utf-8');
+}
+
+void downloadCalendar(String name, String text) {
+  _downloadText(name, text, 'text/calendar;charset=utf-8');
+}
+
+void _downloadText(String name, String text, String type) {
+  final blob = html.Blob([text], type);
   final url = html.Url.createObjectUrlFromBlob(blob);
   final anchor = html.AnchorElement(href: url)
     ..download = name
