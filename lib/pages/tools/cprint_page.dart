@@ -5,7 +5,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/app_locale.dart';
 import '../../services/campus/cprint_client.dart';
-import '../../services/campus/webvpn.dart';
 import '../../services/net_mode.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
@@ -209,14 +208,10 @@ class _CprintPageState extends State<CprintPage>
   /// 校外时站点在内网，必须套学校 WebVPN —— 和 App 内走的是同一个网关，
   /// 只是让用户在浏览器里自己登录一次。
   Future<void> _openWeb() async {
-    const base =
-        'http://zzwy.cwxu.edu.cn:9130/api/client/new/cprintPc/printDoc.html';
-    final url = NetMode.current == CampusNetMode.webvpn
-        ? WebVpn.wrapUrl(base)
-        : base;
+    final url = CprintClient.webHome(NetMode.current);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
       if (!ok) {
         messenger.showSnackBar(
             SnackBar(content: Text(S.tr('没能打开浏览器，请稍后重试'))));

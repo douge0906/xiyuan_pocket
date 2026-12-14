@@ -8,6 +8,8 @@ import 'package:xiyuan_pocket/pages/tools/cprint_upload_tab.dart';
 import 'package:xiyuan_pocket/services/campus/cprint_models.dart';
 import 'package:xiyuan_pocket/services/campus/cprint_client.dart';
 import 'package:xiyuan_pocket/services/campus/campus_session.dart';
+import 'package:xiyuan_pocket/services/campus/webvpn.dart';
+import 'package:xiyuan_pocket/services/net_mode.dart';
 
 /// 云打印「打印文档 / 打印点 / 使用记录 / 上传」四块的数据解析回归。
 ///
@@ -19,6 +21,15 @@ import 'package:xiyuan_pocket/services/campus/campus_session.dart';
 ///
 /// 任何一条解析错都会让用户看到错误的信息（或直接空列表），所以逐条钉住。
 void main() {
+  test('外部浏览器校内打开云打印主页，校外通过 WebVPN 打开同一主页', () {
+    const home = 'http://zzwy.cwxu.edu.cn:9130/';
+    expect(CprintClient.webHome(CampusNetMode.direct), Uri.parse(home));
+    final vpn = CprintClient.webHome(CampusNetMode.webvpn);
+    expect(vpn.origin, WebVpn.gateway);
+    expect(vpn.path, '/http-9130/${WebVpn.encryptHost('zzwy.cwxu.edu.cn')}/');
+    expect(vpn.hasQuery, isFalse);
+  });
+
   test('上传不能把没有结果码的响应或错误页当成成功', () {
     CprintUploadResult result(int status, String body, [String? location]) =>
         CprintClient.uploadResponse(CampusBytesResponse(
