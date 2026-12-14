@@ -375,6 +375,7 @@ class MainActivity : FlutterActivity() {
         pendingLaunchRoute = when (host) {
             "course" -> "course"
             "exam" -> "exam"
+            "weather" -> "weather"
             "card" -> "card"
             // 2026-11-04：倒数日组件的点击目标。之前漏了这一支，
             // `homewidget://countdown` 会落到 else -> null，

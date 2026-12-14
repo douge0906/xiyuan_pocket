@@ -1,0 +1,32 @@
+package icu.wxxydouge.wxxy_pocket.widget
+
+import java.time.LocalDateTime
+import org.junit.Test
+import org.junit.Assert.*
+
+class CampusWeatherTest {
+    private val now = LocalDateTime.parse("2026-12-14T23:50")
+    private val fixture = """{
+        "current":{"time":"2026-12-14T23:45","temperature_2m":7.6,"apparent_temperature":5,
+                   "weather_code":3,"wind_speed_10m":7,"relative_humidity_2m":50},
+        "daily":{"time":["2026-12-14","2026-12-15"],"temperature_2m_min":[1,2],"temperature_2m_max":[8,9]},
+        "hourly":{"time":["2026-12-14T23:00","2026-12-15T00:00"],"temperature_2m":[8,6]},
+        "rainTime":"2026-12-14T23:45","step":5,"rain":[{"time":"2026-12-15T00:00","mm":0.5}],
+        "source":"和风天气","credits":["test"]
+    }"""
+    @Test fun currentCampusAndNextDay() {
+        val model = CampusWeather.parse(fixture, now)
+        assertEquals("8°", model.degrees)
+        assertTrue(model.tip.contains("带好伞"))
+        assertTrue(model.daily.contains("2~9°"))
+        assertEquals("00时 6°",model.hourly)
+        assertTrue(model.credit.contains("test"))
+    }
+    @Test fun expiredRainIsHidden() {
+        assertFalse(CampusWeather.parse(fixture,now.plusMinutes(11)).tip.contains("带好伞"))
+    }
+    @Test(expected = IllegalArgumentException::class)
+    fun expiredReadingIsRejected() {
+        CampusWeather.parse(fixture,now.plusHours(1))
+    }
+}

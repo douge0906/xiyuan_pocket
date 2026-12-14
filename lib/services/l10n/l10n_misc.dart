@@ -1,5 +1,11 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  '校区网格实况': 'Campus conditions',
+  '短时可能有微量降水': 'Light precipitation possible',
+  '预报时段内暂无明显降水': 'No significant precipitation expected',
+  '无锡学院附近 · 校区网格数据': 'Wuxi University · Local grid data',
+  '长按桌面 → 添加小组件 → 掌上锡院 → 校园天气': 'Long press the home screen → Widgets → 掌上锡院 → 校园天气',
+  '短时降水 · 每 {step} 分钟 · 峰值 {peak} mm': 'Precipitation · Every {step} min · Peak {peak} mm',
   '无锡站实况': 'Wuxi station',
   '校区气温估算': 'Campus estimate',
   '无锡气温估算': 'Wuxi estimate',

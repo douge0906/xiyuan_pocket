@@ -1,0 +1,7 @@
+<resources>
+    <color name="wx_from">#E7E3FF</color>
+    <color name="wx_to">#D9EEFF</color>
+    <color name="wx_text">#222341</color>
+    <color name="wx_muted">#42466C</color>
+    <color name="wx_accent">#5140B1</color>
+</resources>

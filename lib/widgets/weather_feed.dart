@@ -4,7 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../services/weather_service.dart';
 
-mixin WeatherFeed<Page extends StatefulWidget> on State<Page>, WidgetsBindingObserver {
+mixin WeatherFeed<Page extends StatefulWidget>
+    on State<Page>, WidgetsBindingObserver {
   Timer? _refresh;
   WeatherSnapshot? get weather => WeatherService.latest.value;
   bool weatherLoading = true;
@@ -33,15 +34,21 @@ mixin WeatherFeed<Page extends StatefulWidget> on State<Page>, WidgetsBindingObs
     final midnight = DateTime.utc(now.year, now.month, now.day + 1);
     final untilMidnight = midnight.difference(now);
     final snapshot = weather;
-    var delay = WeatherService.cacheTtl;
+    var delay = snapshot?.bulletins == null
+        ? WeatherService.cacheTtl
+        : const Duration(minutes: 3);
     if (snapshot != null && !snapshot.needsRefresh) {
       delay -= snapshot.cacheAge;
     }
-    _refresh = Timer(untilMidnight < delay ? untilMidnight : delay, _refreshIfVisible);
+    _refresh =
+        Timer(untilMidnight < delay ? untilMidnight : delay, _refreshIfVisible);
   }
 
   void _refreshIfVisible() {
-    if (!mounted || WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) return;
+    if (!mounted ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused) {
+      return;
+    }
     unawaited(loadWeather());
   }
 

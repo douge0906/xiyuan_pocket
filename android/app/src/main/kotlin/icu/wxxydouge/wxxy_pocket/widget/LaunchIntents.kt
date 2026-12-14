@@ -37,6 +37,9 @@ object LaunchIntents {
     fun schedule(context: Context): PendingIntent =
         build(context, Uri.parse("homewidget://course"), RC_SCHEDULE)
 
+    fun weather(context: Context): PendingIntent =
+        build(context, Uri.parse("homewidget://weather"), 1005)
+
     fun exam(context: Context): PendingIntent =
         build(context, Uri.parse("homewidget://exam"), RC_EXAM)
 

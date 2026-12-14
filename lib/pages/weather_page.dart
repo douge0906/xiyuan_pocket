@@ -79,10 +79,14 @@ class _WeatherPageState extends State<WeatherPage>
                         physics: const AlwaysScrollableScrollPhysics(),
                         children: [
                           _sky(context, w),
+                          for (final a in w.alerts) _warning(context, w, a),
+                          if (!w.isStale && w.upcomingRain.isNotEmpty)
+                            _rain(context, w),
                           _reveal(0, _hours(context, w)),
                           const SizedBox(height: 16),
                           _reveal(1, _week(context, w)),
                           const SizedBox(height: 24),
+                          if (w.recent(w.air, 7200)) _air(context, w.air!),
                           _footer(context, w),
                         ],
                       ),
@@ -140,15 +144,17 @@ class _WeatherPageState extends State<WeatherPage>
               Icon(Icons.location_on_rounded,
                   size: 15, color: context.textSecondary),
               const SizedBox(width: 4),
-              Text(
-                S.tr('无锡'),
+              Expanded(
+                  child: Text(
+                S.tr('无锡学院附近'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   fontWeight: FontWeight.w600,
                   color: context.textPrimary,
                 ),
-              ),
-              const Spacer(),
+              )),
               _circleButton(
                 context,
                 icon: Icons.refresh_rounded,
@@ -216,7 +222,13 @@ class _WeatherPageState extends State<WeatherPage>
           Text(
             [
               if (w.isStale) S.tr('离线数据'),
-              S.tr(w.observed ? '无锡站实况' : w.campusForecast ? '校区气温估算' : '无锡气温估算'),
+              S.tr(w.source == '和风天气'
+                  ? '校区网格实况'
+                  : w.observed
+                      ? '无锡站实况'
+                      : w.campusForecast
+                          ? '校区气温估算'
+                          : '无锡气温估算'),
               w.updateLabel,
             ].join(' · '),
             style: TextStyle(
@@ -346,8 +358,8 @@ class _WeatherPageState extends State<WeatherPage>
     final wallNow =
         DateTime(now.year, now.month, now.day, now.hour, now.minute);
     final list = w.hours
-        .where((h) => !h.time
-            .isBefore(wallNow.subtract(const Duration(minutes: 30))))
+        .where((h) =>
+            !h.time.isBefore(wallNow.subtract(const Duration(minutes: 30))))
         .take(24)
         .toList();
     if (list.isEmpty) return const SizedBox.shrink();
@@ -652,7 +664,8 @@ class _WeatherPageState extends State<WeatherPage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off_rounded, size: 48, color: context.textTertiary),
+            Icon(Icons.cloud_off_rounded,
+                size: 48, color: context.textTertiary),
             const SizedBox(height: 12),
             Text(
               S.tr('天气暂时拿不到，检查网络后重试'),
@@ -673,17 +686,107 @@ class _WeatherPageState extends State<WeatherPage>
     );
   }
 
+  Widget _warning(
+      BuildContext context, WeatherSnapshot w, Map<String, dynamic> a) {
+    return Card(
+        child: Padding(
+            padding: const EdgeInsets.all(16),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(a['headline'] ?? '气象预警',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text('${a['senderName']} · ${a['issuedTime']}'),
+              SelectableText([
+                a['description'],
+                a['instruction'],
+                a['criteria'],
+                if (a['expireTime'] != null) '有效至 ${a['expireTime']}',
+                '和风天气',
+                ...?w.bulletins?['credits'] as List?
+              ].whereType<String>().join('\n')),
+            ])));
+  }
+
+  Widget _air(BuildContext context, Map<String, dynamic> a) {
+    final pm = a['pm25'];
+    final at = DateTime.fromMillisecondsSinceEpoch(
+            (a['checkedAt'] as num).toInt() * 1000,
+            isUtc: true)
+        .add(const Duration(hours: 8));
+    return Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('空气质量　AQI ${a['aqi']} · ${a['category']}',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (pm is Map) Text('PM₂.₅  ${pm['value']} ${pm['unit']}'),
+          Text(
+              [
+                '中国标准 · 仅供参考 · ${at.toIso8601String().substring(11, 16)} 获取',
+                '和风天气',
+                ...?a['credits'] as List?
+              ].join(' · '),
+              style: TextStyle(fontSize: 12, color: context.textSecondary)),
+        ]));
+  }
+
+  Widget _rain(BuildContext context, WeatherSnapshot w) {
+    final points = w.upcomingRain;
+    final peak =
+        points.map((e) => (e['mm'] as num).toDouble()).reduce(math.max);
+    String clock(Map<String, dynamic> point) =>
+        point['time'].toString().substring(11, 16);
+    return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+            color: context.textPrimary.withValues(alpha: .055),
+            borderRadius: BorderRadius.circular(20)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+              w.rainTip ?? (peak > 0 ? S.tr('短时可能有微量降水') : S.tr('预报时段内暂无明显降水')),
+              style: TextStyle(
+                  fontWeight: FontWeight.w600, color: context.textPrimary)),
+          const SizedBox(height: 6),
+          Text(
+              S.trArgs('短时降水 · 每 {step} 分钟 · 峰值 {peak} mm',
+                  {'step': w.step.toString(), 'peak': peak.toStringAsFixed(2)}),
+              style: TextStyle(fontSize: 12, color: context.textSecondary)),
+          if (peak > 0) ...[
+            const SizedBox(height: 12),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              for (final p in points)
+                Expanded(
+                    child: Tooltip(
+                        message: '${clock(p)}  ${p["mm"]} mm',
+                        child: Container(
+                            height: 3 + 44 * (p['mm'] as num) / peak,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            decoration: BoxDecoration(
+                                color: p['mm'] == 0
+                                    ? context.textTertiary
+                                    : context.textPrimary,
+                                borderRadius: BorderRadius.circular(4)))))
+            ]),
+          ],
+          const SizedBox(height: 5),
+          Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [Text(clock(points.first)), Text(clock(points.last))]),
+        ]));
+  }
+
   Widget _footer(BuildContext context, WeatherSnapshot w) {
     return Text(
       [
-        if (w.observed) S.tr('气温、体感、湿度和风速来自中央气象台无锡站。'),
-        S.tr(w.campusForecast
-            ? '天气状况和预报来自 Open-Meteo，取无锡学院附近的网格数据。'
-            : '校区预报暂不可用，当前显示 Open-Meteo 无锡市预报。'),
+        S.tr('无锡学院附近 · 校区网格数据'),
+        w.attribution,
+        S.tr('长按桌面 → 添加小组件 → 掌上锡院 → 校园天气'),
       ].join('\n'),
       textAlign: TextAlign.center,
       style: TextStyle(
-          height: 1.5, fontSize: AppTheme.fontCaption, color: context.textTertiary),
+          height: 1.5,
+          fontSize: AppTheme.fontCaption,
+          color: context.textTertiary),
     );
   }
 

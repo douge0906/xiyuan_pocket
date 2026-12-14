@@ -6,7 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/control_config.dart';
-import 'control_service.dart';
+import 'course_storage.dart';
+import 'widget_sync_service.dart';
 
 /// 无锡学院校区（WGS84）。不读取手机位置。
 const double _kLat = 31.58517;
@@ -150,6 +151,13 @@ class WeatherSnapshot {
     this.observed = false,
     this.campusForecast = false,
     this.staleForecast = false,
+    this.source = 'Open-Meteo',
+    this.credits = const [],
+    this.step = 15,
+    this.rain = const [],
+    this.rainTime,
+    this.air,
+    this.bulletins,
     required this.days,
     this.hours = const [],
   });
@@ -167,6 +175,83 @@ class WeatherSnapshot {
   final bool observed;
   final bool campusForecast;
   final bool staleForecast;
+  final String source;
+  final List<String> credits;
+  final int step;
+  final List<Map<String, dynamic>> rain;
+  final DateTime? rainTime;
+  final Map<String, dynamic>? air;
+  final Map<String, dynamic>? bulletins;
+  bool recent(Map<String, dynamic>? data, int seconds) {
+    final checked = data?['checkedAt'];
+    if (checked is! num || isStale) return false;
+    final age = DateTime.now().millisecondsSinceEpoch ~/ 1000 - checked;
+    return age >= 0 && age < seconds;
+  }
+
+  List<Map<String, dynamic>> get alerts {
+    if (!recent(bulletins, 240)) return [];
+    return (bulletins?['items'] as List? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .where((item) {
+      final expires = DateTime.tryParse(item['expireTime']?.toString() ?? '');
+      return expires == null || expires.isAfter(DateTime.now());
+    }).toList();
+  }
+
+  String get attribution => [source, ...credits].join(' · ');
+  List<Map<String, dynamic>> get upcomingRain {
+    final now = DateTime.now();
+    if (rainTime == null ||
+        isStale ||
+        previousDate ||
+        rainTime!.isAfter(now.add(const Duration(minutes: 5))) ||
+        now.difference(rainTime!).inMinutes >= (step == 5 ? 15 : 30)) {
+      return [];
+    }
+    return rain
+        .where((p) {
+          final t = _wuxiTime(p['time']);
+          return t != null &&
+              t.add(Duration(minutes: step)).isAfter(now) &&
+              t.isBefore(now.add(const Duration(hours: 2))) &&
+              p['mm'] is num;
+        })
+        .take(120 ~/ step)
+        .toList();
+  }
+
+  String? get rainTip {
+    final points = upcomingRain;
+    final now = DateTime.now();
+    final course = WeatherService.nextClass;
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      final t = _wuxiTime(p['time'])!;
+      final mm = p['mm'] as num;
+      if (mm <= 0) continue;
+      final near = course != null &&
+          course.isAfter(now) &&
+          t.isBefore(course.add(const Duration(minutes: 5))) &&
+          t
+              .add(Duration(minutes: step))
+              .isAfter(course.subtract(const Duration(minutes: 20)));
+      final snow = p['type'] == 'snow';
+      final significant = mm >= 0.2 ||
+          (i + 1 < points.length &&
+              (points[i + 1]['mm'] as num) > 0 &&
+              _wuxiTime(points[i + 1]['time'])!.difference(t).inMinutes ==
+                  step);
+      if (!significant && !near) continue;
+      if (near) return snow ? '课前可能下雪，注意路滑' : '课前可能有降水，记得带伞';
+      final clock = t.isBefore(now)
+          ? '当前时段'
+          : '${p['time'].toString().substring(11, 16)} 前后';
+      return snow ? '$clock可能下雪' : '$clock可能有降水，记得带伞';
+    }
+    return null;
+  }
+
   final List<WeatherDay> days;
   final List<WeatherHour> hours;
 
@@ -194,7 +279,10 @@ class WeatherSnapshot {
       DateTime.now().difference(updatedAt) >= WeatherService.maxAge;
 
   Duration get cacheAge => DateTime.now().difference(checkedAt ?? updatedAt);
-  bool get needsRefresh => isStale || cacheAge.isNegative;
+  bool get needsRefresh =>
+      isStale ||
+      cacheAge.isNegative ||
+      (bulletins != null && cacheAge >= const Duration(minutes: 3));
 
   String get updateLabel {
     final stamp = updatedWuxi;
@@ -220,6 +308,13 @@ class WeatherSnapshot {
         'checkedAt': checkedAt?.toUtc().toIso8601String(),
         'observed': observed,
         'campusForecast': campusForecast,
+        'source': source,
+        'credits': credits,
+        'step': step,
+        'rain': rain,
+        'rainTime': rainTime?.toIso8601String(),
+        'air': air,
+        'bulletins': bulletins,
         'staleForecast': staleForecast,
         'days': days.map((d) => d.toJson()).toList(),
         'hours': hours.map((h) => h.toJson()).toList(),
@@ -236,6 +331,13 @@ class WeatherSnapshot {
         checkedAt: DateTime.tryParse('${j['checkedAt']}'),
         observed: j['observed'] == true,
         campusForecast: j['campusForecast'] == true,
+        air: j['air'] as Map<String, dynamic>?,
+        bulletins: j['bulletins'] as Map<String, dynamic>?,
+        source: j['source'] as String? ?? 'Open-Meteo',
+        credits: (j['credits'] as List? ?? []).cast<String>(),
+        step: j['step'] == 5 ? 5 : 15,
+        rain: (j['rain'] as List? ?? []).cast<Map<String, dynamic>>(),
+        rainTime: DateTime.tryParse(j['rainTime'] ?? ''),
         staleForecast: j['staleForecast'] == true,
         days: (j['days'] as List)
             .map((e) => WeatherDay.fromJson(e as Map<String, dynamic>))
@@ -282,6 +384,13 @@ class WeatherSnapshot {
       }
     }
     final now = DateTime.now();
+    if (cur['temperature_2m'] is! num ||
+        (cur['temperature_2m'] as num).abs() > 90 ||
+        cur['relative_humidity_2m'] is! num ||
+        (cur['relative_humidity_2m'] as num) < 0 ||
+        (cur['relative_humidity_2m'] as num) > 100) {
+      throw const FormatException('校区天气数值异常');
+    }
     final modelTime =
         _wuxiTime(cur['time']) ?? DateTime.tryParse('${j['updatedAt'] ?? ''}');
     if (modelTime == null ||
@@ -301,6 +410,13 @@ class WeatherSnapshot {
       checkedAt: now,
       observed: observation != null,
       campusForecast: campus,
+      air: j['air'] as Map<String, dynamic>?,
+      bulletins: j['bulletins'] as Map<String, dynamic>?,
+      source: j['source'] as String? ?? 'Open-Meteo',
+      credits: (j['credits'] as List? ?? []).cast<String>(),
+      step: j['step'] == 5 ? 5 : 15,
+      rain: (j['rain'] as List? ?? []).cast<Map<String, dynamic>>(),
+      rainTime: _wuxiTime(j['rainTime']),
       staleForecast: j['stale'] == true ||
           now.difference(modelTime) >= WeatherService.maxAge,
       days: [
@@ -318,14 +434,14 @@ class WeatherSnapshot {
   }
 }
 
-/// 实况与预报并行请求。校区预报不可用时，退回控制端的无锡市预报。
+/// 全校共享同一份结果，控制端不可达时直连校区网格。
 class WeatherService {
   WeatherService._();
 
-  static const String _kCache = 'weather_cache_v3';
+  static const String _kCache = 'weather_cache_v4';
   static final latest = ValueNotifier<WeatherSnapshot?>(null);
-  static const Duration cacheTtl = Duration(minutes: 15);
-  static const Duration maxAge = Duration(minutes: 90);
+  static const Duration cacheTtl = Duration(minutes: 5);
+  static const Duration maxAge = Duration(minutes: 60);
 
   /// 无锡当地的「现在」。
   ///
@@ -343,7 +459,7 @@ class WeatherService {
 
   static Future<WeatherSnapshot?> load({bool force = false}) async {
     if (_inflight != null) return _inflight!;
-    final future = _load(force: force);
+    final future = _withSchedule(force);
     _inflight = future;
     try {
       final result = await future;
@@ -352,6 +468,36 @@ class WeatherService {
     } finally {
       if (identical(_inflight, future)) _inflight = null;
     }
+  }
+
+  static DateTime? nextClass;
+  static Future<WeatherSnapshot?> _withSchedule(bool force) async {
+    final loading = _load(force: force);
+    nextClass = null;
+    try {
+      final table = await CourseStorage.activeTable();
+      final now = nowWuxi;
+      final start =
+          table.semesterStart ?? await CourseStorage.loadSemesterStart();
+      if (start != null && table.courses.isNotEmpty) {
+        final week = CourseStorage.scheduledWeek(
+            DateTime(now.year, now.month, now.day),
+            CourseStorage.mondayOf(start));
+        final slots = WidgetSyncService.slotTimesFrom(
+            await CourseStorage.loadTimeBlocks());
+        for (final c
+            in table.courses.where((c) => c.occursOn(now.weekday, week))) {
+          final hhmm = WidgetSyncService.timeTextFor(c, slots).split('-').first;
+          final at = DateTime.parse(
+              '${now.toIso8601String().substring(0, 10)}T$hhmm+08:00');
+          if (at.isAfter(DateTime.now()) &&
+              (nextClass == null || at.isBefore(nextClass!))) {
+            nextClass = at;
+          }
+        }
+      }
+    } catch (_) {/* 无课表时仍可独立使用天气。 */}
+    return loading;
   }
 
   static Future<WeatherSnapshot?> _load({required bool force}) async {
@@ -369,6 +515,9 @@ class WeatherService {
     if (!force && cached != null && !cached.needsRefresh) return cached;
     try {
       final fresh = await _fetch();
+      if (DateTime.now().difference(fresh.updatedAt) >= maxAge) {
+        throw const FormatException('天气已过期');
+      }
       if (cached != null &&
           fresh.isStale &&
           (!cached.isStale || fresh.updatedAt.isBefore(cached.updatedAt))) {
@@ -377,36 +526,29 @@ class WeatherService {
       await p.setString(_kCache, jsonEncode(fresh.toJson()));
       return fresh;
     } catch (_) {
+      if (cached == null ||
+          DateTime.now().difference(cached.updatedAt) >= maxAge) {
+        return null;
+      }
       return cached;
     }
   }
 
-  static Future<WuxiObservation?> _observation() async {
-    try {
-      final uri = Uri.https('www.nmc.cn', '/rest/real/fvlMy');
-      final res = await http.get(uri).timeout(const Duration(seconds: 4));
-      if (res.statusCode != 200) return null;
-      return WuxiObservation.parse(
-          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
-          DateTime.now());
-    } catch (_) {
-      return null; // 实况缺测或无法连接时保留模型数据。
-    }
-  }
-
   static Future<WeatherSnapshot> _fetch() async {
-    final observation = _observation();
-    try {
-      final data = await _campusForecast();
-      return WeatherSnapshot.fromOpenMeteo(data,
-          observation: await observation, campus: true);
-    } catch (_) {
-      if (!ControlConfig.enabled) rethrow;
-      final server = await ControlService.fetchWeather();
-      if (server == null) rethrow;
-      return WeatherSnapshot.fromOpenMeteo(server,
-          observation: await observation);
+    if (ControlConfig.enabled) {
+      try {
+        final r = await http
+            .get(Uri.parse(ControlConfig.baseUrl + ControlConfig.pathWeather))
+            .timeout(const Duration(seconds: 4));
+        if (r.statusCode == 200) {
+          final data =
+              jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          final w = WeatherSnapshot.fromOpenMeteo(data, campus: true);
+          if (!w.isStale) return w;
+        }
+      } catch (_) {/* 独立校区网格兜底 */}
     }
+    return WeatherSnapshot.fromOpenMeteo(await _campusForecast(), campus: true);
   }
 
   static Future<Map<String, dynamic>> _campusForecast() async {
@@ -419,6 +561,8 @@ class WeatherService {
           'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
       'hourly': 'temperature_2m,weather_code,precipitation_probability,is_day',
       'forecast_hours': '36',
+      'minutely_15': 'precipitation',
+      'forecast_minutely_15': '10',
       'timezone': 'Asia/Shanghai',
       'forecast_days': '7',
     });
@@ -426,7 +570,20 @@ class WeatherService {
     if (res.statusCode != 200) {
       throw Exception('weather http ${res.statusCode}');
     }
-    return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final minutes = data['minutely_15'];
+    if (minutes is Map &&
+        minutes['time'] is List &&
+        minutes['precipitation'] is List) {
+      final times = minutes['time'] as List;
+      final values = minutes['precipitation'] as List;
+      data['rainTime'] = data['current']['time'];
+      data['rain'] = [
+        for (var i = 0; i < times.length && i < values.length; i++)
+          if (values[i] is num) {'time': times[i], 'mm': values[i]}
+      ];
+    }
+    return data;
   }
 
   /// WMO 天气代码 → 中文短描述（UI 层再包 S.tr）。

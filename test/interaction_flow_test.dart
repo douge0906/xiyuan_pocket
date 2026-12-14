@@ -167,6 +167,8 @@ void main() {
       final now = WeatherService.nowWuxi;
       final date = DateTime(now.year, now.month, now.day);
       final snapshot = WeatherSnapshot(
+        rainTime: DateTime.now(),
+        rain: [{'time': now.toIso8601String().substring(0, 16), 'mm': 0.5}],
         temp: -12,
         feelsLike: -18,
         humidity: 81,
@@ -186,10 +188,12 @@ void main() {
         ],
       );
       SharedPreferences.setMockInitialValues(
-          {'weather_cache_v3': jsonEncode(snapshot.toJson())});
+          {'weather_cache_v4': jsonEncode(snapshot.toJson())});
       await narrow(tester, const WeatherPage(), dark: daytime);
       final expected = daytime ? Brightness.light : Brightness.dark;
-      for (final label in ['无锡', '未来 24 小时', '未来 7 天']) {
+      for (final label in ['无锡学院附近', '未来 24 小时', '未来 7 天']) {
+        await tester.scrollUntilVisible(find.text(label), 160,
+            scrollable: find.byType(Scrollable).first, maxScrolls: 12);
         expect(Theme.of(tester.element(find.text(label))).brightness, expected);
       }
       await tester.ensureVisible(find.text('折线'));
