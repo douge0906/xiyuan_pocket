@@ -1,5 +1,8 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  '主要开发': 'Lead developer',
+  '项目建议与资金支持': 'Project feedback and financial support',
+  '三种 UI 风格方案的开发': 'Development of three UI styles',
   '缴费后没看到结果？先点「手动更新」核对电费余额，再查看支付记录。已扣款请勿重复缴费。': 'No payment result? Refresh the electricity balance and check your payment history. Do not pay again if charged.',
   '如果已提交付款，请返回点「手动更新」核对余额，并查看支付记录。已扣款请勿重复充值。': 'If you submitted a payment, go back, refresh the balance and check your payment history. Do not pay again if charged.',
   '返回核对余额': 'Go back and check balance',

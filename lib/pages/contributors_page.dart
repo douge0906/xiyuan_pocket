@@ -14,6 +14,12 @@ class Contributor {
 
   final String name;
   final String note;
+
+  static const defaults = [
+    Contributor(name: 'dddouge', note: '主要开发'),
+    Contributor(name: '盐泡', note: '项目建议与资金支持'),
+    Contributor(name: 'JOKER文', note: '三种 UI 风格方案的开发'),
+  ];
 }
 
 /// 贡献者名单：像电影片尾一样缓缓上滚。
@@ -36,10 +42,7 @@ class _ContributorsPageState extends State<ContributorsPage>
   AnimationController? _roll;
   Timer? _resume;
   bool _paused = false;
-  List<Contributor> _people = const [
-    Contributor(name: '豆泡'),
-    Contributor(name: '盐泡'),
-  ];
+  List<Contributor> _people = Contributor.defaults;
 
   @override
   void initState() {
@@ -192,7 +195,7 @@ class _ContributorsPageState extends State<ContributorsPage>
                 if (person.note.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    person.note,
+                    S.tr(person.note),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: AppTheme.fontCaption,

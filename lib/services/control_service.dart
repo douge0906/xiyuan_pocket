@@ -376,6 +376,12 @@ class ControlService {
       ControlConfig.pathContributors,
       requireLogin: false,
     );
+    return contributorItems(res);
+  }
+
+  static List<dynamic>? contributorItems(Map<String, dynamic>? res) {
+    // 旧版两人名单没有分工。仅跳过这份内容，新的控制台名单仍然优先。
+    if (res?['version'] == '4f783f4d') return null;
     final items = res?['items'];
     return items is List ? items : null;
   }
