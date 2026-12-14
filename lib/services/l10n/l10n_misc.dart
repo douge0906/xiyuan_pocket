@@ -1,5 +1,15 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  '打开学校打印网页': 'Open school print site',
+  '重新选择文件': 'Choose another file',
+  '查看打印文档': 'Check print jobs',
+  '文件可能已进入队列。请先查看「打印文档」，确认没有同名任务再上传。': 'Your file may already be queued. Check for a job with the same name before uploading again.',
+  '上传不顺利时，可登录学校打印网页试试。如果网页也打不开或上传失败，可能是校方服务暂时异常，请稍后再试。': 'You can also sign in to the school print site. If that fails too, the school service may be unavailable. Try again later.',
+  '未收到有效上传结果。': 'No upload confirmation received.',
+  '等待上传结果超时。': 'Upload timed out.',
+  'PDF 转换可能还在进行，等待结果超时。': 'Timed out. The printer may still be converting your PDF.',
+  '文件过大，请压缩后再上传。': 'Compress the file before uploading.',
+  '云打印不支持该格式，图片请另存为 JPG 或 PNG。': 'Unsupported format. Save images as JPG or PNG.',
   '手绘图案会叠在背景色上。换底色时会保留图案。': 'Drawings stay on top of the background when you change its color.',
   '经典风格可以调节底色浓淡，再叠加喜欢的手绘图案。': 'In Classic, adjust the background tint and add a hand-drawn pattern.',
   '调整背景色': 'Adjust tint',

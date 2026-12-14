@@ -43,9 +43,37 @@ void main() {
     expect(result(200, '{"code":9,"message":"图片不受支持"}').message, '图片不受支持');
     expect(result(302, '', 'result.html?code=').ok, isFalse);
     expect(result(302, '', 'result.html?code=0&fee=20').ok, isTrue);
+    expect(result(413, '').checkQueue, isFalse);
+    expect(result(415, '').checkQueue, isFalse);
+    for (final status in [200, 408, 503]) {
+      expect(result(status, '<html>').checkQueue, isTrue);
+    }
     expect(result(413, '').message, contains('过大'));
     expect(result(415, '').message, contains('格式'));
     expect(result(503, '{"code":0}').message, contains('503'));
+  });
+
+  testWidgets('上传结果不明时可核对队列或打开学校网页，本地文件失败只需重选', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 560));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final actions = <String>[];
+    Future<void> show(CprintHelp help) => tester.pumpWidget(
+        MaterialApp(theme: ThemeData.dark(), home: Scaffold(body: help)));
+    await show(CprintHelp(
+      message: '超时',
+      checkQueue: true,
+      onCheck: () => actions.add('jobs'),
+      onOpenWeb: () => actions.add('web'),
+    ));
+    expect(find.textContaining('同名任务'), findsOneWidget);
+    await tester.tap(find.text('查看打印文档'));
+    await tester.tap(find.text('打开学校打印网页'));
+    await show(CprintHelp(message: '文件为空', onPick: () => actions.add('pick')));
+    expect(find.textContaining('同名任务'), findsNothing);
+    expect(find.text('打开学校打印网页'), findsNothing);
+    await tester.tap(find.text('重新选择文件'));
+    expect(actions, ['jobs', 'web', 'pick']);
+    expect(tester.takeException(), isNull);
   });
 
   group('上传回跳地址（2026-11-26 线上 500 事故）', () {

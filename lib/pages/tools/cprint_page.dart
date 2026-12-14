@@ -274,6 +274,12 @@ class _CprintPageState extends State<CprintPage>
                   child: Text(S.tr('用统一认证登录')),
                 ),
               ),
+              if (_authError.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _openWeb,
+                  icon: const Icon(Icons.open_in_new, size: 17),
+                  label: Text(S.tr('打开学校打印网页')),
+                ),
               const SizedBox(height: 8),
               Text(
                 S.tr(
@@ -296,7 +302,7 @@ class _CprintPageState extends State<CprintPage>
   List<(String, Widget)> _entries() {
     // 学校关掉扫描时，网页版的顺序是 云打印 / 打印文档 / 打印点 / 使用记录。
     return <(String, Widget)>[
-      ('云打印', CprintUploadTab(onUploaded: _switchToJobs)),
+      ('云打印', CprintUploadTab(onUploaded: _switchToJobs, onOpenWeb: _openWeb)),
       (
         '打印文档',
         CprintJobsTab(

@@ -656,22 +656,22 @@ class CprintClient {
       );
       return uploadResponse(r);
     } on CampusException catch (ex) {
-      return CprintUploadResult(code: -1, feeFen: 0, message: ex.message);
+      return CprintUploadResult(code: -1, feeFen: 0, message: ex.message, checkQueue: true);
     }
   }
 
   @visibleForTesting
   static CprintUploadResult uploadResponse(CampusBytesResponse response) {
     final status = response.statusCode;
-    CprintUploadResult failure(String message, {int code = -1}) =>
-        CprintUploadResult(code: code, feeFen: 0, message: message);
+    CprintUploadResult failure(String message, {int code = -1, bool checkQueue = false}) =>
+        CprintUploadResult(code: code, feeFen: 0, message: message, checkQueue: checkQueue);
     if (status == 413) return failure('文件过大，请压缩后再上传。');
     if (status == 415) return failure('云打印不支持该格式，图片请另存为 JPG 或 PNG。');
     if (status == 401) {
       return failure('请重新连接云打印。', code: CprintError.notLoggedIn);
     }
-    if (status >= 500) {
-      return failure('云打印服务暂时异常（HTTP $status）。请先检查「打印文档」，避免重复提交。');
+    if (status >= 500 || status == 408) {
+      return failure('学校云打印服务暂时异常（HTTP $status）。', checkQueue: true);
     }
     if (status >= 400) return failure('云打印未接受文件（HTTP $status），请检查文件或稍后再试。');
     final location = response.location ?? '';
@@ -701,7 +701,7 @@ class CprintClient {
             code: code);
       }
     }
-    return failure('未收到有效上传结果。请先查看「打印文档」，若没有记录再重新连接云打印。');
+    return failure('未收到有效上传结果。', checkQueue: true);
   }
 
   /// 打印任务列表（网页版「打印文档」页）。会话失效自动重授权一次。

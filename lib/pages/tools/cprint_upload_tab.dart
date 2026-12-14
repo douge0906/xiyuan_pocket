@@ -13,10 +13,11 @@ import '../../widgets/app_card.dart';
 import 'cprint_shared.dart';
 
 class CprintUploadTab extends StatefulWidget {
-  const CprintUploadTab({super.key, this.onUploaded});
+  const CprintUploadTab({super.key, this.onUploaded, this.onOpenWeb});
 
   /// 上传成功后通知外层（外层用来切到「打印文档」页签）。
   final VoidCallback? onUploaded;
+  final VoidCallback? onOpenWeb;
 
   @override
   State<CprintUploadTab> createState() => _CprintUploadTabState();
@@ -29,7 +30,8 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
   CprintDuplex _duplex = CprintDuplex.single;
   int _copies = 1;
   bool _busy = false;
-  String? _uploadError;
+  final _helpKey = GlobalKey();
+  ({String message, bool checkQueue, bool local})? _uploadError;
 
   static const _exts = [
     'pdf',
@@ -128,8 +130,13 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
     ));
     try {
       final bytes = await File(f.path!).readAsBytes();
-      if (bytes.isEmpty) throw const FormatException('文件为空，请重新选择。');
       if (!mounted) return;
+      if (bytes.isEmpty) {
+        dialogOpen = false;
+        nav.pop();
+        _failure(S.tr('文件为空，请重新选择。'), local: true);
+        return;
+      }
       final r = await CprintClient.upload(
         fileName: f.name,
         bytes: bytes,
@@ -143,7 +150,8 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
       dialogOpen = false;
       nav.pop();
       if (!r.ok) {
-        _toast(r.message.isEmpty ? S.tr('上传没有成功，请稍后再试。') : r.message);
+        _failure(r.message.isEmpty ? S.tr('上传没有成功，请稍后再试。') : S.tr(r.message),
+            checkQueue: r.checkQueue);
         return;
       }
       await _showDone(r);
@@ -158,35 +166,29 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
         dialogOpen = false;
         nav.pop();
       }
-      _toast(_isPdf
-          ? S.tr('PDF 上传超时，请先检查打印文档，也可以转为图片后再试。')
-          : S.tr('上传超时，请先检查「打印文档」，避免重复提交。'));
+      _failure(_isPdf ? S.tr('PDF 转换可能还在进行，等待结果超时。') : S.tr('等待上传结果超时。'));
     } on FileSystemException {
       if (!mounted) return;
       if (dialogOpen) nav.pop();
-      _toast(S.tr('本机文件已失效，请重新选择。'));
-    } on FormatException catch (error) {
-      if (!mounted) return;
-      if (dialogOpen) nav.pop();
-      _toast(S.tr(error.message));
+      _failure(S.tr('本机文件已失效，请重新选择。'), local: true);
     } on SocketException {
       if (!mounted) return;
       if (dialogOpen) nav.pop();
-      _toast(S.tr('无法连接云打印，请检查校园网络。'));
+      _failure(S.tr('无法连接云打印，请检查校园网络。'));
     } on CampusException catch (err) {
       if (!mounted) return;
       if (dialogOpen) {
         dialogOpen = false;
         nav.pop();
       }
-      _toast(err.message.isEmpty ? S.tr('上传没有成功，请稍后再试。') : err.message);
+      _failure(err.message.isEmpty ? S.tr('未收到有效上传结果。') : err.message);
     } catch (_) {
       if (!mounted) return;
       if (dialogOpen) {
         dialogOpen = false;
         nav.pop();
       }
-      _toast(S.tr('未能确认上传结果，请先查看「打印文档」。'));
+      _failure(S.tr('未收到有效上传结果。'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -225,7 +227,8 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
             ),
             IconButton(
               tooltip: S.tr('关闭'),
-              icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
+              icon:
+                  Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
               onPressed: () => Navigator.of(ctx).pop(),
             ),
           ],
@@ -268,9 +271,20 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
     );
   }
 
+  void _failure(String message, {bool checkQueue = true, bool local = false}) {
+    // finally 清除 busy 时一起重建，提示保留到换文件或下一次上传。
+    _uploadError =
+        (message: message, checkQueue: !local && checkQueue, local: local);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _helpKey.currentContext;
+      if (!mounted || target == null || _uploadError == null) return;
+      Scrollable.ensureVisible(target,
+          alignment: .5, duration: const Duration(milliseconds: 250));
+    });
+  }
+
   void _toast(String msg) {
     if (!mounted) return;
-    if (_busy) _uploadError = msg;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -287,9 +301,11 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
-        if (f == null)
-          _pickCard()
-        else ...[
+        if (f == null) ...[
+          _pickCard(),
+          const SizedBox(height: 12),
+          CprintHelp(onOpenWeb: widget.onOpenWeb),
+        ] else ...[
           _fileCard(f),
           const SizedBox(height: 12),
           Text(S.tr('打印设置'),
@@ -331,20 +347,14 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
             ),
           ),
           const SizedBox(height: 10),
-          if (_uploadError != null)
-            AppCard(
-              radius: AppTheme.radiusLg,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              bordered: true,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_uploadError!, style: TextStyle(color: context.dangerColor)),
-                if (widget.onUploaded != null)
-                  TextButton.icon(
-                    onPressed: widget.onUploaded,
-                    icon: const Icon(Icons.description_outlined, size: 18),
-                    label: Text(S.tr('打印文档')),
-                  ),
-              ]),
+          if (_uploadError case final error?)
+            CprintHelp(
+              key: _helpKey,
+              message: error.message,
+              checkQueue: error.checkQueue,
+              onCheck: widget.onUploaded,
+              onPick: error.local || !error.checkQueue ? _pick : null,
+              onOpenWeb: error.local ? null : widget.onOpenWeb,
             ),
           cprintHint(
             context,
@@ -671,6 +681,72 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
               color: selected ? context.cardColor : context.textPrimary)),
       selected: selected,
       onSelected: _busy ? null : (_) => onTap(),
+    );
+  }
+}
+
+/// 入口常驻简短提示，失败时按是否确定入队提供不同的操作。
+class CprintHelp extends StatelessWidget {
+  const CprintHelp({
+    super.key,
+    this.message,
+    this.checkQueue = false,
+    this.onCheck,
+    this.onPick,
+    this.onOpenWeb,
+  });
+
+  final String? message;
+  final bool checkQueue;
+  final VoidCallback? onCheck;
+  final VoidCallback? onPick;
+  final VoidCallback? onOpenWeb;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = TextStyle(
+        color: context.textSecondary,
+        fontSize: AppTheme.fontSmall,
+        height: 1.5);
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+      bordered: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (message != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(message!,
+                style: body.copyWith(color: context.dangerColor)),
+          ),
+        if (checkQueue)
+          Text(S.tr('文件可能已进入队列。请先查看「打印文档」，确认没有同名任务再上传。'), style: body),
+        if (onOpenWeb != null) ...[
+          if (message != null) const SizedBox(height: 6),
+          Text(S.tr('上传不顺利时，可登录学校打印网页试试。如果网页也打不开或上传失败，可能是校方服务暂时异常，请稍后再试。'),
+              style: body),
+        ],
+        Wrap(spacing: 6, children: [
+          if (checkQueue && onCheck != null)
+            TextButton.icon(
+              onPressed: onCheck,
+              icon: const Icon(Icons.description_outlined, size: 17),
+              label: Text(S.tr('查看打印文档')),
+            ),
+          if (onPick != null)
+            TextButton.icon(
+              onPressed: onPick,
+              icon: const Icon(Icons.folder_open_rounded, size: 17),
+              label: Text(S.tr('重新选择文件')),
+            ),
+          if (onOpenWeb != null)
+            TextButton.icon(
+              onPressed: onOpenWeb,
+              icon: const Icon(Icons.open_in_new, size: 17),
+              label: Text(S.tr('打开学校打印网页')),
+            ),
+        ]),
+      ]),
     );
   }
 }
