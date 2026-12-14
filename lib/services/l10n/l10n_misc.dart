@@ -139,6 +139,12 @@ const Map<String, String> enMisc = {
   '电子钱包余额': 'E-wallet Balance',
   '电费余额': 'Electricity Balance',
   '交易明细': 'Transactions',
+  '页面卡顿时，可退出并重新打开 App。': 'If the page freezes, close and reopen the app.',
+  '若提示充值失败或未显示结果，请先重新打开 App，点「手动更新」核对余额和交易明细。已扣款但未到账时，请勿重复充值。':
+      'If a top-up fails or the result is unclear, reopen the app and tap 手动更新 (Refresh) to check your balance and transactions. If you were charged but the credit is missing, do not pay again.',
+  '自动登录未完成，请检查网络后重试': 'Automatic sign-in failed. Check your connection and try again.',
+  '一卡通充值': 'Campus Card Top-up',
+  '电费充值': 'Electricity Top-up',
   '查询记录': 'Query History',
   '余额趋势': 'Balance Trend',
   '余额 {n}': 'Balance {n}',

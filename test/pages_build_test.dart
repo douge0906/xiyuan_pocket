@@ -73,6 +73,12 @@ void main() {
     await tester.pump();
     expect(find.byType(CardBalancePage), findsOneWidget);
     expect(find.textContaining('40.89'), findsWidgets);
+    expect(find.text('友情提醒'), findsOneWidget);
+    expect(find.textContaining('页面卡顿'), findsOneWidget);
+    expect(find.textContaining('核对余额和交易明细'), findsOneWidget);
+    expect(find.textContaining('请勿重复充值'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('友情提醒')).dy,
+        lessThan(tester.getTopLeft(find.text('交易明细')).dy));
   });
 
   testWidgets('一卡通详情页：缓存恢复后不再追加首页', (tester) async {

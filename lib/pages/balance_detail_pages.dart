@@ -194,6 +194,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             _balanceCard(context),
+            const SizedBox(height: 12),
+            _rechargeReminder(context),
             // 消费趋势（明细不足两天时组件自己隐藏，不占位）
             if (_items.isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -218,12 +220,40 @@ class _CardBalancePageState extends State<CardBalancePage> {
               ),
             ),
             _historyCard(context),
-            const SizedBox(height: 12),
-            Text(S.tr('校园网微弱情况下卡顿属于正常状态'),
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall, color: context.textTertiary)),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _rechargeReminder(BuildContext context) {
+    final body = TextStyle(
+      fontSize: AppTheme.fontSmall,
+      height: 1.5,
+      color: context.textSecondary,
+    );
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.info_outline_rounded, size: 17, color: context.textSecondary),
+            const SizedBox(width: 6),
+            Text(S.tr('友情提醒'),
+                style: TextStyle(
+                    fontSize: AppTheme.fontBody,
+                    fontWeight: FontWeight.w600,
+                    color: context.textPrimary)),
+          ]),
+          const SizedBox(height: 6),
+          Text(S.tr('页面卡顿时，可退出并重新打开 App。'), style: body),
+          const SizedBox(height: 4),
+          Text(S.tr('若提示充值失败或未显示结果，请先重新打开 App，点「手动更新」核对余额和交易明细。已扣款但未到账时，请勿重复充值。'),
+              style: body),
+        ],
       ),
     );
   }
@@ -902,22 +932,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
     if (_openingRecharge) return;
     setState(() => _openingRecharge = true);
     try {
-      // 与电费刷新/一卡通刷新共用认证锁，避免同时登录把票据顶掉。
-      await NetMode.ensureFresh();
-      final url = await DormService.rechargeUrlFor(_dorm.feeitemid);
-      if (!mounted) return;
-      if (url == null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(NetMode.current == CampusNetMode.offline
-                ? '网络不可用，请连接校园网或检查网络后重试'
-                : (DormService.lastLoginError.isEmpty
-                    ? '充值页准备失败，请稍后重试'
-                    : DormService.lastLoginError))));
-        return;
-      }
+      final feeitemid = _dorm.feeitemid;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => RechargeWebViewPage(url: url, title: '电费充值'),
+          builder: (_) => RechargeWebViewPage.electricity(feeitemid: feeitemid),
         ),
       );
     } finally {
