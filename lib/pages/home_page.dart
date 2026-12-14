@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'home/home_cards.dart';
 import '../widgets/home_week_strip.dart';
 import '../widgets/home_todo_list.dart';
-import '../widgets/liquid_glass.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/tie_dye_patchwork.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/todo.dart';
@@ -22,9 +22,12 @@ import '../services/notification_health.dart';
 import '../services/notification_service.dart';
 import '../services/campus_net_service.dart';
 import '../services/home_prefs.dart';
+import '../services/nav_prefs.dart';
 import '../services/ui_prefs.dart';
 import '../services/haptics.dart';
 import '../theme/app_theme.dart';
+import '../widgets/lilac_bento_chrome.dart';
+import '../widgets/stub_club_chrome.dart';
 import '../widgets/style_chrome.dart';
 
 import '../app.dart';
@@ -764,17 +767,13 @@ class HomePageState extends ConsumerState<HomePage>
     if (t.style == AppDesignStyle.native) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: LiquidGlassInteractive(
+        child: GestureDetector(
           onTap: onTap,
-          growPx: 7.0,
-          builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
-            variant: LiquidGlassVariant.clear,
+          child: LiquidChromeSurface(
             borderRadius: 999,
-            width: 40,
-            height: 40,
-            pointerNorm: pointerNorm,
-            pressStrength: pressStrength,
-            child: Center(child: Icon(icon, size: 19, color: t.ink)),
+            elevated: true,
+            padding: const EdgeInsets.all(9),
+            child: Icon(icon, size: 19, color: t.ink),
           ),
         ),
       );
@@ -810,6 +809,70 @@ class HomePageState extends ConsumerState<HomePage>
               ],
             ),
             child: Icon(icon, size: 19, color: Colors.white),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.bisqueDrip) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: t.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: t.cardStrokeColor, width: 0.75),
+              boxShadow: t.cardShadows,
+            ),
+            child: Icon(icon, size: 18, color: t.ink),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.stubClub) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: t.cardStrokeColor, width: 1.5),
+            ),
+            child: Icon(icon, size: 18, color: t.ink),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.lilacBento) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 4, bottom: 4),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: t.isDark ? t.surface : LilacBentoPalette.cream,
+              shape: BoxShape.circle,
+              border: Border.all(color: t.cardStrokeColor, width: 2.2),
+              boxShadow: [
+                BoxShadow(
+                  color: t.isDark
+                      ? const Color(0xFF07050E)
+                      : LilacBentoPalette.ink,
+                  offset: const Offset(2.5, 3),
+                  blurRadius: 0,
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 18, color: t.ink),
           ),
         ),
       );
@@ -880,6 +943,22 @@ class HomePageState extends ConsumerState<HomePage>
                           color: DesignTokens.stompboxGreen,
                           angleDegrees: -4.5,
                           fontSize: 10.5,
+                        )
+                      else if (t.style == AppDesignStyle.lilacBento)
+                        LilacBentoPill(
+                          label: 'W$_selectedWeek',
+                          fillColor: LilacBentoPalette.lime,
+                          height: 24,
+                        )
+                      else if (t.style == AppDesignStyle.stubClub)
+                        Text(
+                          '第 $_selectedWeek 周.',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            fontStyle: FontStyle.italic,
+                            color: StubClubPalette.tomato,
+                          ),
                         )
                       else
                         Expanded(
@@ -1042,8 +1121,7 @@ class HomePageState extends ConsumerState<HomePage>
                       ),
               ),
             ),
-            if (t.style == AppDesignStyle.native ||
-                t.style == AppDesignStyle.evenKeel)
+            if (!NavPrefs.useEdgeMagneticIsland && t.usesFloatingBottomDock)
               const SliverToBoxAdapter(child: SizedBox(height: 96)),
                 ],
               ),

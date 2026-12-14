@@ -1,48 +1,44 @@
 ---
-version: 1.0
-name: 掌上锡院 Multi-Style Design System (Classic + Native + Stompbox Gig + Even Keel)
-description: "Unified multi-style Flutter design token architecture for 掌上锡院, supporting live runtime switching across Classic (default), Native (iOS 26 / glisse GPU Liquid Glass), Stompbox Gig (Brutalist Gig Poster), and Even Keel (Tie-Dye Patchwork) while preserving 100% of existing campus features."
+version: 2.0
+name: 掌上锡院 Multi-Style Design System (7 Switchable Styles + Edge Magnetic Quick-Access Island)
+description: "Unified multi-style Flutter design token architecture for 掌上锡院, supporting live runtime switching across Classic (default), Native (iOS 26 / glisse GPU Liquid Glass), Stompbox Gig (Brutalist Gig Poster), Even Keel (Tie-Dye Patchwork), Bisque Drip (Ceramic Glaze Pour), Stub Club (Paper Ticket Collage), and Lilac Bento (Neo-Brutalist Bento Tiles), paired with a 60fps Edge Magnetic Quick-Access Island navigation bar."
 styles:
   - classic
   - native
   - stompbox-gig
   - even-keel
+  - bisque-drip
+  - stub-club
+  - lilac-bento
+navigation:
+  default: edge-magnetic-quick-island
+  fallback: style-bottom-dock
 ---
 
 ## Project overrides
 
-- **Multi-style live switching**: Users can switch freely in **设置 → 外观与个性化 → 界面设计风格** between `默认经典 (Classic)`, `Native 原生 (iOS 26 液态玻璃)`, `Stompbox Gig (报刊海报 / 效果器)`, and `Even Keel (扎染拼接)`. Default stays `classic` so existing users and regression tests keep exact factory behavior until they pick a new style.
-- **Full product preservation**: All 5 customizable tabs (首页 / 消息 / 课表 / 服务 / 我的), Riverpod/local storage state, desktop widgets, school CAS/WebVPN/Chaoxing/cPrint integrations, dialogs, and accessibility preferences remain intact.
-- **CJK typography adaptation**: Chinese text uses the system CJK font (`PingFang SC` / system sans fallback) with clear weight & size contrast and `tabular-nums` (`FontFeature.tabularFigures()`) on live numbers, times, and balances, while Latin/numeral roles express each style's display voice.
-- **Dark mode resilience**: All four styles ship dedicated Light and Dark palettes in `DesignTokens.of(style, isDark: ...)`, keeping legible contrast ratios across cards, badges, course blocks, and floating docks.
-- **GPU & scroll performance hygiene**:
-  - `Native` runs a single-pass Impeller GLSL fragment shader (`shaders/liquid_glass.frag`) via a custom `RenderProxyBox` pushing `BackdropFilterLayer` with frame-accurate global `u_rect` and automatic `dFdy(fragPx.y)` OpenGLES/Vulkan orientation detection; dense grids (`CourseCardWidget`) use a zero-offscreen-pass `LiquidGlassOpticalSheen` painter for locked 60–120fps scrolling, and Skia / `flutter test` gracefully fall back to `ImageFilter.blur` + specular rim painting.
-  - `Even Keel` paints vector Tie-Dye Patchwork backdrops, shibori blooms, and hand-stitched seams inside `RepaintBoundary` layers for crisp, fast rendering across all screens.
+- **7-style live switching**: Users can switch freely in **设置 → 外观与个性化 → 界面设计风格** between `默认经典 (Classic)`, `Native 原生 (iOS 26 液态玻璃)`, `Stompbox Gig (报刊海报 / 效果器)`, `Even Keel (扎染拼接)`, `Bisque Drip (粗陶釉滴)`, `Stub Club (纸拼票根)`, and `Lilac Bento (丁香便当)`. Default stays `classic` so existing users and regression tests keep exact factory behavior until they pick a new style.
+- **Edge Magnetic Quick-Access Island Navigation**: Default top-level navigation uses the 60fps **侧边磁吸快捷灵动条** (`lib/widgets/edge_magnetic_nav_island.dart`), ported from `edge-magnetic-quick-island.tsx` with exact 240Hz sub-stepped spring physics (`isl: k=290 c=17`, `mag: k=320 c=26`, `sheet: k=170 c=22`, `btn: k=260 c=21`, `selGlow: k=300 c=30`), concave-convex screen-edge fillets (`rc=min(depth*0.4, 26)`, `rv=min(depth*0.6, 40)`), Gaussian magnetic bulge toward the finger (`σ=50pt`), neighbor repulsion (`σ=80pt`), focus magnification (`σ=36pt`), haptic feedback, Reduce Motion support, and style-aware theming across all 7 styles. Users can toggle between **侧边磁吸灵动条** and **底部导航栏** anytime in **设置 → 外观与个性化 → 底部导航**.
+- **Full product preservation**: All 5 customizable tabs (首页 / 消息 / 课表 / 服务 / 我的), custom tab order & visibility (`NavPrefs`), Riverpod/local storage state, desktop widgets, school CAS/WebVPN/Chaoxing/cPrint integrations, dialogs, and accessibility preferences remain intact.
+- **CJK typography & dark mode resilience**: Chinese text uses the system CJK font with `tabular-nums` (`FontFeature.tabularFigures()`) on live numbers, times, and balances. Every style ships dedicated Light and Dark token palettes in `DesignTokens.of(style, isDark: ...)`.
 
-## Four Design Styles Overview
+## Seven Design Styles Overview
 
-1. **Classic（默认经典）**
-   - Original 掌上锡院 minimalist style: crisp white / dark-surface canvas, subtle 1px hairline stroke + soft dual-layer shadows, user-customizable primary color, background color, and corner radius scaling, docked bottom bar.
-2. **Native 原生（iOS 26 Liquid Glass · inspired by [0kzh/glisse](https://github.com/0kzh/glisse) & [docs/design/styles/native.md](docs/design/styles/native.md)）**
-   - Glacial sky-aurora canvas (`#EEF3FA` light / `#080C15` dark) with layered sky-blue, periwinkle, and warm sunlit apricot atmospheric blooms so glass edges visibly refract color across the viewport.
-   - Real-time GPU Liquid Glass (`shaders/liquid_glass.frag` + `lib/widgets/liquid_glass.dart`): circular-bevel refraction `bend * (1 - sqrt((2 - x) * x))`, 5-tap chromatic dispersion along the bevel normal, dual-ring optical frost, luminance-preserving saturation lift (`1.65x–1.98x`), directional dual-angle specular rim highlights, and interactive spring press + pointer spotlight (`LiquidGlassInteractive`).
-   - Floating iOS 26 Liquid Glass Tab Bar (`lib/widgets/liquid_glass_tab_bar.dart`) with `extendBody: true`: content scrolls behind the dock and refracts through it; pressing or dragging lifts a crystal-clear magnifying optical lens (`LiquidGlassVariant.lens`) out of the bar with spring physics.
-3. **Stompbox Gig（报刊海报 / 效果器 · [docs/design/styles/stompbox-gig.md](docs/design/styles/stompbox-gig.md)）**
-   - Cream newsprint canvas `#F4F0E4` (dark inverted `#111111`), flat surfaces, thick `#111111` `2.5pt` borders (`2.0pt` on small tags), solid hard-offset black shadows (`4pt` cards / `6pt` hero posters, zero blur, zero gradients).
-   - Locked `0px` square corners on boxes, lists, posters, stickers, and tabs (`10px` on pedal cards only; ignores radius slider).
-   - Flat poster palette: Cobalt `#2743E8`, Tomato `#FF5A36`, Yellow `#FFD21F`, Pink `#FF8FC7`, Green `#16C27A`, Steel `#D9D9D9`, tilted `StompboxSticker` badges, and a brutalist bottom slab dock (expanded black/yellow active block + outlined white squares).
-4. **Even Keel（扎染拼接 · Tie-Dye Patchwork · evolved from [docs/design/styles/even-keel.md](docs/design/styles/even-keel.md)）**
-   - Bold full-app Tie-Dye Patchwork visual engine (`lib/widgets/tie_dye_patchwork.dart`) balancing **soft pastel fabric washes** (`#FFE1F0`, `#D8F3FF`, `#FFF1C7`, `#EAE2FF`, `#D6FAED`, `#FFE5D3`) with **vibrant high-contrast pigments** (Electric Indigo `#5B3DFF`, Magenta `#FF2E88`, Cerulean `#00B8FF`, Tangerine `#FF7324`, Mint `#0EDB94`, Marigold `#FFBE1A`).
-   - Full-viewport quilted tie-dye backdrop with diagonal fabric patches, concentric Shibori watercolor blooms, and dashed artisanal stitch seams across all 6 main pages.
-   - Multi-block deep-indigo × magenta × cerulean × mint spliced Hero card on Home with white stitched seams + `EvenKeelTiltBeam`; varied colorway corner-spliced `TieDyePatchworkCard`s across Balance, Service, Messages, User, and Settings; alternating pastel & bold-contrast `TieDyeCourseTile` blocks in Course Table; and a color-shifting `TieDyePatchworkDock` floating bottom bar.
+1. **Classic（默认经典）** — Original 掌上锡院 minimalist style with user-customizable primary/background colors and corner radius scaling.
+2. **Native 原生（液态铬金属胶囊相位仪 · Liquid Chrome Phase Pill · `shaders/liquid_chrome.frag`）** — Real-time Impeller GLSL liquid-chrome shader preserving the 5s seamless reflection harmonics (`pearl #E6E2DE`, `cream #CCC4BE`, `peach #E0967A`, `steel #8599B8`, `slate #4D596E`, obsidian `void #030406`), Fresnel bright hairline rim, frosted micro-grain, horizontal drag phase-scrubbing with `exp(-dt * 2.6)` inertia, press dimple, and tap ripples.
+3. **Ink Drop Circular Theme Flip（墨滴破屏切换 · `lib/widgets/ink_drop_theme_flip.dart`）** — Every UI style, Light/Dark mode, primary color, and background switch pours from the exact finger tap coordinate (`POUR_DUR = 1.02s`, 140-point 4-harmonic wobbling ink frontier, 11 crown droplets + 11 satellite droplets with gravity arc, metaball `blur σ=5` + steep alpha threshold `SL=20`, and soft contact shadow).
+3. **Stompbox Gig（报刊海报 · [docs/design/styles/stompbox-gig.md](docs/design/styles/stompbox-gig.md)）** — Cream newsprint `#F4F0E4`, locked `0px` square boxes, `2.5pt` `#111111` ink borders, hard zero-blur offset shadows, cobalt/tomato/yellow/green flat poster palette, tilted stickers.
+4. **Even Keel（扎染拼接 · [docs/design/styles/even-keel.md](docs/design/styles/even-keel.md)）** — Full-viewport quilted Tie-Dye Patchwork canvas, shibori blooms, stitched seams, multi-block spliced cards, dual-tone course tiles.
+5. **Bisque Drip（粗陶釉滴 · [docs/design/styles/bisque-drip.md](docs/design/styles/bisque-drip.md)）** — Speckled unglazed bisque-clay canvas `#E7DCCB` (dark `#1F1915`), raw slip tiles `#F4EDE1` (`24pt` radius, `0.75pt` `#C9B9A2` hairline, `#5B4632 16% / r12 / y7` warm shadow), top-edge concave-fillet ceramic glaze pours (`Cobalt`, `Tenmoku`, `Celadon`, `Persimmon`, `Plum`, `Honey`, `Matcha`) with specular gloss streaks, debossed clay circular stamps with white lower lip, and espresso ink `#2A211B` primary capsules.
+6. **Stub Club（纸拼票根 · [docs/design/styles/stub-club.md](docs/design/styles/stub-club.md)）** — Warm newsprint `#F3ECDD` (dark `#1A1714`), `1.5pt` `#1D1A16` ink outlines, strictly **zero shadows / zero gradients**, signature notched ticket-stub cards (`14pt` corners, `9pt` semicircular punches, dashed tear line, right-side `ADMIT` numeral & barcode), tomato `#E4472B` / mustard `#F2B632` / cobalt `#2947C8` / moss `#2F6B4F` / pink `#F4A9B8` flat fills, dotted section leaders, and solid ink floating slab dock with mustard active capsule.
+7. **Lilac Bento（丁香便当 · [docs/design/styles/lilac-bento.md](docs/design/styles/lilac-bento.md)）** — Pale lilac canvas `#EEE8FF` (dark `#141022`), chunky `26pt` / `22pt` flat bento bricks in Tomato `#FF5A3C`, Lime `#D7F25A`, Lilac `#B79CFF`, Sky `#8FD3FF`, Cream `#FFFDF8`, uniform `2.5pt` `#161320` ink borders and hard zero-blur `(4, 5)` ink shadows, press-into-shadow tactile depress, `2pt` ink-outlined capsule pills, and floating solid-ink tab capsule with `46pt` lime disc.
 
 ## Centralized Token & Chrome Files
 
-- `shaders/liquid_glass.frag` — Impeller GPU fragment shader implementing iOS 26 / `0kzh/glisse` circular-bevel refraction, dispersion, frost, saturation boost, and specular rim lighting.
-- `lib/theme/design_tokens.dart` — `AppDesignStyle` enum + immutable `DesignTokens` (light/dark palettes, radii, borders, shadows, typography weights, nav chrome).
-- `lib/theme/app_theme.dart` — Reactive `AppTheme.styleNotifier`, `ThemeData` builders, and `AppThemeContext` (`context.tokens`, `context.designStyle`).
-- `lib/widgets/liquid_glass.dart` — `LiquidGlassShader`, `LiquidGlassSurface`, `LiquidGlassInteractive`, and `LiquidGlassOpticalSheen`.
-- `lib/widgets/liquid_glass_tab_bar.dart` — Floating iOS 26 Liquid Glass TabBar with spring-driven lifted refractive lens.
-- `lib/widgets/tie_dye_patchwork.dart` — `TieDyePalette`, `TieDyeBackdropPainter`, `TieDyePatchworkCard`, `TieDyeCourseTile`, and `TieDyePatchworkDock`.
-- `lib/widgets/style_chrome.dart` — `StyleAtmosphereBackdrop`, `StompboxSticker`, `EvenKeelTiltBeam`, `StyledAmountText`, and `DesignStyleMiniPreview`.
-- `lib/widgets/app_card.dart` — Unified card shell adapting automatically across all 4 design styles.
+- `lib/theme/design_tokens.dart` — `AppDesignStyle` (7 styles), `DesignNavStyle`, immutable `DesignTokens` (14 light/dark tables).
+- `lib/theme/app_theme.dart` — Reactive `AppTheme.styleNotifier`, `ThemeData` builders, and `AppThemeContext`.
+- `lib/widgets/edge_magnetic_nav_island.dart` — 60fps Edge Magnetic Quick-Access Island navigation widget with exact 240Hz spring & magnetic bulge physics.
+- `lib/widgets/bisque_drip_chrome.dart` — Speckled clay backdrop, concave-fillet ceramic glaze pour painter, debossed stamps, and Bisque Drip dock.
+- `lib/widgets/stub_club_chrome.dart` — Notched ticket-stub cards with dashed tear line & barcode, dashed stamps, dotted section rules, and Stub Club ink dock.
+- `lib/widgets/lilac_bento_chrome.dart` — Tactile `(4, 5)` hard-shadow bento bricks, ink-outlined pills, progress rings, and Lilac Bento ink capsule dock.
+- `lib/widgets/liquid_glass.dart`, `lib/widgets/liquid_glass_tab_bar.dart`, `lib/widgets/tie_dye_patchwork.dart`, `lib/widgets/style_chrome.dart`, `lib/widgets/app_card.dart`.

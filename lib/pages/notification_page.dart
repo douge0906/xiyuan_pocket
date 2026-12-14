@@ -9,7 +9,10 @@ import '../services/message_channel_service.dart';
 import '../services/current_tab.dart';
 import '../services/message_repository.dart';
 import '../services/message_source.dart';
+import '../services/nav_prefs.dart';
 import '../services/storage_service.dart';
+import '../widgets/lilac_bento_chrome.dart';
+import '../widgets/stub_club_chrome.dart';
 import '../theme/app_theme.dart';
 import 'message/channel_picker_dialog.dart';
 import 'message/message_cards.dart';
@@ -465,21 +468,29 @@ class _NotificationPageState extends State<NotificationPage>
     final isStomp = t.style == AppDesignStyle.stompboxGig;
     final evenChipColor =
         t.accentPalette[label.hashCode.abs() % t.accentPalette.length];
-    final selBg = isStomp
-        ? (t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk)
-        : (t.style == AppDesignStyle.evenKeel
-            ? evenChipColor
-            : (t.style == AppDesignStyle.native
-                ? t.ctaFill
-                : AppTheme.primaryColor));
-    final selFg = isStomp
-        ? (t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow)
-        : (t.style == AppDesignStyle.native
-            ? t.ctaForeground
-            : (t.style == AppDesignStyle.evenKeel &&
-                    evenChipColor == const Color(0xFFFFBE1A)
-                ? const Color(0xFF171033)
-                : Colors.white));
+    final selBg = switch (t.style) {
+      AppDesignStyle.stompboxGig =>
+        t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk,
+      AppDesignStyle.evenKeel => evenChipColor,
+      AppDesignStyle.native => t.ctaFill,
+      AppDesignStyle.bisqueDrip => t.ctaFill,
+      AppDesignStyle.stubClub => StubClubPalette.mustard,
+      AppDesignStyle.lilacBento => LilacBentoPalette.lime,
+      AppDesignStyle.classic => AppTheme.primaryColor,
+    };
+    final selFg = switch (t.style) {
+      AppDesignStyle.stompboxGig =>
+        t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow,
+      AppDesignStyle.native => t.ctaForeground,
+      AppDesignStyle.bisqueDrip => t.ctaForeground,
+      AppDesignStyle.stubClub => StubClubPalette.ink,
+      AppDesignStyle.lilacBento => LilacBentoPalette.ink,
+      AppDesignStyle.evenKeel =>
+        evenChipColor == const Color(0xFFFFBE1A)
+            ? const Color(0xFF171033)
+            : Colors.white,
+      AppDesignStyle.classic => Colors.white,
+    };
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
@@ -936,8 +947,8 @@ class _NotificationPageState extends State<NotificationPage>
       backgroundColor: context.scaffoldColor,
       body: StyleAtmosphereBackdrop(
         child: SafeArea(
-        bottom: context.designStyle != AppDesignStyle.native &&
-            context.designStyle != AppDesignStyle.evenKeel,
+        bottom: NavPrefs.useEdgeMagneticIsland ||
+            !context.tokens.usesFloatingBottomDock,
         child: Stack(
           children: [
             Column(

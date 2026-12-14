@@ -10,6 +10,7 @@ import 'nav_bar_settings_page.dart';
 import 'service_settings_page.dart';
 import '../widgets/app_card.dart';
 import '../widgets/hand_drawn_backgrounds.dart';
+import '../widgets/ink_drop_theme_flip.dart';
 import '../widgets/style_chrome.dart';
 
 /// 外观与个性化（独立页，原名「界面与显示」）。
@@ -51,8 +52,11 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   }
 
   Future<void> _applyDesignStyle(AppDesignStyle style) async {
-    setState(() => _designStyle = style);
-    AppTheme.setDesignStyle(style);
+    if (_designStyle == style) return;
+    await InkDropThemeFlip.flip(() {
+      if (mounted) setState(() => _designStyle = style);
+      AppTheme.setDesignStyle(style);
+    });
     await StorageService.saveDesignStyle(style.id);
   }
 
@@ -62,36 +66,36 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   }
 
   Future<void> _applyPrimary(Color c) async {
-    AppTheme.setPrimary(c);
+    await InkDropThemeFlip.flip(() {
+      AppTheme.setPrimary(c);
+    });
     final cfg = await StorageService.loadUserConfig();
     await StorageService.saveUserConfig(cfg.copyWith(primaryColor: c.toARGB32()));
   }
 
   Future<void> _applyMode(ThemeMode m) async {
-    setState(() => _mode = m);
-    AppTheme.setMode(m);
+    if (_mode == m) return;
+    await InkDropThemeFlip.flip(() {
+      if (mounted) setState(() => _mode = m);
+      AppTheme.setMode(m);
+    });
     final cfg = await StorageService.loadUserConfig();
     await StorageService.saveUserConfig(cfg.copyWith(themeMode: m));
   }
 
   Future<void> _applyBackground(Color? c, {bool dark = false}) async {
-    // 🔴 2026-11-03：不再 `Color.alphaBlend(c, Colors.white)`。
-    //
-    // 原来这一行把用户选的半透明色**永久压成不透明白底**，后果有两个：
-    //   1. 深色模式下页面底色是 0xFF121212，把「米黄」压成 `alphaBlend(米黄, 白)`
-    //      得到的仍是亮色 → 深色模式下一换背景就整页变白，所以背景色这一行
-    //      被 `if (!isDark)` 藏起来了，用户以为「深色不能换背景」。
-    //   2. 每次改背景都往存储里写一个已经压过的色，反复横跳会越来越白。
-    // 现在原样存、原样用；深色模式下由 `scaffoldColor` 决定要不要跟随（见
-    // app_theme 的 `scaffoldColor`：暗色固定 0xFF121212，亮色才读背景色）。
     if (dark) {
-      setState(() => _bgDark = c);
-      AppTheme.setBackgroundDark(c);
+      await InkDropThemeFlip.flip(() {
+        if (mounted) setState(() => _bgDark = c);
+        AppTheme.setBackgroundDark(c);
+      });
       await StorageService.saveUiBackgroundColorDark(c);
       return;
     }
-    setState(() => _bgColor = c);
-    AppTheme.setBackground(c);
+    await InkDropThemeFlip.flip(() {
+      if (mounted) setState(() => _bgColor = c);
+      AppTheme.setBackground(c);
+    });
     await StorageService.saveUiBackgroundColor(c);
   }
 
@@ -172,6 +176,9 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
       ),
     );
     if (picked == null) return;
+    await InkDropThemeFlip.flip(() {
+      handDrawnBackgroundNotifier.value = picked;
+    });
     await changeHandDrawnBackground(picked);
     if (!mounted) return;
     setState(() {});
@@ -286,19 +293,23 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     );
     if (ok != true) return;
 
-    setState(() {
-      _mode = ThemeMode.light;
-      _designStyle = AppDesignStyle.classic;
-      _bgColor = null;
-      _bgDark = null;
-      _radiusScale = AppTheme.defaultRadiusScale;
+    await InkDropThemeFlip.flip(() {
+      if (mounted) {
+        setState(() {
+          _mode = ThemeMode.light;
+          _designStyle = AppDesignStyle.classic;
+          _bgColor = null;
+          _bgDark = null;
+          _radiusScale = AppTheme.defaultRadiusScale;
+        });
+      }
+      AppTheme.setDesignStyle(AppDesignStyle.classic);
+      AppTheme.setMode(ThemeMode.light);
+      AppTheme.setPrimary(AppTheme.defaultPrimary);
+      AppTheme.setBackground(null);
+      AppTheme.setBackgroundDark(null);
+      AppTheme.setRadiusScale(AppTheme.defaultRadiusScale);
     });
-    AppTheme.setDesignStyle(AppDesignStyle.classic);
-    AppTheme.setMode(ThemeMode.light);
-    AppTheme.setPrimary(AppTheme.defaultPrimary);
-    AppTheme.setBackground(null);
-    AppTheme.setBackgroundDark(null);
-    AppTheme.setRadiusScale(AppTheme.defaultRadiusScale);
     // 2026-11-04：手绘背景同居本页，一并复位（否则「恢复默认外观」后纸纹还在）。
     // 复位后要再 setState 一次：上面那个 setState 早于本行执行，
     // 不补的话「手绘背景」这一行右侧的文字还停在旧的风格名上。
@@ -433,7 +444,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
             MediaQuery.of(context).padding.bottom + 32,
           ),
           children: [
-            // ---------------- UI 设计风格（默认经典 / Native / Stompbox Gig / Even Keel） ----------------
+            // ---------------- UI 设计风格（7 套实时切换） ----------------
             _card([
               row(
                 S.t('display_style'),
@@ -457,6 +468,10 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                                   isDark: isDark,
                                 ),
                               ),
+                            ],
+                            if (i + 1 >= AppDesignStyle.values.length) ...[
+                              const SizedBox(width: 10),
+                              const Expanded(child: SizedBox.shrink()),
                             ],
                           ],
                         ),

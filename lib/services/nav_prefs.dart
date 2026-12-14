@@ -105,7 +105,25 @@ class NavLayout {
   );
 }
 
-/// 底部导航布局的读取 / 保存 / 变更通知（v1.7.0）。
+/// 导航栏形态枚举：默认使用 60fps 侧边磁吸快捷灵动条，可在「底部导航」设置中随时切回底部栏。
+enum NavBarMode {
+  edgeMagneticIsland('edge_magnetic_island', '侧边磁吸灵动条'),
+  bottomBar('bottom_bar', '底部导航栏');
+
+  const NavBarMode(this.id, this.label);
+
+  final String id;
+  final String label;
+
+  static NavBarMode fromId(String? raw) {
+    for (final m in values) {
+      if (m.id == raw) return m;
+    }
+    return NavBarMode.edgeMagneticIsland;
+  }
+}
+
+/// 底部导航布局的读取 / 保存 / 变更通知（v1.7.0；支持侧边磁吸灵动条 / 底部栏模式切换）。
 ///
 /// 通知方式与 [AppTheme] 的主题色一致：一个全局 ValueNotifier，
 /// MainApp 监听它重建导航条 —— 设置页改完**立刻**生效，不用重启。
@@ -113,9 +131,18 @@ class NavPrefs {
   NavPrefs._();
 
   static const String _key = 'nav_layout_v1';
+  static const String _modeKey = 'nav_bar_mode_v1';
 
   static final ValueNotifier<NavLayout> notifier =
       ValueNotifier<NavLayout>(NavLayout.initial);
+
+  static final ValueNotifier<NavBarMode> modeNotifier =
+      ValueNotifier<NavBarMode>(NavBarMode.edgeMagneticIsland);
+
+  static NavBarMode get mode => modeNotifier.value;
+
+  static bool get useEdgeMagneticIsland =>
+      modeNotifier.value == NavBarMode.edgeMagneticIsland;
 
   static NavLayout get layout => notifier.value;
 
@@ -133,6 +160,8 @@ class NavPrefs {
   static Future<void> ensureLoaded() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final rawMode = prefs.getString(_modeKey);
+      modeNotifier.value = NavBarMode.fromId(rawMode);
       final raw = prefs.getString(_key);
       if (raw == null || raw.isEmpty) return;
       final j = jsonDecode(raw);
@@ -140,6 +169,15 @@ class NavPrefs {
     } catch (_) {
       // 数据损坏 → 保持出厂布局，导航永远可用（绝不因为读配置失败而空白）
     }
+  }
+
+  /// 切换导航形态（侧边磁吸灵动条 / 底部导航栏），即时通知 MainApp 重建。
+  static Future<void> setMode(NavBarMode next) async {
+    modeNotifier.value = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_modeKey, next.id);
+    } catch (_) {}
   }
 
   /// 拖动排序：传入可自定义页面的**完整新顺序**。
@@ -182,10 +220,15 @@ class NavPrefs {
     await _persist();
   }
 
-  /// 恢复出厂布局（全部显示 + 默认顺序）。
+  /// 恢复出厂布局（全部显示 + 默认顺序 + 默认侧边磁吸灵动条）。
   static Future<void> reset() async {
     notifier.value = NavLayout.initial;
+    modeNotifier.value = NavBarMode.edgeMagneticIsland;
     await _persist();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_modeKey, NavBarMode.edgeMagneticIsland.id);
+    } catch (_) {}
   }
 
   static Future<void> _persist() async {

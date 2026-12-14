@@ -3,6 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'bisque_drip_chrome.dart';
+import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
+import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
 /// Native 风格专属的顶部天光雾气 + 暖琥珀微光画布。
@@ -29,9 +33,13 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     if (!t.hasAtmosphereBackdrop) return child;
-    final CustomPainter painter = t.style == AppDesignStyle.evenKeel
-        ? TieDyeBackdropPainter(isDark: t.isDark, scenic: scenic)
-        : _NativeAtmospherePainter(tokens: t, scenic: scenic);
+    final CustomPainter painter = switch (t.style) {
+      AppDesignStyle.evenKeel =>
+        TieDyeBackdropPainter(isDark: t.isDark, scenic: scenic),
+      AppDesignStyle.bisqueDrip =>
+        BisqueSpeckleBackdropPainter(isDark: t.isDark, scenic: scenic),
+      _ => LiquidChromeBackdropPainter(isDark: t.isDark, scenic: scenic),
+    };
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -46,136 +54,6 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
       ],
     );
   }
-}
-
-class _NativeAtmospherePainter extends CustomPainter {
-  const _NativeAtmospherePainter({
-    required this.tokens,
-    required this.scenic,
-  });
-
-  final DesignTokens tokens;
-  final bool scenic;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final dark = tokens.isDark;
-
-    // 1. iOS 26 Sky / Midnight 液态渐变底布（提供足够丰富的色相梯度供液态玻璃折射提饱和）
-    final basePaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: dark
-            ? const [
-                Color(0xFF0A1428),
-                Color(0xFF0B0F1F),
-                Color(0xFF080C15),
-              ]
-            : const [
-                Color(0xFFD6EAFF),
-                Color(0xFFEDF2FC),
-                Color(0xFFF3F6FB),
-              ],
-        stops: const [0.0, 0.48, 1.0],
-      ).createShader(rect);
-    canvas.drawRect(rect, basePaint);
-
-    // 2. 顶部天光天青色流体光带（让顶部导航按钮与 Hero 玻璃卡折射出清晰天际线）
-    void drawOrb(Offset center, double radius, Color color, double alpha) {
-      final p = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            color.withValues(alpha: alpha),
-            color.withValues(alpha: alpha * 0.36),
-            color.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.46, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius));
-      canvas.drawCircle(center, radius, p);
-    }
-
-    final w = size.width;
-    final h = size.height;
-
-    if (dark) {
-      drawOrb(
-        Offset(w * 0.16, scenic ? 115 : 80),
-        w * (scenic ? 0.72 : 0.56),
-        const Color(0xFF1D6BFF),
-        scenic ? 0.44 : 0.30,
-      );
-      drawOrb(
-        Offset(w * 0.86, scenic ? 185 : 130),
-        w * 0.62,
-        const Color(0xFF6D4AFF),
-        scenic ? 0.36 : 0.24,
-      );
-      drawOrb(
-        Offset(w * 0.78, h * 0.56),
-        w * 0.55,
-        const Color(0xFF0EA5E9),
-        0.22,
-      );
-      // 底部微光色带，让悬浮 LiquidGlassTabBar 下方始终有可折射的极光色彩
-      drawOrb(
-        Offset(w * 0.26, h * 0.90),
-        w * 0.58,
-        const Color(0xFF2563EB),
-        0.26,
-      );
-      drawOrb(
-        Offset(w * 0.78, h * 0.92),
-        w * 0.48,
-        const Color(0xFF7C3AED),
-        0.22,
-      );
-    } else {
-      // 浅色 iOS 26 Glacial Sky + Periwinkle + Sunlit Apricot 流体网格光斑
-      drawOrb(
-        Offset(w * 0.14, scenic ? 105 : 70),
-        w * (scenic ? 0.76 : 0.60),
-        const Color(0xFF5EB8FF),
-        scenic ? 0.42 : 0.28,
-      );
-      drawOrb(
-        Offset(w * 0.88, scenic ? 145 : 100),
-        w * (scenic ? 0.62 : 0.50),
-        const Color(0xFFFFC278),
-        scenic ? 0.46 : 0.30,
-      );
-      drawOrb(
-        Offset(w * 0.54, scenic ? 290 : 230),
-        w * 0.66,
-        const Color(0xFF9FB4FF),
-        scenic ? 0.30 : 0.20,
-      );
-      // 中下段轻柔青蓝与薰衣草光晕，保证列表卡片与底部悬浮液态玻璃栏持续折射色彩
-      drawOrb(
-        Offset(w * 0.18, h * 0.64),
-        w * 0.58,
-        const Color(0xFF7DD3FC),
-        0.24,
-      );
-      drawOrb(
-        Offset(w * 0.82, h * 0.84),
-        w * 0.62,
-        const Color(0xFFA5B4FC),
-        0.28,
-      );
-      drawOrb(
-        Offset(w * 0.32, h * 0.94),
-        w * 0.52,
-        const Color(0xFF60A5FA),
-        0.22,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _NativeAtmospherePainter oldDelegate) =>
-      oldDelegate.tokens != tokens || oldDelegate.scenic != scenic;
 }
 
 /// Stompbox Gig 招牌倾斜贴纸（2.5pt 粗黑边 + 4pt 实黑硬投影 + 旋转 -6°..+7°）。
@@ -455,13 +333,21 @@ class DesignStyleMiniPreview extends StatelessWidget {
             if (style == AppDesignStyle.native)
               Positioned.fill(
                 child: CustomPaint(
-                  painter: _NativeAtmospherePainter(tokens: t, scenic: true),
+                  painter: LiquidChromeBackdropPainter(
+                      isDark: isDark, scenic: true),
                 ),
               )
             else if (style == AppDesignStyle.evenKeel)
               Positioned.fill(
                 child: CustomPaint(
                   painter: TieDyeBackdropPainter(isDark: isDark, scenic: true),
+                ),
+              )
+            else if (style == AppDesignStyle.bisqueDrip)
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: BisqueSpeckleBackdropPainter(
+                      isDark: isDark, scenic: true),
                 ),
               ),
             Padding(
@@ -490,30 +376,29 @@ class DesignStyleMiniPreview extends StatelessWidget {
     switch (style) {
       case AppDesignStyle.native:
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
+            gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: t.isDark
-                  ? [
-                      Colors.white.withValues(alpha: 0.22),
-                      Colors.white.withValues(alpha: 0.08),
-                    ]
-                  : [
-                      Colors.white.withValues(alpha: 0.72),
-                      Colors.white.withValues(alpha: 0.30),
-                    ],
+              colors: [
+                LiquidChromePalette.pearl,
+                LiquidChromePalette.peach,
+                LiquidChromePalette.steel,
+                LiquidChromePalette.voidBlack,
+                LiquidChromePalette.steel,
+              ],
+              stops: [0.0, 0.24, 0.48, 0.72, 1.0],
             ),
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: Colors.white.withValues(alpha: t.isDark ? 0.32 : 0.90),
-              width: 0.9,
+              color: LiquidChromePalette.rimBright.withValues(alpha: 0.88),
+              width: 1.0,
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF0E1B30)
-                    .withValues(alpha: t.isDark ? 0.35 : 0.08),
+                color: LiquidChromePalette.voidBlack
+                    .withValues(alpha: t.isDark ? 0.55 : 0.22),
                 blurRadius: 8,
                 offset: const Offset(0, 3),
               ),
@@ -521,50 +406,38 @@ class DesignStyleMiniPreview extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Column(
+              const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text('3',
-                          style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              height: 1,
-                              color: t.ink)),
-                      const SizedBox(width: 2),
-                      Text('节',
-                          style: TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w500,
-                              color: t.inkSecondary)),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Container(
-                    width: 28,
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: t.accent,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
+                  Text('phase : 0.42',
+                      style: TextStyle(
+                          fontSize: 7.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.0,
+                          color: Colors.white)),
+                  SizedBox(height: 2),
+                  Text('3 节',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          height: 1.0,
+                          color: Colors.white)),
                 ],
               ),
               const Spacer(),
               Container(
-                width: 14,
-                height: 14,
+                width: 12,
+                height: 12,
                 decoration: BoxDecoration(
-                  color: t.ctaFill,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.65),
-                    width: 0.8,
+                  gradient: const LinearGradient(
+                    colors: [
+                      LiquidChromePalette.rimBright,
+                      LiquidChromePalette.steel,
+                    ],
                   ),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 0.8),
                 ),
               ),
             ],
@@ -691,6 +564,187 @@ class DesignStyleMiniPreview extends StatelessWidget {
           ),
         );
 
+      case AppDesignStyle.bisqueDrip:
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: t.cardStrokeColor, width: 0.75),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CustomPaint(
+                  painter: const BisqueGlazePourPainter(
+                    glaze: BisqueGlaze.cobalt,
+                    bandHeight: 15,
+                    fillet: 3.5,
+                    drips: [
+                      BisqueDripSpec(xFraction: 0.16, width: 8, length: 14),
+                      BisqueDripSpec(xFraction: 0.42, width: 6.5, length: 8),
+                      BisqueDripSpec(xFraction: 0.74, width: 9, length: 18),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(7, 16, 7, 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('3 节',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              height: 1.0,
+                              color: t.ink)),
+                      const Spacer(),
+                      Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: t.well,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: t.ink.withValues(alpha: 0.28),
+                            width: 0.8,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text('92',
+                            style: TextStyle(
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w800,
+                                color: t.ink)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+      case AppDesignStyle.stubClub:
+        return Transform.rotate(
+          angle: -0.02,
+          child: CustomPaint(
+            painter: _MiniStubTicketPainter(
+              fill: StubClubPalette.tomato,
+              stroke: t.cardStrokeColor,
+            ),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('TODAY',
+                            style: TextStyle(
+                                fontSize: 6.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.0,
+                                color: StubClubPalette.canvas)),
+                        Text('3 节课.',
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                height: 1.05,
+                                color: StubClubPalette.canvas)),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 24,
+                    child: Center(
+                      child: Text('03',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              color: StubClubPalette.canvas)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+      case AppDesignStyle.lilacBento:
+        return Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: Container(
+                margin: const EdgeInsets.only(right: 2, bottom: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  color: LilacBentoPalette.tomato,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: t.cardStrokeColor, width: 1.6),
+                  boxShadow: [
+                    BoxShadow(
+                      color: t.isDark
+                          ? const Color(0xFF07050E)
+                          : LilacBentoPalette.ink,
+                      offset: const Offset(2, 2.5),
+                      blurRadius: 0,
+                    ),
+                  ],
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('TODAY',
+                        style: TextStyle(
+                            fontSize: 6.5,
+                            fontWeight: FontWeight.w900,
+                            color: LilacBentoPalette.ink)),
+                    Text('3 节',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            height: 1.05,
+                            color: LilacBentoPalette.cream)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              flex: 2,
+              child: Container(
+                margin: const EdgeInsets.only(right: 2, bottom: 2),
+                decoration: BoxDecoration(
+                  color: LilacBentoPalette.lime,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: t.cardStrokeColor, width: 1.6),
+                  boxShadow: [
+                    BoxShadow(
+                      color: t.isDark
+                          ? const Color(0xFF07050E)
+                          : LilacBentoPalette.ink,
+                      offset: const Offset(2, 2.5),
+                      blurRadius: 0,
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: const Text('85%',
+                    style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w900,
+                        color: LilacBentoPalette.ink)),
+              ),
+            ),
+          ],
+        );
+
       case AppDesignStyle.classic:
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
@@ -733,17 +787,25 @@ class DesignStyleMiniPreview extends StatelessWidget {
 
   Widget _buildMiniList(DesignTokens t) {
     final isStomp = style == AppDesignStyle.stompboxGig;
+    final isLilac = style == AppDesignStyle.lilacBento;
+    final isStub = style == AppDesignStyle.stubClub;
     return Container(
       height: 16,
-      margin: isStomp ? const EdgeInsets.only(right: 3) : EdgeInsets.zero,
+      margin: (isStomp || isLilac)
+          ? const EdgeInsets.only(right: 2.5, bottom: 1.5)
+          : EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(isStomp ? 0 : 7),
+        color: isLilac
+            ? (t.isDark ? t.surface : LilacBentoPalette.sky)
+            : (isStub ? StubClubPalette.mustard : t.surface),
+        borderRadius: BorderRadius.circular(
+          isStomp ? 0 : (isLilac ? 8 : (isStub ? 6 : 7)),
+        ),
         border: t.hasCardBorder
             ? Border.all(
                 color: isStomp ? DesignTokens.stompboxInk : t.cardStrokeColor,
-                width: isStomp ? 1.5 : 0.7,
+                width: (isStomp || isLilac) ? 1.5 : (isStub ? 1.1 : 0.7),
               )
             : null,
         boxShadow: isStomp
@@ -754,7 +816,17 @@ class DesignStyleMiniPreview extends StatelessWidget {
                   blurRadius: 0,
                 ),
               ]
-            : null,
+            : (isLilac
+                ? [
+                    BoxShadow(
+                      color: t.isDark
+                          ? const Color(0xFF07050E)
+                          : LilacBentoPalette.ink,
+                      offset: const Offset(2, 2),
+                      blurRadius: 0,
+                    ),
+                  ]
+                : null),
       ),
       child: Row(
         children: [
@@ -762,9 +834,15 @@ class DesignStyleMiniPreview extends StatelessWidget {
             width: 7,
             height: 7,
             decoration: BoxDecoration(
-              color: style == AppDesignStyle.evenKeel
-                  ? DesignTokens.evenKeelSky.withValues(alpha: 0.35)
-                  : (isStomp ? DesignTokens.stompboxYellow : t.accent),
+              color: switch (style) {
+                AppDesignStyle.evenKeel =>
+                  DesignTokens.evenKeelSky.withValues(alpha: 0.35),
+                AppDesignStyle.stompboxGig => DesignTokens.stompboxYellow,
+                AppDesignStyle.bisqueDrip => DesignTokens.bisquePersimmon,
+                AppDesignStyle.stubClub => StubClubPalette.ink,
+                AppDesignStyle.lilacBento => LilacBentoPalette.ink,
+                _ => t.accent,
+              },
               borderRadius: BorderRadius.circular(isStomp ? 0 : 3),
             ),
           ),
@@ -773,7 +851,8 @@ class DesignStyleMiniPreview extends StatelessWidget {
             child: Container(
               height: 4,
               decoration: BoxDecoration(
-                color: t.ink.withValues(alpha: 0.25),
+                color: (isStub ? StubClubPalette.ink : t.ink)
+                    .withValues(alpha: 0.30),
                 borderRadius: BorderRadius.circular(isStomp ? 0 : 2),
               ),
             ),
@@ -783,7 +862,8 @@ class DesignStyleMiniPreview extends StatelessWidget {
             width: 12,
             height: 4,
             decoration: BoxDecoration(
-              color: t.inkSecondary.withValues(alpha: 0.3),
+              color: (isStub ? StubClubPalette.ink : t.inkSecondary)
+                  .withValues(alpha: 0.35),
               borderRadius: BorderRadius.circular(isStomp ? 0 : 2),
             ),
           ),
@@ -823,6 +903,115 @@ class DesignStyleMiniPreview extends StatelessWidget {
                   ),
                 ),
               ],
+            ],
+          ),
+        );
+      case AppDesignStyle.bisqueDrip:
+        return Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 13,
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: t.cardStrokeColor, width: 0.7),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    Container(
+                      width: 18,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: t.ctaFill,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    for (var i = 0; i < 3; i++)
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: t.inkSecondary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Container(
+              width: 13,
+              height: 13,
+              decoration: const BoxDecoration(
+                color: DesignTokens.bisquePersimmon,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+        );
+      case AppDesignStyle.stubClub:
+        return Container(
+          height: 13,
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          decoration: BoxDecoration(
+            color: StubClubPalette.ink,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              Container(
+                width: 20,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: StubClubPalette.mustard,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              for (var i = 0; i < 3; i++)
+                Container(
+                  width: 4,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: StubClubPalette.canvas.withValues(alpha: 0.7),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            ],
+          ),
+        );
+      case AppDesignStyle.lilacBento:
+        return Container(
+          height: 13,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: LilacBentoPalette.ink,
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              Container(
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(
+                  color: LilacBentoPalette.lime,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              for (var i = 0; i < 4; i++)
+                Container(
+                  width: 4,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: LilacBentoPalette.cream.withValues(alpha: 0.72),
+                    shape: BoxShape.circle,
+                  ),
+                ),
             ],
           ),
         );
@@ -888,4 +1077,49 @@ class DesignStyleMiniPreview extends StatelessWidget {
         );
     }
   }
+}
+
+class _MiniStubTicketPainter extends CustomPainter {
+  const _MiniStubTicketPainter({
+    required this.fill,
+    required this.stroke,
+  });
+
+  final Color fill;
+  final Color stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = buildStubTicketPath(
+      size,
+      radius: 7,
+      notchRadius: 4,
+      stubWidth: 26,
+    );
+    canvas.drawPath(path, Paint()..color = fill);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = stroke
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    final x = size.width - 26;
+    final p = Paint()
+      ..color = StubClubPalette.canvas.withValues(alpha: 0.55)
+      ..strokeWidth = 1.0;
+    var y = 6.0;
+    while (y < size.height - 6) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(x, math.min(y + 2.5, size.height - 6)),
+        p,
+      );
+      y += 5.0;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniStubTicketPainter oldDelegate) =>
+      oldDelegate.fill != fill || oldDelegate.stroke != stroke;
 }

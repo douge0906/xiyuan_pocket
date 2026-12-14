@@ -20,8 +20,12 @@ import 'services/onboarding_prefs.dart';
 import 'services/legal_consent.dart';
 import 'services/storage_service.dart';
 import 'theme/app_theme.dart';
-import 'widgets/liquid_glass_tab_bar.dart';
+import 'widgets/bisque_drip_chrome.dart';
+import 'widgets/edge_magnetic_nav_island.dart';
+import 'widgets/lilac_bento_chrome.dart';
+import 'widgets/liquid_chrome.dart';
 import 'widgets/pressable.dart';
+import 'widgets/stub_club_chrome.dart';
 import 'widgets/tie_dye_patchwork.dart';
 
 /// 小组件点击 → 切 Tab 的全局桥（2026-10-12，v1.7.0 改为按页面身份寻址）。
@@ -210,8 +214,9 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       CurrentTab.notifyEntered(_navRef(_current));
     });
-    // 用户在设置页改了导航（隐藏 / 排序）→ 立即重排底部导航
+    // 用户在设置页改了导航（隐藏 / 排序 / 侧边磁吸切换）→ 立即重排导航
     NavPrefs.notifier.addListener(_onNavLayoutChanged);
+    NavPrefs.modeNotifier.addListener(_onNavModeChanged);
     // 2026-10-18 用户要求：**删除免责声明弹窗**（不再在启动时弹）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _autoUpdateCourseTable());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -434,6 +439,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     _pageFadeCtrl.dispose();
     CourseStorage.bgRevision.removeListener(_onBgChanged);
     NavPrefs.notifier.removeListener(_onNavLayoutChanged);
+    NavPrefs.modeNotifier.removeListener(_onNavModeChanged);
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -537,6 +543,10 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     };
   }
 
+  void _onNavModeChanged() {
+    if (mounted) setState(() {});
+  }
+
   /// 导航栏底色：课表页有自定义背景色时跟着染，其余页面用默认底色。
   void _onBgChanged() {
     if (mounted) setState(() {});
@@ -565,7 +575,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     final t = context.tokens;
     switch (t.navStyle) {
       case DesignNavStyle.nativeFloatingGlass:
-        return LiquidGlassTabBar(
+        return LiquidChromeDock(
           visible: visible,
           current: current,
           onSelect: _onTap,
@@ -575,6 +585,24 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
           visible: visible,
           current: current,
           controllers: _controllers,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.bisqueDripFloatingPill:
+        return BisqueDripDock(
+          visible: visible,
+          current: current,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.stubClubInkSlab:
+        return StubClubDock(
+          visible: visible,
+          current: current,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.lilacBentoInkCapsule:
+        return LilacBentoDock(
+          visible: visible,
+          current: current,
           onSelect: _onTap,
         );
       case DesignNavStyle.stompboxBrutalistSlab:
@@ -786,56 +814,34 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
         CourseStorage.backgroundColorCache != null;
     final navClear = current == NavPage.course &&
         (CourseStorage.backgroundImageCache.isNotEmpty || hasColorBg);
+    final useEdgeIsland = NavPrefs.useEdgeMagneticIsland;
     final extendForFloatingDock =
-        context.designStyle == AppDesignStyle.native ||
-        context.designStyle == AppDesignStyle.evenKeel;
-    return Scaffold(
-      extendBody: navClear || extendForFloatingDock,
-      // v2.4.0：改用 IndexedStack 保活各 Tab —— 此前 AnimatedSwitcher 会在切换时
-      // 销毁旧页 State，导致切回首页/消息页时全部重建（重复请求、滚动位置丢失、
-      // 列表闪一下）。IndexedStack 保留每个页面的 State，仅切换可见性。
-      // 注意：切页不加任何位移 / 缩放 / 淡入过渡，直接硬切 —— 整页位移会让人
-      // 产生「页面在滑动漂移」的错觉，v2.4.0 已移除该过渡。
+        !useEdgeIsland && context.tokens.usesFloatingBottomDock;
+    final Widget bodyStack = IndexedStack(
+      index: visible.indexOf(current),
+      // 未访问过的页面用空占位（懒加载），访问过的一直保活（不重建 State）。
       //
-      // 🔴 v1.7.0：导航项可排序后 children 的**位置会变**，IndexedStack 是按位置
-      // 匹配 child 的 —— 不加 key 的话重排会让 State 挂到错误的页面上（页面错乱 /
-      // State 被重建）。所以每个 child 都套一层 KeyedSubtree(ValueKey(页面))，
-      // 让 State 跟着**页面**走，而不是跟着位置走。
-      // 🔴 整页不做**位移动画 / 缩放动画**（2026-10-30 七次自检）。
-      //
-      // 整页 scale / 位移会让文字在动画期间被重新栅格化
-      // （文字按新比例/新亚像素位置重画）→ 消息列表、课表课程块、
-      // 余额卡片这类重页面会肉眼看到「抖一下 / 闪一下」。
-      // 页面内容本身**硬切**，只在切页瞬间对当前页补一次极短 opacity 落定
-      // （见下面 AnimatedBuilder：0.55→1.0，下限 0.55 的缘由写在注释里）。
-      //
-      // 正式 App 的做法也是**硬切**：iOS / Material 的 Tab 切换都不动页面内容，
-      // 只让底部指示条和图标做动画 —— 观感干净，且完全不触发重绘。
-      body: IndexedStack(
-        index: visible.indexOf(current),
-        // 未访问过的页面用空占位（懒加载），访问过的一直保活（不重建 State）。
-        //
-        // 🔴 **所有页的结构必须完全一致**（都套 AnimatedBuilder + Opacity）。
-        //    如果写成「当前页套动画、其它页不套」，切页时该页在元素树里的
-        //    位置会变（从直接子节点变成 AnimatedBuilder 的 child）→
-        //    Flutter 会**销毁并重建**它的 State → 页面重新请求数据、
-        //    滚动位置丢失、列表闪一下 —— 正是 IndexedStack 要避免的。
-        //    现在结构恒定，只有 opacity 数值在变。
-        children: <Widget>[
-          for (final p in visible)
-            KeyedSubtree(
-              key: ValueKey<NavPage>(p),
-              child: _visited.contains(p)
-                  // 🔴 2026-11-04 审查 P2：IndexedStack 会把**所有**已访问页
-                  //    保留在树里（只是不绘制），它们的 `Timer.periodic`、
-                  //    `AnimationController`、轮播仍然照跑 —— 冲突格即使不在
-                  //    前台也每 3 秒 setState 一次，一直耗电。
-                  //    `TickerMode` 只停 `Ticker`（动画），周期 Timer 不会停，
-                  //    所以这里用 `TickerMode` 停动画 + 显式传 `active`
-                  //    让页面自己决定要不要挂定时器。
-                  ? TickerMode(
-                      enabled: p == current,
-                      child: AnimatedBuilder(
+      // 🔴 **所有页的结构必须完全一致**（都套 AnimatedBuilder + Opacity）。
+      //    如果写成「当前页套动画、其它页不套」，切页时该页在元素树里的
+      //    位置会变（从直接子节点变成 AnimatedBuilder 的 child）→
+      //    Flutter 会**销毁并重建**它的 State → 页面重新请求数据、
+      //    滚动位置丢失、列表闪一下 —— 正是 IndexedStack 要避免的。
+      //    现在结构恒定，只有 opacity 数值在变。
+      children: <Widget>[
+        for (final p in visible)
+          KeyedSubtree(
+            key: ValueKey<NavPage>(p),
+            child: _visited.contains(p)
+                // 🔴 2026-11-04 审查 P2：IndexedStack 会把**所有**已访问页
+                //    保留在树里（只是不绘制），它们的 `Timer.periodic`、
+                //    `AnimationController`、轮播仍然照跑 —— 冲突格即使不在
+                //    前台也每 3 秒 setState 一次，一直耗电。
+                //    `TickerMode` 只停 `Ticker`（动画），周期 Timer 不会停，
+                //    所以这里用 `TickerMode` 停动画 + 显式传 `active`
+                //    让页面自己决定要不要挂定时器。
+                ? TickerMode(
+                    enabled: p == current,
+                    child: AnimatedBuilder(
                       animation: _pageFadeCtrl,
                       builder: (context, child) {
                         // 非当前页保持完全不透明（视觉上无变化）。
@@ -850,19 +856,36 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
                           child: child,
                         );
                       },
-                        child: _pages[p],
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+                      child: _pages[p],
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+      ],
+    );
+    return Scaffold(
+      extendBody: navClear || extendForFloatingDock,
+      body: useEdgeIsland
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                bodyStack,
+                EdgeMagneticNavIsland(
+                  visible: visible,
+                  current: current,
+                  onSelect: _onTap,
+                ),
+              ],
+            )
+          : bodyStack,
+      bottomNavigationBar: useEdgeIsland
+          ? null
+          : _buildBottomNav(
+              context,
+              visible: visible,
+              current: current,
+              navClear: navClear,
             ),
-        ],
-      ),
-      bottomNavigationBar: _buildBottomNav(
-        context,
-        visible: visible,
-        current: current,
-        navClear: navClear,
-      ),
     );
   }
 }

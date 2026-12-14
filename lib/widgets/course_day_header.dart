@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import 'lilac_bento_chrome.dart';
+import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 import 'course_date_picker.dart';
 
@@ -115,6 +117,31 @@ class CourseDayHeader extends StatelessWidget {
                   );
                   dayTextColor = Colors.white;
                   dateTextColor = Colors.white.withValues(alpha: 0.88);
+                } else if (showTodayBg && t.style == AppDesignStyle.bisqueDrip) {
+                  cellDecor = BoxDecoration(
+                    color: DesignTokens.bisquePersimmon,
+                    borderRadius: BorderRadius.circular(16),
+                  );
+                  dayTextColor = DesignTokens.bisqueCream;
+                  dateTextColor =
+                      DesignTokens.bisqueCream.withValues(alpha: 0.85);
+                } else if (showTodayBg && t.style == AppDesignStyle.stubClub) {
+                  cellDecor = BoxDecoration(
+                    color: StubClubPalette.tomato,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: t.cardStrokeColor, width: 1.5),
+                  );
+                  dayTextColor = StubClubPalette.canvas;
+                  dateTextColor =
+                      StubClubPalette.canvas.withValues(alpha: 0.85);
+                } else if (showTodayBg && t.style == AppDesignStyle.lilacBento) {
+                  cellDecor = BoxDecoration(
+                    color: LilacBentoPalette.lime,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: t.cardStrokeColor, width: 2.0),
+                  );
+                  dayTextColor = LilacBentoPalette.ink;
+                  dateTextColor = LilacBentoPalette.ink.withValues(alpha: 0.82);
                 } else if (showTodayBg && t.style == AppDesignStyle.native) {
                   cellDecor = BoxDecoration(
                     color: t.ctaFill,

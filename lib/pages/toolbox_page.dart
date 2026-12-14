@@ -10,8 +10,10 @@ import '../services/storage_service.dart';
 import '../services/tool_navigator.dart';
 import '../services/tool_usage_storage.dart';
 import '../theme/app_theme.dart';
+import '../services/nav_prefs.dart';
 import '../widgets/balance_cards.dart';
-import '../widgets/liquid_glass.dart';
+import '../widgets/lilac_bento_chrome.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/service_entry.dart';
 import '../widgets/tie_dye_patchwork.dart';
 import '../widgets/service_intro_overlay.dart';
@@ -294,8 +296,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
         child: Stack(
         children: [
           SafeArea(
-            bottom: context.designStyle != AppDesignStyle.native &&
-                context.designStyle != AppDesignStyle.evenKeel,
+            bottom: NavPrefs.useEdgeMagneticIsland ||
+                !context.tokens.usesFloatingBottomDock,
             child: Column(
           children: [
             const SizedBox(height: 12),
@@ -379,19 +381,13 @@ class _ToolboxPageState extends State<ToolboxPage> {
     if (t.style == AppDesignStyle.native) {
       return Padding(
         padding: const EdgeInsets.only(right: 10),
-        child: LiquidGlassInteractive(
+        child: GestureDetector(
           onTap: _openServiceSettings,
-          growPx: 7.0,
-          builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
-            variant: LiquidGlassVariant.clear,
+          child: LiquidChromeSurface(
             borderRadius: 999,
-            width: 40,
-            height: 40,
-            pointerNorm: pointerNorm,
-            pressStrength: pressStrength,
-            child: Center(
-              child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
-            ),
+            elevated: true,
+            padding: const EdgeInsets.all(9),
+            child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
           ),
         ),
       );
@@ -424,6 +420,72 @@ class _ToolboxPageState extends State<ToolboxPage> {
         ),
       );
     }
+    if (t.style == AppDesignStyle.bisqueDrip) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: GestureDetector(
+          onTap: _openServiceSettings,
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: t.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: t.cardStrokeColor, width: 0.75),
+              boxShadow: t.cardShadows,
+            ),
+            child: Icon(Icons.tune_rounded, size: 18, color: t.ink),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.stubClub) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: GestureDetector(
+          onTap: _openServiceSettings,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: t.cardStrokeColor, width: 1.5),
+            ),
+            child: Icon(Icons.tune_rounded, size: 18, color: t.ink),
+          ),
+        ),
+      );
+    }
+    if (t.style == AppDesignStyle.lilacBento) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 12, bottom: 3),
+        child: GestureDetector(
+          onTap: _openServiceSettings,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: t.isDark ? t.surface : LilacBentoPalette.lime,
+              shape: BoxShape.circle,
+              border: Border.all(color: t.cardStrokeColor, width: 2.2),
+              boxShadow: [
+                BoxShadow(
+                  color: t.isDark
+                      ? const Color(0xFF07050E)
+                      : LilacBentoPalette.ink,
+                  offset: const Offset(2.5, 3),
+                  blurRadius: 0,
+                ),
+              ],
+            ),
+            child: Icon(Icons.tune_rounded,
+                size: 18,
+                color: t.isDark ? t.ink : LilacBentoPalette.ink),
+          ),
+        ),
+      );
+    }
     return IconButton(
       onPressed: _openServiceSettings,
       tooltip: '服务管理',
@@ -434,8 +496,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
 
   /// 默认形态：单列平铺（历史版本的样子）。
   Widget _flatList(List<ToolModel> tools) {
-    final floatingDock = context.designStyle == AppDesignStyle.native ||
-        context.designStyle == AppDesignStyle.evenKeel;
+    final floatingDock = !NavPrefs.useEdgeMagneticIsland &&
+        context.tokens.usesFloatingBottomDock;
     final bottomPad = floatingDock ? 108.0 : 24.0;
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad), // v1.7.1 统一页面边距：原 18
@@ -468,8 +530,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
   /// 分组形态：用户自己打开才走这里。四块两列格子。
   Widget _groupedList(List<ToolModel> tools, List<ToolModel> favorites) {
     final groups = _groupOf(tools);
-    final floatingDock = context.designStyle == AppDesignStyle.native ||
-        context.designStyle == AppDesignStyle.evenKeel;
+    final floatingDock = !NavPrefs.useEdgeMagneticIsland &&
+        context.tokens.usesFloatingBottomDock;
     final bottomPad = floatingDock ? 108.0 : 24.0;
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad),

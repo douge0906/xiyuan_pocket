@@ -6,7 +6,10 @@ import '../../models/course_model.dart';
 import '../../theme/app_theme.dart';
 import '../services/course_storage.dart';
 import '../../widgets/course_day_header.dart';
-import 'liquid_glass.dart';
+import 'bisque_drip_chrome.dart';
+import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
+import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
 /// 网格线颜色（v1.3.0：连续深浅，0 最淡 → 1 最深）。
@@ -739,6 +742,55 @@ class CourseCardWidget extends StatelessWidget {
           offset: const Offset(0, 4),
         ),
       ];
+    } else if (t.style == AppDesignStyle.bisqueDrip) {
+      radius = math.max(radius, 16.0);
+      dashed = false;
+      borderW = 0.75;
+      borderColor = t.cardStrokeColor;
+      final glaze = BisqueGlaze.ofIndex(paletteIdx);
+      surface = dimmed ? t.well : glaze.base;
+      fg = dimmed ? t.inkSecondary : glaze.onGlaze;
+      cardShadows = [
+        BoxShadow(
+          color: (dimmed ? const Color(0xFF5B4632) : glaze.deep)
+              .withValues(alpha: isDark ? 0.34 : 0.22),
+          blurRadius: 8,
+          offset: const Offset(0, 4),
+        ),
+      ];
+    } else if (t.style == AppDesignStyle.stubClub) {
+      radius = 12.0;
+      dashed = false;
+      borderW = 1.5;
+      borderColor = t.cardStrokeColor;
+      final swatch = StubClubPalette.swatchOf(paletteIdx);
+      surface = dimmed ? t.well : swatch.fill;
+      fg = dimmed ? t.inkSecondary : swatch.onFill;
+      cardShadows = const []; // Stub Club 规范：零阴影
+    } else if (t.style == AppDesignStyle.lilacBento) {
+      radius = 16.0;
+      dashed = false;
+      borderW = 2.0;
+      borderColor = t.cardStrokeColor;
+      final tileColors = [
+        LilacBentoPalette.tomato,
+        LilacBentoPalette.lime,
+        LilacBentoPalette.lilac,
+        LilacBentoPalette.sky,
+        LilacBentoPalette.peach,
+      ];
+      final fill = tileColors[paletteIdx % tileColors.length];
+      surface = dimmed ? t.well : fill;
+      fg = dimmed
+          ? t.inkSecondary
+          : LilacBentoPalette.onTile(fill, largeText: true);
+      cardShadows = [
+        BoxShadow(
+          color: t.isDark ? const Color(0xFF07050E) : LilacBentoPalette.ink,
+          offset: const Offset(2.5, 3),
+          blurRadius: 0,
+        ),
+      ];
     } else {
       surface = dimmed
           ? otherWeekGrayFor(rawBg, CourseStorage.otherWeeksDimCache, isDark)
@@ -930,11 +982,9 @@ class CourseCardWidget extends StatelessWidget {
 
     Widget card = t.style == AppDesignStyle.native
         ? SizedBox.expand(
-            child: LiquidGlassOpticalSheen(
+            child: LiquidChromeSurface(
               borderRadius: radius,
-              tint: surface,
-              isDark: isDark,
-              shadows: cardShadows,
+              tint: dimmed ? null : rawBg,
               child: cardContent,
             ),
           )
@@ -999,7 +1049,10 @@ class CourseCardWidget extends StatelessWidget {
       );
     }
 
-    final stompCardOff = t.style == AppDesignStyle.stompboxGig ? 2.5 : 0.0;
+    final stompCardOff = (t.style == AppDesignStyle.stompboxGig ||
+            t.style == AppDesignStyle.lilacBento)
+        ? 2.5
+        : 0.0;
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,

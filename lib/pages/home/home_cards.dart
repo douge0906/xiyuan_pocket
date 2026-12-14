@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import '../../services/campus_net_service.dart';
 import '../../services/exam_storage.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/liquid_glass.dart';
+import '../../widgets/bisque_drip_chrome.dart';
+import '../../widgets/lilac_bento_chrome.dart';
+import '../../widgets/liquid_chrome.dart';
+import '../../widgets/stub_club_chrome.dart';
 import '../../widgets/style_chrome.dart';
 import '../../widgets/tie_dye_patchwork.dart';
 
@@ -86,6 +89,33 @@ class HomeTodayOverview extends StatelessWidget {
       );
     }
 
+    if (t.style == AppDesignStyle.bisqueDrip) {
+      return _buildBisqueDripOverview(
+        context,
+        t: t,
+        examMain: examMain,
+        examSub: examSub,
+      );
+    }
+
+    if (t.style == AppDesignStyle.stubClub) {
+      return _buildStubClubOverview(
+        context,
+        t: t,
+        examMain: examMain,
+        examSub: examSub,
+      );
+    }
+
+    if (t.style == AppDesignStyle.lilacBento) {
+      return _buildLilacBentoOverview(
+        context,
+        t: t,
+        examMain: examMain,
+        examSub: examSub,
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), // v1.5.1 压缩：原 bottom 16
       child: Container(
@@ -141,7 +171,7 @@ class HomeTodayOverview extends StatelessWidget {
     );
   }
 
-  /// Native 风格首页概览：iOS 26 清透折射液态玻璃主卡（支持按压高光与轻微弹簧膨胀）。
+  /// Native 风格首页概览：交互式「液态铬金属胶囊相位仪」（横向拖动惯性调相，点击落液态铬涟漪）。
   Widget _buildNativeOverview(
     BuildContext context, {
     required DesignTokens t,
@@ -150,56 +180,57 @@ class HomeTodayOverview extends StatelessWidget {
   }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-      child: LiquidGlassInteractive(
-        growPx: 5.0,
-        enableStretch: false,
-        builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
-          variant: LiquidGlassVariant.clear,
-          borderRadius: t.radiusHero,
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-          pointerNorm: pointerNorm,
-          pressStrength: pressStrength,
-          child: Row(
-            children: [
-              Expanded(
-                child: _OverviewItem(
-                  icon: Icons.menu_book_outlined,
-                  iconColor: t.accent,
-                  main: '$todayCourseCount',
-                  sub: courseLabel,
-                  titleColor: t.ink,
-                  subColor: t.inkSecondary,
-                  figureWeight: FontWeight.w500,
-                ),
+      child: LiquidChromePhasePill(
+        borderRadius: t.radiusHero,
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 15),
+        child: Row(
+          children: [
+            Expanded(
+              child: _OverviewItem(
+                icon: Icons.menu_book_outlined,
+                iconColor: LiquidChromePalette.rimBright,
+                main: '$todayCourseCount',
+                sub: courseLabel,
+                titleColor: Colors.white,
+                subColor: Colors.white.withValues(alpha: 0.82),
+                figureWeight: FontWeight.w700,
               ),
-              Container(width: 0.5, height: 40, color: t.hairline),
-              Expanded(
-                child: _OverviewItem(
-                  icon: Icons.check_circle_outline_rounded,
-                  iconColor: t.success,
-                  main: '$todoDone/$todoTotal',
-                  sub: '待办完成',
-                  titleColor: t.ink,
-                  subColor: t.inkSecondary,
-                  figureWeight: FontWeight.w500,
-                  progress: todoTotal <= 0 ? null : todoDone / todoTotal,
-                  progressColor: t.accent,
-                ),
+            ),
+            Container(
+              width: 0.8,
+              height: 40,
+              color: Colors.white.withValues(alpha: 0.28),
+            ),
+            Expanded(
+              child: _OverviewItem(
+                icon: Icons.check_circle_outline_rounded,
+                iconColor: LiquidChromePalette.peach,
+                main: '$todoDone/$todoTotal',
+                sub: '待办完成',
+                titleColor: Colors.white,
+                subColor: Colors.white.withValues(alpha: 0.82),
+                figureWeight: FontWeight.w700,
+                progress: todoTotal <= 0 ? null : todoDone / todoTotal,
+                progressColor: LiquidChromePalette.rimBright,
               ),
-              Container(width: 0.5, height: 40, color: t.hairline),
-              Expanded(
-                child: _OverviewItem(
-                  icon: Icons.event_outlined,
-                  iconColor: t.warning,
-                  main: examMain,
-                  sub: examSub,
-                  titleColor: t.ink,
-                  subColor: t.inkSecondary,
-                  figureWeight: FontWeight.w500,
-                ),
+            ),
+            Container(
+              width: 0.8,
+              height: 40,
+              color: Colors.white.withValues(alpha: 0.28),
+            ),
+            Expanded(
+              child: _OverviewItem(
+                icon: Icons.event_outlined,
+                iconColor: LiquidChromePalette.steel,
+                main: examMain,
+                sub: examSub,
+                titleColor: Colors.white,
+                subColor: Colors.white.withValues(alpha: 0.82),
+                figureWeight: FontWeight.w700,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -358,6 +389,315 @@ class HomeTodayOverview extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             EvenKeelTiltBeam(completed: todoDone, total: todoTotal),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Bisque Drip 粗陶釉滴首页主卡：钴蓝顶沿浇釉 + 错落圆头垂滴 + 凹印素陶课数圆章。
+  Widget _buildBisqueDripOverview(
+    BuildContext context, {
+    required DesignTokens t,
+    required String examMain,
+    required String examSub,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      child: BisqueDripCard(
+        radius: 24,
+        glaze: BisqueGlaze.cobalt,
+        glazeBandHeight: 32,
+        drips: const [
+          BisqueDripSpec(xFraction: 0.14, width: 12, length: 14),
+          BisqueDripSpec(xFraction: 0.36, width: 10, length: 12),
+          BisqueDripSpec(xFraction: 0.58, width: 13, length: 16),
+          BisqueDripSpec(xFraction: 0.80, width: 14, length: 24),
+        ],
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 顶部釉带上的奶油白眉标与序号
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Row(
+                children: [
+                  const Text(
+                    'TODAY · 窑志概览',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.5,
+                      color: DesignTokens.bisqueCream,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    'No. ${todayCourseCount.toString().padLeft(2, '0')}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontStyle: FontStyle.italic,
+                      fontWeight: FontWeight.w500,
+                      color: DesignTokens.bisqueCream,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // 釉滴下方的素陶指标区 + 凹印圆章
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _OverviewItem(
+                                icon: Icons.checklist_rounded,
+                                iconColor: DesignTokens.bisquePersimmon,
+                                main: '$todoDone/$todoTotal',
+                                sub: '待办完成',
+                                titleColor: t.ink,
+                                subColor: t.inkSecondary,
+                                figureWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Container(
+                              width: 0.75,
+                              height: 36,
+                              color: t.hairline,
+                            ),
+                            Expanded(
+                              child: _OverviewItem(
+                                icon: Icons.event_available_rounded,
+                                iconColor: DesignTokens.bisqueCobalt,
+                                main: examMain,
+                                sub: examSub,
+                                titleColor: t.ink,
+                                subColor: t.inkSecondary,
+                                figureWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  BisqueStampBadge(
+                    value: '$todayCourseCount',
+                    caption: courseLabel.replaceAll('今天', ''),
+                    size: 56,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Stub Club 纸拼票根首页主卡：番茄红打孔入场票根 + 虚线撕票线 + 右侧存根计数与条形码。
+  Widget _buildStubClubOverview(
+    BuildContext context, {
+    required DesignTokens t,
+    required String examMain,
+    required String examSub,
+  }) {
+    final paddedCourse = todayCourseCount.toString().padLeft(2, '0');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      child: StubTicketCard(
+        fillColor: StubClubPalette.tomato,
+        foregroundColor: StubClubPalette.canvas,
+        stubTopLabel: 'ADMIT',
+        stubValue: paddedCourse,
+        stubBottomLabel: 'CLASS',
+        angleDegrees: -0.7,
+        padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.confirmation_num_outlined,
+                  size: 13,
+                  color: StubClubPalette.canvas.withValues(alpha: 0.8),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  'DAILY PASS · CAMPUS',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4,
+                    color: StubClubPalette.canvas.withValues(alpha: 0.82),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$courseLabel $todayCourseCount 门.',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                height: 1.1,
+                color: StubClubPalette.canvas,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: StubClubPalette.mustard,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: StubClubPalette.ink, width: 1.3),
+                  ),
+                  child: Text(
+                    '待办 $todoDone/$todoTotal',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: StubClubPalette.ink,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$examSub · $examMain',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontStyle: FontStyle.italic,
+                      fontWeight: FontWeight.w500,
+                      color: StubClubPalette.canvas.withValues(alpha: 0.88),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Lilac Bento 丁香便当首页双砖主区：左番茄红课程考试砖 + 右柠檬绿粗墨进度环砖，2.5pt 墨框 + (4,5) 实黑硬影。
+  Widget _buildLilacBentoOverview(
+    BuildContext context, {
+    required DesignTokens t,
+    required String examMain,
+    required String examSub,
+  }) {
+    final progress = todoTotal <= 0 ? 0.0 : (todoDone / todoTotal).clamp(0.0, 1.0);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 5,
+              child: LilacBentoBrick(
+                color: LilacBentoPalette.tomato,
+                radius: 26,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'TODAY SCHEDULE',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.0,
+                        color: LilacBentoPalette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          '$todayCourseCount',
+                          style: const TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w900,
+                            height: 1.0,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                            color: LilacBentoPalette.cream,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          courseLabel,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: LilacBentoPalette.cream,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    LilacBentoPill(
+                      label: '$examSub · $examMain',
+                      icon: Icons.event_available_rounded,
+                      fillColor: LilacBentoPalette.cream,
+                      height: 26,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 3,
+              child: LilacBentoBrick(
+                color: LilacBentoPalette.lime,
+                radius: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    LilacBentoRing(
+                      progress: progress,
+                      label: '$todoDone/$todoTotal',
+                      size: 62,
+                      strokeWidth: 7,
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'TODO RING',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.8,
+                        color: LilacBentoPalette.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),

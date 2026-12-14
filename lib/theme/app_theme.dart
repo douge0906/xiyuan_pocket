@@ -444,12 +444,39 @@ class AppTheme {
       AppDesignStyle.native => t.radiusPill,
       AppDesignStyle.stompboxGig => 0.0,
       AppDesignStyle.evenKeel => t.radiusPill,
+      AppDesignStyle.bisqueDrip => t.radiusPill,
+      AppDesignStyle.stubClub => 18.0,
+      AppDesignStyle.lilacBento => t.radiusPill,
     };
     final dialogBg = style == AppDesignStyle.native
         ? (isDark ? const Color(0xFF1F1F23) : const Color(0xFFFBFBFA))
         : (style.isClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
             : t.surface);
+    final hasHardBorder = style == AppDesignStyle.stompboxGig ||
+        style == AppDesignStyle.stubClub ||
+        style == AppDesignStyle.lilacBento;
+    final dialogRadius = switch (style) {
+      AppDesignStyle.stompboxGig => 0.0,
+      AppDesignStyle.stubClub => 14.0,
+      AppDesignStyle.lilacBento => 26.0,
+      AppDesignStyle.bisqueDrip => 24.0,
+      _ => radiusLg,
+    };
+    final snackBg = switch (style) {
+      AppDesignStyle.stompboxGig => DesignTokens.stompboxInk,
+      AppDesignStyle.bisqueDrip => DesignTokens.bisqueInk,
+      AppDesignStyle.stubClub => DesignTokens.stubInk,
+      AppDesignStyle.lilacBento => DesignTokens.lilacInk,
+      _ => isDark ? const Color(0xFF2C2C2C) : t.ink,
+    };
+    final snackFg = switch (style) {
+      AppDesignStyle.stompboxGig => DesignTokens.stompboxYellow,
+      AppDesignStyle.bisqueDrip => DesignTokens.bisqueCream,
+      AppDesignStyle.stubClub => DesignTokens.stubCanvas,
+      AppDesignStyle.lilacBento => DesignTokens.lilacLime,
+      _ => Colors.white,
+    };
     final scaffoldBg = style.isClassic
         ? (isDark
             ? (backgroundDarkNotifier.value ?? scaffoldDark)
@@ -492,42 +519,36 @@ class AppTheme {
         backgroundColor: dialogBg,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            style == AppDesignStyle.stompboxGig ? 0 : radiusLg,
-          ),
-          side: style == AppDesignStyle.stompboxGig
+          borderRadius: BorderRadius.circular(dialogRadius),
+          side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
-              : BorderSide.none,
+              : (style == AppDesignStyle.bisqueDrip
+                  ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
+                  : BorderSide.none),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: style == AppDesignStyle.stompboxGig
-            ? DesignTokens.stompboxInk
-            : (isDark ? const Color(0xFF2C2C2C) : t.ink),
+        backgroundColor: snackBg,
         contentTextStyle: TextStyle(
           fontSize: fontBody,
           height: lineBody,
-          fontWeight: style == AppDesignStyle.stompboxGig
-              ? FontWeight.w800
-              : FontWeight.w400,
-          color: style == AppDesignStyle.stompboxGig
-              ? DesignTokens.stompboxYellow
-              : Colors.white,
+          fontWeight: hasHardBorder ? FontWeight.w800 : FontWeight.w400,
+          color: snackFg,
         ),
-        actionTextColor: style == AppDesignStyle.stompboxGig
-            ? DesignTokens.stompboxYellow
-            : Colors.white,
+        actionTextColor: snackFg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
           ),
           side: style == AppDesignStyle.stompboxGig
               ? const BorderSide(color: DesignTokens.stompboxYellow, width: 2)
-              : BorderSide.none,
+              : (style == AppDesignStyle.lilacBento
+                  ? const BorderSide(color: DesignTokens.lilacLime, width: 2)
+                  : BorderSide.none),
         ),
         insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        elevation: style == AppDesignStyle.stompboxGig ? 0 : 4,
+        elevation: hasHardBorder ? 0 : 4,
         showCloseIcon: false,
       ),
       appBarTheme: AppBarTheme(
@@ -550,7 +571,7 @@ class AppTheme {
           backgroundColor: ctaBg,
           foregroundColor: ctaFg,
           elevation: 0,
-          side: style == AppDesignStyle.stompboxGig
+          side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
               : BorderSide.none,
           shape: RoundedRectangleBorder(
@@ -559,9 +580,7 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           textStyle: TextStyle(
             fontSize: style == AppDesignStyle.native ? 16 : 14,
-            fontWeight: style == AppDesignStyle.stompboxGig
-                ? FontWeight.w900
-                : FontWeight.w600,
+            fontWeight: hasHardBorder ? FontWeight.w900 : FontWeight.w600,
           ),
         ),
       ),
@@ -603,7 +622,7 @@ class AppTheme {
           foregroundColor: ctaFg,
           disabledBackgroundColor: ctaBg.withValues(alpha: 0.35),
           disabledForegroundColor: ctaFg.withValues(alpha: 0.7),
-          side: style == AppDesignStyle.stompboxGig
+          side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
               : BorderSide.none,
           shape: RoundedRectangleBorder(
@@ -612,9 +631,7 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           textStyle: TextStyle(
             fontSize: style == AppDesignStyle.native ? 16 : 14,
-            fontWeight: style == AppDesignStyle.stompboxGig
-                ? FontWeight.w900
-                : FontWeight.w600,
+            fontWeight: hasHardBorder ? FontWeight.w900 : FontWeight.w600,
           ),
         ),
       ),

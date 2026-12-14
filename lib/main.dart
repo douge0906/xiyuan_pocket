@@ -18,6 +18,8 @@ import 'services/message_migration.dart';
 import 'services/widget_sync_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/hand_drawn_backgrounds.dart';
+import 'widgets/ink_drop_theme_flip.dart';
+import 'widgets/liquid_chrome.dart';
 import 'widgets/liquid_glass.dart';
 import 'widgets/tap_haptics.dart';
 import 'services/campus_net_monitor.dart';
@@ -171,6 +173,7 @@ Future<void> loadAppearance() async {
     UiPrefs.setFontFamily(await StorageService.loadUiFontFamily());
     await AppLocale.ensureLoaded();
     await LiquidGlassShader.ensureLoaded();
+    await LiquidChromeShader.ensureLoaded();
   } catch (e) {
     // 外观恢复失败绝不能挡住启动，退回默认值即可。
     debugPrint('[main] 外观恢复失败，使用默认外观: $e');
@@ -271,7 +274,8 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     // 主题色可在设置页改动，用 ValueListenableBuilder 驱动 MaterialApp 重建，
     // 使全局（按钮 / 选中态 / 强调色）立即跟随。
     // 圆角同理：设置页一改就整树重建，否则回到别的页面还是旧圆角。
-    return ValueListenableBuilder<AppDesignStyle>(
+    return InkDropThemeFlipHost(
+      child: ValueListenableBuilder<AppDesignStyle>(
       valueListenable: AppTheme.styleNotifier,
       builder: (context, _, __) => ValueListenableBuilder<double>(
       valueListenable: AppTheme.radiusNotifier,
@@ -331,6 +335,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
         ),
         ),
       ),
+    ),
     );
   }
 }

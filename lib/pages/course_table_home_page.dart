@@ -26,7 +26,11 @@ import '../app.dart';
 import 'notification_reminder_page.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/liquid_glass.dart';
+import '../services/nav_prefs.dart';
+import '../widgets/bisque_drip_chrome.dart';
+import '../widgets/lilac_bento_chrome.dart';
+import '../widgets/liquid_chrome.dart';
+import '../widgets/stub_club_chrome.dart';
 import '../widgets/style_chrome.dart';
 import '../widgets/tie_dye_patchwork.dart';
 import '../widgets/course_day_header.dart';
@@ -2945,8 +2949,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             SafeArea(
               // 有背景图或悬浮底栏风格时，body 延伸至底栏后方，保证全屏画布贯通
               bottom: !hasCustomBg &&
-                  context.designStyle != AppDesignStyle.native &&
-                  context.designStyle != AppDesignStyle.evenKeel,
+                  (NavPrefs.useEdgeMagneticIsland ||
+                      !context.tokens.usesFloatingBottomDock),
               minimum: EdgeInsets.only(
                 bottom: hasCustomBg ? MediaQuery.of(context).padding.bottom : 0,
               ),
@@ -3168,6 +3172,48 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                         angleDegrees: -2.5,
                         fontSize: 9.5,
                       )
+                    else if (t.style == AppDesignStyle.lilacBento)
+                      LilacBentoPill(
+                        label: '今日 $todayCount 门',
+                        fillColor: LilacBentoPalette.lime,
+                        height: 22,
+                      )
+                    else if (t.style == AppDesignStyle.stubClub)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: StubClubPalette.mustard,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: StubClubPalette.ink, width: 1.3),
+                        ),
+                        child: Text(
+                          '今日 $todayCount 门',
+                          style: const TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            fontWeight: FontWeight.w800,
+                            color: StubClubPalette.ink,
+                          ),
+                        ),
+                      )
+                    else if (t.style == AppDesignStyle.bisqueDrip)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: DesignTokens.bisquePersimmon,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '今日 $todayCount 门',
+                          style: const TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            fontWeight: FontWeight.w700,
+                            color: DesignTokens.bisqueCream,
+                          ),
+                        ),
+                      )
                     else
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -3269,9 +3315,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       );
 
     if (t.style == AppDesignStyle.native) {
-      return LiquidGlassSurface(
-        variant: LiquidGlassVariant.regular,
+      return LiquidChromeSurface(
         borderRadius: t.radiusMd,
+        elevated: true,
         margin: const EdgeInsets.fromLTRB(10, 4, 10, 6),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: headerContent,
@@ -3282,6 +3328,15 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       return TieDyePatchworkCard(
         radius: t.radiusMd,
         patchIndex: 2,
+        margin: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: headerContent,
+      );
+    }
+
+    if (t.style == AppDesignStyle.bisqueDrip) {
+      return BisqueDripCard(
+        radius: t.radiusMd,
         margin: const EdgeInsets.fromLTRB(10, 4, 10, 6),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: headerContent,
