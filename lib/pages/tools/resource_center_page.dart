@@ -136,12 +136,6 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
   }
 
   Future<void> _upload() async {
-    // 浏览器里 file_picker 返回的 PlatformFile.path 为 null，
-    // 上传会一路走到「没有可上传的文件」—— 不如直接说清楚。
-    if (kIsWeb) {
-      _toast('网页版暂不支持上传文件，请用安卓 App');
-      return;
-    }
     final submitted = await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const ResourceUploadPage()),
     );
@@ -168,10 +162,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
         backgroundColor: context.styledBarColor,
         elevation: 0,
         actions: [
-          // 🔴 Web 上这两项必然失败（下载到本机 / 上传文件都依赖原生能力，
-          //    见 _openMyDownloads / _upload 里的 kIsWeb 兜底）→ 直接不显示，
-          //    免得用户点了只吃到一句「网页版暂不支持」。
-          //    「我的上传」是云端列表，Web 可用，保留。
+          // 浏览器下载由系统管理，上传可直接选取文件。
           if (!kIsWeb)
             IconButton(
               onPressed: _openMyDownloads,
@@ -183,8 +174,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
             icon: const Icon(Icons.cloud_upload_outlined),
             tooltip: S.tr('我的上传'),
           ),
-          if (!kIsWeb)
-            IconButton(
+          IconButton(
               onPressed: _upload,
               icon: const Icon(Icons.upload_file_rounded),
               tooltip: S.tr('上传资源'),
@@ -1314,22 +1304,31 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  final _preparingDownloads = <int>{};
+
   /// 网页版下载：换一条 10 分钟有效的签名直链，让浏览器自己把文件取下来。
   ///
   /// 为什么不能直接复用 [ControlService.downloadResourceFile]：浏览器做顶层
   /// 导航时带不了 `Authorization`，而网页版也没有本地文件系统可以落盘。
   Future<void> _downloadInBrowser(ResourceEntry entry) async {
-    final link =
-        await ControlService.fetchResourceDownloadLink(fileId: entry.fileId);
-    if (!mounted) return;
-    final url = link.url;
-    if (url == null || url.isEmpty) {
-      _show(link.failure?.message ?? '下载失败，请稍后重试');
-      return;
+    if (!_preparingDownloads.add(entry.fileId)) return;
+    try {
+      final link =
+          await ControlService.fetchResourceDownloadLink(fileId: entry.fileId);
+      if (!mounted) return;
+      final url = link.url;
+      if (url == null || url.isEmpty) {
+        _show(link.failure?.message ?? '下载失败，请稍后重试');
+        return;
+      }
+      triggerBrowserDownload(url);
+      unawaited(_loadQuota());
+      _show('已向浏览器请求下载。iPhone 可在「文件」的下载目录查看。');
+    } catch (_) {
+      if (mounted) _show('未能打开下载，请检查网络或浏览器设置后重试');
+    } finally {
+      _preparingDownloads.remove(entry.fileId);
     }
-    triggerBrowserDownload(url);
-    unawaited(_loadQuota());
-    _show('已开始下载，可在浏览器下载列表查看');
   }
 
 }

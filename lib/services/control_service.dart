@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../constants/control_config.dart';
+import 'resource_upload_stub.dart' if (dart.library.js_util) 'resource_upload_web.dart';
 import 'cancel_token.dart';
 import 'control_api.dart';
 import 'device_identity.dart';
@@ -742,6 +743,11 @@ class ControlService {
         ..fields['area'] = area
         ..fields['note'] = note.trim()
         ..fields['contributor'] = contributor.trim();
+
+      if (kIsWeb) {
+        return await sendResourceFiles(uri, request.headers, request.fields,
+            paperFiles, answerFiles, cancelToken, onProgress);
+      }
 
       Future<void> addFile(String field, PlatformFile file) async {
         final path = file.path;

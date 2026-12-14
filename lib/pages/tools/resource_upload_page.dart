@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/app_locale.dart';
+import '../../services/resource_upload_stub.dart' if (dart.library.js_util) '../../services/resource_upload_web.dart';
 import '../../services/cancel_token.dart';
 import '../../services/control_service.dart';
 import '../../services/resource_store.dart';
@@ -53,6 +55,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
 
   @override
   void dispose() {
+    _uploadToken?.cancel();
     _note.dispose();
     _contributor.dispose();
     super.dispose();
@@ -194,22 +197,28 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
 
   Future<void> _pickFiles({required bool answer}) async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: !(_isExam && !answer),
-        type: FileType.custom,
-        allowedExtensions: _extensions,
-        withData: false,
-      );
-      // 🔴 系统文件选择器是原生 Activity，用户可在里面停留任意久，
-      //    期间页面可能被系统回收 → 返回后必须先判 mounted。
-      if (!mounted) return;
-      if (result == null || result.files.isEmpty) return;
+      final area = _area;
+      final multiple = !(_isExam && !answer);
+      final selected = kIsWeb
+          ? await pickResourceFiles(_extensions, multiple)
+          : (await FilePicker.platform.pickFiles(
+              allowMultiple: multiple,
+              type: FileType.custom,
+              allowedExtensions: _extensions,
+              withData: false,
+            ))?.files;
+      if (!mounted || _saving || area != _area || selected == null || selected.isEmpty) return;
+      if (selected.any((f) => f.size <= 0 ||
+          !_extensions.contains(f.extension?.toLowerCase()))) {
+        _toast('请选择非空的 ${_extensions.join('、')} 文件');
+        return;
+      }
       setState(() {
         final target = answer ? _answerFiles : _paperFiles;
         if (_isExam && !answer) target.clear();
-        for (final f in result.files) {
+        for (final f in selected) {
           final duplicate = target.any(
-              (x) => x.name == f.name && x.size == f.size && x.path == f.path);
+              (x) => x.name == f.name && x.size == f.size && (kIsWeb || x.path == f.path));
           if (!duplicate && f.size > 0) target.add(f);
         }
       });
@@ -219,6 +228,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
   }
 
   Future<void> _submit() async {
+    if (_saving) return;
     final course = _selected;
     if (course == null) {
       _toast(S.tr('请先选择教材'));
@@ -249,8 +259,8 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
       area: _isExam ? 'exam' : 'textbook',
       note: _note.text,
       contributor: _contributor.text,
-      paperFiles: _paperFiles,
-      answerFiles: _isExam ? _answerFiles : const [],
+      paperFiles: List.of(_paperFiles),
+      answerFiles: _isExam ? List.of(_answerFiles) : const [],
       cancelToken: uploadToken,
       onProgress: (sent, total, current, totalFiles) {
         if (!mounted) return;
@@ -263,7 +273,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
     );
     if (!mounted) return;
     setState(() {
-      _saving = false;
+      _saving = error == null;
       _uploadToken = null;
     });
     if (error != null) {
@@ -272,7 +282,11 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
       return;
     }
     // 成功才记住，避免把打错的署名也存下来复用。
-    await ResourceStore.saveContributor(_contributor.text);
+    try {
+      await ResourceStore.saveContributor(_contributor.text);
+    } catch (_) {
+      // 浏览器存储受限不影响已经成功的上传。
+    }
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }
@@ -326,7 +340,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
               subtitle: S.tr('仅 PDF，可多选，单个 ≤ 80MB'),
               files: _paperFiles,
               onPick: () => _pickFiles(answer: false),
-              onRemove: (f) => setState(() => _paperFiles.remove(f)),
+              onRemove: (f) => setState(() => _paperFiles.removeWhere((item) => identical(item, f))),
             )
           else ...[
             _uploadZone(
@@ -334,7 +348,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
               subtitle: S.tr('PDF / DOC / DOCX，可多选，必选'),
               files: _paperFiles,
               onPick: () => _pickFiles(answer: false),
-              onRemove: (f) => setState(() => _paperFiles.remove(f)),
+              onRemove: (f) => setState(() => _paperFiles.removeWhere((item) => identical(item, f))),
             ),
             const SizedBox(height: 12),
             _uploadZone(
@@ -342,7 +356,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
               subtitle: S.tr('随这份试卷一起提交，PDF / DOC / DOCX'),
               files: _answerFiles,
               onPick: () => _pickFiles(answer: true),
-              onRemove: (f) => setState(() => _answerFiles.remove(f)),
+              onRemove: (f) => setState(() => _answerFiles.removeWhere((item) => identical(item, f))),
             ),
           ],
           const SizedBox(height: 10),
@@ -364,7 +378,7 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                 value: _progress > 0 ? _progress : null),
             const SizedBox(height: 6),
             Text(
-              S.trArgs('正在上传 第 {current} / {total} 个 · {percent}%', {
+              kIsWeb && _progress >= 1 ? '文件已发送，等待审核系统确认…' : S.trArgs('正在上传 第 {current} / {total} 个 · {percent}%', {
                 'current': _currentFile,
                 'total': _totalFiles,
                 'percent': (_progress * 100).toInt(),
