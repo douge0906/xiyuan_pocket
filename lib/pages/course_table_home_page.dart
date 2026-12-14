@@ -12,6 +12,8 @@ import '../services/course_storage.dart';
 import '../services/exam_storage.dart';
 import 'tools/exam_query_page.dart' show ExamSync, WeekExam, WeekExamBar;
 import '../services/course_transfer_service.dart';
+import '../services/resource_upload_stub.dart'
+    if (dart.library.js_util) '../services/resource_upload_web.dart' show pickCoursePhoto;
 import '../services/auth_gate.dart';
 import '../services/api_service.dart';
 import '../services/course_sync_service.dart';
@@ -797,11 +799,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     }
 
     try {
-      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-      if (picked == null || !mounted) return;
-
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
+      final picked = kIsWeb ? null : await ImagePicker().pickImage(source: ImageSource.gallery);
+      final bytes = kIsWeb ? await pickCoursePhoto() : await picked?.readAsBytes();
+      if (bytes == null || !mounted) return;
 
       showDialog<void>(
         context: context,
@@ -813,7 +813,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       // 压缩与上传都在 recognizeImageBytes 里完成，这里只把原图读成字节
       final recognition = await recognizeImageBytes(
         bytes,
-        filename: picked.name,
+        filename: picked?.name ?? 'course_table.jpg',
       );
       closeBusy();
       if (!mounted) return;
@@ -2407,7 +2407,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   /// 2026-11-04（用户 m20128 #3）：补上 PDF 这一路 —— 教务系统「课表 → 导出/打印」
   /// 下载的 PDF 现在能直接解析成课程（`CoursePdfParser`，本地跑，不上传）。
   static const Map<int, (String, IconData)> _kMethods = {
-    _kMethodAccount: ('输入账密快速导入', Icons.key_rounded),
+    _kMethodAccount: kIsWeb
+        ? ('从当前登录账号导入', Icons.person_outline_rounded)
+        : ('输入账密快速导入', Icons.key_rounded),
     _kMethodClass: ('跨专业自选（按班级）', Icons.school_rounded),
     _kMethodPdf: ('从 PDF 课表导入', Icons.picture_as_pdf_rounded),
   };
@@ -2425,7 +2427,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     var xnm = '$nowYear';
     var xqm = '3';
     var start = CourseStorage.autoSemesterStart('$nowYear', '3');
-    var method = _kMethodAccount;
+    var method = kIsWeb ? _kMethodPdf : _kMethodAccount;
     // 导入方式默认收起（只显示当前那一行），点一下再展开三选一。
     var methodOpen = false;
     final nameCtl = TextEditingController(
@@ -2650,8 +2652,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         final t = (parsed.title ?? '').trim();
         if (t.isNotEmpty) name = t;
       } else if (method == _kMethodAccount) {
-        // 账密：问「导入谁的课表」，拿对方的账密去取
-        final cred = await _askOtherAccount();
+        // Web 代理按当前登录会话查询，避免输入其他学号后仍导入本人的课表。
+        final cred = kIsWeb ? ('', '') : await _askOtherAccount();
         if (cred == null || !mounted) {
           // 🔴 用户点「取消」必须复位 _importing：否则全屏遮罩永久挂着，
           //    课表页变成不可交互的死页，只能杀进程。
@@ -2687,8 +2689,15 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       }
     } catch (e) {
       if (mounted) {
-        debugPrint('[CourseTableHome] 导入课表方案失败: $e');
-        _toast(S.tr('导入失败，请确认文件来自掌上锡院'));
+        if (e is PdfUnsupportedException) {
+          _toast(e.message);
+        } else if (e is CampusException) {
+          _toast(e.message);
+        } else {
+          _toast(method == _kMethodPdf
+              ? '无法读取课表，请选择教务系统导出的 PDF'
+              : '未能获取课表，请检查登录状态和网络后重试');
+        }
       }
       return;
     } finally {

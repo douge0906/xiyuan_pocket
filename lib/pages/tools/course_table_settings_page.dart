@@ -11,6 +11,8 @@ import '../../models/course_model.dart';
 import '../../services/app_locale.dart';
 import '../../services/course_storage.dart';
 import '../../services/course_transfer_service.dart';
+import '../../services/resource_upload_stub.dart'
+    if (dart.library.js_util) '../../services/resource_upload_web.dart' show pickCoursePhoto;
 import '../../services/storage_service.dart';
 import '../../services/timetable/timetable_models.dart';
 import '../../widgets/coach_tip.dart';
@@ -131,7 +133,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   bool _colorOpen = false;
 
   int? get _bgColor => (_display['backgroundColor'] as num?)?.toInt();
-  bool get _hasBg => !kIsWeb && _bgPath.isNotEmpty && File(_bgPath).existsSync();
+  bool get _hasBg => CourseBackground.providerFor(_bgPath) != null;
 
   /// 「进入 App 自动更新课表」。2026-10-13 起**默认关闭**（用户要求）。
   bool get _autoUpdateOnLaunch => _display['autoUpdateOnLaunch'] == true;
@@ -474,7 +476,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     final color = preset['backgroundColor'];
     final asset = preset['backgroundImage'];
     final path = asset is String ? asset : '';
-    final hasImage = !kIsWeb && path.isNotEmpty && File(path).existsSync();
+    final background = CourseBackground.providerFor(path);
+    final hasImage = background != null;
     var applyBackground =
         hasImage || color is num || preset['backgroundImage'] == '';
     final hasBackgroundSettings = applyBackground;
@@ -507,7 +510,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                         ? '背景色'
                         : '默认背景')),
                 secondary: hasImage
-                    ? Image.file(File(path),
+                    ? Image(image: background,
                         width: 32, height: 32, fit: BoxFit.cover)
                     : color is num
                         ? Icon(Icons.circle,
@@ -745,6 +748,33 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   /// image_picker 返回的是**临时缓存路径**，系统随时可能清掉，直接存会导致
   /// 背景图「过几天就丢」→ 这里把图片拷贝到应用文档目录持久化。
   Future<void> _pickBackground() async {
+    if (kIsWeb) {
+      try {
+        final bytes = await pickCoursePhoto();
+        if (bytes == null || !mounted) return;
+        final picture = await Navigator.of(context).push<String>(
+          MaterialPageRoute(builder: (_) => CourseBgCropPage.browser(bytes: bytes)),
+        );
+        if (picture == null || !mounted) return;
+        final before = _display;
+        _showDisplay({...before, 'backgroundImage': picture, 'backgroundColor': null});
+        try {
+          await _persistDisplay({'backgroundImage', 'backgroundColor'});
+          if (mounted && _beforePreview == null) _toast('背景已保存在此浏览器');
+        } catch (_) {
+          if (!mounted) return;
+          _showDisplay(before);
+          await _reloadAppearance();
+          if (mounted) _toast('浏览器存储空间不足，请清理缓存后重试');
+        }
+      } on FormatException catch (e) {
+        if (mounted) _toast(e.message);
+      } catch (_) {
+        if (mounted) _toast('无法读取图片，请选择 JPG 或 PNG');
+      }
+      return;
+    }
+
     final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (picked == null) return;
 
@@ -1303,7 +1333,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           title: S.tr('配色和背景'),
           children: [
             _schemeTile(),
-            if (!kIsWeb) _imageTile(),
+            _imageTile(),
             if (_hasBg) _imageIntensityTile(),
             _colorTile(),
           ],
@@ -2174,8 +2204,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               if (_hasBg)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  child: Image.file(
-                    File(_bgPath),
+                  child: Image(
+                    image: CourseBackground.providerFor(_bgPath)!,
                     width: 32,
                     height: 32,
                     fit: BoxFit.cover,

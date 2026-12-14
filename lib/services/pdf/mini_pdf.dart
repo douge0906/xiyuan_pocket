@@ -1,6 +1,7 @@
 import 'dart:convert';
-import 'dart:io' show ZLibDecoder;
 import 'dart:typed_data';
+
+import 'package:archive/archive.dart' show ZLibDecoder;
 
 /// 一个极简的 PDF 读取器 —— **只做「取出带坐标的文字」这一件事**。
 ///
@@ -529,7 +530,7 @@ class MiniPdf {
 
   /// 取对象号对应的**解码后**流数据。
   Uint8List? _streamOf(String src, int objNum) {
-    final re = RegExp(r'(?<![0-9])' + objNum.toString() + r'\s+0\s+obj\b');
+    final re = RegExp(r'(?:^|[^0-9])' + objNum.toString() + r'\s+0\s+obj\b');
     final m = re.firstMatch(src);
     if (m == null) return null;
     final start = m.end;
@@ -554,7 +555,7 @@ class MiniPdf {
     final raw = Uint8List.fromList(_bytes.sublist(safeStart, safeEnd));
     if (dict.contains('/FlateDecode')) {
       try {
-        return Uint8List.fromList(ZLibDecoder().convert(raw));
+        return const ZLibDecoder().decodeBytes(raw, maxOutputSize: 16 * 1024 * 1024);
       } catch (_) {
         return null;
       }

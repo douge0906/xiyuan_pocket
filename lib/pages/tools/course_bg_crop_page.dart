@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -7,16 +8,21 @@ import 'package:image/image.dart' as img;
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 
-
 /// 课表背景图**框选**：拖动/缩放定位，确定后按框裁出图片。
 ///
 /// 为什么自己做而不上 `image_cropper`：那是原生插件（Android 走 uCrop），
 /// 要改 Manifest、还要赌它在 Flutter 3.24 下能编过；而 `image` 包是纯 Dart，
 /// 本项目已在用（验证码识别），拿它按坐标裁剪就够了。
 class CourseBgCropPage extends StatefulWidget {
-  const CourseBgCropPage({super.key, required this.sourcePath});
+  const CourseBgCropPage({super.key, required this.sourcePath})
+      : sourceBytes = null;
+
+  const CourseBgCropPage.browser({super.key, required Uint8List bytes})
+      : sourceBytes = bytes,
+        sourcePath = '';
 
   final String sourcePath;
+  final Uint8List? sourceBytes;
 
   @override
   State<CourseBgCropPage> createState() => _CourseBgCropPageState();
@@ -41,9 +47,12 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
     super.dispose();
   }
 
+  img.Image? _source;
+
   Future<void> _load() async {
     try {
-      final bytes = await File(widget.sourcePath).readAsBytes();
+      final bytes =
+          widget.sourceBytes ?? await File(widget.sourcePath).readAsBytes();
       final decoded = img.decodeImage(bytes);
       // ⚠️ mounted 必须先判：initState 里直接调本方法（不 await），
       //    用户选完图立刻返回、或图片损坏 decodeImage 返回 null 时，
@@ -53,6 +62,7 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
         setState(() => _error = S.tr('无法解析这张图片'));
         return;
       }
+      _source = decoded;
       setState(() => _imageSize =
           Size(decoded.width.toDouble(), decoded.height.toDouble()));
     } catch (e) {
@@ -112,8 +122,7 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
         return;
       }
 
-      final bytes = await File(widget.sourcePath).readAsBytes();
-      final decoded = img.decodeImage(bytes);
+      final decoded = _source;
       if (decoded == null) throw '无法解析这张图片';
 
       final cropped = img.copyCrop(
@@ -123,6 +132,27 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
         width: w,
         height: h,
       );
+      if (widget.sourceBytes != null) {
+        // 外观只留在浏览器中，导出方案不会包含个人照片。
+        var photo = cropped;
+        for (final width in [960, 720, 480]) {
+          if (photo.width > width || photo.height > width * 2) {
+            photo = photo.width * 2 >= photo.height
+                ? img.copyResize(photo, width: width)
+                : img.copyResize(photo, height: width * 2);
+          }
+          final jpg = img.encodeJpg(photo, quality: 78);
+          if (jpg.length <= 220 * 1024) {
+            if (mounted) {
+              Navigator.of(context)
+                  .pop('data:image/jpeg;base64,${base64Encode(jpg)}');
+            }
+            return;
+          }
+        }
+        throw '这张图片太大，请选择其他图片';
+      }
+
       final out = File(
           '${Directory.systemTemp.path}/course_bg_crop_${DateTime.now().millisecondsSinceEpoch}.png');
       await out.writeAsBytes(Uint8List.fromList(img.encodePng(cropped)));
@@ -150,10 +180,12 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
         elevation: 0,
         toolbarHeight: 48,
         title: Text(S.tr('框选背景图'),
-            style: const TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
+            style: const TextStyle(
+                fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         leading: TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(S.tr('取消'), style: const TextStyle(color: Colors.white70)),
+          child:
+              Text(S.tr('取消'), style: const TextStyle(color: Colors.white70)),
         ),
         leadingWidth: 64,
         actions: [
@@ -183,19 +215,19 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
           : LayoutBuilder(
               builder: (context, box) {
                 // 裁剪框：宽度留 24 边距，比例 1:1.3（接近课表区域的纵向比例）
-                final w = box.maxWidth - 24;
-                final h = (w * 1.3).clamp(120.0, box.maxHeight - 120);
+                final w = math.max(1.0,
+                    math.min(box.maxWidth - 24, (box.maxHeight - 32) / 1.3));
+                final h = w * 1.3;
                 final crop = Rect.fromCenter(
                   center: Offset(box.maxWidth / 2, box.maxHeight / 2),
                   width: w,
                   height: h,
                 );
-                if (_cropRect != crop) {
+                if (sz != null && _cropRect != crop) {
                   _cropRect = crop;
-                  if (sz != null) {
-                    WidgetsBinding.instance
-                        .addPostFrameCallback((_) => _fitInitial(crop));
-                  }
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _fitInitial(crop);
+                  });
                 }
                 if (sz == null) {
                   return const Center(
@@ -213,8 +245,11 @@ class _CourseBgCropPageState extends State<CourseBgCropPage> {
                         child: SizedBox(
                           width: sz.width,
                           height: sz.height,
-                          child: Image.file(File(widget.sourcePath),
-                              fit: BoxFit.fill, gaplessPlayback: true),
+                          child: widget.sourceBytes != null
+                              ? Image.memory(widget.sourceBytes!,
+                                  fit: BoxFit.fill, gaplessPlayback: true)
+                              : Image.file(File(widget.sourcePath),
+                                  fit: BoxFit.fill, gaplessPlayback: true),
                         ),
                       ),
                     ),
@@ -271,7 +306,8 @@ class _MaskPainter extends CustomPainter {
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
       ..addRect(crop);
-    canvas.drawPath(path, Paint()..color = Colors.black.withValues(alpha: 0.62));
+    canvas.drawPath(
+        path, Paint()..color = Colors.black.withValues(alpha: 0.62));
   }
 
   @override

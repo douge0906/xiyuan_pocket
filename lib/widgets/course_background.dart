@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -14,11 +15,29 @@ class CourseBackground extends StatelessWidget {
   final Widget child;
   final Color? fallbackColor;
 
-  static File? get image {
-    final path = CourseStorage.backgroundImageCache;
-    if (kIsWeb || path.isEmpty) return null;
+  static ImageProvider? get image =>
+      providerFor(CourseStorage.backgroundImageCache);
+
+  static const _jpeg = 'data:image/jpeg;base64,';
+  static String? _lastValue;
+  static MemoryImage? _lastImage;
+
+  static ImageProvider? providerFor(String path) {
+    if (path.isEmpty) return null;
+    if (kIsWeb) {
+      if (!path.startsWith(_jpeg) || path.length > 310000) return null;
+      if (path == _lastValue) return _lastImage;
+      try {
+        final bytes = base64Decode(path.substring(_jpeg.length));
+        if (bytes.length < 3 || bytes[0] != 255 || bytes[1] != 216) return null;
+        _lastValue = path;
+        return _lastImage = MemoryImage(bytes);
+      } on FormatException {
+        return null;
+      }
+    }
     final file = File(path);
-    return file.existsSync() ? file : null;
+    return file.existsSync() ? FileImage(file) : null;
   }
 
   /// 透明度只合成一次。夜间让浅色纸面保留自身色相，暗色选色仍按原色显示。
@@ -76,7 +95,8 @@ class CourseBackground extends StatelessWidget {
         ),
         if (imageFile != null) ...[
           Positioned.fill(
-            child: Image.file(imageFile,
+            child: Image(
+                image: imageFile,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink()),
           ),
