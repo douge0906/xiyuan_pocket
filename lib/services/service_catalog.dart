@@ -40,6 +40,14 @@ const List<ToolModel> mainServices = [
     group: ServiceGroup.academic,
   ),
   ToolModel(
+    id: 'student_evaluation',
+    name: '一键教评',
+    icon: Icons.fact_check_outlined,
+    color: Color(0xFF1F2937),
+    needsNetwork: true,
+    group: ServiceGroup.academic,
+  ),
+  ToolModel(
     id: 'library',
     name: '资源中心',
     icon: Icons.folder_special_rounded,

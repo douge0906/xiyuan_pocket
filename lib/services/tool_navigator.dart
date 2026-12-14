@@ -6,6 +6,7 @@ import '../pages/tools/grade_query_page.dart';
 import '../pages/tools/exam_query_page.dart';
 import '../pages/tools/empty_classroom_page.dart';
 import '../pages/tools/my_study_page.dart';
+import '../pages/tools/student_evaluation_page.dart';
 import '../pages/tools/resource_center_page.dart';
 import '../pages/tools/xyl_calendar_page.dart';
 import '../pages/tools/textbook_page.dart';
@@ -79,6 +80,10 @@ class ToolNavigator {
       case 'my_study':
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const MyStudyPage()));
+        break;
+      case 'student_evaluation':
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const StudentEvaluationPage()));
         break;
       case 'xyl_calendar':
         Navigator.of(context)
