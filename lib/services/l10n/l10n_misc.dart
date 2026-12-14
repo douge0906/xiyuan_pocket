@@ -1,5 +1,9 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  '手绘图案会叠在背景色上。换底色时会保留图案。': 'Drawings stay on top of the background when you change its color.',
+  '经典风格可以调节底色浓淡，再叠加喜欢的手绘图案。': 'In Classic, adjust the background tint and add a hand-drawn pattern.',
+  '调整背景色': 'Adjust tint',
+  '选择手绘背景': 'Choose pattern',
   '选择课表样式': 'Choose a timetable style',
   '应用此方案': 'Apply this style',
   '玩家': 'Player',

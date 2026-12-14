@@ -34,6 +34,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('经典风格在窄屏可从引导直接打开手绘背景或跳到底色', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(340, 600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData.dark(), home: const DisplaySettingsPage()));
+    await tester.pumpAndSettle();
+    expect(find.text('选择手绘背景').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('选择手绘背景'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('换底色时会保留图案'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('调整背景色'));
+    await tester.pumpAndSettle();
+    expect(find.text('背景色').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('日间、夜间与跟随系统互斥，并保存到下次启动', (tester) async {
     addTearDown(() => AppTheme.setMode(ThemeMode.light));
     await pump(tester);
