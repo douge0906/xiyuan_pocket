@@ -22,9 +22,17 @@ import kotlin.math.roundToInt
 
 internal data class CampusWeather(
     val time: LocalDateTime, val degrees: String, val summary: String,
-    val tip: String, val hourly: String, val daily: String, val credit: String, val rainSoon: String?
+    val tip: String, val hourly: String, val daily: String, val credit: String,
+    val rainSoon: String?, val linked: Boolean
 ) {
     companion object {
+        const val ATTRIBUTION = "https://developer.qweather.com/attribution.html"
+
+        fun attributionIntent(c: Context): PendingIntent {
+            val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ATTRIBUTION))
+            return PendingIntent.getActivity(c, 1006, view, PendingIntent.FLAG_IMMUTABLE)
+        }
+
         private fun description(code: Int) = when (code) {
             0 -> "晴"
             1, 2 -> "多云"
@@ -95,10 +103,17 @@ internal data class CampusWeather(
             val condition = description(cur.getInt("weather_code"))
             val feel = cur.getDouble("apparent_temperature").roundToInt()
             val credit = data.optJSONArray("credits")
-            val source = data.getString("source") + if (credit == null) "" else
-                (0 until credit.length()).joinToString("") { " · " + credit.getString(it) }
+            val refs = (0 until (credit?.length() ?: 0)).map { credit!!.getString(it) }
+            val provider = when {
+                data.getString("source") == "Open-Meteo" -> "Open-Meteo（备用）"
+                data.optString("sourceMode") == "hourly" -> "和风天气（逐时估算）"
+                else -> data.getString("source")
+            }
+            val source = (listOf(provider) + refs.filterNot {
+                it in setOf(ATTRIBUTION, "QWeather", "QWeather Developers License")
+            }).joinToString(" · ")
             return CampusWeather(at, "${cur.getDouble("temperature_2m").roundToInt()}°",
-                "$condition · 体感 $feel°   " + (today?.let { range(it) } ?: ""), tip, hourly, daily, source, soon)
+                "$condition · 体感 $feel°   " + (today?.let { range(it) } ?: ""), tip, hourly, daily, source, soon, ATTRIBUTION in refs)
         }
     }
 }
@@ -207,7 +222,10 @@ class WeatherWidgetProvider : AppWidgetProvider() {
                 p.getBoolean("offline", false) -> "离线缓存 · 降水信息暂不可用"
                 else -> w.tip
             })
-            rv.setTextViewText(R.id.wx_source, w?.credit ?: "校园天气")
+            rv.setTextViewText(R.id.wx_source, if (w == null) "校园天气" else
+                "来源 · " + w.credit + if (w.linked) " ↗" else "")
+            rv.setOnClickPendingIntent(R.id.wx_source,
+                if (w?.linked == true) CampusWeather.attributionIntent(c) else LaunchIntents.weather(c))
             rv.setViewVisibility(R.id.wx_trend, if (compact || w == null) View.GONE else View.VISIBLE)
             rv.setTextViewText(R.id.wx_trend, "⇄  " + if (days) w?.daily.orEmpty() else w?.hourly.orEmpty())
             manager.updateAppWidget(id, rv)

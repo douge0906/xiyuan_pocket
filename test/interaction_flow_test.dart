@@ -170,6 +170,12 @@ void main() {
       final now = WeatherService.nowWuxi;
       final date = DateTime(now.year, now.month, now.day);
       final snapshot = WeatherSnapshot(
+        source: '和风天气',
+        credits: const [
+          WeatherSnapshot.qweatherUrl,
+          'QWeather',
+          'QWeather Developers License'
+        ],
         rainTime: DateTime.now(),
         rain: [
           {'time': now.toIso8601String().substring(0, 16), 'mm': 0.5}
@@ -195,6 +201,7 @@ void main() {
       SharedPreferences.setMockInitialValues(
           {'weather_cache_v4': jsonEncode(snapshot.toJson())});
       await narrow(tester, const WeatherPage(), dark: daytime);
+      expect(find.textContaining('来源 · 和风天气'), findsWidgets);
       expect(find.byTooltip('天气设置'), findsOneWidget);
       expect(find.text('校园生活提醒'), findsOneWidget);
       final expected = daytime ? Brightness.light : Brightness.dark;

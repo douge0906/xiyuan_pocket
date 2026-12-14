@@ -1,5 +1,9 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  'Open-Meteo（备用）': 'Open-Meteo (backup)',
+  '和风天气（逐时估算）': 'QWeather (hourly estimate)',
+  '校区逐时估算': 'Hourly campus estimate',
+  '和风天气': 'QWeather',
   '天气设置': 'Weather settings',
   '天气提醒': 'Weather reminders',
   '校园生活提醒': 'Campus tips',

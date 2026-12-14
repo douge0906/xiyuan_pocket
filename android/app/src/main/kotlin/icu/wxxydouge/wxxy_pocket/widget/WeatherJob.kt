@@ -149,6 +149,10 @@ class WeatherJob : JobService() {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(LaunchIntents.weather(this))
+            .apply {
+                if (w.linked) addAction(R.drawable.ic_weather_notice, "数据来源",
+                    CampusWeather.attributionIntent(this@WeatherJob))
+            }
             .setAutoCancel(true)
             .setTimeoutAfter(if (rain != null) 3600000L else 7200000L)
             .build()

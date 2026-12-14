@@ -29,6 +29,15 @@ class CampusWeatherTest {
     fun expiredReadingIsRejected() {
         CampusWeather.parse(fixture,now.plusHours(1))
     }
+    @Test fun sourceIsCompactAndAccurate() {
+        val data = fixture.replace("test", CampusWeather.ATTRIBUTION)
+        val model = CampusWeather.parse(data, now)
+        assertTrue(model.linked)
+        assertEquals("和风天气", model.credit)
+        assertEquals("Open-Meteo（备用）",
+            CampusWeather.parse(data.replace("和风天气", "Open-Meteo"), now).credit)
+    }
+
     @Test fun windowsAndOptIn() {
         val morning = now.withHour(7)
         val on = mapOf("brief" to 1, "notifyRain" to 1, "hour" to 7)

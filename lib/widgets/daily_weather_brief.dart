@@ -6,6 +6,7 @@ import '../services/weather_advice.dart';
 import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
 import 'weather_feed.dart';
+import 'weather_source.dart';
 import 'weather_visuals.dart';
 
 /// 「每日消息」顶部的天气简报：当天天气 + 一句建议，点一下进完整天气页。
@@ -223,9 +224,7 @@ class DailyWeatherBriefView extends StatelessWidget {
                               ),
                             ],
                           ),
-                        Text(weather.attribution,
-                            style: TextStyle(
-                                fontSize: 11, color: context.textTertiary)),
+                        WeatherSource(weather),
                       ],
                     ),
                   ),

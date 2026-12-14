@@ -386,17 +386,16 @@ class ControlService {
     return items is List ? items : null;
   }
 
-  /// 天气（服务端代理 Open-Meteo 并缓存）。
+  /// 无锡学院共享天气（和风优先，Open-Meteo 兜底）。
   ///
-  /// 失败返回 null，调用方直接回退到客户端直连 Open-Meteo。
+  /// 只读公共快照，不上传设备或账号信息。
   static Future<Map<String, dynamic>?> fetchWeather() async {
     if (!ControlConfig.enabled) return null;
-    await ensureDevice();
-    final res = await ControlApi.getJson(
+    return ControlApi.getJson(
       ControlConfig.pathWeather,
+      withDeviceToken: false,
       requireLogin: false,
     );
-    return res;
   }
 
   /// 校历数据（学期日历 + 假期 + 周次）。公开接口，未登录也可读取。
