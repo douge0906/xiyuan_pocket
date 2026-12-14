@@ -1499,7 +1499,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     showDialog<void>(
         context: context,
         builder: (dialogContext) => EntryDialog(
-              title: S.tr('手动调出 WakeUp'),
+              title: S.tr('手动调出 wakeup'),
               action: S.tr('知道了'),
               onSave: () => Navigator.of(dialogContext).pop(),
               children: [
@@ -1527,7 +1527,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                         color: context.actionColor)),
                 const SizedBox(height: 4),
                 Text(S.tr(
-                    '选方案三，再到课表背景色里选「雾蓝」。也可以手动设置双色渐变，从 #E8E8F4 到 #BECEE5，纵向，强度 100%。')),
+                    '选 wakeup，再到课表背景色里选「雾蓝」。也可以手动设置双色渐变，从 #E8E8F4 到 #BECEE5，纵向，强度 100%。')),
               ],
             ));
   }
@@ -1547,7 +1547,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                   child: TextButton(
                 onPressed: _wakeUpGuide,
                 child: FittedBox(
-                    fit: BoxFit.scaleDown, child: Text(S.tr('手动调出 WakeUp'))),
+                    fit: BoxFit.scaleDown, child: Text(S.tr('手动调出 wakeup'))),
               )),
             ]),
             CourseSchemeChoices(

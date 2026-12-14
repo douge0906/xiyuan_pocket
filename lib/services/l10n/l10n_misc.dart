@@ -55,15 +55,15 @@ const Map<String, String> enMisc = {
   '清透蓝': 'Airy blue',
   '暖白纸面': 'Warm paper',
   '学期末': 'End of term',
-  '手动调出 WakeUp': 'Recreate WakeUp',
+  '手动调出 wakeup': 'Recreate wakeup',
   '从「日常」开始预览，依次调整以下三项，最后在「方案」里选择应用范围。':
       'Preview the Everyday style, adjust the following settings, then choose where to apply your style.',
   '显示非本周课程，淡化 65%。课节高度 72，时间列宽度 32，日期栏高度 44。打开简洁表头和今天排在最后。':
       'Show other weeks at 65% fade. Set period height to 72, time width to 32 and date height to 44. Enable compact header and end the week with today.',
   '开启彩色白字卡和周次标签，关闭显示任课老师。圆角 5，内边距 3，块间距 1.5，边框粗细 1.2。':
       'Enable white text on color and week labels. Hide instructors. Set corners to 5, padding to 3, spacing to 1.5 and border to 1.2.',
-  '选方案三，再到课表背景色里选「雾蓝」。也可以手动设置双色渐变，从 #E8E8F4 到 #BECEE5，纵向，强度 100%。':
-      'Select palette 3, then Mist in Timetable background. Or set a vertical gradient from #E8E8F4 to #BECEE5 at 100% strength.',
+  '选 wakeup，再到课表背景色里选「雾蓝」。也可以手动设置双色渐变，从 #E8E8F4 到 #BECEE5，纵向，强度 100%。':
+      'Select wakeup, then Mist in Timetable background. Or set a vertical gradient from #E8E8F4 to #BECEE5 at 100% strength.',
   '简洁表头': 'Compact header',
   '今天排在最后': 'End with today',
   '彩色白字卡': 'White text on color',
