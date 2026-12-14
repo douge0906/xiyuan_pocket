@@ -29,4 +29,26 @@ class CampusWeatherTest {
     fun expiredReadingIsRejected() {
         CampusWeather.parse(fixture,now.plusHours(1))
     }
+    @Test fun windowsAndOptIn() {
+        val morning = now.withHour(7)
+        val on = mapOf("brief" to 1, "notifyRain" to 1, "hour" to 7)
+        assertFalse(WeatherWindow.due(morning, emptyMap<String, Int>(), null, 0).active)
+        assertFalse(WeatherWindow.due(now, on, null, 0).active)
+        assertFalse(WeatherWindow.due(morning.withHour(6), on, null, 0).active)
+        assertTrue(WeatherWindow.due(morning, on, null, 0).brief)
+        assertFalse(WeatherWindow.due(morning.withHour(9), on, null, 0).brief)
+        val sent = morning.atZone(java.time.ZoneId.of("Asia/Shanghai")).toEpochSecond()
+        val day = morning.toLocalDate().toString()
+        assertFalse(WeatherWindow.due(morning.plusMinutes(1), on, day, sent).active)
+        assertTrue(WeatherWindow.due(morning.plusHours(4), on, day, sent).rain)
+        assertTrue(WeatherWindow.due(morning.plusDays(1), on, day, sent).brief)
+    }
+
+    @Test fun rainNotificationIsIndependentOfWidget() {
+        val w = CampusWeather.parse(fixture, now, showRain = false)
+        assertFalse(w.tip.contains("带好伞"))
+        assertNotNull(w.rainSoon)
+        assertNull(CampusWeather.parse(fixture.replace("0.5", "0.01"), now).rainSoon)
+        assertNull(CampusWeather.parse(fixture, now.plusMinutes(11)).rainSoon)
+    }
 }

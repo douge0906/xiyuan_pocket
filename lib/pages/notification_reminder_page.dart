@@ -1,4 +1,5 @@
 import '../widgets/style_chrome.dart';
+import 'weather_settings_page.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -476,6 +477,12 @@ class _NotificationReminderPageState extends State<NotificationReminderPage>
         title: S.tr('提前提醒时间'),
         value: S.trArgs('{n} 分钟', {'n': _lead}),
         onTap: _enabled ? _pickLead : null,
+      ),
+      _row(
+        icon: Icons.wb_cloudy_outlined,
+        title: S.tr('天气提醒'),
+        trailing: Icon(Icons.chevron_right_rounded, color: context.textTertiary),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WeatherSettingsPage())),
       ),
       _switchRow(
         icon: Icons.bolt_rounded,

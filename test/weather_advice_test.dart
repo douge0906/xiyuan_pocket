@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:xiyuan_pocket/services/weather_advice.dart';
+import 'package:xiyuan_pocket/services/weather_preferences.dart';
 import 'package:xiyuan_pocket/services/weather_service.dart';
 import 'package:xiyuan_pocket/widgets/daily_weather_brief.dart';
 
@@ -78,13 +79,19 @@ void main() {
     final current = DateTime(now.year, now.month, now.day, now.hour);
     final old = WeatherHour(
         time: current.subtract(const Duration(hours: 1)),
-        temp: 19, code: 3, rainChance: 90);
+        temp: 19,
+        code: 3,
+        rainChance: 90);
     final far = WeatherHour(
         time: current.add(const Duration(hours: 13)),
-        temp: 19, code: 3, rainChance: 90);
+        temp: 19,
+        code: 3,
+        rainChance: 90);
     final upcoming = WeatherHour(
         time: current.add(const Duration(hours: 4)),
-        temp: 19, code: 3, rainChance: 80);
+        temp: 19,
+        code: 3,
+        rainChance: 80);
     expect(weatherAdvice(_snap(rain: null, hours: [old, far])),
         isNot(contains('出门带伞')));
     expect(weatherAdvice(_snap(rain: null, hours: [old, upcoming, far])),
@@ -100,12 +107,11 @@ void main() {
   });
 
   test('温差大提醒别急着减衣', () {
-    expect(
-        weatherAdvice(_snap(low: 15, high: 28)), contains('昼夜温差大，别急着减衣'));
+    expect(weatherAdvice(_snap(low: 15, high: 28)), contains('昼夜温差大，别急着减衣'));
   });
 
-  test('大风提醒骑行注意', () {
-    expect(weatherAdvice(_snap(wind: 30)), contains('风大，骑行注意'));
+  test('大风提醒步行留意落枝', () {
+    expect(weatherAdvice(_snap(wind: 30)), contains('风大，步行留意落枝'));
   });
 
   test('闷热提醒通风', () {
@@ -118,9 +124,16 @@ void main() {
     expect(tips, ['天气平稳，适合出门']);
   });
 
+  test('个性化关闭后不显示建议，也不误报天气平稳', () {
+    addTearDown(
+        () => WeatherPreferences.values.value = WeatherPreferences.defaults);
+    WeatherPreferences.values.value = {'rain': 0, 'clothing': 0, 'wind': 0};
+    expect(weatherAdvice(_snap(low: 4, rain: 90, wind: 35)), isEmpty);
+  });
+
   test('最多两条，避免堆叠', () {
-    final tips = weatherAdvice(_snap(
-        low: 5, high: 36, rain: 80, wind: 30, humidity: 90, temp: 30));
+    final tips = weatherAdvice(
+        _snap(low: 5, high: 36, rain: 80, wind: 30, humidity: 90, temp: 30));
     expect(tips.length, 2);
   });
 

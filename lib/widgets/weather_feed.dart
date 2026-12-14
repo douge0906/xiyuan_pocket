@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../services/weather_service.dart';
+import '../services/weather_preferences.dart';
 
 mixin WeatherFeed<Page extends StatefulWidget>
     on State<Page>, WidgetsBindingObserver {
@@ -14,6 +15,7 @@ mixin WeatherFeed<Page extends StatefulWidget>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WeatherPreferences.values.addListener(_preferenceChanged);
     WeatherService.latest.addListener(_received);
     unawaited(loadWeather());
   }
@@ -25,6 +27,11 @@ mixin WeatherFeed<Page extends StatefulWidget>
     } finally {
       if (mounted) _received();
     }
+  }
+
+  void _preferenceChanged() {
+    setState(() {});
+    if (weather != null) unawaited(loadWeather());
   }
 
   void _received() {
@@ -62,6 +69,7 @@ mixin WeatherFeed<Page extends StatefulWidget>
   @override
   void dispose() {
     _refresh?.cancel();
+    WeatherPreferences.values.removeListener(_preferenceChanged);
     WeatherService.latest.removeListener(_received);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

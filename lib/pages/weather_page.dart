@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../services/app_locale.dart';
 import '../services/ui_prefs.dart';
 import '../services/weather_service.dart';
+import '../services/weather_advice.dart';
+import 'weather_settings_page.dart';
 import '../theme/app_theme.dart';
 import '../widgets/state_views.dart';
 import '../widgets/weather_feed.dart';
@@ -50,16 +52,28 @@ class _WeatherPageState extends State<WeatherPage>
     super.dispose();
   }
 
+  void _settings() {
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const WeatherSettingsPage()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final w = weather;
     if (w == null) {
       return Scaffold(
+        appBar: AppBar(actions: [
+          IconButton(
+              onPressed: _settings,
+              tooltip: S.tr('天气设置'),
+              icon: const Icon(Icons.settings_outlined))
+        ]),
         body: SafeArea(
             child:
                 weatherLoading ? const LoadingState(rows: 6) : _error(context)),
       );
     }
+    final advice = w.isStale ? <String>[] : weatherAdvice(w);
     final sky = skyColors(w.code, w.isDay);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: w.isDay ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
@@ -80,6 +94,33 @@ class _WeatherPageState extends State<WeatherPage>
                         children: [
                           _sky(context, w),
                           for (final a in w.alerts) _warning(context, w, a),
+                          if (advice.isNotEmpty)
+                            Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: _card(context,
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(children: [
+                                            Icon(
+                                                Icons.tips_and_updates_outlined,
+                                                size: 18,
+                                                color: context.textSecondary),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                                child: _sectionLabel(
+                                                    context, S.tr('校园生活提醒'))),
+                                          ]),
+                                          for (final tip in advice)
+                                            Padding(
+                                                padding: const EdgeInsets.only(
+                                                    top: 6),
+                                                child: Text(S.tr(tip),
+                                                    style: TextStyle(
+                                                        color: context
+                                                            .textPrimary))),
+                                        ]))),
                           if (!w.isStale && w.upcomingRain.isNotEmpty)
                             _rain(context, w),
                           _reveal(0, _hours(context, w)),
@@ -155,6 +196,11 @@ class _WeatherPageState extends State<WeatherPage>
                   color: context.textPrimary,
                 ),
               )),
+              _circleButton(context,
+                  icon: Icons.settings_outlined,
+                  label: S.tr('天气设置'),
+                  onTap: _settings),
+              const SizedBox(width: 6),
               _circleButton(
                 context,
                 icon: Icons.refresh_rounded,
@@ -742,8 +788,7 @@ class _WeatherPageState extends State<WeatherPage>
             color: context.textPrimary.withValues(alpha: .055),
             borderRadius: BorderRadius.circular(20)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(
-              w.rainTip ?? (peak > 0 ? S.tr('短时可能有微量降水') : S.tr('预报时段内暂无明显降水')),
+          Text(peak > 0 ? S.tr('未来两小时降水趋势') : S.tr('预报时段内暂无明显降水'),
               style: TextStyle(
                   fontWeight: FontWeight.w600, color: context.textPrimary)),
           const SizedBox(height: 6),

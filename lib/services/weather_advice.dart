@@ -1,3 +1,4 @@
+import 'weather_preferences.dart';
 import 'weather_service.dart';
 
 /// 当天最值得说的一两句建议。
@@ -14,11 +15,12 @@ List<String> weatherAdvice(WeatherSnapshot w) {
   final rainy = (rain != null && rain >= 40) || _isRainCode(w.code);
   if (tip != null) {
     tips.add(tip);
-  } else if (rainy) {
+  } else if (rainy && WeatherPreferences.on('rain')) {
     tips.add('出门带伞');
   }
 
-  if (today != null) {
+  if (WeatherPreferences.on('wind') && w.wind >= 25) tips.add('风大，步行留意落枝');
+  if (today != null && WeatherPreferences.on('clothing')) {
     final low = today.low;
     final high = today.high;
     if (low != null && low <= 8) {
@@ -32,10 +34,14 @@ List<String> weatherAdvice(WeatherSnapshot w) {
     }
   }
 
-  if (w.wind >= 25) tips.add('风大，骑行注意');
-  if (w.humidity >= 85 && w.temp >= 24) tips.add('闷热，注意通风');
+  if (WeatherPreferences.on('clothing') && w.humidity >= 85 && w.temp >= 24) {
+    tips.add('闷热，注意通风');
+  }
 
-  if (tips.isEmpty) tips.add('天气平稳，适合出门');
+  if (tips.isEmpty &&
+      ['rain', 'clothing', 'wind'].every(WeatherPreferences.on)) {
+    tips.add('天气平稳，适合出门');
+  }
   return tips.take(2).toList(growable: false);
 }
 

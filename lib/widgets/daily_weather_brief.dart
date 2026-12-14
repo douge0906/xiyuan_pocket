@@ -203,25 +203,26 @@ class DailyWeatherBriefView extends StatelessWidget {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(Icons.auto_awesome_rounded,
-                                size: 13, color: tint),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                tips,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: AppTheme.fontCaption,
-                                  color: context.textTertiary,
+                        if (tips.isNotEmpty) const SizedBox(height: 4),
+                        if (tips.isNotEmpty)
+                          Row(
+                            children: [
+                              Icon(Icons.auto_awesome_rounded,
+                                  size: 13, color: tint),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  tips,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: AppTheme.fontCaption,
+                                    color: context.textTertiary,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
                         Text(weather.attribution,
                             style: TextStyle(
                                 fontSize: 11, color: context.textTertiary)),

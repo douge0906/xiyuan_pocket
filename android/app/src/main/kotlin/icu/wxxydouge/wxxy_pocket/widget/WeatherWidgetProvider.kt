@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 
 internal data class CampusWeather(
     val time: LocalDateTime, val degrees: String, val summary: String,
-    val tip: String, val hourly: String, val daily: String, val credit: String
+    val tip: String, val hourly: String, val daily: String, val credit: String, val rainSoon: String?
 ) {
     companion object {
         private fun description(code: Int) = when (code) {
@@ -36,7 +36,7 @@ internal data class CampusWeather(
             else -> "校区天气"
         }
 
-        fun parse(json: String, now: LocalDateTime): CampusWeather {
+        fun parse(json: String, now: LocalDateTime, showRain: Boolean = true, showWind: Boolean = true): CampusWeather {
             val data = JSONObject(json)
             val cur = data.getJSONObject("current")
             val at = LocalDateTime.parse(cur.getString("time"))
@@ -64,18 +64,32 @@ internal data class CampusWeather(
             val rain = data.optJSONArray("rain")
             val start = data.optString("rainTime", "")
             val wet = if (rain != null && start.isNotBlank() &&
+                !LocalDateTime.parse(start).isAfter(now.plusMinutes(5)) &&
                 LocalDateTime.parse(start).isAfter(now.minusMinutes(if (step == 5) 15 else 30))) {
-                (0 until rain.length()).map { rain.getJSONObject(it) }.firstOrNull {
+                val points = (0 until rain.length()).map { rain.getJSONObject(it) }
+                points.withIndex().firstOrNull { (i, it) ->
                     val time = LocalDateTime.parse(it.getString("time"))
                     time.plusMinutes(step.toLong()).isAfter(now) && time.isBefore(now.plusHours(2)) &&
-                        it.optDouble("mm") > 0
-                }
+                        (it.optDouble("mm") >= 0.2 || (it.optDouble("mm") > 0 &&
+                            points.getOrNull(i + 1)?.let { next ->
+                                next.optDouble("mm") > 0 &&
+                                    LocalDateTime.parse(next.getString("time")) == time.plusMinutes(step.toLong())
+                            } == true))
+                }?.value
             } else null
             val wind = cur.getDouble("wind_speed_10m").roundToInt()
+            val rainText = wet?.let {
+                val time = LocalDateTime.parse(it.getString("time"))
+                val whenText = if (time.isBefore(now)) "当前时段" else it.getString("time").takeLast(5) + " 前后"
+                whenText + if (it.optString("type") == "snow") "可能下雪，注意路滑" else "可能有降水，带好伞"
+            }
+            val soon = rainText?.takeIf {
+                !data.optBoolean("stale") && LocalDateTime.parse(wet.getString("time")).isBefore(now.plusHours(1))
+            }
             val tip = when {
                 data.optBoolean("stale") -> "上次预报 · 点右上角更新"
-                wet != null -> wet.getString("time").takeLast(5) + " 前后可能有降水，带好伞"
-                wind >= 25 -> "风大，骑行注意 · ${wind} km/h"
+                showRain && rainText != null -> rainText
+                showWind && wind >= 25 -> "风大，步行留意落枝 · ${wind} km/h"
                 else -> "湿度 ${cur.getInt("relative_humidity_2m")}%   风速 ${wind} km/h"
             }
             val condition = description(cur.getInt("weather_code"))
@@ -84,7 +98,7 @@ internal data class CampusWeather(
             val source = data.getString("source") + if (credit == null) "" else
                 (0 until credit.length()).joinToString("") { " · " + credit.getString(it) }
             return CampusWeather(at, "${cur.getDouble("temperature_2m").roundToInt()}°",
-                "$condition · 体感 $feel°   " + (today?.let { range(it) } ?: ""), tip, hourly, daily, source)
+                "$condition · 体感 $feel°   " + (today?.let { range(it) } ?: ""), tip, hourly, daily, source, soon)
         }
     }
 }
@@ -96,6 +110,19 @@ class WeatherWidgetProvider : AppWidgetProvider() {
         private val busy = AtomicBoolean()
         @Volatile private var last = -10000L
         private val zone = ZoneId.of("Asia/Shanghai")
+
+        internal fun download(): String {
+            val conn = URL("https://con.wxxydouge.icu/api/v2/weather/campus").openConnection() as HttpURLConnection
+            try {
+                conn.connectTimeout = 3000
+                conn.readTimeout = 3500
+                conn.instanceFollowRedirects = false
+                check(conn.responseCode == 200)
+                return conn.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
+        }
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences("campus_weather", Context.MODE_PRIVATE)
@@ -137,17 +164,9 @@ class WeatherWidgetProvider : AppWidgetProvider() {
         Thread {
             try {
                 render(app)
-                val conn = URL("https://con.wxxydouge.icu/api/v2/weather/campus").openConnection() as HttpURLConnection
-                try {
-                    conn.connectTimeout = 3000
-                    conn.readTimeout = 3500
-                    conn.instanceFollowRedirects = false
-                    val raw = conn.inputStream.bufferedReader().use { it.readText() }
-                    CampusWeather.parse(raw, LocalDateTime.now(zone))
-                    prefs(app).edit().putString("json", raw).putBoolean("offline", false).apply()
-                } finally {
-                    conn.disconnect()
-                }
+                val raw = download()
+                CampusWeather.parse(raw, LocalDateTime.now(zone))
+                prefs(app).edit().putString("json", raw).putBoolean("offline", false).apply()
             } catch (_: Exception) {
                 prefs(app).edit().putBoolean("offline", true).apply()
             } finally {
@@ -157,11 +176,15 @@ class WeatherWidgetProvider : AppWidgetProvider() {
         }.start()
     }
 
-    private fun render(c: Context) {
+    internal fun render(c: Context) {
         val p = prefs(c)
         val manager = AppWidgetManager.getInstance(c)
         val now = LocalDateTime.now(zone)
-        val w = runCatching { CampusWeather.parse(p.getString("json", "")!!, now) }.getOrNull()
+        val options = c.getSharedPreferences("weather_options", Context.MODE_PRIVATE)
+        val w = runCatching {
+            CampusWeather.parse(p.getString("json", "")!!, now,
+                options.getInt("rain", 1) == 1, options.getInt("wind", 1) == 1)
+        }.getOrNull()
         val ids = manager.getAppWidgetIds(ComponentName(c, WeatherWidgetProvider::class.java))
         for (id in ids) {
             val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140)

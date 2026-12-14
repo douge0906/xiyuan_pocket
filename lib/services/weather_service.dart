@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/control_config.dart';
 import 'course_storage.dart';
+import 'weather_preferences.dart';
 import 'widget_sync_service.dart';
 
 /// 无锡学院校区（WGS84）。不读取手机位置。
@@ -222,9 +223,11 @@ class WeatherSnapshot {
   }
 
   String? get rainTip {
+    if (!WeatherPreferences.on('rain')) return null;
     final points = upcomingRain;
     final now = DateTime.now();
-    final course = WeatherService.nextClass;
+    final course =
+        WeatherPreferences.on('course') ? WeatherService.nextClass : null;
     for (var i = 0; i < points.length; i++) {
       final p = points[i];
       final t = _wuxiTime(p['time'])!;
@@ -233,9 +236,8 @@ class WeatherSnapshot {
       final near = course != null &&
           course.isAfter(now) &&
           t.isBefore(course.add(const Duration(minutes: 5))) &&
-          t
-              .add(Duration(minutes: step))
-              .isAfter(course.subtract(const Duration(minutes: 20)));
+          t.add(Duration(minutes: step)).isAfter(course
+              .subtract(Duration(minutes: WeatherPreferences.get('lead'))));
       final snow = p['type'] == 'snow';
       final significant = mm >= 0.2 ||
           (i + 1 < points.length &&
@@ -472,8 +474,12 @@ class WeatherService {
 
   static DateTime? nextClass;
   static Future<WeatherSnapshot?> _withSchedule(bool force) async {
+    await WeatherPreferences.load();
     final loading = _load(force: force);
     nextClass = null;
+    if (!WeatherPreferences.on('course') || !WeatherPreferences.on('rain')) {
+      return loading;
+    }
     try {
       final table = await CourseStorage.activeTable();
       final now = nowWuxi;

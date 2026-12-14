@@ -44,6 +44,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        icu.wxxydouge.wxxy_pocket.widget.WeatherJob.bind(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         // 首帧前先把「本次是点小组件进来的」记下来（onCreate 路径没有 onNewIntent）。
         captureLaunchRoute(intent)

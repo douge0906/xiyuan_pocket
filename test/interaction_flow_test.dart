@@ -164,11 +164,16 @@ void main() {
 
   for (final daytime in [true, false]) {
     testWidgets('天气顶部与预报颜色统一，适配窄屏大字，白天=$daytime', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('xiyuan/weather'),
+          (call) async => <String, int>{});
       final now = WeatherService.nowWuxi;
       final date = DateTime(now.year, now.month, now.day);
       final snapshot = WeatherSnapshot(
         rainTime: DateTime.now(),
-        rain: [{'time': now.toIso8601String().substring(0, 16), 'mm': 0.5}],
+        rain: [
+          {'time': now.toIso8601String().substring(0, 16), 'mm': 0.5}
+        ],
         temp: -12,
         feelsLike: -18,
         humidity: 81,
@@ -190,6 +195,8 @@ void main() {
       SharedPreferences.setMockInitialValues(
           {'weather_cache_v4': jsonEncode(snapshot.toJson())});
       await narrow(tester, const WeatherPage(), dark: daytime);
+      expect(find.byTooltip('天气设置'), findsOneWidget);
+      expect(find.text('校园生活提醒'), findsOneWidget);
       final expected = daytime ? Brightness.light : Brightness.dark;
       for (final label in ['无锡学院附近', '未来 24 小时', '未来 7 天']) {
         await tester.scrollUntilVisible(find.text(label), 160,
