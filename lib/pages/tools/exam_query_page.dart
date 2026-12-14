@@ -758,7 +758,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
 }
 
 /// 单场考试卡片（版式仿掌上徐工）：
-/// 课程名与地点在首行。补考、已完成和手动标记可换行，给窄屏大字留出空间。
+/// 课程名与地点在首行。手动标记复用教师行，删除按钮独立于正文布局。
 class _ExamTile extends StatelessWidget {
   final Map<String, dynamic> exam;
   final VoidCallback? onDelete;
@@ -774,7 +774,8 @@ class _ExamTile extends StatelessWidget {
     final date = ExamStorage.parseDate(exam['date']?.toString());
     final endDate = ExamStorage.parseDate(exam['end_date']?.toString());
     final crossesDay = date != null && endDate != null && endDate.isAfter(date);
-    final endLabel = crossesDay ? '${endDate.month}/${endDate.day} $endT' : endT;
+    final endLabel =
+        crossesDay ? '${endDate.month}/${endDate.day} $endT' : endT;
     final rangeT = endT.isNotEmpty ? '$startT-$endLabel' : startT;
     final time = (exam['raw_time'] ?? '').toString().isNotEmpty
         ? exam['raw_time'].toString()
@@ -805,7 +806,8 @@ class _ExamTile extends StatelessWidget {
                   color: Color.lerp(tone, context.textPrimary, .55))),
         );
 
-    final card = AppCard(
+    final canDelete = isManual && onDelete != null;
+    final content = AppCard(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       radius: AppTheme.radiusMd,
@@ -836,22 +838,14 @@ class _ExamTile extends StatelessWidget {
                   child: Text(classroom,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(fontSize: AppTheme.fontSmall, color: muted)),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall, color: muted)),
                 ),
               ],
-              if (isManual && onDelete != null)
-                IconButton(
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline_rounded, size: 19),
-                  tooltip: S.tr('删除此考试'),
-                  constraints: const BoxConstraints(),
-                  padding: const EdgeInsets.all(6),
-                  color: muted,
-                ),
+              if (canDelete) const SizedBox(width: 32),
             ],
           ),
-          if (isResit || done || isManual)
+          if (isResit || done)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Wrap(
@@ -860,7 +854,6 @@ class _ExamTile extends StatelessWidget {
                 children: [
                   if (isResit) badge(S.tr('补考'), context.dangerColor),
                   if (done) badge(S.tr('已完成'), context.successColor),
-                  if (isManual) badge(S.tr('手动'), context.infoColor),
                 ],
               ),
             ),
@@ -871,34 +864,56 @@ class _ExamTile extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(time,
-                    style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
+                    style:
+                        TextStyle(fontSize: AppTheme.fontBody, color: muted)),
               ),
               if (active || (days != null && days >= 0))
                 Text(active ? S.tr('进行中') : S.trArgs('{n} 天', {'n': days}),
-                    style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
+                    style:
+                        TextStyle(fontSize: AppTheme.fontBody, color: muted)),
             ],
           ),
           // 教师行预留最小高度槽位：有无教师都占同一行，避免卡片高低不齐。
           const SizedBox(height: 4),
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 20),
-            child: teacher.isEmpty
-                ? const SizedBox.shrink()
-                : Row(
-                    children: [
-                      Icon(Icons.person_outline_rounded, size: 15, color: muted),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(teacher,
-                            style: TextStyle(
-                                fontSize: AppTheme.fontSmall, color: muted)),
-                      ),
-                    ],
-                  ),
+            child: Row(
+              children: [
+                if (teacher.isNotEmpty) ...[
+                  Icon(Icons.person_outline_rounded, size: 15, color: muted),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(teacher,
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall, color: muted)),
+                ),
+                if (isManual)
+                  Text(S.tr('手动'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall, color: muted)),
+              ],
+            ),
           ),
         ],
       ),
     );
+    // 保留完整点击区域，不让 IconButton 的最小尺寸撑高标题行。
+    final card = !canDelete
+        ? content
+        : Stack(children: [
+            content,
+            Positioned(
+              top: 0,
+              right: 4,
+              child: IconButton(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline_rounded, size: 19),
+                tooltip: S.tr('删除此考试'),
+                color: muted,
+              ),
+            ),
+          ]);
     if (!done) return card;
     // 斜线单独盖在卡片上（`AppCard` 自带外边距，所以不套 Positioned.fill
     // 到外层，而是按卡片自身尺寸画，线不会跑到两张卡之间）。
