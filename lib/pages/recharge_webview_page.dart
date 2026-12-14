@@ -279,7 +279,9 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
           final url = change.url;
           if (!active() || _firstLoad || _interacted || url == null) return;
           if (rechargeStep(url, url, links.warmup, links.target) !=
-              RechargeStep.login) return;
+              RechargeStep.login) {
+            return;
+          }
           try {
             if (await ctl.currentUrl() == url && active() && !_interacted) {
               recover();
