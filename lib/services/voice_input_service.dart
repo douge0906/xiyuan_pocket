@@ -137,7 +137,7 @@ class VoiceInputService {
   /// 不会替用户申请 → 没权限时直接返回 false，
   /// 于是被误报成「设备不支持语音识别」。这里先主动申请。
   Future<bool> requestMicrophone() async {
-    if (!Platform.isAndroid && !Platform.isIOS) return true;
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return true;
     try {
       final status = await Permission.microphone.request();
       return status.isGranted;

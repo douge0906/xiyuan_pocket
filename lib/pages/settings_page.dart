@@ -199,6 +199,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   SettingsSectionLabel(S.t('sec_help')),
                   SettingsCard(
                     children: settingsWithDividers(context, [
+                      if (kIsWeb)
+                        SettingsEntryRow(
+                          icon: Icons.add_to_home_screen_rounded,
+                          title: '添加到主屏幕与浏览器帮助',
+                          onTap: _browserHelp,
+                        ),
                       SettingsEntryRow(
                         icon: Icons.feedback_outlined,
                         title: S.t('item_feedback'),
@@ -322,6 +328,27 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) setState(() => _checkingUpdate = false);
     }
   }
+
+  Future<void> _browserHelp() => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(children: [
+            const Expanded(child: Text('网页版使用帮助')),
+            IconButton(
+                tooltip: '关闭',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.pop(ctx)),
+          ]),
+          content: const SingleChildScrollView(
+            child: Text(
+              '添加到主屏幕\n在 iPhone 或 iPad 上用 Safari 打开掌上锡院，点「分享」，选择「添加到主屏幕」。其他浏览器可在菜单中查找安装或添加快捷方式。\n\n'
+              '查询和充值\n在详情页点「手动更新」。如无法打开学校页面，请检查浏览器弹窗设置。付款后返回核对余额和明细，避免重复付款。\n\n'
+              '文件和数据\n在浏览器下载列表或「文件」中查找下载的资料。课表和自选背景保存在此浏览器。清除网站数据前，请先导出课表方案。导出不包含个人背景照片。',
+              style: TextStyle(fontSize: AppTheme.fontBody, height: 1.55),
+            ),
+          ),
+        ),
+      );
 
   /// 网页版专用：换设备 / 旧设备被归档会让设备令牌失效，
   /// 这里重新登记一次换新令牌，不用重新登录统一认证。

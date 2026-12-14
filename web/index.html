@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -14,6 +14,8 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=auto">
+  <meta name="format-detection" content="telephone=no">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="无锡学院校园助手（Web/PWA 测试版）">
   <meta name="theme-color" content="#1F2937">
@@ -43,7 +45,7 @@
       所以 preload 要带 crossorigin="anonymous" 才能复用同一条连接。
   -->
   <link rel="preload" href="main.dart.js" as="script" fetchpriority="high">
-  <link rel="modulepreload" href="canvaskit/chromium/canvaskit.js" crossorigin="anonymous">
+
 
   <style>
     /* 首屏加载占位：Flutter 引擎就绪前展示，首帧后由脚本移除。
@@ -100,6 +102,28 @@
       from { opacity: 0; }
       to { opacity: 1; }
     }
+    .loader-retry {
+      padding: 12px 24px;
+      border: 0;
+      border-radius: 14px;
+      background: #1F2937;
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #app-loading, .loader-ring { animation: none; }
+    }
+    @media (max-height: 430px) {
+      #app-loading { gap: 10px; }
+      .loader-logo { width: 68px; height: 68px; border-radius: 16px; }
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body, #app-loading { background: #15181E; }
+      .loader-title { color: #F8FAFC; }
+      .loader-sub { color: #CCD3DF; }
+      .loader-ring { border-color: #394052; border-top-color: #DCD6FF; }
+    }
   </style>
 </head>
 <body>
@@ -107,51 +131,40 @@
     <img class="loader-logo" src="icons/Icon-192.png" alt="">
     <div class="loader-ring"></div>
     <div class="loader-title">掌上锡院</div>
-    <div class="loader-sub">正在加载…</div>
+    <div class="loader-sub" role="status">正在加载…</div>
+    <button hidden type="button" class="loader-retry">重新加载</button>
   </div>
   <script>
-    // 首帧渲染后移除占位。
-    //
-    // R0：兜底不再「强制移除」，改成换文案。旧写法 10 秒后直接把占位删掉，
-    // 于是慢网用户看到的是**一片空白**（底色由 body 兜住但没有 logo 与提示），
-    // 看起来像页面坏了。改成「网络较慢仍在加载…」后，即使引擎还没就绪，
-    // 用户也知道是加载中而不是白屏。
-    // R1：60 秒兜底**不再删除占位**。
-    //
-    // 旧写法超时后直接 `el.remove()`，于是弱网用户看到的是**一片纯白**
-    // （body 底色兜住了，但 logo、标题、提示全没了），看起来像页面彻底坏了，
-    // 而且没有任何可以点的出口，只能手动刷新。
-    //
-    // 改成「加载失败，点击重试」：占位一直保留到**真正首帧**（flutter-first-frame），
-    // 超时后只换文案，并把整块占位变成可点击 —— 点击即 location.reload()。
     (function () {
-      var el = document.getElementById('app-loading');
-      var sub = el ? el.querySelector('.loader-sub') : null;
-      var hidden = false;
-      var failed = false;
-      function hide() {
-        if (hidden) return;
-        hidden = true;
-        if (el) { el.remove(); el = null; sub = null; }
-      }
-      function slowHint() {
-        if (hidden || failed || !sub) return;
-        sub.textContent = '网络较慢，仍在加载…';
-      }
-      // 60 秒还没首帧：保留占位，换成可点击的「加载失败，点击重试」。
-      function failHint() {
-        if (hidden || failed || !el) return;
+      const el = document.getElementById('app-loading');
+      const sub = el.querySelector('.loader-sub');
+      const retry = el.querySelector('.loader-retry');
+      const ring = el.querySelector('.loader-ring');
+      let failed = false;
+      function fail() {
+        if (!el.isConnected) return;
         failed = true;
-        if (sub) sub.textContent = '加载失败，点击重试';
-        el.style.cursor = 'pointer';
-        el.addEventListener('click', function () {
-          location.reload();
-        });
+        sub.textContent = navigator.onLine ? '页面未能加载，请重试' : '网络已断开，请联网后重试';
+        retry.hidden = false;
+        ring.hidden = true;
       }
-      window.addEventListener('flutter-first-frame', hide, { once: true });
-      setTimeout(slowHint, 10000);
-      // 再兜一层：60 秒还没首帧就换文案（**不删占位**），给用户一个重试出口。
-      setTimeout(failHint, 60000);
+      function onError(e) {
+        if (e.target instanceof HTMLScriptElement) fail();
+      }
+      retry.addEventListener('click', () => location.reload());
+      window.addEventListener('error', onError, true);
+      window.addEventListener('offline', fail);
+      const slow = setTimeout(() => {
+        if (!failed) sub.textContent = '网络较慢，仍在加载…';
+      }, 10000);
+      const timeout = setTimeout(fail, 45000);
+      window.addEventListener('flutter-first-frame', () => {
+        clearTimeout(slow);
+        clearTimeout(timeout);
+        window.removeEventListener('error', onError, true);
+        window.removeEventListener('offline', fail);
+        el.remove();
+      }, { once: true });
     })();
   </script>
   <script>
@@ -163,16 +176,22 @@
     //    只对 Chromium 系预加载 —— 预加载错版本只是白预热一次，不影响功能。
     // 2) 清理旧 SW：老版 flutter_service_worker.js 的资源键不带 /h5/ 前缀，
     //    在 /h5/ 下接管不到任何资源，却一直预缓存整个外壳。这里把老的
-    //    registration 注销掉、把 flutter-* 缓存删掉，避免它们继续占着磁盘
-    //    并在后台偷跑。
+    //    registration 限定在当前应用范围内注销，保留其他应用的缓存。
     // 3) 首帧后再注册轻量 SW：Chrome 判定「可安装」要求存在带 fetch 监听的
     //    Service Worker。旧的 Flutter SW 会挡首屏，所以新 SW 推迟到首帧后
     //    注册，且它不拦截任何请求。
     (function () {
       try {
         var ua = navigator.userAgent || '';
-        var chromium = /Chrome|Chromium|Edg\/|CriOS|Android/.test(ua);
+        var ios = /iPhone|iPod|iPad/.test(ua) ||
+            (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+        var chromium = !ios && /Chrome|Chromium|Edg\//.test(ua);
         if (chromium) {
+          var module = document.createElement('link');
+          module.rel = 'modulepreload';
+          module.crossOrigin = 'anonymous';
+          module.href = 'canvaskit/chromium/canvaskit.js';
+          document.head.appendChild(module);
           var link = document.createElement('link');
           link.rel = 'preload';
           link.as = 'fetch';
@@ -189,18 +208,12 @@
             regs.forEach(function (r) {
               var url = (r.active && r.active.scriptURL) || (r.installing && r.installing.scriptURL) || '';
               // 老的是 flutter_service_worker.js；新的 pwa-sw.js 留着。
-              if (url.indexOf('flutter_service_worker.js') >= 0) {
+              if (r.scope === document.baseURI && url.startsWith(new URL('flutter_service_worker.js', document.baseURI).href)) {
                 r.unregister();
               }
             });
           }).catch(function () {});
-          if (window.caches && caches.keys) {
-            caches.keys().then(function (keys) {
-              keys.forEach(function (k) {
-                if (k.indexOf('flutter-') === 0) caches.delete(k);
-              });
-            }).catch(function () {});
-          }
+          // 同源的其他应用可能也使用 Flutter，不清除它们的缓存。
         } catch (e) { /* 清理失败不影响功能 */ }
       }
       cleanupOld();

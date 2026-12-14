@@ -1156,7 +1156,7 @@ class _OnboardingPageState extends State<OnboardingPage>
             index: 1,
             icon: Icons.block_rounded,
             title: '与安卓客户端的区别',
-            desc: '云打印和奥蓝测评会打开学校网页。系统提醒、桌面小组件、局域网联机和本地背景图片仅在客户端可用。',
+            desc: '云打印和奥蓝测评会打开学校网页。课表背景可使用本地照片。系统提醒、桌面小组件和局域网联机需使用安卓客户端。',
           ),
           _noticeRow(
             context,

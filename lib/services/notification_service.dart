@@ -338,6 +338,7 @@ class NotificationService {
   ///
   /// 2026-11-04 审查 P1：catch 里原本 `return true`，与上面两处同源问题。
   static Future<bool> exactAlarmsEnabled() async {
+    if (kIsWeb) return false;
     if (!Platform.isAndroid) return true;
     try {
       final status = await Permission.scheduleExactAlarm.status;
