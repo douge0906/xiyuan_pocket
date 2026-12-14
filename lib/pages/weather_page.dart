@@ -10,6 +10,7 @@ import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/state_views.dart';
 import '../widgets/weather_feed.dart';
+import '../widgets/weather_source.dart';
 import '../widgets/weather_visuals.dart';
 
 /// 完整天气页：大号当前天气 + 未来 24 小时 + 未来 7 天。
@@ -87,7 +88,7 @@ class _WeatherPageState extends State<WeatherPage>
                           const SizedBox(height: 16),
                           _reveal(1, _week(context, w)),
                           const SizedBox(height: 24),
-                          if (w.recent(w.air, 7200)) _air(context, w.air!),
+                          if (w.recent(w.air, 7200)) _air(context, w, w.air!),
                           _footer(context, w),
                         ],
                       ),
@@ -224,7 +225,7 @@ class _WeatherPageState extends State<WeatherPage>
             [
               if (w.isStale) S.tr('离线数据'),
               S.tr(w.source == '和风天气'
-                  ? '校区网格实况'
+                  ? (w.sourceMode == 'hourly' ? '校区逐时估算' : '校区网格实况')
                   : w.observed
                       ? '无锡站实况'
                       : w.campusForecast
@@ -235,7 +236,8 @@ class _WeatherPageState extends State<WeatherPage>
             style: TextStyle(
                 fontSize: AppTheme.fontCaption, color: context.textSecondary),
           ),
-          const SizedBox(height: 16),
+          WeatherSource(w),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -708,7 +710,7 @@ class _WeatherPageState extends State<WeatherPage>
             ])));
   }
 
-  Widget _air(BuildContext context, Map<String, dynamic> a) {
+  Widget _air(BuildContext context, WeatherSnapshot w, Map<String, dynamic> a) {
     final pm = a['pm25'];
     final at = DateTime.fromMillisecondsSinceEpoch(
             (a['checkedAt'] as num).toInt() * 1000,
@@ -724,7 +726,8 @@ class _WeatherPageState extends State<WeatherPage>
               [
                 '中国标准 · 仅供参考 · ${at.toIso8601String().substring(11, 16)} 获取',
                 '和风天气',
-                ...?a['credits'] as List?
+                ...?(a['credits'] as List?)?.where((s) =>
+                    s != WeatherSnapshot.qweatherUrl || !w.credits.contains(s))
               ].join(' · '),
               style: TextStyle(fontSize: 12, color: context.textSecondary)),
         ]));
@@ -777,18 +780,20 @@ class _WeatherPageState extends State<WeatherPage>
   }
 
   Widget _footer(BuildContext context, WeatherSnapshot w) {
-    return Text(
-      [
-        S.tr('无锡学院附近 · 校区网格数据'),
-        w.attribution,
-        if (!kIsWeb) S.tr('长按桌面 → 添加小组件 → 掌上锡院 → 校园天气'),
-      ].join('\n'),
-      textAlign: TextAlign.center,
-      style: TextStyle(
-          height: 1.5,
-          fontSize: AppTheme.fontCaption,
-          color: context.textTertiary),
-    );
+    return Column(children: [
+      WeatherSource(w, full: true),
+      const SizedBox(height: 6),
+      Text(
+          [
+            S.tr('无锡学院附近 · 校区网格数据'),
+            if (!kIsWeb) S.tr('长按桌面 → 添加小组件 → 掌上锡院 → 校园天气'),
+          ].join('\n'),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+              height: 1.5,
+              fontSize: AppTheme.fontCaption,
+              color: context.textTertiary)),
+    ]);
   }
 
   static const List<String> _weekdayNames = [

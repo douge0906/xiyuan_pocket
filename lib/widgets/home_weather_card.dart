@@ -5,6 +5,7 @@ import '../services/app_locale.dart';
 import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
 import 'weather_feed.dart';
+import 'weather_source.dart';
 import 'app_card.dart';
 import 'weather_visuals.dart';
 
@@ -215,8 +216,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
                     fontSize: AppTheme.fontCaption,
                     color: context.textTertiary),
               ),
-              Text(w.attribution,
-                  style: TextStyle(fontSize: 11, color: context.textTertiary)),
+              WeatherSource(w),
             ],
           ),
         ),

@@ -152,6 +152,7 @@ class WeatherSnapshot {
     this.campusForecast = false,
     this.staleForecast = false,
     this.source = 'Open-Meteo',
+    this.sourceMode = '',
     this.credits = const [],
     this.step = 15,
     this.rain = const [],
@@ -176,6 +177,14 @@ class WeatherSnapshot {
   final bool campusForecast;
   final bool staleForecast;
   final String source;
+  final String sourceMode;
+  static const qweatherUrl = 'https://developer.qweather.com/attribution.html';
+  String get sourceLabel {
+    if (source == 'Open-Meteo') return 'Open-Meteo（备用）';
+    if (source == '和风天气' && sourceMode == 'hourly') return '和风天气（逐时估算）';
+    return source;
+  }
+
   final List<String> credits;
   final int step;
   final List<Map<String, dynamic>> rain;
@@ -309,6 +318,7 @@ class WeatherSnapshot {
         'observed': observed,
         'campusForecast': campusForecast,
         'source': source,
+        'sourceMode': sourceMode,
         'credits': credits,
         'step': step,
         'rain': rain,
@@ -334,6 +344,7 @@ class WeatherSnapshot {
         air: j['air'] as Map<String, dynamic>?,
         bulletins: j['bulletins'] as Map<String, dynamic>?,
         source: j['source'] as String? ?? 'Open-Meteo',
+        sourceMode: j['sourceMode'] as String? ?? '',
         credits: (j['credits'] as List? ?? []).cast<String>(),
         step: j['step'] == 5 ? 5 : 15,
         rain: (j['rain'] as List? ?? []).cast<Map<String, dynamic>>(),
@@ -413,6 +424,7 @@ class WeatherSnapshot {
       air: j['air'] as Map<String, dynamic>?,
       bulletins: j['bulletins'] as Map<String, dynamic>?,
       source: j['source'] as String? ?? 'Open-Meteo',
+      sourceMode: j['sourceMode'] as String? ?? '',
       credits: (j['credits'] as List? ?? []).cast<String>(),
       step: j['step'] == 5 ? 5 : 15,
       rain: (j['rain'] as List? ?? []).cast<Map<String, dynamic>>(),
@@ -514,7 +526,7 @@ class WeatherService {
     }
     if (!force && cached != null && !cached.needsRefresh) return cached;
     try {
-      final fresh = await _fetch();
+      final fresh = await _fetch(cached);
       if (DateTime.now().difference(fresh.updatedAt) >= maxAge) {
         throw const FormatException('天气已过期');
       }
@@ -538,7 +550,15 @@ class WeatherService {
     }
   }
 
-  static Future<WeatherSnapshot> _fetch() async {
+  static Future<WeatherSnapshot> _fetch(WeatherSnapshot? cached) async {
+    final recentPrimary = cached != null &&
+        cached.source == '和风天气' &&
+        !cached.staleForecast &&
+        !cached.previousDate &&
+        !cached.cacheAge.isNegative &&
+        cached.cacheAge < const Duration(minutes: 15) &&
+        DateTime.now().difference(cached.updatedAt) <
+            const Duration(minutes: 30);
     if (ControlConfig.enabled) {
       try {
         final r = await http
@@ -548,10 +568,15 @@ class WeatherService {
           final data =
               jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
           final w = WeatherSnapshot.fromOpenMeteo(data, campus: true);
+          if (w.source == '和风天气' && !w.staleForecast && w.today != null) {
+            return w;
+          }
+          if (recentPrimary) return cached;
           if (!w.isStale) return w;
         }
       } catch (_) {/* 独立校区网格兜底 */}
     }
+    if (recentPrimary) return cached;
     return WeatherSnapshot.fromOpenMeteo(await _campusForecast(), campus: true);
   }
 

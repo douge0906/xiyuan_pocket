@@ -116,7 +116,30 @@ void main() {
     expect(calls.last.queryParameters['latitude'], '31.58517');
     expect(calls.last.queryParameters['longitude'], '120.4656');
     expect(result!.step, 15);
+    expect(result.sourceLabel, 'Open-Meteo（备用）');
     expect(result.rainTip, contains('带伞'));
+  });
+
+  test('共享接口短暂故障先用近期和风数据，跳过备用源', () async {
+    final time = WeatherService.nowWuxi.toIso8601String().substring(0, 16);
+    final data = WeatherSnapshot.fromOpenMeteo({
+      ...forecast(time),
+      'source': '和风天气',
+      'sourceMode': 'hourly',
+      'credits': [WeatherSnapshot.qweatherUrl],
+    });
+    SharedPreferences.setMockInitialValues(
+        {'weather_cache_v4': jsonEncode(data.toJson())});
+    final calls = <String>[];
+    final result = await http.runWithClient(
+        () => WeatherService.load(force: true),
+        () => MockClient((r) async {
+              calls.add(r.url.host);
+              return http.Response('', 503);
+            }));
+    expect(result!.sourceLabel, '和风天气（逐时估算）');
+    expect(result.credits, contains(WeatherSnapshot.qweatherUrl));
+    expect(calls, ['con.wxxydouge.icu']);
   });
 
   test('一小时前的数据不能用刚下载的时间冒充新数据', () async {
