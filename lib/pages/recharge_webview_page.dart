@@ -419,7 +419,7 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
               child: ColoredBox(
                 color: context.scaffoldColor,
                 child: Center(
-                  child: Padding(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -430,12 +430,20 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
                                 fontWeight: FontWeight.w600,
                                 color: context.textPrimary)),
                         const SizedBox(height: 8),
-                        Text(_error!,
+                        Text(
+                            _interacted
+                                ? S.tr('如果已提交付款，请返回点「手动更新」核对余额，并查看支付记录。已扣款请勿重复充值。')
+                                : _error!,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontSize: AppTheme.fontSmall,
                                 color: context.textTertiary)),
                         const SizedBox(height: 16),
+                        if (_interacted)
+                          FilledButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: Text(S.tr('返回核对余额')),
+                          ),
                         OutlinedButton(
                           onPressed: () => _prepare(),
                           child: Text(S.tr('重试')),

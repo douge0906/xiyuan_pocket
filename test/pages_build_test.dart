@@ -46,6 +46,7 @@ void main() {
     expect(find.byType(ElectricityPage), findsOneWidget);
     // 金额应渲染出来（不是 "--"）
     expect(find.textContaining('34.52'), findsWidgets);
+    expect(find.textContaining('已扣款请勿重复缴费'), findsOneWidget);
   });
 
   testWidgets('电费详情页：无电量片区（449/450）可构建', (tester) async {

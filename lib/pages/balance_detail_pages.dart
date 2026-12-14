@@ -737,6 +737,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
               ],
             ),
           ),
+          const SizedBox(height: 10),
+          Text(S.tr('缴费后没看到结果？先点「手动更新」核对电费余额，再查看支付记录。已扣款请勿重复缴费。'),
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall, height: 1.5, color: context.textSecondary)),
           const SizedBox(height: 16),
           _section(context, [
             _unitRow(context),
@@ -749,9 +753,6 @@ class _ElectricityPageState extends State<ElectricityPage> {
             const SizedBox(height: 16),
             _recordsCard(context),
           ],
-          const SizedBox(height: 12),
-          Text(S.tr('校园网微弱情况下卡顿属于正常状态'),
-              style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
         ],
       ),
     );
