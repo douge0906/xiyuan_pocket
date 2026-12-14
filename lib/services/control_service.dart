@@ -123,10 +123,13 @@ class ControlService {
 
   /// 冷启动/回前台预热：设备登记 → 必要时断言登录 → 版本探测。
   ///
-  /// 未登录学校统一认证时仍会做设备登记与版本检查，但不会发送学号伪名。
-  /// 默认 6 小时内不重复（[force] 可绕过，登录成功后用）。
+  /// Web 的会话约 15 分钟有效，独立于六小时的配置检查。
   static Future<void> warmUp({bool force = false}) async {
     installRecoveryHooks();
+    if (kIsWeb) {
+      await maintainWebSession(force: force);
+      return;
+    }
     final last = _lastWarmUp;
     if (!force &&
         last != null &&
@@ -149,6 +152,49 @@ class ControlService {
       await loginWithStudentId(studentId);
     }
     await fetchVersions();
+  }
+
+  static Future<void>? _maintaining;
+  static DateTime? _lastAttempt;
+
+  /// 启动、回到前台和前台定时检查共用一次操作。只在临近过期时联网。
+  static Future<void> maintainWebSession({bool force = false}) {
+    final current = _maintaining;
+    if (current != null) return current;
+    return _maintaining = _maintain(force).whenComplete(() => _maintaining = null);
+  }
+
+  static Future<void> _maintain(bool force) async {
+    try {
+      final now = DateTime.now();
+      if (!force && _lastAttempt != null &&
+          now.difference(_lastAttempt!) < const Duration(seconds: 30)) return;
+      final generation = DeviceIdentity.sessionGeneration;
+      if (!await ControlApi.allowed()) return;
+      _lastAttempt = now;
+      installRecoveryHooks();
+      if (await ensureDevice() == null || generation != DeviceIdentity.sessionGeneration) return;
+      final due = await DeviceIdentity.sessionDue() ||
+          await DeviceIdentity.loadAccessToken() == null;
+      if (generation != DeviceIdentity.sessionGeneration) return;
+      if (due) {
+        final token = await DeviceIdentity.loadRefreshToken();
+        if (generation != DeviceIdentity.sessionGeneration) return;
+        if (token == null || token.isEmpty) {
+          await _recoverSessionOnce();
+        } else {
+          await ControlApi.refreshTokens();
+        }
+      }
+      if (generation != DeviceIdentity.sessionGeneration) return;
+      if (force || due || _lastWarmUp == null ||
+          now.difference(_lastWarmUp!) >= const Duration(hours: 6)) {
+        // 设备凭据与会话独立。受保护请求遇到 401 会重新登记一次。
+        if (await fetchVersions() != null) _lastWarmUp = now;
+      }
+    } catch (_) {
+      // 浏览器存储受限或暂时离线，下一次前台检查再尝试。
+    }
   }
 
   /// 确保设备已登记（带签名），返回设备令牌。
@@ -321,6 +367,7 @@ class ControlService {
     String studentId, {
     String displayName = '',
   }) async {
+    final generation = DeviceIdentity.sessionGeneration;
     if (studentId.trim().isEmpty) return false;
     final deviceToken = await ensureDevice();
     if (deviceToken == null) return false;
@@ -365,7 +412,9 @@ class ControlService {
     final access = res?['access_token']?.toString();
     final refresh = res?['refresh_token']?.toString();
     if (access == null || refresh == null) return false;
-    await DeviceIdentity.saveSession(access, refresh);
+    if (generation != DeviceIdentity.sessionGeneration) return false;
+    await DeviceIdentity.saveSession(access, refresh,
+        expiresIn: int.tryParse('${res?['expires_in']}') ?? 900);
     return true;
   }
 
@@ -374,6 +423,9 @@ class ControlService {
 
   /// 退出本机账号时调用：撤销服务端会话并清本地令牌。
   static Future<void> logout() async {
+    DeviceIdentity.invalidateSession();
+    _lastAttempt = null;
+    _lastWarmUp = null;
     if (await DeviceIdentity.loadToken() != null) {
       await ControlApi.postJson(ControlConfig.pathRevoke, const {});
     }

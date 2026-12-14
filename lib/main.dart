@@ -219,11 +219,21 @@ class XiYuanToolboxApp extends StatefulWidget {
 class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     with WidgetsBindingObserver {
   ThemeMode _mode = AppTheme.currentMode;
+  Timer? _sessionTimer;
+  void _watchWebSession() {
+    if (!kIsWeb) return;
+    _sessionTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(ControlService.maintainWebSession());
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _watchWebSession();
     // 外观已在 main() 的 loadAppearance() 里读完（首帧前），这里只补一次
     // 兜底 —— 万一有异常路径没跑到，也不会卡在默认值上。
     if (AppTheme.currentMode != _mode) {
@@ -263,6 +273,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     AppTheme.modeNotifier.removeListener(_onModeChanged);
     AppTheme.backgroundNotifier.removeListener(_onBackgroundChanged);
     AppTheme.backgroundDarkNotifier.removeListener(_onBackgroundChanged);
+    _sessionTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

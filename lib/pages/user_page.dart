@@ -66,7 +66,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   bool _loading = true;
 
   bool _loggingIn = false;
-  bool _rememberWebPassword = false;
+  bool _rememberWebPassword = true;
   String? _loginError;
   bool _obscurePassword = true;
 
@@ -378,6 +378,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       _config = config;
       _usernameCtl.text = config.username;
       _passwordCtl.text = config.password;
+      _rememberWebPassword = config.rememberPassword;
       _studentName = name;
       _widgetInstalled = widgetInstalled;
       _examWidgetInstalled = examWidgetInstalled;
@@ -833,7 +834,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     if (!mounted) return;
     _usernameCtl.clear();
     _passwordCtl.clear();
-    _rememberWebPassword = false;
+    _rememberWebPassword = true;
     setState(() {
       _config = config;
       _studentName = '';
@@ -1079,7 +1080,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                         contentPadding: EdgeInsets.zero,
                         controlAffinity: ListTileControlAffinity.leading,
                         title: const Text('在此浏览器记住密码'),
-                        subtitle: const Text('仅在个人设备上开启。关闭后，刷新页面可能需要重新登录。'),
+                        subtitle: const Text('默认保存在本机浏览器，共用设备请取消勾选。'),
                         value: _rememberWebPassword,
                         onChanged: _loggingIn ? null : (value) =>
                             setState(() => _rememberWebPassword = value ?? false),

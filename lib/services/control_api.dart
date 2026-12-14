@@ -77,6 +77,7 @@ class ControlApi {
     bool allowRecovery = true,
     ControlReply? reply,
   }) async {
+    final generation = DeviceIdentity.sessionGeneration;
     reply
       ?..status = null
       ..data = null
@@ -111,6 +112,11 @@ class ControlApi {
             access = await DeviceIdentity.loadAccessToken();
           }
         }
+        if ((access == null || access.isEmpty) && allowRecovery &&
+            await DeviceIdentity.loadRefreshToken() == null &&
+            await _recoverSession()) {
+          access = await DeviceIdentity.loadAccessToken();
+        }
         if (access == null || access.isEmpty) return null;
         headers['Authorization'] = 'Bearer $access';
       } else if (withDeviceToken) {
@@ -131,7 +137,12 @@ class ControlApi {
       // access 只有 15 分钟：过期 / 被撤销时静默续期，再把本次请求重放一次。
       if (response.statusCode == 401 && useSessionToken && allowRefresh) {
         _debugLog('$method $path → HTTP 401，尝试续期');
-        if (await refreshTokens()) {
+        final active = await DeviceIdentity.loadAccessToken();
+        if (generation != DeviceIdentity.sessionGeneration) return null;
+        if ((active != null && active.isNotEmpty &&
+                'Bearer $active' != headers['Authorization']) ||
+            await refreshTokens()) {
+          if (generation != DeviceIdentity.sessionGeneration) return null;
           return _send(method, path,
               body: body,
               query: query,
@@ -139,21 +150,10 @@ class ControlApi {
               requireLogin: requireLogin,
               useSessionToken: true,
               allowRefresh: false,
-              allowRecovery: allowRecovery);
+              allowRecovery: allowRecovery,
+              reply: reply);
         }
-        // refresh 也被撤销（例如后台合并设备、封禁、用户主动退出其他设备）：
-        // 本机还存着统一认证学号，直接重新断言一次，用户无需手动登录。
-        if (allowRecovery && await _recoverSession()) {
-          _debugLog('$method $path → 续期失败，已静默重新登录');
-          return _send(method, path,
-              body: body,
-              query: query,
-              withDeviceToken: withDeviceToken,
-              requireLogin: requireLogin,
-              useSessionToken: true,
-              allowRefresh: false,
-              allowRecovery: false);
-        }
+        // 只有刷新接口明确判定失效才重新断言，断网时保留现有会话。
         _debugLog('$method $path → HTTP 401，续期失败');
         return null;
       }
@@ -227,22 +227,33 @@ class ControlApi {
 
   static Future<bool> _refreshOnce() async {
     try {
+      final generation = DeviceIdentity.sessionGeneration;
       final refresh = await DeviceIdentity.loadRefreshToken();
       if (refresh == null || refresh.isEmpty) return false;
+      final reply = ControlReply();
       final res = await _send(
         'POST',
         ControlConfig.pathRefresh,
+        reply: reply,
         body: {'refresh_token': refresh},
         withDeviceToken: false,
         requireLogin: false,
         allowRefresh: false,
       );
+      if (generation != DeviceIdentity.sessionGeneration) return false;
+      if (refresh != await DeviceIdentity.loadRefreshToken()) {
+        final active = await DeviceIdentity.loadAccessToken();
+        return generation == DeviceIdentity.sessionGeneration && active != null;
+      }
+      if (generation != DeviceIdentity.sessionGeneration) return false;
+      if (reply.status == 401) return _recoverSession();
       final access = res?['access_token']?.toString();
       final next = res?['refresh_token']?.toString();
       if (access == null || access.isEmpty || next == null || next.isEmpty) {
         return false;
       }
-      await DeviceIdentity.saveSession(access, next);
+      await DeviceIdentity.saveSession(access, next,
+          expiresIn: int.tryParse('${res?['expires_in']}') ?? 900);
       return true;
     } catch (_) {
       return false;

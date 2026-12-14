@@ -210,14 +210,34 @@ class DeviceIdentity {
 
   static Future<String?> loadRefreshToken() => _secure.read(key: _kRefreshToken);
 
-  static Future<void> saveSession(String access, String refresh) async {
-    await _secure.write(key: _kAccessToken, value: access);
-    await _secure.write(key: _kRefreshToken, value: refresh);
+  static const _expires = 'control_access_expires_at';
+  static int _sessionGeneration = 0;
+  static int get sessionGeneration => _sessionGeneration;
+  static void invalidateSession() => _sessionGeneration++;
+
+  static Future<bool> sessionDue() async {
+    final raw = await _secure.read(key: _expires);
+    final expiry = int.tryParse(raw ?? '') ?? 0;
+    return DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch >= expiry;
+  }
+
+  static Future<void> saveSession(String access, String refresh,
+      {int expiresIn = 900}) async {
+    final expiresAt = DateTime.now().add(Duration(seconds: expiresIn));
+    await Future.wait([
+      _secure.write(key: _kAccessToken, value: access),
+      _secure.write(key: _kRefreshToken, value: refresh),
+      _secure.write(key: _expires, value: expiresAt.millisecondsSinceEpoch.toString()),
+    ]);
   }
 
   static Future<void> clearSession() async {
-    await _secure.delete(key: _kAccessToken);
-    await _secure.delete(key: _kRefreshToken);
+    invalidateSession();
+    await Future.wait([
+      _secure.delete(key: _kAccessToken),
+      _secure.delete(key: _kRefreshToken),
+      _secure.delete(key: _expires),
+    ]);
   }
 
   /// 重置设备身份（换机/排障用：清私钥与令牌，下次生成新的）。
