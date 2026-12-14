@@ -22,6 +22,7 @@ import '../services/control_service.dart';
 import '../services/legal_consent.dart';
 import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
+import '../widgets/web_update_notice.dart';
 import 'feedback_dialog.dart';
 
 /// 应用全局设置，账号操作与帮助入口独立保留。
@@ -199,6 +200,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   SettingsSectionLabel(S.t('sec_help')),
                   SettingsCard(
                     children: settingsWithDividers(context, [
+                      if (kIsWeb)
+                        SettingsEntryRow(
+                          icon: Icons.new_releases_outlined,
+                          title: S.tr('网页版更新说明'),
+                          value: WebUpdateNotice.date,
+                          onTap: () => WebUpdateNotice.show(context),
+                        ),
                       if (kIsWeb)
                         SettingsEntryRow(
                           icon: Icons.add_to_home_screen_rounded,

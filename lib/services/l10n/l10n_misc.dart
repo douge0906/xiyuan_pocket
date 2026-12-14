@@ -1,5 +1,17 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  '网页版更新说明': 'Web release notes',
+  '网页版已更新': 'What’s new on the web',
+  '更新已生效，无需安装': 'Already updated. No installation needed.',
+  '课表导入与背景': 'Schedule imports and backgrounds',
+  '改进 PDF 和截图导入，支持裁剪照片作为课表背景。': 'Import PDFs and screenshots more reliably, or crop a photo for your schedule background.',
+  '可以直接上传教材、试卷和答案，查看进度或取消上传。': 'Upload textbooks, exam papers and answers, track progress or cancel an upload.',
+  '校园天气': 'Campus weather',
+  '首页可查看校区预报，点进天气卡片查看短时降水趋势。': 'Tap the weather card on Home to see the campus forecast and upcoming rain.',
+  '电费与一卡通': 'Electricity and campus card',
+  '在详情页点「手动更新」查电费或流水。查询页会自动关闭，充值页单独保留。': 'Tap Refresh on the details page to check electricity or transactions. Only the query tab closes automatically. Payment tabs stay open.',
+  '登录与账号': 'Sign-in and accounts',
+  '可自行选择是否记住密码。取消验证码会停止登录，切换账号后不再显示旧余额和流水。': 'Remembering your password is optional. Cancelling verification stops sign-in. Switching accounts hides previous balances and transactions.',
   '校区网格实况': 'Campus conditions',
   '短时可能有微量降水': 'Light precipitation possible',
   '预报时段内暂无明显降水': 'No significant precipitation expected',

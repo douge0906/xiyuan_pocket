@@ -26,6 +26,7 @@ import 'services/ui_prefs.dart';
 import 'theme/app_theme.dart';
 import 'widgets/liquid_glass_tab_bar.dart';
 import 'widgets/pressable.dart';
+import 'widgets/web_update_notice.dart';
 import 'widgets/tie_dye_patchwork.dart';
 
 /// 小组件点击 → 切 Tab 的全局桥（2026-10-12，v1.7.0 改为按页面身份寻址）。
@@ -231,10 +232,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   /// 老用户（已走过引导）仍然会命中后面的隐私检查，行为和原来一致。
   Future<void> _bootGate() async {
     if (!mounted) return;
-    var done = await OnboardingPrefs.isDone();
-    if (!mounted) return;
-    // 老用户升级上来也走一遍：这次是「介绍新版本」的机会，
-    // 而且第二步是他自己动手排标签，不是被动看广告。
+    final done = await OnboardingPrefs.isDone();
     if (!mounted) return;
     if (!done) {
       final finished = await Navigator.of(context).push<bool>(
@@ -255,7 +253,10 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
       }
     }
     if (!mounted) return;
-    await _ensurePrivacyConsent();
+    final accepted = await _ensurePrivacyConsent();
+    if (kIsWeb && accepted && mounted) {
+      await WebUpdateNotice.onStartup(context, returning: done);
+    }
   }
 
   /// 首次启动隐私政策确认：拒绝则退出 App，同意后进入。
@@ -265,13 +266,11 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   /// 用户再进来还要重新同意，且部分浏览器直接拦截该调用。
   /// 所以 Web 端拒绝时**只关掉弹窗、不做任何离站动作**（留在页面上，
   /// 隐私政策弹窗由 [LegalConsentService.ensureConsent] 在下次启动时再次询问）。
-  Future<void> _ensurePrivacyConsent() async {
-    if (!mounted) return;
+  Future<bool> _ensurePrivacyConsent() async {
+    if (!mounted) return false;
     final ok = await LegalConsentService.ensureConsent(context);
-    if (!ok) {
-      if (kIsWeb) return;
-      await SystemNavigator.pop();
-    }
+    if (!ok && !kIsWeb) await SystemNavigator.pop();
+    return ok;
   }
 
   /// 导航布局变化（设置页里改的）：重绘即可；若**当前页被隐藏了**，
