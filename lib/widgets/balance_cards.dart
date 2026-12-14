@@ -175,15 +175,19 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
       var res = await DormService.fetchCardBalanceDetailed();
       // 失败先**重探网络**再重试：多半是刚从校外回到校园网（模式还停在网关），
       // 干等 1.2 秒解决不了问题，只会拖慢（2026-10-26）。
-      if (res.balance == null && res.reason != '登录失败(密码)') {
+      if (!kIsWeb && res.balance == null && res.reason != '登录失败(密码)') {
         await NetMode.probe(force: true);
         if (!mounted) return;
         res = await DormService.fetchCardBalanceDetailed();
       }
       if (!mounted) return;
       if (res.balance != null) {
-        await DormService.saveCardCache(res.balance!);
-        unawaited(WidgetSyncService.syncCardWidget());
+        try {
+          await DormService.saveCardCache(res.balance!);
+        } catch (_) {
+          // 存储不可用时，仍展示当前余额。
+        }
+        if (!kIsWeb) unawaited(WidgetSyncService.syncCardWidget());
         if (!mounted) return;
         setState(() {
           _balance = res.balance;

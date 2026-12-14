@@ -26,3 +26,5 @@ void Function() listenBridgeMessages(
 
 /// 关闭命名窗口 —— 非 Web 环境不支持。
 void closeBridgeWindow(String name) => _unsupported();
+
+bool bridgeWindowClosed() => false;

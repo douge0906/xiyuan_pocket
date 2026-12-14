@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:xiyuan_pocket/services/campus/jwgl_client.dart'
     show CampusException;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -97,7 +98,9 @@ void main() {
       driver.onBridgeOpen = () => scheduleMicrotask(() => driver.emit({
             'source': 'xiyuan-bridge',
             'type': 'dorm-result',
-            'payload': {'ok': true, 'total': total},
+            'payload': {'ok': true, 'total': total, 'records': [
+              {'tranamt': 120, 'jndatetimeStr': '2026-01-01 10:00'}
+            ]},
           }));
     }
 
@@ -328,6 +331,37 @@ void main() {
       expect(driver.closed, isTrue);
     });
 
+    test('探活后票据过期，在同一窗口重取一次', () async {
+      final driver = _FakeDriver();
+      DormBridge.driver = driver;
+      var requests = 0;
+      DormWebClient.debugClient = MockClient((_) async {
+        requests++;
+        return requests == 1 ? http.Response('{}', 401)
+            : http.Response(jsonEncode(ticketBody), 200);
+      });
+      driver.onBridgeOpen = () => scheduleMicrotask(() => driver.emit({
+        'source':'xiyuan-bridge','type':'dorm-result',
+        'payload':{'ok':true,'records':[]}
+      }));
+      final result = await DormBridge.turnover(session:() async=>'old',
+          renewSession:(sid) async {expect(sid,'old'); return 'new';});
+      expect(result['ok'],isTrue);
+      expect(requests,2);
+      expect(driver.opened.where((u)=>u=='about:blank'),hasLength(1));
+      expect(driver.closed,isTrue);
+    });
+
+    test('用户关闭窗口就结束等待并允许重试', () async {
+      final driver = _FakeDriver();
+      DormBridge.driver = driver;
+      DormWebClient.debugClient = _FakeClient(ticketBody);
+      driver.onBridgeOpen = () => driver.closed = true;
+      await expectLater(DormBridge.turnover(session:() async=>'id')
+          .timeout(const Duration(seconds:2)),throwsA(isA<CampusException>()
+          .having((e)=>e.message,'message',contains('已关闭'))));
+    });
+
     test('弹窗被拦截：直接抛拦截文案，不发网络请求', () async {
       final driver = _FakeDriver()..blockOpen = true;
       DormWebClient.debugClient = _FakeClient(ticketBody);
@@ -437,6 +471,8 @@ class _FakeDriver extends BridgeDriver {
   final List<String> opened = <String>[];
   bool blockOpen = false;
   bool closed = false;
+  @override
+  bool get closedByUser => closed;
 
   /// 打开桥页（第三个窗）后的回调，用来模拟 postMessage 回执。
   void Function()? onBridgeOpen;

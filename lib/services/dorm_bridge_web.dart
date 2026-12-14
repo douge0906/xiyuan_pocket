@@ -23,7 +23,18 @@ bool openBridgeWindow(String url, String name) {
     if (url == 'about:blank') {
       _openHandle =
           js_util.callMethod<Object?>(html.window, 'open', [url, '_blank']);
-      return _openHandle != null;
+      if (_openHandle == null) return false;
+      try {
+        final doc = js_util.getProperty<Object>(_openHandle!, 'document');
+        final body = js_util.getProperty<Object>(doc, 'body');
+        js_util.setProperty(doc, 'title', '连接学校系统');
+        js_util.setProperty(body, 'textContent', '正在连接学校系统，请稍候…');
+        js_util.setProperty(body, 'style',
+            'font: 16px system-ui; padding: 12vh 16px; text-align: center; color: #536079;');
+      } catch (_) {
+        // 浏览器可能不允许修改临时窗口，仍可继续导航。
+      }
+      return true;
     }
     final handle = _openHandle;
     if (handle == null || js_util.getProperty<bool>(handle, 'closed')) {
@@ -31,6 +42,16 @@ bool openBridgeWindow(String url, String name) {
     }
     js_util.setProperty(handle, 'location', url);
     return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+bool bridgeWindowClosed() {
+  final handle = _openHandle;
+  if (handle == null) return true;
+  try {
+    return js_util.getProperty<bool>(handle, 'closed');
   } catch (_) {
     return false;
   }

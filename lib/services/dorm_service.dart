@@ -218,6 +218,7 @@ class DormService {
     try {
       // mode=bridge：只做 CAS 登录拿 TGT —— 服务端出口 IP 被 WebVPN 网关 403，
       // 内网这最后一段只能由浏览器经网关去读（见 `dorm_bridge.dart`）。
+      cancelWebCaptcha();
       final start = await DormWebClient.startSession(sno, pwd, mode: 'bridge');
       if (_authVersion != generation) {
         unawaited(DormWebClient.logout(start.sessionId));
@@ -246,6 +247,14 @@ class DormService {
       lastLoginError = '登录失败(网络)';
       return lastLoginError;
     }
+  }
+
+  static void cancelWebCaptcha() {
+    final sid = _webPendingSid;
+    _webPendingSid = null;
+    _webPendingUser = null;
+    _webCaptchaB64 = null;
+    if (sid != null) unawaited(DormWebClient.logout(sid));
   }
 
   /// Web 端：回填人工识别的验证码（服务端三轮自动识别失败时用）。
@@ -513,6 +522,7 @@ class DormService {
   static void clearToken() {
     if (_isWeb) {
       _authVersion++;
+      _balanceRequest = null;
       DormBridge.cancelActive();
       // Web 端会话在服务端：本地 token 一律清掉，并**释放服务端会话**。
       final sid = _webSid;
@@ -666,7 +676,15 @@ class DormService {
   /// 控制端没有 `card-balance` 端点，所以复用融合门户那条已验证的链路：
   /// [LocalCampusService.fetchCardBalance] 在 Web 端会用代理会话去访问门户，
   /// 门户 cookie 由服务端维护，浏览器这边不需要任何 Cookie。
-  static Future<CardQueryResult> _webCardBalance() async {
+  static Future<CardQueryResult>? _balanceRequest;
+  static Future<CardQueryResult> _webCardBalance() {
+    final generation = _authVersion;
+    return _balanceRequest ??= _readWebBalance(generation).whenComplete(() {
+      if (generation == _authVersion) _balanceRequest = null;
+    });
+  }
+
+  static Future<CardQueryResult> _readWebBalance(int generation) async {
     String sno;
     String pwd;
     if (debugSno != null) {
@@ -684,11 +702,13 @@ class DormService {
     // 等一会儿再试一次就能拿到（实测刷新一次就好）。
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
+        if (generation != _authVersion) return const CardQueryResult(reason: '登录状态已变化');
         final data = await LocalCampusService.fetchCardBalance(sno, pwd);
+        if (generation != _authVersion) return const CardQueryResult(reason: '登录状态已变化');
         final raw = data['balance'];
         final balance =
             raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
-        if (balance == null) {
+        if (balance == null || !balance.isFinite) {
           return const CardQueryResult(reason: '查询失败');
         }
         return CardQueryResult(balance: balance);
@@ -968,11 +988,20 @@ class DormService {
       try {
         final payload = await DormBridge.turnover(
           session: _webSessionForBridge,
+          renewSession: _renewBridgeSession,
           page: page,
           size: size,
           type: type,
         );
+        if (payload['records'] is! List ||
+            (payload['current'] != null && int.tryParse('${payload['current']}') != page)) {
+          throw CampusException('学校返回的流水不完整，请重试');
+        }
         final parsed = _parseTurnoverPage(payload, page);
+        if (parsed.items.isEmpty && parsed.total > 0 && page <= parsed.pages) {
+          throw CampusException('本页流水未返回，请重试');
+        }
+        lastLoginError = '';
         if (page == 1 && type.isEmpty) {
           _webTurnoverCache = parsed;
           _webTurnoverAt = DateTime.now();
@@ -1138,6 +1167,21 @@ class DormService {
     return sid;
   }
 
+  static Future<String> _renewBridgeSession(String rejected) async {
+    final generation = _authVersion;
+    if (_webSid != rejected) throw CampusException('登录状态已变化');
+    final state = await DormWebClient.refresh(rejected);
+    if (generation != _authVersion || _webSid != rejected) {
+      throw CampusException('登录状态已变化');
+    }
+    if (state == SessionProbe.alive) return rejected;
+    if (state == SessionProbe.unreachable) throw CampusException('网络异常，请稍后重试');
+    _webSid = null;
+    await _persistWebSid();
+    if (generation != _authVersion) throw CampusException('登录状态已变化');
+    return _webSessionForBridge();
+  }
+
   /// 取 Web 会话 id（云打印跳转等外部调用方用；拿不到就抛上次错误）。
   static Future<String> webSessionId() => _webSessionForBridge();
 
@@ -1157,6 +1201,7 @@ class DormService {
   /// Web 端**一卡通充值**：同上，桥页额外给一个预热地址，先预热再进充值页。
   static Future<String?> openWebCardRecharge() => DormBridge.openRecharge(
         session: _webSessionForBridge,
+        renewSession: _renewBridgeSession,
         card: true,
       );
 

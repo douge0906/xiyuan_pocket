@@ -327,6 +327,9 @@ class DormWebClient {
     try {
       decoded = jsonDecode(resp.body);
     } catch (_) {
+      if (resp.statusCode == 401) {
+        throw CampusException('学校会话已失效，请重新登录', needRelogin: true);
+      }
       if (resp.statusCode >= 500) {
         throw CampusException('访问学校系统失败，请稍后重试');
       }
@@ -341,8 +344,11 @@ class DormWebClient {
       final code = (err['code'] ?? '').toString();
       throw CampusException(
         err['message'].toString(),
-        needRelogin: code == 'session_expired' || code == 'unauthorized',
+        needRelogin: resp.statusCode == 401 || code == 'session_expired' || code == 'unauthorized',
       );
+    }
+    if (resp.statusCode == 401) {
+      throw CampusException('学校会话已失效，请重新登录', needRelogin: true);
     }
     if (resp.statusCode >= 500) {
       throw CampusException('访问学校系统失败，请稍后重试');

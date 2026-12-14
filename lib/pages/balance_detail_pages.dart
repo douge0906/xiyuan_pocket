@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
@@ -7,6 +9,7 @@ import '../services/elec_unit.dart';
 import '../services/net_mode.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_card.dart';
+import '../widgets/entry_dialog.dart';
 import '../widgets/style_chrome.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/card_spending_chart.dart';
@@ -46,7 +49,8 @@ class CardBalancePage extends StatefulWidget {
 class _CardBalancePageState extends State<CardBalancePage> {
   static const int _pageSize = 20;
   /// 一次「查看更多」最多连取几页，省得反复点。
-  static const int _moreBatch = 3;
+  // Web 每次必须由用户手势开窗，自动连开下一页会被 Safari 拦截。
+  static const int _moreBatch = kIsWeb ? 1 : 3;
 
   final List<CardTxn> _items = [];
   bool _loading = true;
@@ -76,7 +80,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
     final ensureFresh = DormService.debugEnsureNetworkFresh ?? NetMode.ensureFresh;
     if (!kIsWeb) await ensureFresh();
     final cached = await DormService.loadTurnoverCache();
-    if (cached != null && mounted) {
+    if (!mounted || _requestedHistory) return;
+    if (cached != null) {
       setState(() {
         _items
           ..clear()
@@ -111,23 +116,24 @@ class _CardBalancePageState extends State<CardBalancePage> {
         _failed = false;
         _requestedHistory = true;
         _moreFailed = false;
-        _page = 1;
       });
     }
+    final targetPage = refresh ? 1 : _page + 1;
     final res = await DormService.fetchTurnover(
-        page: _page, size: _pageSize, forceRefresh: forceRefresh);
+        page: targetPage, size: _pageSize, forceRefresh: forceRefresh);
     if (!mounted) return false;
     if (res == null) {
       setState(() {
         _loading = false;
         _loadingMore = false;
-        _failed = true;
+        if (refresh) _failed = true;
       });
       return false;
     }
     setState(() {
       _loading = false;
       _failed = false;
+      _page = targetPage;
       _pages = res.pages;
       _total = res.total;
       if (refresh || _page == 1) {
@@ -138,12 +144,16 @@ class _CardBalancePageState extends State<CardBalancePage> {
         _items.addAll(_dedupe(res.items, base: _items));
       }
     });
-    await DormService.saveTurnoverCache(CardTurnoverPage(
-      items: List<CardTxn>.of(_items),
-      total: res.total,
-      current: _page,
-      pages: _pages,
-    ));
+    try {
+      await DormService.saveTurnoverCache(CardTurnoverPage(
+        items: List<CardTxn>.of(_items),
+        total: res.total,
+        current: _page,
+        pages: _pages,
+      ));
+    } catch (_) {
+      // 浏览器存储已满也应展示本次查询成功的结果。
+    }
     return true;
   }
 
@@ -172,19 +182,18 @@ class _CardBalancePageState extends State<CardBalancePage> {
       '${t.amountYuan.toStringAsFixed(2)}|${t.isIncome}';
 
   Future<void> _loadMore() async {
-    if (_loadingMore || _page >= _pages) return;
+    if (_loading || _updating || _openingRecharge || _loadingMore || _page >= _pages) return;
     setState(() {
       _loadingMore = true;
       _moreFailed = false;
     });
     var ok = true;
     for (var i = 0; i < _moreBatch && _page < _pages; i++) {
-      _page += 1;
       ok = await _fetch();
-      if (!ok) {
-        _page -= 1;
-        break;
-      }
+      if (!ok || !mounted) break;
+    }
+    if (kIsWeb && !ok && mounted) {
+      await _showSchoolError(DormService.lastLoginError);
     }
     if (!mounted) return;
     setState(() {
@@ -236,6 +245,12 @@ class _CardBalancePageState extends State<CardBalancePage> {
             if (kIsWeb && _failed && _items.isNotEmpty)
               const Text('更新失败，以下为上次查询结果'),
             _historyCard(context),
+            if (kIsWeb && !_loading && (_items.isEmpty || _failed))
+              TextButton.icon(
+                onPressed: _updating || _openingRecharge ? null : _manualUpdate,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(_failed ? '重新查询' : '查询余额和流水'),
+              ),
           ],
         ),
       ),
@@ -319,7 +334,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
             children: [
               FilledButton(
                 onPressed:
-                    _openingRecharge ? null : () => _rechargeCard(context),
+                    _openingRecharge || _updating || _loadingMore ? null : () => _rechargeCard(context),
                 style: _rechargeStyle(context),
                 child: Text(_openingRecharge ? '打开中…' : '充值',
                     style: const TextStyle(fontSize: AppTheme.fontBody)),
@@ -398,7 +413,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
           SizedBox(
             height: 44,
             child: TextButton(
-              onPressed: _loadingMore ? null : _loadMore,
+              onPressed: _loadingMore || _updating || _openingRecharge ? null : _loadMore,
               child: Text(
                 label,
                 style: TextStyle(
@@ -526,7 +541,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
   /// 注意 [_fetch] 只刷交易明细、不碰余额 —— 余额要在这里单独查，
   /// 否则点了按钮只有列表在动、数字纹丝不动（2026-10-26 用户反馈）。
   Future<void> _manualUpdate() async {
-    if (_updating) return;
+    if (_updating || _loadingMore || _openingRecharge) return;
     setState(() => _updating = true);
     // Web 流水需要在点击时打开窗口，不能等余额请求结束后再开。
     final webHistory = kIsWeb ? _fetch(refresh: true, forceRefresh: true) : null;
@@ -547,7 +562,11 @@ class _CardBalancePageState extends State<CardBalancePage> {
       }
       if (!mounted) return;
       if (res.balance != null) {
-        await DormService.saveCardCache(res.balance!);
+        try {
+          await DormService.saveCardCache(res.balance!);
+        } catch (_) {
+          // 即使缓存写入失败也要显示学校返回的新余额。
+        }
         if (!mounted) return;
         setState(() => _balance = res.balance);
       } else {
@@ -561,9 +580,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
           : await _fetch(refresh: true)
               .timeout(const Duration(seconds: 30), onTimeout: () => false);
       if (kIsWeb && !updated && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(DormService.lastLoginError.isEmpty ? '交易明细未更新，请重试' : DormService.lastLoginError),
-        ));
+        await _showSchoolError(DormService.lastLoginError);
       }
     } finally {
       // 超时路径也必须把指标复位，否则界面一直停在「更新中」
@@ -573,6 +590,52 @@ class _CardBalancePageState extends State<CardBalancePage> {
           _loading = false;
         });
       }
+    }
+  }
+
+  Future<void> _showSchoolError(String reason) async {
+    var message = reason.isEmpty ? '交易明细未更新，请重试' : reason;
+    final captcha = DormService.webCaptchaB64;
+    if (captcha != null && captcha.isNotEmpty && reason.contains('验证码')) {
+      // 第一次开窗已结束。人工验证后由用户再次点击，不擅自弹出或重试充值。
+      try {
+        final bytes = base64Decode(captcha);
+        var code = '';
+        final answer = await showDialog<String>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => EntryDialog(
+            title: '学校登录验证',
+            action: '验证',
+            pinActionAboveKeyboard: true,
+            onSave: () {
+              if (code.isNotEmpty) Navigator.of(ctx).pop(code);
+            },
+            children: [
+              Image.memory(bytes, height: 64,
+                  errorBuilder: (_, __, ___) => const Text('验证码已失效，请关闭后重试')),
+              TextField(
+                autofocus: true,
+                autocorrect: false,
+                decoration: const InputDecoration(labelText: '验证码'),
+                onChanged: (value) => code = value.trim(),
+                onSubmitted: (value) {
+                  if (value.trim().isNotEmpty) Navigator.of(ctx).pop(value.trim());
+                },
+              ),
+            ],
+          ),
+        );
+        if (answer == null || !mounted) return;
+        message = await DormService.submitWebCaptcha(answer) ?? '验证成功，请再次点击刚才的按钮';
+      } catch (_) {
+        message = '验证码已失效，请重试';
+      } finally {
+        DormService.cancelWebCaptcha();
+      }
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -588,8 +651,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
         final err = await DormService.openWebCardRecharge();
         if (!context.mounted) return;
         if (err != null) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(err)));
+          await _showSchoolError(err);
         }
         return;
       }

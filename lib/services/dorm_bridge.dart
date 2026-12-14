@@ -117,6 +117,7 @@ class DormBridge {
   /// 返回桥页透传的平台原始回执：`records` / `total` / `current` / `pages`。
   /// 分页参数与安卓端一致（服务端认 `current`，不是 `pageNum`）。
   static Future<Map<String, dynamic>> turnover({
+    Future<String> Function(String)? renewSession,
     required Future<String> Function() session,
     int page = 1,
     int size = 20,
@@ -124,6 +125,7 @@ class DormBridge {
   }) async {
     return _exchange(
       session: session,
+      renewSession: renewSession,
       action: 'turnover',
       current: page,
       pageSize: size,
@@ -140,6 +142,7 @@ class DormBridge {
   /// [session] 是「取会话 id」的回调 —— 它要发网络请求，所以必须是回调：
   /// 开窗（第一条语句）不能在等它之后。
   static Future<String?> openRecharge({
+    Future<String> Function(String)? renewSession,
     required Future<String> Function() session,
     int? feeitemid,
     bool card = false,
@@ -147,6 +150,7 @@ class DormBridge {
     try {
       await _exchange(
         session: session,
+        renewSession: renewSession,
         action: card ? 'card' : 'recharge',
         feeitemid: feeitemid,
         keepWindow: true,
@@ -164,6 +168,7 @@ class DormBridge {
   /// [action] 交给桥页分派：`query`（电费查询）/ `recharge`（电费充值地址）/
   /// `card`（一卡通充值地址）。
   static Future<Map<String, dynamic>> _exchange({
+    Future<String> Function(String)? renewSession,
     required Future<String> Function() session,
     required String action,
     int? feeitemid,
@@ -179,6 +184,7 @@ class DormBridge {
     _busy = true;
     return _runExchange(
       session: session,
+      renewSession: renewSession,
       action: action,
       feeitemid: feeitemid,
       campus: campus,
@@ -196,6 +202,7 @@ class DormBridge {
   /// [action] 交给桥页分派：`query`（电费查询）/ `turnover`（一卡通流水）/
   /// `recharge`（电费充值地址）/ `card`（一卡通充值地址）。
   static Future<Map<String, dynamic>> _runExchange({
+    Future<String> Function(String)? renewSession,
     required Future<String> Function() session,
     required String action,
     int? feeitemid,
@@ -210,12 +217,23 @@ class DormBridge {
     // 先开窗再进行任何网络操作。充值完成导航后交给用户，后续查询不再复用它。
     final generation = _generation;
     if (!driver.open('about:blank')) throw CampusException(popupBlockedMessage);
+    Timer? closedWatch;
     void Function()? cancel;
     var handedOff = false;
     try {
       final sid = await session();
       _check(generation);
-      final ticket = await DormWebClient.bridgeTicket(sid);
+      late final BridgeTicket ticket;
+      try {
+        ticket = await DormWebClient.bridgeTicket(sid);
+      } on CampusException catch (e) {
+        _check(generation);
+        if (!e.needRelogin || renewSession == null || driver.closedByUser) rethrow;
+        // 探活与铸票之间失效，只在同一个已打开的窗口内重取一次票据。
+        final next = await renewSession(sid);
+        _check(generation);
+        ticket = await DormWebClient.bridgeTicket(next);
+      }
       _check(generation);
       if (ticket.gatewayOrigin != 'https://webvpn.cwxu.edu.cn') {
         throw CampusException('网关地址异常');
@@ -267,6 +285,13 @@ class DormBridge {
         throw CampusException(popupBlockedMessage);
       }
 
+      closedWatch = Timer.periodic(const Duration(milliseconds: 400), (_) {
+        if (completer.isCompleted) return;
+        if (generation != _generation || driver.closedByUser) {
+          completer.completeError(CampusException(
+              generation != _generation ? '登录状态已变化' : '查询页已关闭，请重新点击查询'));
+        }
+      });
       final payload = await completer.future.timeout(
         resultTimeout,
         onTimeout: () => throw CampusException(timeoutMessage),
@@ -297,6 +322,7 @@ class DormBridge {
       }
       return payload;
     } finally {
+      closedWatch?.cancel();
       cancel?.call();
       if (!handedOff) driver.close();
     }
@@ -341,6 +367,8 @@ class DormBridge {
 abstract class BridgeDriver {
   const BridgeDriver();
 
+  bool get closedByUser => false;
+
   /// 打开（或复用）命名窗口；false = 被弹窗拦截。
   bool open(String url);
 
@@ -363,6 +391,9 @@ abstract class BridgeDriver {
 /// 非 Web 环境是 `dorm_bridge_stub.dart`（一调就抛，永远走不到这里）。
 class RealBridgeDriver extends BridgeDriver {
   const RealBridgeDriver();
+
+  @override
+  bool get closedByUser => browser.bridgeWindowClosed();
 
   @override
   bool open(String url) => browser.openBridgeWindow(url, DormBridge.windowName);
