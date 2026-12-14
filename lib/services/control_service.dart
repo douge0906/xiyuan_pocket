@@ -8,7 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../constants/control_config.dart';
-import 'resource_upload_stub.dart' if (dart.library.js_util) 'resource_upload_web.dart';
+import 'resource_upload_stub.dart'
+    if (dart.library.js_util) 'resource_upload_web.dart';
 import 'cancel_token.dart';
 import 'control_api.dart';
 import 'device_identity.dart';
@@ -121,92 +122,75 @@ class ControlService {
 
   static DateTime? _lastWarmUp;
 
-  /// 冷启动/回前台预热：设备登记 → 必要时断言登录 → 版本探测。
-  ///
-  /// Web 的会话约 15 分钟有效，独立于六小时的配置检查。
-  static Future<void> warmUp({bool force = false}) async {
-    installRecoveryHooks();
-    if (kIsWeb) {
-      await maintainWebSession(force: force);
-      return;
-    }
-    final last = _lastWarmUp;
-    if (!force &&
-        last != null &&
-        DateTime.now().difference(last) < const Duration(hours: 6)) {
-      return;
-    }
-
-    if (!await ControlApi.allowed()) return;
-    final token = await ensureDevice();
-    if (token == null) return;
-    // 🔴 v1.0.9：时间戳必须**成功之后**才写。
-    //    此前写在请求之前 → 第一次因断网失败，就把预热冻结满 6 小时，
-    //    冷启动与回前台全部被跳过，只有「登录成功」那条 force 路径能救。
-    _lastWarmUp = DateTime.now();
-
-    final cfg = await StorageService.loadUserConfig();
-    final studentId = cfg.username.trim();
-    if (studentId.isNotEmpty &&
-        await DeviceIdentity.loadAccessToken() == null) {
-      await loginWithStudentId(studentId);
-    }
-    await fetchVersions();
-  }
+  /// 冷启动及成功登录后验证设备与会话。前台只在临近到期时轮换。
+  static Future<void> warmUp({bool force = false}) =>
+      maintainSession(checkNow: force);
 
   static Future<void>? _maintaining;
+  static int? _maintenanceGeneration;
+  static bool _checkingNow = false;
   static DateTime? _lastAttempt;
+  static bool _signingOut = false;
 
-  /// 启动、回到前台和前台定时检查共用一次操作。只在临近过期时联网。
-  static Future<void> maintainWebSession({bool force = false}) {
-    final current = _maintaining;
-    if (current != null) return current;
-    return _maintaining = _maintain(force).whenComplete(() => _maintaining = null);
+  static Future<void> maintainSession({bool checkNow = false}) {
+    if (_signingOut) return Future.value();
+    final epoch = DeviceIdentity.sessionGeneration;
+    final pending = _maintaining;
+    if (pending != null && _maintenanceGeneration == epoch) {
+      if (!checkNow || _checkingNow) return pending;
+      return pending.then<void>((_) async {
+        if (epoch != DeviceIdentity.sessionGeneration || _signingOut) return;
+        await maintainSession(checkNow: true);
+      });
+    }
+    _maintenanceGeneration = epoch;
+    _checkingNow = checkNow;
+    return _maintaining = _maintain(checkNow, epoch).whenComplete(() {
+      if (_maintenanceGeneration == epoch) _maintaining = null;
+    });
   }
 
-  static Future<void> _maintain(bool force) async {
+  static Future<void> _maintain(bool checkNow, int epoch) async {
+    bool obsolete() => _signingOut || epoch != DeviceIdentity.sessionGeneration;
     try {
       final now = DateTime.now();
-      if (!force && _lastAttempt != null &&
+      if (!checkNow &&
+          _lastAttempt != null &&
           now.difference(_lastAttempt!) < const Duration(seconds: 30)) {
         return;
       }
-      final generation = DeviceIdentity.sessionGeneration;
-      if (!await ControlApi.allowed()) return;
+      if (!await ControlApi.allowed() || obsolete()) return;
       _lastAttempt = now;
       installRecoveryHooks();
-      if (await ensureDevice() == null || generation != DeviceIdentity.sessionGeneration) return;
-      final due = await DeviceIdentity.sessionDue() ||
-          await DeviceIdentity.loadAccessToken() == null;
-      if (generation != DeviceIdentity.sessionGeneration) return;
-      if (due) {
-        final token = await DeviceIdentity.loadRefreshToken();
-        if (generation != DeviceIdentity.sessionGeneration) return;
-        if (token == null || token.isEmpty) {
-          await _recoverSessionOnce();
-        } else {
-          await ControlApi.refreshTokens();
-        }
-      }
-      if (generation != DeviceIdentity.sessionGeneration) return;
-      if (force || due || _lastWarmUp == null ||
+      final original = await DeviceIdentity.loadToken();
+      if (await ensureDevice() == null || obsolete()) return;
+      final cold = _lastWarmUp == null;
+      if (checkNow ||
+          cold ||
           now.difference(_lastWarmUp!) >= const Duration(hours: 6)) {
-        // 设备凭据与会话独立。受保护请求遇到 401 会重新登记一次。
-        if (await fetchVersions() != null) _lastWarmUp = now;
+        // 版本接口携带设备令牌，401 重新登记一次，403 和离线不能触发重登。
+        if (await fetchVersions() == null || obsolete()) return;
+        _lastWarmUp = now;
+      }
+      final changed = original != await DeviceIdentity.loadToken();
+      final due = checkNow ||
+          cold ||
+          changed ||
+          await DeviceIdentity.sessionDue() ||
+          await DeviceIdentity.loadAccessToken() == null;
+      if (!due || obsolete()) return;
+      final token = await DeviceIdentity.loadRefreshToken();
+      if (obsolete()) return;
+      if (changed || token == null || token.isEmpty) {
+        await _recoverSessionOnce();
+      } else {
+        await ControlApi.refreshTokens();
       }
     } catch (_) {
-      // 浏览器存储受限或暂时离线，下一次前台检查再尝试。
+      // 本机存储或网络暂不可用，等待下一次前台检查。
     }
   }
 
-  /// 确保设备已登记（带签名），返回设备令牌。
-  ///
-  /// 幂等：已有令牌直接返回；并发调用**共享同一次注册 Future**。
-  ///
-  /// 🔴 v1.0.9：此前用 `_registering` 布尔 + `return null` 做并发闸门 ——
-  ///    注释写着「并发调用只发一次注册请求」，实际是第二个调用者**立刻拿到 null**，
-  ///    上层把它翻译成「请先登录统一认证后再下载」，已登录用户也会被这么提示。
-  ///    现在改成共享 Future（与 `net_mode.dart` 的 `_inflight` 同一套写法）。
   static Future<String?>? _registering;
 
   /// 手动重新登记设备身份：清掉本地令牌，再走一次签名注册。
@@ -217,7 +201,7 @@ class ControlService {
   /// 为什么还要这个按钮：401 时 `fetchResourcesResult()` 已经会自动重登一次，
   /// 但如果那次恰好因为网络抖动失败，用户只能干等。给一个能自己按的入口，
   /// 比让他去「设置 → 清除数据」体面得多。
-   /// 网页版下载直链。
+  /// 网页版下载直链。
   ///
   /// 浏览器做顶层导航带不了 `Authorization`，网页版也没有本地文件系统，
   /// 所以这里只做一件事：拿一次设备令牌，换一条 10 分钟内有效的签名 URL，
@@ -234,8 +218,8 @@ class ControlService {
           await ControlApi.getRaw('/api/v1/resources/files/$fileId/link');
       if (response == null) {
         return const ResourceDownloadLink(
-          failure: ControlFailure(
-              ControlFailureKind.unauthorized, '设备身份未就绪，无法下载'),
+          failure:
+              ControlFailure(ControlFailureKind.unauthorized, '设备身份未就绪，无法下载'),
         );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -267,11 +251,16 @@ class ControlService {
     }
   }
 
- static Future<String?> reRegisterDevice() async {
-    final inflight = _registering;
-    if (inflight != null) return inflight;
+  static Future<String?> reRegisterDevice() {
+    return _renewingDevice ??=
+        _renewDevice().whenComplete(() => _renewingDevice = null);
+  }
+
+  static Future<String?>? _renewingDevice;
+  static Future<String?> _renewDevice() async {
+    final previous = _registering;
+    if (previous != null) await previous;
     await DeviceIdentity.clearToken();
-    debugPrint('[control] 手动重新登记设备身份');
     return ensureDevice();
   }
 
@@ -288,17 +277,21 @@ class ControlService {
 
   /// 静默重登单飞：并发 401 只发一次断言登录，避免一次故障建出一堆会话。
   static Future<bool> _recoverSessionOnce() {
+    if (_signingOut) return Future.value(false);
     final inflight = _recoveringSession;
     if (inflight != null) return inflight;
+    final epoch = DeviceIdentity.sessionGeneration;
     final fut = _recoverSession().whenComplete(() {
-      _recoveringSession = null;
+      if (epoch == DeviceIdentity.sessionGeneration) _recoveringSession = null;
     });
     _recoveringSession = fut;
     return fut;
   }
 
   static Future<bool> _recoverSession() async {
+    final epoch = DeviceIdentity.sessionGeneration;
     final cfg = await StorageService.loadUserConfig();
+    if (epoch != DeviceIdentity.sessionGeneration || _signingOut) return false;
     final studentId = cfg.username.trim();
     if (studentId.isEmpty) return false;
     debugPrint('[control] 会话已失效，用本机学号静默重新登录');
@@ -371,6 +364,13 @@ class ControlService {
   }) async {
     final generation = DeviceIdentity.sessionGeneration;
     if (studentId.trim().isEmpty) return false;
+    if (await DeviceIdentity.loadSerial() == null &&
+        await DeviceIdentity.loadToken() != null) {
+      await reRegisterDevice();
+    }
+    if (generation != DeviceIdentity.sessionGeneration || _signingOut) {
+      return false;
+    }
     final deviceToken = await ensureDevice();
     if (deviceToken == null) return false;
 
@@ -398,6 +398,9 @@ class ControlService {
       assertedAt,
     ]);
 
+    if (generation != DeviceIdentity.sessionGeneration || _signingOut) {
+      return false;
+    }
     final res = await ControlApi.postJson(
       ControlConfig.pathAssertions,
       {
@@ -413,7 +416,15 @@ class ControlService {
     );
     final access = res?['access_token']?.toString();
     final refresh = res?['refresh_token']?.toString();
-    if (access == null || refresh == null) return false;
+    if (access == null || access.isEmpty || refresh == null || refresh.isEmpty) {
+      return false;
+    }
+    if (generation != DeviceIdentity.sessionGeneration ||
+        _signingOut ||
+        (await StorageService.loadUserConfig()).username.trim() !=
+            studentId.trim()) {
+      return false;
+    }
     if (generation != DeviceIdentity.sessionGeneration) return false;
     await DeviceIdentity.saveSession(access, refresh,
         expiresIn: int.tryParse('${res?['expires_in']}') ?? 900);
@@ -425,13 +436,22 @@ class ControlService {
 
   /// 退出本机账号时调用：撤销服务端会话并清本地令牌。
   static Future<void> logout() async {
+    _signingOut = true;
     DeviceIdentity.invalidateSession();
+    _recoveringSession = null;
     _lastAttempt = null;
     _lastWarmUp = null;
-    if (await DeviceIdentity.loadToken() != null) {
-      await ControlApi.postJson(ControlConfig.pathRevoke, const {});
+    try {
+      if (await DeviceIdentity.loadToken() != null) {
+        await ControlApi.postJson(ControlConfig.pathRevoke, const {});
+      }
+    } finally {
+      try {
+        await DeviceIdentity.clearSession();
+      } finally {
+        _signingOut = false;
+      }
     }
-    await DeviceIdentity.clearSession();
   }
 
   /// 版本探测：只返回各类内容的版本号。
@@ -557,8 +577,10 @@ class ControlService {
       //    只把这句「缺少设备令牌」原样摆给用户毫无意义 —— 删掉重登一次即可自愈。
       if (response.statusCode == 401) {
         debugPrint('[control] 资源同步拿到 401，清掉本地设备令牌重新登记');
-        await DeviceIdentity.clearToken();
-        final fresh = await ensureDevice();
+        final active = await DeviceIdentity.loadToken();
+        final fresh = active != null && active != token
+            ? active
+            : await reRegisterDevice();
         if (fresh != null && fresh.isNotEmpty) {
           token = fresh;
           response = await send(token);

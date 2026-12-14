@@ -112,7 +112,8 @@ class ControlApi {
             access = await DeviceIdentity.loadAccessToken();
           }
         }
-        if ((access == null || access.isEmpty) && allowRecovery &&
+        if ((access == null || access.isEmpty) &&
+            allowRecovery &&
             await DeviceIdentity.loadRefreshToken() == null &&
             await _recoverSession()) {
           access = await DeviceIdentity.loadAccessToken();
@@ -126,6 +127,7 @@ class ControlApi {
         }
       }
 
+      if (generation != DeviceIdentity.sessionGeneration) return null;
       final timeout = Duration(seconds: ControlConfig.timeoutSeconds);
       final response = switch (method) {
         'POST' => await http
@@ -134,14 +136,18 @@ class ControlApi {
         _ => await http.get(uri, headers: headers).timeout(timeout),
       };
 
+      if (generation != DeviceIdentity.sessionGeneration) return null;
       // access 只有 15 分钟：过期 / 被撤销时静默续期，再把本次请求重放一次。
       if (response.statusCode == 401 && useSessionToken && allowRefresh) {
         _debugLog('$method $path → HTTP 401，尝试续期');
         final active = await DeviceIdentity.loadAccessToken();
         if (generation != DeviceIdentity.sessionGeneration) return null;
-        if ((active != null && active.isNotEmpty &&
+        if ((active != null &&
+                active.isNotEmpty &&
                 'Bearer $active' != headers['Authorization']) ||
-            await refreshTokens()) {
+            (await DeviceIdentity.loadRefreshToken() == null
+                ? await _recoverSession()
+                : await refreshTokens())) {
           if (generation != DeviceIdentity.sessionGeneration) return null;
           return _send(method, path,
               body: body,
@@ -160,9 +166,12 @@ class ControlApi {
 
       // 设备令牌被服务端撤销（合并设备 / 封禁 / 密钥轮换）：重新登记再试一次。
       // 之前只有资源页那条路会自愈，其它接口会一直静默失败。
-      if (response.statusCode == 401 && !useSessionToken && withDeviceToken && allowRecovery) {
+      if (response.statusCode == 401 &&
+          !useSessionToken &&
+          withDeviceToken &&
+          allowRecovery) {
         _debugLog('$method $path → HTTP 401，重新登记设备后重试');
-        final fresh = await _recoverDevice();
+        final fresh = await _recoverDevice(headers['Authorization']);
         if (fresh != null && fresh.isNotEmpty) {
           return _send(method, path,
               body: body,
@@ -211,15 +220,18 @@ class ControlApi {
   /// 续期单飞：refresh token 会被服务端轮换，并发续期会让后到的一路拿着
   /// 已作废的旧令牌再换一次，直接 401。共享同一个 Future，只发一次请求。
   static Future<bool>? _refreshing;
+  static int? _refreshGeneration;
 
   /// 用本地 refresh token 换一对新令牌并落盘。
   ///
   /// 失败（无 refresh / 已过期 / 已撤销 / 网络异常）返回 false，调用方按无会话降级。
   static Future<bool> refreshTokens() {
     final inflight = _refreshing;
-    if (inflight != null) return inflight;
+    final epoch = DeviceIdentity.sessionGeneration;
+    if (inflight != null && _refreshGeneration == epoch) return inflight;
+    _refreshGeneration = epoch;
     final fut = _refreshOnce().whenComplete(() {
-      _refreshing = null;
+      if (_refreshGeneration == epoch) _refreshing = null;
     });
     _refreshing = fut;
     return fut;
@@ -290,9 +302,11 @@ class ControlApi {
     }
 
     final timeout = Duration(seconds: ControlConfig.timeoutSeconds);
+    final epoch = DeviceIdentity.sessionGeneration;
     final response = await http.get(uri, headers: headers).timeout(timeout);
+    if (epoch != DeviceIdentity.sessionGeneration) return null;
     if (response.statusCode == 401 && !useSessionToken && withDeviceToken) {
-      final fresh = await _recoverDevice();
+      final fresh = await _recoverDevice(headers['Authorization']);
       if (fresh != null && fresh.isNotEmpty) {
         final retry = Map<String, String>.from(headers)
           ..['Authorization'] = 'Device $fresh';
@@ -302,7 +316,11 @@ class ControlApi {
     return response;
   }
 
-  static Future<String?> _recoverDevice() async {
+  static Future<String?> _recoverDevice(String? rejected) async {
+    final active = await DeviceIdentity.loadToken();
+    if (active != null && active.isNotEmpty && rejected != 'Device $active') {
+      return active;
+    }
     final recover = recoverDeviceToken;
     if (recover == null) {
       await DeviceIdentity.clearToken();

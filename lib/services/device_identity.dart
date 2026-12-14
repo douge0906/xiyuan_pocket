@@ -143,9 +143,32 @@ class DeviceIdentity {
   String get publicKeyEncoded {
     final point = _publicKey.Q!.getEncoded(false);
     const spkiPrefix = <int>[
-      0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
-      0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
-      0x42, 0x00,
+      0x30,
+      0x59,
+      0x30,
+      0x13,
+      0x06,
+      0x07,
+      0x2a,
+      0x86,
+      0x48,
+      0xce,
+      0x3d,
+      0x02,
+      0x01,
+      0x06,
+      0x08,
+      0x2a,
+      0x86,
+      0x48,
+      0xce,
+      0x3d,
+      0x03,
+      0x01,
+      0x07,
+      0x03,
+      0x42,
+      0x00,
     ];
     return _base64Url(Uint8List.fromList([...spkiPrefix, ...point]));
   }
@@ -208,7 +231,8 @@ class DeviceIdentity {
 
   static Future<String?> loadAccessToken() => _secure.read(key: _kAccessToken);
 
-  static Future<String?> loadRefreshToken() => _secure.read(key: _kRefreshToken);
+  static Future<String?> loadRefreshToken() =>
+      _secure.read(key: _kRefreshToken);
 
   static const _expires = 'control_access_expires_at';
   static int _sessionGeneration = 0;
@@ -218,26 +242,44 @@ class DeviceIdentity {
   static Future<bool> sessionDue() async {
     final raw = await _secure.read(key: _expires);
     final expiry = int.tryParse(raw ?? '') ?? 0;
-    return DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch >= expiry;
+    return DateTime.now()
+            .add(const Duration(minutes: 2))
+            .millisecondsSinceEpoch >=
+        expiry;
+  }
+
+  // 写入与退出排队，避免慢速存储在退出完成后写回旧会话。
+  static Future<void> _writes = Future.value();
+  static Future<void> _queue(Future<void> Function() action) {
+    final next = _writes.then((_) => action());
+    _writes = next.catchError((Object _) {});
+    return next;
   }
 
   static Future<void> saveSession(String access, String refresh,
-      {int expiresIn = 900}) async {
-    final expiresAt = DateTime.now().add(Duration(seconds: expiresIn));
-    await Future.wait([
-      _secure.write(key: _kAccessToken, value: access),
-      _secure.write(key: _kRefreshToken, value: refresh),
-      _secure.write(key: _expires, value: expiresAt.millisecondsSinceEpoch.toString()),
-    ]);
+      {int expiresIn = 900}) {
+    final epoch = sessionGeneration;
+    return _queue(() async {
+      if (epoch != sessionGeneration) return;
+      final expiresAt = DateTime.now().add(Duration(seconds: expiresIn));
+      await Future.wait([
+        _secure.write(key: _kAccessToken, value: access),
+        _secure.write(key: _kRefreshToken, value: refresh),
+        _secure.write(
+            key: _expires, value: expiresAt.millisecondsSinceEpoch.toString()),
+      ]);
+    });
   }
 
-  static Future<void> clearSession() async {
+  static Future<void> clearSession() {
     invalidateSession();
-    await Future.wait([
-      _secure.delete(key: _kAccessToken),
-      _secure.delete(key: _kRefreshToken),
-      _secure.delete(key: _expires),
-    ]);
+    return _queue(() async {
+      await Future.wait([
+        _secure.delete(key: _kAccessToken),
+        _secure.delete(key: _kRefreshToken),
+        _secure.delete(key: _expires),
+      ]);
+    });
   }
 
   /// 重置设备身份（换机/排障用：清私钥与令牌，下次生成新的）。
