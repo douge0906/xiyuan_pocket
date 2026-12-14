@@ -168,7 +168,9 @@ class ControlService {
     try {
       final now = DateTime.now();
       if (!force && _lastAttempt != null &&
-          now.difference(_lastAttempt!) < const Duration(seconds: 30)) return;
+          now.difference(_lastAttempt!) < const Duration(seconds: 30)) {
+        return;
+      }
       final generation = DeviceIdentity.sessionGeneration;
       if (!await ControlApi.allowed()) return;
       _lastAttempt = now;

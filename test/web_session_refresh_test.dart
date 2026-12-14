@@ -38,8 +38,9 @@ void main() {
       await ControlService.maintainWebSession(force: true);
     },
         () => MockClient((r) async {
-              if (!r.url.path.endsWith('refresh'))
+              if (!r.url.path.endsWith('refresh')) {
                 return http.Response('{}', 200);
+              }
               calls++;
               return http.Response(
                   jsonEncode({
