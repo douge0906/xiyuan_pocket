@@ -24,14 +24,19 @@ void main() {
   }
 
   testWidgets('已有用户首次打开显示一次，关闭后仍可在设置中回看', (tester) async {
-    SharedPreferences.setMockInitialValues({'web_update_seen_2026-12-14-1': true});
+    SharedPreferences.setMockInitialValues({'web_update_seen_2026-12-14-2': true});
     final context = await mount(tester);
     final first = WebUpdateNotice.onStartup(context, returning: true);
     WebUpdateNotice.onStartup(context, returning: true);
     await tester.pumpAndSettle();
     expect(find.text('网页版已更新'), findsOneWidget);
     expect(find.textContaining('无需安装'), findsOneWidget);
-    expect(find.textContaining('wakeup'), findsOneWidget);
+    expect(find.textContaining('锡小鹿'), findsOneWidget);
+    expect(find.text('界面全面焕新'), findsOneWidget);
+    expect(find.textContaining('Stompbox Gig'), findsOneWidget);
+    expect(find.text('3D 校园地图优化'), findsOneWidget);
+    expect(find.text('新增「一键教评」入口'), findsOneWidget);
+    expect(find.textContaining('在学校网页填写并提交'), findsOneWidget);
     expect(find.textContaining('自动续期'), findsOneWidget);
     await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
@@ -89,7 +94,7 @@ void main() {
         final context = await mount(tester, dark: dark);
         WebUpdateNotice.show(context);
         await tester.pumpAndSettle();
-        final last = find.text(dark ? 'Sign-in and accounts' : '登录与账号');
+        final last = find.text(dark ? 'Fixes and improvements' : '修复多项问题');
         await tester.ensureVisible(last);
         await tester.pumpAndSettle();
         expect(last.hitTestable(), findsOneWidget);

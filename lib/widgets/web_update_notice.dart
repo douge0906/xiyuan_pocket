@@ -11,22 +11,34 @@ class WebUpdateNotice {
   WebUpdateNotice._();
 
   static const date = '2026-12-14';
-  static const _key = 'web_update_seen_$date-2';
+  static const _key = 'web_update_seen_$date-3';
   static bool _presenting = false;
 
   static const _items = [
     (
-      Icons.account_balance_wallet_outlined,
-      '一卡通余额和流水',
-      '在一卡通详情页点「手动更新」一起查余额和流水。点「查看更多」每次取一页，关闭查询页后可重试。'
+      Icons.auto_awesome_outlined,
+      '界面全面焕新',
+      '首页、课表和服务页换上新布局，应用图标也换成了「锡小鹿」。'
     ),
-    (Icons.calendar_month_outlined, '课表样式', '原来的「方案三」更名为 wakeup，已选的配色和布局保持不变。'),
-    (Icons.cloud_outlined, '校园天气', '首页精简为可点开的来源名称，逐时估算和备用预报会单独标明。'),
-    (Icons.pets_outlined, '探头鹿图标', '欢迎页和首页图标预览已换成紫色探头鹿。'),
     (
-      Icons.lock_outline_rounded,
-      '登录与账号',
-      '网页在前台会自动续期。登录时默认在此浏览器记住密码，共用设备请取消勾选。'
+      Icons.palette_outlined,
+      '新增三套界面风格',
+      '在「设置 → 界面与显示」试试 Native 原生、Stompbox Gig 和 Even Keel，也可随时切回经典风格。'
+    ),
+    (
+      Icons.map_outlined,
+      '3D 校园地图优化',
+      '更新了校园建筑模型。查看地图时，静止的画面不再反复计算阴影，减少手机负担。'
+    ),
+    (
+      Icons.fact_check_outlined,
+      '新增「一键教评」入口',
+      '从「服务」打开奥蓝，在学校网页填写并提交辅导员或班主任测评。'
+    ),
+    (
+      Icons.build_outlined,
+      '修复多项问题',
+      '修复了消息刷新时闪白、一卡通查询中断后一直加载等问题。网页在前台时，登录状态会自动续期。'
     ),
   ];
 
