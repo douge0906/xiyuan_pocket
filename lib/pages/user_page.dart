@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -65,6 +66,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   bool _loading = true;
 
   bool _loggingIn = false;
+  bool _rememberWebPassword = false;
   String? _loginError;
   bool _obscurePassword = true;
 
@@ -501,14 +503,22 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     try {
       // ① 走一次真实 CAS 登录 —— 账密不对这里就抛错，不会把错误账密存下来。
       //    Web 走服务端代理两步登录（验证码人工回填）；原生走一步 CAS 直连。
-      await _authenticate(u, p);
+      final authenticated = await _authenticate(u, p);
       if (!mounted) return;
+      if (!authenticated) {
+        setState(() => _loggingIn = false);
+        return;
+      }
 
       // ② 落盘（唯一真相源 = StorageService；同时通知其它页刷新）
       // container 不依赖下面的 await 结果，先取出来，避免 await 之后再碰 context
       final container = ProviderScope.containerOf(context, listen: false);
       final base = await StorageService.loadUserConfig();
-      final cfg = base.copyWith(username: u, password: p);
+      final cfg = base.copyWith(
+        username: u,
+        password: p,
+        rememberPassword: kIsWeb ? _rememberWebPassword : base.rememberPassword,
+      );
       await container.read(userConfigProvider.notifier).update(cfg);
       if (!mounted) return;
 
@@ -557,17 +567,20 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
           ).then((_) {
             // 预取跑完（含「电费」那步）再问宿舍号：此时若宿舍已绑定，
             // 预取里已经把余额写进缓存，不需要再问。
-            if (mounted) _askDormAfterLogin();
+            if (mounted && !kIsWeb) _askDormAfterLogin();
           }),
         ),
       );
     } catch (e) {
       if (!mounted) return;
-      final message = e.toString().replaceFirst('Exception: ', '').trim();
+      final offline = kIsWeb && (e is ClientException || e is TimeoutException);
+      final message = offline ? '连接失败，请检查网络后重试'
+          : e.toString().replaceFirst('Exception: ', '').trim();
       setState(() {
         _loggingIn = false;
         _loginError = message;
       });
+      if (offline) return;
       await _saveLoginFails(_loginFails + 1);
       if (_loginFails >= 3 && mounted) await _showLoginHelp();
     }
@@ -575,20 +588,22 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
 
   /// 登录校验：原生一步 CAS 直连；Web 走服务端代理（服务端自动识别验证码，
   /// 识别成功就直接登录成功，只有三轮都失败才弹人工回填）。
-  Future<void> _authenticate(String u, String p) async {
+  Future<bool> _authenticate(String u, String p) async {
     if (!kIsWeb) {
       await ApiService.verifyLogin(u, p);
-      return;
+      return true;
     }
     final start = await ApiService.beginWebLogin(u, p);
-    if (!mounted) return;
-    if (start.loggedIn) return;
-    final code = await _showCaptchaDialog(start.captchaB64);
-    // 2026-11-25 Web UX 审查 P1：用户主动取消验证码时**不当作错误**。
-    // 原来这里 throw Exception('已取消登录')，会被 _login() 的 catch 接住并
-    // 渲染成红色报错 —— 用户明明是自己点的取消，却看到一句红色错误。
-    if (code == null || code.isEmpty) return;
-    await ApiService.submitWebCaptcha(code);
+    if (start.loggedIn) return true;
+    try {
+      if (!mounted) return false;
+      final code = await _showCaptchaDialog(start.captchaB64);
+      if (!mounted || code == null || code.trim().isEmpty) return false;
+      await ApiService.submitWebCaptcha(code);
+      return true;
+    } finally {
+      LocalCampusService.cancelWebCaptcha();
+    }
   }
 
   /// Web 验证码回填弹窗：展示代理取回的验证码图，用户识别后回填。
@@ -596,8 +611,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   /// 软键盘适配（2026-11-25 Web UX 审查 P0）：原来用 AlertDialog，
   /// 键盘弹起时在窄屏（手机上）验证码输入框会被键盘顶出可视区，用户
   /// 看不见自己输的内容。这里改成 **居中自定义弹窗**（R8：白底 / 1px 边框 /
-  /// 20 圆角 / 右上角 ×），内容区自己加 `MediaQuery.viewInsets.bottom`
-  /// 避让键盘，并允许整体滚动。
+  /// 20 圆角 / 右上角 ×），由 Dialog 避让键盘，并允许内容整体滚动。
   Future<String?> _showCaptchaDialog(String captchaB64) {
     final ctl = TextEditingController();
     return showDialog<String>(
@@ -608,7 +622,9 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
         Widget captchaImage = const SizedBox.shrink();
         if (captchaB64.isNotEmpty) {
           try {
-            captchaImage = Image.memory(base64Decode(captchaB64), height: 64);
+            captchaImage = Image.memory(base64Decode(captchaB64), height: 64,
+                errorBuilder: (_, __, ___) => const Center(
+                    child: Text('验证码图片加载失败，请重新登录')));
           } catch (_) {
             captchaImage = const SizedBox(
               height: 64,
@@ -628,12 +644,12 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
           ),
           insetPadding: const EdgeInsets.symmetric(horizontal: 24),
           child: Padding(
-            // 键盘避让：把可视区被键盘占掉的高度补回来，内容不会被遮住。
-            padding: EdgeInsets.only(
+            // Dialog 已扣除键盘高度，再扣一次会让小屏可用区域变成零。
+            padding: const EdgeInsets.only(
               left: 20,
               right: 20,
               top: 16,
-              bottom: 16 + MediaQuery.of(ctx).viewInsets.bottom,
+              bottom: 16,
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -664,6 +680,11 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                     decoration: const InputDecoration(labelText: '验证码'),
                     textAlign: TextAlign.center,
                     autofocus: true,
+                    autocorrect: false,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (code) {
+                      if (code.trim().isNotEmpty) Navigator.of(ctx).pop(code.trim());
+                    },
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -801,6 +822,9 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
         await CprintScanStorage.clear();
       } catch (_) {}
       await StorageService.clearCredentials();
+      if (mounted) {
+        ProviderScope.containerOf(context, listen: false).invalidate(userConfigProvider);
+      }
     }
 
     if (!mounted) return;
@@ -809,6 +833,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     if (!mounted) return;
     _usernameCtl.clear();
     _passwordCtl.clear();
+    _rememberWebPassword = false;
     setState(() {
       _config = config;
       _studentName = '';
@@ -1006,6 +1031,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                     const SizedBox(height: 6),
                     TextField(
                       controller: _usernameCtl,
+                      autofillHints: const [AutofillHints.username],
+                      autocorrect: false,
                       enabled: !_loggingIn,
                       textInputAction: TextInputAction.next,
                       decoration: _inputDecoration(
@@ -1021,6 +1048,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                     const SizedBox(height: 6),
                     TextField(
                       controller: _passwordCtl,
+                      autofillHints: const [AutofillHints.password],
+                      autocorrect: false,
                       enabled: !_loggingIn,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
@@ -1045,6 +1074,16 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                       ),
                     ),
 
+                    if (kIsWeb)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text('在此浏览器记住密码'),
+                        subtitle: const Text('仅在个人设备上开启。关闭后，刷新页面可能需要重新登录。'),
+                        value: _rememberWebPassword,
+                        onChanged: _loggingIn ? null : (value) =>
+                            setState(() => _rememberWebPassword = value ?? false),
+                      ),
                     if (_loginError != null) ...[
                       const SizedBox(height: 12),
                       Text(

@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'campus_session.dart';
 import 'cas_client.dart';
@@ -14,8 +13,7 @@ import 'jwgl_client.dart';
 import 'study_client.dart';
 import 'sygl_client.dart';
 import 'web_campus_client.dart';
-import 'web_campus_session.dart';
-import '../storage_service.dart';
+import 'web_campus_auth.dart';
 import '../../models/study_models.dart';
 
 /// 教务会话缓存（本地版：把「登录一次」的成果存下来，避免每次查询都过验证码）。
@@ -90,36 +88,8 @@ class LocalCampusService {
   static CampusSession? _portalSession;
   static String? _portalUser;
 
-  /// Web 代理会话：服务端按 sessionId 持有 cookie 罐，本地只存凭证。
-  /// [_webSid] 就绪会话；[_webPendingSid] 待回填验证码的 pending 会话。
-  static String? _webSid;
-  static String? _webPendingSid;
-  static String? _webSidUser;
+  static final _web = WebCampusAuth();
 
-  // ---- Web sid 本地持久化（刷新 / 重开浏览器后免重登，服务端罐未过期前提下）----
-  static const String _kWebSid = 'web_campus_sid';
-  static const String _kWebSidUser = 'web_campus_sid_user';
-  static const String _kWebSidAt = 'web_campus_sid_at';
-
-  /// 本地留存兜底上限：真正有效性以服务端 ping 为准；这里只避免长期挂死旧 sid。
-  static const Duration _webSidLocalTtl = Duration(hours: 12);
-
-  static Future<void> _persistWebSid(String sid, String username) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString(_kWebSid, sid);
-    await p.setString(_kWebSidUser, username);
-    await p.setString(_kWebSidAt, DateTime.now().toIso8601String());
-  }
-
-  static Future<void> _clearPersistedWebSid() async {
-    final p = await SharedPreferences.getInstance();
-    await p.remove(_kWebSid);
-    await p.remove(_kWebSidUser);
-    await p.remove(_kWebSidAt);
-  }
-
-  /// 一期 Web 暂不接入的子系统（门户余额 / sygl 实验课）仍在此兜底拦截，
-  /// 避免触达 dart:io 抛未捕获异常白屏；入口 UI 不隐藏，与安卓保持一致。
   static void _guardWeb() {
     if (kIsWeb) {
       throw CampusException('网页版暂不支持该功能，请使用安卓 App');
@@ -148,119 +118,16 @@ class LocalCampusService {
     _portalSession?.close();
     _portalSession = null;
     _portalUser = null;
-    if (_webSid != null) WebCampusProxy.logout(_webSid!);
-    _webSid = null;
-    _webPendingSid = null;
-    _webSidUser = null;
-    // 退出登录同步清掉本地留存的 sid，避免下次换账号复用上一个会话。
-    _clearPersistedWebSid();
+    if (kIsWeb) _web.clear();
     EmptyClassroomFetcher.clearCache();
   }
 
-  /// Web 第一步：提交账密。服务端会自动识别验证码，识别成功就直接是已登录态
-  /// （[WebLoginStart.loggedIn] 为 true，不再弹验证码）；失败才把图交人工回填。
-  static Future<WebLoginStart> beginWebLogin(
-      String username, String password) async {
-    final start = await WebCampusProxy.startLogin(username, password);
-    _webSidUser = username;
-    if (start.loggedIn) {
-      // 服务端已经替我们完成 CAS 登录，直接进就绪态并落盘，刷新后免重登。
-      _webSid = start.sessionId;
-      _webPendingSid = null;
-      await _persistWebSid(start.sessionId, username);
-    } else {
-      _webPendingSid = start.sessionId;
-    }
-    return start;
-  }
+  static Future<WebLoginStart> beginWebLogin(String username, String password) =>
+      _web.begin(username, password);
 
-  /// Web 第二步：回填验证码，完成 CAS 登录并建立教务会话。
-  static Future<void> submitWebCaptcha(String code) async {
-    final sid = _webPendingSid;
-    if (sid == null) {
-      throw CampusException('登录会话已失效，请重新登录');
-    }
-    await WebCampusProxy.submitCaptcha(sid, code);
-    _webSid = sid;
-    _webPendingSid = null;
-    // 落盘 sid + 归属人 + 时间戳：刷新 / 重开浏览器后先探活复用。
-    await _persistWebSid(sid, _webSidUser ?? '');
-  }
+  static Future<void> submitWebCaptcha(String code) => _web.submit(code);
 
-  /// 启动后尝试用本地留存的 sid 恢复 Web 会话（归属人匹配 + 本地兜底 TTL 内，
-  /// 再向服务端探活）。探活通过则置回内存。
-  ///
-  /// ⚠️ 探活是**三态**的（见 [SessionProbe]）：只有服务端明确回 401（会话真的
-  /// 没了）才清本地；控制端不可达 / 5xx / 超时属于「状态未知」，**必须保留**
-  /// 本地 sid —— 否则一次网络抖动就会把用户踢去重新登录，这正是用户反馈的
-  /// 「登录一段时间后突然提示登录状态不在」的成因之一。
-  static Future<void> restoreWebSession(String username) async {
-    if (_webSid != null) return;
-    final p = await SharedPreferences.getInstance();
-    final sid = p.getString(_kWebSid);
-    final owner = p.getString(_kWebSidUser);
-    final at = p.getString(_kWebSidAt);
-    if (sid == null || sid.isEmpty || owner != username) return;
-    if (at != null) {
-      final t = DateTime.tryParse(at);
-      if (t == null || DateTime.now().difference(t) > _webSidLocalTtl) {
-        await _clearPersistedWebSid();
-        return;
-      }
-    }
-    final probe = await WebCampusProxy.probe(sid);
-    if (probe == SessionProbe.alive) {
-      _webSid = sid;
-      _webSidUser = username;
-    } else if (probe == SessionProbe.expired) {
-      await _clearPersistedWebSid();
-    }
-    // unreachable：保留本地 sid，等真正要用时再试（网络恢复后仍可续期）。
-  }
-
-  /// 取 Web 就绪会话；未登录 / 已过期则抛 needRelogin，由界面引导重新登录。
-  static Future<CampusSessionBase> _ensureWeb(String username) async {
-    if (_webSid == null) await restoreWebSession(username);
-    final sid = _webSid;
-    if (sid == null) {
-      throw CampusException('登录已过期，请重新登录', needRelogin: true);
-    }
-    return WebCampusSession(sid);
-  }
-
-  /// Web：用本机保存的账密静默重登一次（**不需要用户再填验证码**）。
-  ///
-  /// 服务端 `session/start` 会自动识别验证码，识别成功就直接返回就绪会话，
-  /// 所以用户在界面感知不到任何东西 —— 这就是「一段时间后提示登录状态不在」
-  /// 的兜底修复：会话真过期时自动复活，而不是把用户赶去登录页。
-  ///
-  /// 返回 true = 已重新登录成功；false = 账密缺失或服务端不接受。
-  static Future<bool> _webSilentRelogin(
-      String username, String password) async {
-    var u = username.trim();
-    var p = password;
-    if (u.isEmpty || p.isEmpty) {
-      // 账密只在界面层传空时才会缺省，这里兜底从本机配置读。
-      final cfg = await StorageService.loadUserConfig();
-      u = u.isEmpty ? cfg.username.trim() : u;
-      p = p.isEmpty ? cfg.password : p;
-    }
-    if (u.isEmpty || p.isEmpty) return false;
-    try {
-      final start = await WebCampusProxy.startLogin(u, p);
-      if (!start.loggedIn) return false;
-      _webSid = start.sessionId;
-      _webSidUser = u;
-      _webPendingSid = null;
-      await _persistWebSid(start.sessionId, u);
-      return true;
-    } on CampusException {
-      return false;
-    } catch (_) {
-      return false;
-    }
-  }
-
+  static void cancelWebCaptcha() => _web.cancelPending();
 
   static Future<T> _ensureLocked<T>(Future<T> Function() action) async {
     final previous = _ensureGate;
@@ -324,45 +191,7 @@ class LocalCampusService {
     String password,
     Future<T> Function(CampusSessionBase) run,
   ) async {
-    // Web：走服务端有状态代理会话。教务罐在服务端过期时，先用留存的 TGT
-    // **免验证码**静默重建（这是对齐 h5「重进不用重新登录」的体验），
-    // 重建失败才清本地 sid，让界面走两步登录。
-    if (kIsWeb) {
-      final s = await _ensureWeb(username);
-      try {
-        return await run(s);
-      } on CampusException catch (e) {
-        if (!e.needRelogin) rethrow;
-        final sid = _webSid;
-        // ① 先试免验证码静默续期（服务端拿 TGT 重建设教 cookie 罐）。
-        final probe =
-            sid == null ? SessionProbe.expired : await WebCampusProxy.refresh(sid);
-        if (probe == SessionProbe.alive) {
-          return await run(WebCampusSession(sid!));
-        }
-        if (probe == SessionProbe.unreachable) {
-          // ② 控制端不可达 / 5xx：**会话状态未知**，不能作废本地 sid，
-          //    也不能让用户去重新登录 —— 否则一次断网就变成「登录失效」。
-          throw CampusException('网络异常，请稍后重试');
-        }
-        // ③ 真的过期了：先试一次「用本机账密静默重登」（服务端自动识别验证码，
-        //    成功后用户全程无感）；失败才清 sid，把用户引导去登录页。
-        if (await _webSilentRelogin(username, password)) {
-          final fresh = _webSid;
-          if (fresh != null) {
-            try {
-              return await run(WebCampusSession(fresh));
-            } on CampusException catch (e2) {
-              if (!e2.needRelogin) rethrow;
-            }
-          }
-        }
-        _webSid = null;
-        _webSidUser = null;
-        await _clearPersistedWebSid();
-        rethrow;
-      }
-    }
+    if (kIsWeb) return _web.query(username, password, run);
     var s = await _ensure(username, password);
     try {
       return await run(s);

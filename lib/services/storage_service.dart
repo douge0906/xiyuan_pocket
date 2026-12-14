@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -47,6 +48,10 @@ class UserConfig {
 class StorageService {
   static const String _kShowdoc = 'user_showdoc_url';
   static const String _kUsername = 'user_username';
+  // 关闭记住密码时只供当前标签页使用。刷新或退出后不再持有。
+  static ({String user, String password})? _webCredentials;
+  static void forgetWebCredentials() => _webCredentials = null;
+
   static const String _kPassword = 'user_password';
   static const String _kRemember = 'user_remember_password';
   static const String _kThemeMode = 'user_theme_mode';
@@ -86,7 +91,9 @@ class StorageService {
     String username =
         prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '';
     String password = '';
-    if (remember) {
+    if (kIsWeb && !remember && _webCredentials?.user == username) {
+      password = _webCredentials!.password;
+    } else if (remember) {
       // 密码仅从安全存储读取；若为首次运行且旧版曾明文存于 SP，则迁移后删除明文
       password = await _secure.read(key: _kSecurePassword) ?? '';
       if (password.isEmpty) {
@@ -118,6 +125,7 @@ class StorageService {
   /// 与 [DataWipe.wipeAll] 的区别：课表、待办、成绩、消息已读、订阅、
   /// 教程标记和外观设置都保留。用户只是想换个账号，不该连带丢掉本机资料。
   static Future<void> clearCredentials() async {
+    forgetWebCredentials();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kUsername);
     await prefs.remove(_kOldUsername);
@@ -142,6 +150,11 @@ class StorageService {
       await _secure.write(key: _kSecurePassword, value: config.password);
     } else {
       await _secure.delete(key: _kSecurePassword);
+    }
+    if (kIsWeb) {
+      _webCredentials = !config.rememberPassword && config.username.isNotEmpty
+          ? (user: config.username, password: config.password)
+          : null;
     }
     // 确保旧明文已被清除
     await prefs.remove(_kPassword);

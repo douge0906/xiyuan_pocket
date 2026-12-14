@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'auth_gate.dart';
 import 'campus/campus_store.dart';
 import 'campus/empty_classroom_fetcher.dart';
@@ -7,13 +8,7 @@ import 'dorm_service.dart';
 import 'storage_service.dart';
 import 'widget_sync_service.dart';
 
-/// 「我的」页与查询页 到 **客户端直连** 的门面。
-///
-/// ⚠️ 说明：本类原名 `ApiService`，是服务端 HTTP 接口的封装。改成客户端
-/// 直连后，它只剩一层很薄的转发 —— 把 `LocalCampusService`（CAS 统一认证 +
-/// 正方教务 + 融合门户）包装成界面层习惯的签名。
-///
-/// 类名与既有方法签名保持不变，只是为了不动所有调用方；它**不再涉及任何服务端**。
+/// 原生端直连学校系统，Web 端通过服务端会话代理访问教务。
 class ApiService {
   /// 解析本次查询要用的账密。
   ///
@@ -28,8 +23,11 @@ class ApiService {
     }
     final cfg = await StorageService.loadUserConfig();
     final u = username.isNotEmpty ? username : cfg.username;
+    if (kIsWeb && u.trim() != cfg.username.trim()) {
+      throw Exception('当前登录账号与查询账号不一致，请重新登录');
+    }
     final p = password.isNotEmpty ? password : cfg.password;
-    if (u.isEmpty || p.isEmpty) {
+    if (u.isEmpty || (!kIsWeb && p.isEmpty)) {
       // ⚠️ 文案统一取自 AuthGate，避免各页面/服务各写一套「未登录」提示。
       throw Exception(AuthGate.loginRequiredMessage);
     }

@@ -66,13 +66,13 @@ class WebCampusProxy {
     final data = _decode(resp);
     final sid = (data['session_id'] ?? '').toString();
     final captcha = (data['captcha_b64'] ?? '').toString();
-    if (sid.isEmpty) {
+    if (sid.trim().isEmpty || (data['ok'] != true && captcha.isEmpty)) {
       throw CampusException('登录会话建立失败，请稍后重试');
     }
     return WebLoginStart(
       sessionId: sid,
       captchaB64: captcha,
-      loggedIn: data['ok'] == true || captcha.isEmpty,
+      loggedIn: data['ok'] == true,
     );
   }
 
@@ -82,7 +82,8 @@ class WebCampusProxy {
       'session_id': sessionId,
       'code': code,
     });
-    _decode(resp);
+    final data = _decode(resp);
+    if (data['ok'] != true) throw CampusException('验证码未通过，请重新登录');
   }
 
   /// 带会话代取资源。响应结构对齐安卓 `CampusResponse`，便于会话适配层复用。
@@ -126,6 +127,7 @@ class WebCampusProxy {
       if (resp.statusCode == 401) return SessionProbe.expired;
       if (resp.statusCode >= 500) return SessionProbe.unreachable;
       final data = _decode(resp);
+      if (data['ok'] is! bool) return SessionProbe.unreachable;
       return data['ok'] == true ? SessionProbe.alive : SessionProbe.expired;
     } on CampusException catch (e) {
       if (e.needRelogin) return SessionProbe.expired;
@@ -157,6 +159,7 @@ class WebCampusProxy {
       if (resp.statusCode == 401) return SessionProbe.expired;
       if (resp.statusCode >= 500) return SessionProbe.unreachable;
       final data = _decode(resp);
+      if (data['ok'] is! bool) return SessionProbe.unreachable;
       return data['ok'] == true ? SessionProbe.alive : SessionProbe.expired;
     } on CampusException catch (e) {
       if (e.needRelogin) return SessionProbe.expired;
@@ -199,8 +202,9 @@ class WebCampusProxy {
       final relogin = code == 'session_expired';
       throw CampusException(message, needRelogin: relogin);
     }
-    if (resp.statusCode >= 500) {
-      throw CampusException('访问学校系统失败，请稍后重试');
+    if (resp.statusCode >= 400) {
+      throw CampusException('访问学校系统失败，请稍后重试',
+          needRelogin: resp.statusCode == 401);
     }
     return data;
   }

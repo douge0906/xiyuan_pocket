@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -8,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hand_drawn_backgrounds.dart';
 import 'app_cache.dart';
+import 'storage_service.dart';
 import 'app_locale.dart';
 import 'campus/cas_session_center.dart';
 import 'campus/cprint_client.dart';
@@ -36,6 +38,7 @@ class DataWipe {
   /// 返回被清除的 SP 键数（仅用于提示，不含敏感值）。
   static Future<int> wipeAll() async {
     int removed = 0;
+    StorageService.forgetWebCredentials();
 
     try {
       await NotificationService.cancelAll();
@@ -89,7 +92,7 @@ class DataWipe {
     } catch (_) {}
 
     try {
-      await clearOwnedDocuments(await getApplicationDocumentsDirectory());
+      if (!kIsWeb) await clearOwnedDocuments(await getApplicationDocumentsDirectory());
     } on Exception catch (error) {
       debugPrint('[DataWipe] Documents cleanup: $error');
     }
