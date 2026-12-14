@@ -199,7 +199,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
             // 消费趋势（明细不足两天时组件自己隐藏，不占位）
             if (_items.isNotEmpty) ...[
               const SizedBox(height: 16),
-              CardSpendingChart(items: _items),
+              CardSpendingChart(items: _items, hasMore: _page < _pages || _items.length < _total),
             ],
             const SizedBox(height: 18),
             Padding(
