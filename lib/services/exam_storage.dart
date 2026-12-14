@@ -1,3 +1,4 @@
+import 'storage_service.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,12 @@ class ExamStorage {
   static const String _kSemester = 'exam_cache_semester';
   static const String _kUpdatedAt = 'exam_cache_updated_at';
 
+  // 未登录时的手动考试仍保存在本机，已登录的教务数据按账号隔离。
+  static String _key(SharedPreferences prefs, String key) {
+    final owner = StorageService.accountKey(prefs);
+    return owner == null ? key : '${key}_$owner';
+  }
+
   /// 教务同步项来源。
   static const String sourceServer = 'server';
 
@@ -31,14 +38,21 @@ class ExamStorage {
   }
 
   static Future<void> _store(List<Map<String, dynamic>> rows,
-      {String? semester, bool academic = false}) async {
+      {String? semester, bool academic = false, String? expectedOwner}) async {
     final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setString(_kExams, jsonEncode(rows))) {
+    if (expectedOwner != null &&
+        expectedOwner != StorageService.accountKey(prefs)) {
+      return;
+    }
+    final exams = _key(prefs, _kExams);
+    final term = _key(prefs, _kSemester);
+    final updated = _key(prefs, _kUpdatedAt);
+    if (!await prefs.setString(exams, jsonEncode(rows))) {
       throw StateError('考试安排保存失败');
     }
-    if (semester != null) await prefs.setString(_kSemester, semester);
+    if (semester != null) await prefs.setString(term, semester);
     if (academic) {
-      await prefs.setString(_kUpdatedAt, DateTime.now().toIso8601String());
+      await prefs.setString(updated, DateTime.now().toIso8601String());
     }
     revision.value++;
   }
@@ -85,26 +99,33 @@ class ExamStorage {
 
   /// 保存教务同步结果：**保留已有手动项，整体替换教务项**。
   ///
-  /// ⚠️ **合并后为空才不写**：教务维护或改版时查询返回空而不是抛错，
-  /// 页面若照写就会把已有缓存（含手动项）清空 —— 这正是本项目最高频的 bug 模式
-  /// （「失败 → 静默返回空 → 空被当有效结果写回 → 抹掉好东西」）。
+  /// 登录同步传入账号归属，网络空响应不覆盖缓存。保留本地显式清理教务项的行为。
   static Future<void> saveExams(
     List<Map<String, dynamic>> serverExams, {
     String? semester,
+    String? expectedOwner,
   }) =>
       _write(() async {
         final existing = await loadExams();
-        final manual =
-            existing.where((entry) => entry['source'] == sourceManual);
-        if (serverExams.isEmpty && manual.isEmpty) return;
+        final prefs = await SharedPreferences.getInstance();
+        if (expectedOwner != null &&
+            expectedOwner != StorageService.accountKey(prefs)) {
+          return;
+        }
+        if (serverExams.isEmpty &&
+            (expectedOwner != null ||
+                !existing.any((row) => row['source'] == sourceManual))) {
+          return;
+        }
         final incoming = serverExams
             .map(_normalize)
             .where((entry) => entry['source'] == sourceServer);
         final server = {for (final entry in incoming) entry['id']: entry};
+        if (serverExams.isNotEmpty && server.isEmpty) return;
         final other =
             existing.where((entry) => entry['source'] != sourceServer);
         await _store([...other, ...server.values],
-            semester: semester, academic: true);
+            semester: semester, academic: true, expectedOwner: expectedOwner);
       });
 
   /// 添加一场手动考试（持久化，教务同步不会覆盖）。
@@ -157,7 +178,8 @@ class ExamStorage {
   /// 读取缓存的考试列表（旧数据规范化补齐来源与 id）。
   static Future<List<Map<String, dynamic>>> loadExams() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kExams);
+    await StorageService.preserveLocalExams(prefs);
+    final raw = prefs.getString(_key(prefs, _kExams));
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List;
@@ -175,13 +197,13 @@ class ExamStorage {
   /// 读取缓存学期
   static Future<String?> loadSemester() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kSemester);
+    return prefs.getString(_key(prefs, _kSemester));
   }
 
   /// 读取缓存更新时间（用于提示「上次更新于…」）
   static Future<DateTime?> loadUpdatedAt() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kUpdatedAt);
+    final raw = prefs.getString(_key(prefs, _kUpdatedAt));
     if (raw == null || raw.isEmpty) return null;
     return DateTime.tryParse(raw);
   }
@@ -216,18 +238,18 @@ class ExamStorage {
               ? endsAt
               : null;
       if (validEnd != null && !validEnd.isAfter(now)) continue;
-      final active = startsAt != null &&
-          !startsAt.isAfter(now) &&
-          validEnd != null;
+      final active =
+          startsAt != null && !startsAt.isAfter(now) && validEnd != null;
       final visibleDay = active && date.isBefore(today) ? today : date;
       if (visibleDay.isBefore(today) || visibleDay.isBefore(anchor)) continue;
       final name = row['name']?.toString().trim() ?? '';
       exams.add(ExamCountdown(
         name: name.isEmpty ? '未命名考试' : name,
         date: date,
-        daysLeft: DateTime.utc(visibleDay.year, visibleDay.month, visibleDay.day)
-            .difference(DateTime.utc(anchor.year, anchor.month, anchor.day))
-            .inDays,
+        daysLeft:
+            DateTime.utc(visibleDay.year, visibleDay.month, visibleDay.day)
+                .difference(DateTime.utc(anchor.year, anchor.month, anchor.day))
+                .inDays,
         classroom: row['classroom']?.toString().trim() ?? '',
         startTime: start,
         startsAt: startsAt,

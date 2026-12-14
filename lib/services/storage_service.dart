@@ -1,3 +1,4 @@
+import 'package:pointycastle/digests/sha256.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -127,6 +128,7 @@ class StorageService {
   static Future<void> clearCredentials() async {
     forgetWebCredentials();
     final prefs = await SharedPreferences.getInstance();
+    await preserveLocalExams(prefs);
     await prefs.remove(_kUsername);
     await prefs.remove(_kOldUsername);
     await prefs.remove(_kRemember);
@@ -141,6 +143,7 @@ class StorageService {
   static Future<void> saveUserConfig(UserConfig config) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kShowdoc, config.showdocUrl);
+    await preserveLocalExams(prefs);
     await prefs.setString(_kUsername, config.username);
     await prefs.setBool(_kRemember, config.rememberPassword);
     await prefs.setString(_kThemeMode, config.themeMode.name);
@@ -372,13 +375,56 @@ class StorageService {
 
   // ---- 我的成绩（本地缓存，仅在推送时更新） ----
 
-  static const String _kGradeCache = 'grade_cache_v1';
+  // 旧缓存未携带可信的账号归属，绝不将它分配给下一位登录者。
+  static String? accountKey(SharedPreferences prefs) {
+    final user = (prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '').trim();
+    if (user.isEmpty) return null;
+    final digest = SHA256Digest().process(utf8.encode('academic|$user'));
+    return base64Url.encode(digest);
+  }
+
+  static String? _gradeKey(SharedPreferences prefs) {
+    final id = accountKey(prefs);
+    return id == null ? null : 'grade_cache_v2_$id';
+  }
+
+  // 升级时保留已有账号手工录入的考试。无法确认归属的旧教务记录只保留原件，
+  // 不用于任何账号的日历导出。写入新格式后不再重复导入。
+  static Future<void> preserveLocalExams(SharedPreferences prefs) async {
+    final owner = accountKey(prefs);
+    const old = 'exam_cache_list';
+    if (owner == null || !prefs.containsKey(old)) return;
+    final key = '${old}_$owner';
+    if (!prefs.containsKey(key)) {
+      try {
+        final rows = (jsonDecode(prefs.getString(old)!) as List)
+            .whereType<Map>().where((e) => e['source'] == 'manual').toList();
+        if (rows.isNotEmpty && !await prefs.setString(key, jsonEncode(rows))) {
+          return;
+        }
+      } catch (_) {
+        return;
+      }
+    }
+    if (!await prefs.setString('exam_cache_legacy', prefs.getString(old)!)) return;
+    await prefs.remove(old);
+    await prefs.remove('exam_cache_semester');
+    await prefs.remove('exam_cache_updated_at');
+  }
+
+  static Future<String?> accountOwner() async =>
+      accountKey(await SharedPreferences.getInstance());
+
+  static Future<String?> gradeOwner() async =>
+      _gradeKey(await SharedPreferences.getInstance());
 
   /// 保存成绩缓存（semesters/summary/saved_at），不遗漏任何学期。
-  static Future<void> saveGradeCache(Map<String, dynamic> data) async {
+  static Future<void> saveGradeCache(Map<String, dynamic> data, {String? expectedOwner}) async {
     final prefs = await SharedPreferences.getInstance();
+    final key = _gradeKey(prefs);
+    if (key == null || (expectedOwner != null && key != expectedOwner)) return;
     try {
-      await prefs.setString(_kGradeCache, jsonEncode(data));
+      await prefs.setString(key, jsonEncode(data));
     } catch (_) {
       // 序列化异常时忽略，不阻断主流程
     }
@@ -387,7 +433,9 @@ class StorageService {
   /// 读取成绩缓存；无则返回 null。
   static Future<Map<String, dynamic>?> loadGradeCache() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kGradeCache);
+    final key = _gradeKey(prefs);
+    if (key == null) return null;
+    final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) return null;
     try {
       return Map<String, dynamic>.from(jsonDecode(raw) as Map);

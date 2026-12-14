@@ -1,3 +1,4 @@
+import 'storage_service.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -48,9 +49,6 @@ class LoginPrefetchService {
     try {
       if (runCourses) {
         await _courses(container);
-      } else {
-        // 课表由调用方负责，这里只把它标成就绪，进度条不会卡住。
-        LoginSyncProgress.done(LoginSyncStep.courses, note: '已单独同步');
       }
       await _prefetch(container, onRequireDorm: onRequireDorm);
     } finally {
@@ -89,10 +87,15 @@ class LoginPrefetchService {
     // 之前用它做预取等于什么都没做（用户反馈「登录后成绩没同步」）。
     LoginSyncProgress.running(LoginSyncStep.grades);
     try {
+      final owner = await StorageService.gradeOwner();
+      if (owner == null) return;
       final r = await ApiService.pushGrades();
+      if (owner != await StorageService.gradeOwner()) return;
+      final partial = r['partial'] == true;
       final semesters = (r['semesters'] as List<dynamic>?) ?? const [];
-      if (semesters.isNotEmpty) {
+      if (semesters.isNotEmpty && !partial) {
         await container.read(gradeProvider.notifier).save(
+              expectedOwner: owner,
               semesters: semesters,
               summary: r['summary'] as Map<String, dynamic>?,
               student: r['student'] as Map<String, dynamic>?,
@@ -100,8 +103,8 @@ class LoginPrefetchService {
       }
       LoginSyncProgress.mark(
         LoginSyncStep.grades,
-        semesters.isEmpty ? LoginSyncStatus.failed : LoginSyncStatus.done,
-        note: semesters.isEmpty ? '暂无成绩' : '${semesters.length} 个学期',
+        partial || semesters.isEmpty ? LoginSyncStatus.failed : LoginSyncStatus.done,
+        note: partial ? '成绩不完整，未覆盖缓存' : semesters.isEmpty ? '暂无成绩' : '${semesters.length} 个学期',
       );
     } catch (_) {
       LoginSyncProgress.failed(LoginSyncStep.grades, note: '网络异常');
@@ -110,13 +113,16 @@ class LoginPrefetchService {
     // 考试
     LoginSyncProgress.running(LoginSyncStep.exams);
     try {
+      final owner = await StorageService.accountOwner();
+      if (owner == null) return;
       final resp = await ApiService.fetchExams(xnm: '$year', xqm: '$term');
+      if (owner != await StorageService.accountOwner()) return;
       final data = resp['data'] as Map<String, dynamic>? ?? {};
       final raw = (data['exams'] as List<dynamic>?) ?? const [];
       final parsed =
           raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       if (parsed.isNotEmpty) {
-        await ExamStorage.saveExams(parsed,
+        await ExamStorage.saveExams(parsed, expectedOwner: owner,
             semester: data['semester'] as String?);
         await WidgetSyncService.syncExamWidget();
       }

@@ -100,7 +100,10 @@ class AppCache {
     try {
       final prefs = await SharedPreferences.getInstance();
       var total = 0;
-      for (final key in _webCacheKeys) {
+      for (final key in prefs.getKeys().where((k) =>
+          _webCacheKeys.contains(k) ||
+          k.startsWith('grade_cache_v2_') ||
+          k.startsWith('exam_cache_'))) {
         total += _webValueBytes(prefs, key);
       }
       return total;
@@ -114,7 +117,10 @@ class AppCache {
     try {
       final prefs = await SharedPreferences.getInstance();
       var freed = 0;
-      for (final key in _webCacheKeys) {
+      for (final key in prefs.getKeys().where((k) =>
+          _webCacheKeys.contains(k) ||
+          k.startsWith('grade_cache_v2_') ||
+          k.startsWith('exam_cache_'))) {
         final bytes = _webValueBytes(prefs, key);
         if (bytes > 0 && await prefs.remove(key)) freed += bytes;
       }
@@ -147,7 +153,8 @@ class AppCache {
       value /= 1024;
       unit++;
     }
-    final text = unit == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+    final text =
+        unit == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
     return '$text ${units[unit]}';
   }
 
@@ -155,7 +162,8 @@ class AppCache {
     if (!await dir.exists()) return 0;
     var total = 0;
     try {
-      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      await for (final entity
+          in dir.list(recursive: true, followLinks: false)) {
         if (entity is File) {
           try {
             total += await entity.length();

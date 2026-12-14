@@ -1,3 +1,4 @@
+import '../../services/storage_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -137,17 +138,21 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
     try {
       // 不传账密：用本机已保存的凭证
+      final owner = await StorageService.gradeOwner();
+      if (owner == null) return;
       final r = await ApiService.pushGrades();
+      if (owner != await StorageService.gradeOwner() || !mounted) return;
       final semesters = (r['semesters'] as List<dynamic>?) ?? [];
       final partial = r['partial'] == true;
       if (semesters.isNotEmpty && !partial) {
         await ref.read(gradeProvider.notifier).save(
+              expectedOwner: owner,
               semesters: semesters,
               summary: r['summary'] as Map<String, dynamic>?,
               student: r['student'] as Map<String, dynamic>?,
             );
       }
-      if (!mounted) return;
+      if (owner != await StorageService.gradeOwner() || !mounted) return;
       setState(() {
         // 成功不弹绿色横幅；只有部分学期抓取失败时给出可重试提示。
         _message = partial

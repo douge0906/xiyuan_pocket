@@ -521,6 +521,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
         rememberPassword: kIsWeb ? _rememberWebPassword : base.rememberPassword,
       );
       await container.read(userConfigProvider.notifier).update(cfg);
+      container.invalidate(gradeProvider);
       if (!mounted) return;
 
       setState(() {
@@ -549,6 +550,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       // 「后台继续」也不会中断。
       if (!mounted) return; // 上面有 await，用 context 前必须再确认一次
       unawaited(LoginSyncDialog.show(context));
+      LoginSyncProgress.running(LoginSyncStep.courses);
       unawaited(
         CourseSyncService.sync(container).then((r) {
           LoginSyncProgress.mark(
@@ -824,7 +826,9 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       } catch (_) {}
       await StorageService.clearCredentials();
       if (mounted) {
-        ProviderScope.containerOf(context, listen: false).invalidate(userConfigProvider);
+        final container = ProviderScope.containerOf(context, listen: false);
+        container.invalidate(gradeProvider);
+        container.invalidate(userConfigProvider);
       }
     }
 
