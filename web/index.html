@@ -177,9 +177,7 @@
     // 2) 清理旧 SW：老版 flutter_service_worker.js 的资源键不带 /h5/ 前缀，
     //    在 /h5/ 下接管不到任何资源，却一直预缓存整个外壳。这里把老的
     //    registration 限定在当前应用范围内注销，保留其他应用的缓存。
-    // 3) 首帧后再注册轻量 SW：Chrome 判定「可安装」要求存在带 fetch 监听的
-    //    Service Worker。旧的 Flutter SW 会挡首屏，所以新 SW 推迟到首帧后
-    //    注册，且它不拦截任何请求。
+    // 3) 首帧后注册，后续仅保存实际访问过的公共启动资源。
     (function () {
       try {
         var ua = navigator.userAgent || '';
@@ -221,7 +219,7 @@
       function registerLightSw() {
         try {
           if (!navigator.serviceWorker) return;
-          navigator.serviceWorker.register('pwa-sw.js').catch(function () {});
+          navigator.serviceWorker.register('pwa-sw.js', {updateViaCache: 'none'}).catch(function () {});
         } catch (e) { /* 注册失败不影响功能 */ }
       }
       window.addEventListener('flutter-first-frame', registerLightSw, { once: true });

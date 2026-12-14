@@ -1,26 +1,68 @@
-// 掌上锡院网页版 · 轻量 Service Worker
-//
-// 定位：**只负责 PWA 安装能力，不接管任何请求**。
-//
-// 为什么不再用 Flutter 生成的 flutter_service_worker.js：
-// 那份脚本会在 install 阶段把整个应用外壳（含 canvaskit 引擎与两个 3.4MB 的
-// skwasm）全部预缓存，首访要多下十几 MB；而它的资源键又不带 `/h5/` 前缀，
-// 在 /h5/ 下实际接管不到任何资源 —— 代价是真的，收益是零。
-//
-// 现在：注册在首帧之后（不挡首屏），fetch 事件不调用 respondWith，
-// 浏览器照常走网络。Chrome 的「可安装」判定要求存在带 fetch 监听的 SW，
-// 这里的监听器就满足这一条，同时不改变任何请求行为。
-//
-// 想彻底去掉 SW 时，构建加 `--pwa-strategy=none` 并删掉本文件即可。
+// 首帧后注册。只缓存受控页面实际加载的公开文件，离线重开时才使用副本。
+// 发布不兼容的应用外壳时提升版本；只删除本作用域生成的旧缓存。
+const scope = new URL(self.registration.scope);
+const prefix = 'xiyuan-shell:' + scope.pathname + ':';
+const version = prefix + '20261215-1';
+const files = new Set([
+  '', 'index.html', 'flutter_bootstrap.js', 'flutter.js', 'main.dart.js',
+  'manifest.json', 'version.json', 'favicon.png',
+  'assets/AssetManifest.bin', 'assets/AssetManifest.bin.json',
+  'assets/AssetManifest.json', 'assets/FontManifest.json',
+  'assets/fonts/MaterialIcons-Regular.otf', 'assets/assets/images/app_icon.png',
+  'assets/packages/cupertino_icons/assets/CupertinoIcons.ttf',
+  'assets/shaders/ink_sparkle.frag', 'assets/shaders/stretch_effect.frag',
+  'canvaskit/canvaskit.js', 'canvaskit/canvaskit.wasm',
+  'canvaskit/chromium/canvaskit.js', 'canvaskit/chromium/canvaskit.wasm'
+]);
 
-self.addEventListener('install', function () {
-  self.skipWaiting();
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter(k => k.startsWith(prefix) && k !== version)
+        .map(k => caches.delete(k)));
+    } finally {
+      await self.clients.claim();
+    }
+  })());
 });
 
-self.addEventListener('activate', function (event) {
-  event.waitUntil(self.clients.claim());
-});
+function isPublic(url) {
+  if (url.search || url.hash) return false;
+  if (url.origin === 'https://api.wxxydouge.icu') {
+    return /^\/static\/fonts\/[a-z0-9_-]+\/v\d+\/[\w.-]+\.woff2$/i.test(url.pathname);
+  }
+  return url.origin === scope.origin && url.pathname.startsWith(scope.pathname)
+    && files.has(url.pathname.slice(scope.pathname.length));
+}
 
-self.addEventListener('fetch', function () {
-  // 不拦截：交给浏览器默认处理（网络优先，不缓存）。
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || request.headers.has('authorization') ||
+      request.headers.has('range') || !isPublic(new URL(request.url))) return;
+
+  // 完全保留在线更新、CDN 及浏览器缓存行为。拒绝访问、错误页不回退也不写缓存。
+  // 主包脚本由本站跳转到跨域 CDN。匿名 CORS 才能校验返回的状态和路径，
+  // CDN 配置异常时仍允许浏览器按原始脚本请求加载。
+  const main = new URL(request.url).pathname === scope.pathname + 'main.dart.js';
+  const response = main && request.mode === 'no-cors'
+    ? fetch(request.url, {mode: 'cors', credentials: 'omit', cache: request.cache})
+        .catch(() => fetch(request))
+    : fetch(request);
+  event.respondWith(response.catch(async error => {
+    const copy = await (await caches.open(version)).match(request);
+    if (copy) return copy;
+    throw error;
+  }));
+  event.waitUntil(response.then(async result => {
+    if (result.status !== 200 || /\b(private|no-store)\b/i.test(result.headers.get('cache-control') || '')) return;
+    const url = new URL(result.url);
+    if (!isPublic(url) && !(url.origin === 'https://static.wxxydouge.icu' &&
+        /^\/static\/h5\/b\d+-[0-9a-f]+\/(main\.dart\.js|canvaskit\/(chromium\/)?canvaskit\.(js|wasm))$/.test(url.pathname))) return;
+    const html = (result.headers.get('content-type') || '').includes('text/html');
+    if (html !== (request.mode === 'navigate')) return;
+    const copy = result.clone();
+    await (await caches.open(version)).put(request, copy);
+  }).catch(() => {}));
 });

@@ -10,11 +10,16 @@ import 'entry_dialog.dart';
 class WebUpdateNotice {
   WebUpdateNotice._();
 
-  static const date = '2026-12-14';
-  static const _key = 'web_update_seen_$date-3';
+  static const date = '2026-12-15';
+  static const _key = 'web_update_seen_$date-1';
   static bool _presenting = false;
 
   static const _items = [
+    (
+      Icons.event_available_outlined,
+      '考试安排与提醒',
+      '标出时间冲突，刷新后提示新增或调整的考试。导出日历文件，可提前 1 天和 2 小时提醒。'
+    ),
     (
       Icons.auto_awesome_outlined,
       '界面全面焕新',
@@ -38,7 +43,7 @@ class WebUpdateNotice {
     (
       Icons.build_outlined,
       '修复多项问题',
-      '修复了消息刷新时闪白、一卡通查询中断后一直加载等问题。网页在前台时，登录状态会自动续期。'
+      '登录时检查令牌，失效时尝试自动续期。切换账号后成绩分开保存，流水未加载完会注明。'
     ),
   ];
 

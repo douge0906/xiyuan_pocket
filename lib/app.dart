@@ -454,6 +454,14 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   /// 用 [Future.delayed] 再错开一拍：不要和首帧的渲染抢同一帧，
   /// 否则首屏会掉帧。
   Future<void> _prewarmPages() async {
+    // 浏览器保留当前页和本地课表，其余页面首次切换时创建。
+    if (kIsWeb) {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (mounted && !_visited.contains(NavPage.course)) {
+        setState(() => _visited.add(NavPage.course));
+      }
+      return;
+    }
     // 🔴 分批预热：每 400ms 建一个 Tab。
     //
     // 一次性全建 → 各页 initState 同时发起请求（网络风暴 + 首屏卡）；
