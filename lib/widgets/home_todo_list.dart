@@ -1,3 +1,4 @@
+import 'deer_state.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -465,7 +466,9 @@ class _HomeTodoListState extends State<HomeTodoList>
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 4),
-          EmptyTodoArt(
+          if (_showAllDoneArt)
+            const DeerState(DeerMood.complete, size: 76)
+          else EmptyTodoArt(
             size: 76,
             color: isDark
                 ? const Color(0xFF8B8B8B)

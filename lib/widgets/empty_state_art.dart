@@ -1,3 +1,4 @@
+import 'deer_state.dart';
 import 'package:flutter/material.dart';
 
 import '../services/ui_prefs.dart';
@@ -73,7 +74,17 @@ class _EmptyArtState extends State<EmptyArt>
       vsync: this,
       duration: const Duration(milliseconds: 2800),
     );
-    if (!UiPrefs.motionOff) _ctrl.repeat(reverse: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (UiPrefs.motionOff || MediaQuery.disableAnimationsOf(context)) {
+      _ctrl.stop();
+      _ctrl.value = 0;
+    } else if (!_ctrl.isAnimating) {
+      _ctrl.repeat(reverse: true);
+    }
   }
 
   @override
@@ -97,9 +108,11 @@ class _EmptyArtState extends State<EmptyArt>
             child: Transform.scale(scale: 1 + 0.03 * t, child: child),
           );
         },
-        child: CustomPaint(
-          painter: _EmptyArtPainter(widget.variant, widget.color),
-        ),
+        child: switch(widget.variant) {
+          EmptyArtVariant.offline => DeerState(DeerMood.offline, size: widget.size),
+          EmptyArtVariant.calendar => DeerState(DeerMood.exam, size: widget.size),
+          _ => CustomPaint(painter: _EmptyArtPainter(widget.variant, widget.color)),
+        },
       ),
     );
   }
