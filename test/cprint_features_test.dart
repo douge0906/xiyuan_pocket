@@ -22,11 +22,11 @@ import 'package:xiyuan_pocket/services/net_mode.dart';
 /// 任何一条解析错都会让用户看到错误的信息（或直接空列表），所以逐条钉住。
 void main() {
   test('外部浏览器校内打开云打印主页，校外通过 WebVPN 打开同一主页', () {
-    const home = 'http://zzwy.cwxu.edu.cn:9130/';
+    const home = 'http://zzwy.cwxu.edu.cn:9130/client/';
     expect(CprintClient.webHome(CampusNetMode.direct), Uri.parse(home));
     final vpn = CprintClient.webHome(CampusNetMode.webvpn);
     expect(vpn.origin, WebVpn.gateway);
-    expect(vpn.path, '/http-9130/${WebVpn.encryptHost('zzwy.cwxu.edu.cn')}/');
+    expect(vpn.path, '/http-9130/${WebVpn.encryptHost('zzwy.cwxu.edu.cn')}/client/');
     expect(vpn.hasQuery, isFalse);
   });
 

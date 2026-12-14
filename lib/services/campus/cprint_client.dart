@@ -90,9 +90,9 @@ class CprintClient {
   /// 云打印站点（图书馆内网，只有 http:9130；443 不通）。
   static const String host = 'http://zzwy.cwxu.edu.cn:9130';
 
-  /// 外部浏览器从站点根目录进入，由学校按设备选择主页。上传回调保持独立。
+  /// 外部浏览器从学校的客户端目录进入。上传回调保持独立。
   static Uri webHome(CampusNetMode mode) {
-    const home = '$host/';
+    const home = '$host/client/';
     return Uri.parse(mode == CampusNetMode.webvpn ? WebVpn.wrapUrl(home) : home);
   }
 
