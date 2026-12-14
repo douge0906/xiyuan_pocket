@@ -1,5 +1,16 @@
 /// 其余零散页面与共享组件的文案。
 const Map<String, String> enMisc = {
+  '没有起止时间完整的待考安排': 'No scheduled exams have both a start and end time.',
+  '日历导出失败，请稍后重试': 'Could not export the calendar. Try again later.',
+  '导出 {n} 场考试到日历': 'Export exams ({n}) to calendar',
+  '仅导出起止时间完整的未结束考试。导入系统日历后，可提前 1 天和 2 小时提醒。安排变更后请核对日历。': 'Exports unfinished exams with both start and end times. Import into your calendar for alerts 1 day and 2 hours ahead. Check your calendar after any changes.',
+  '考试时间冲突': 'Time conflict',
+  '新增或有调整': 'New or changed',
+  '正在同步课表、成绩和一卡通': 'Syncing schedule, grades and campus card',
+  '全部同步完成': 'Sync complete',
+  '有 {n} 项未同步，可在对应页面重试': '{n} items did not sync. Retry on their pages.',
+  '近 7 天已加载 ¥{n}': 'Last 7 days · loaded ¥{n}',
+  '流水尚未加载完，图表仅统计已加载的记录。': 'Only loaded transactions are included.',
   'Open-Meteo（备用）': 'Open-Meteo (backup)',
   '和风天气（逐时估算）': 'QWeather (hourly estimate)',
   '校区逐时估算': 'Hourly campus estimate',

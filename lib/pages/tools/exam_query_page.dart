@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:share_plus/share_plus.dart';
+import '../../services/exam_plan.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -42,20 +45,30 @@ class ExamQueryPage extends ConsumerStatefulWidget {
 }
 
 class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
-  /// 还没考的考试门数。
-  ///
-  /// 2026-11-27 第 5 条顺带修的：原来直接用 `_exams.length`，考完的也
-  /// 算在「还剩 N 门」里 —— 卡片上都画了斜线还说要考，自相矛盾。
-  /// 日期解析不出来的（手动加的空日期）算待考，宁可多提醒一次。
-  int get _upcomingExamCount {
+  Set<ExamRow> _changed = {};
+  Timer? _clock;
+  bool _sharing = false;
+
+  Future<void> _export() async {
+    if (_sharing) return;
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    return _exams.where((e) {
-      final d = ExamStorage.parseDate(e['date']?.toString());
-      if (d == null) return true;
-      return !DateTime(d.year, d.month, d.day).isBefore(today);
-    }).length;
+    final plan = ExamPlan(_exams, now);
+    if (plan.timed.isEmpty) {
+      _toast(S.tr('没有起止时间完整的待考安排'));
+      return;
+    }
+    setState(() => _sharing = true);
+    try {
+      final content = plan.calendar(now);
+      const name = '掌上锡院-考试安排.ics';
+      await Share.shareXFiles([XFile.fromData(utf8.encode(content), mimeType: 'text/calendar', name: name)], fileNameOverrides: [name]);
+    } catch (_) {
+      if (mounted) _toast(S.tr('日历导出失败，请稍后重试'));
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
   }
+
   bool _checking = true;
   bool _credentialBound = false;
 
@@ -65,11 +78,9 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
 
   List<Map<String, dynamic>> _exams = [];
 
-  List<Map<String, dynamic>> get _examsInDisplayOrder {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    int section(DateTime? day) =>
-        day == null ? 1 : (day.isBefore(today) ? 2 : 0);
+  List<ExamRow> _displayOrder(ExamPlan plan) {
+    int section(ExamRow row, DateTime? day) =>
+        day == null ? 1 : (plan.finished.contains(row) ? 2 : 0);
 
     final entries = [
       for (final (index, row) in _exams.indexed)
@@ -81,8 +92,8 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
         ),
     ];
     entries.sort((a, b) {
-      final group = section(a.day);
-      final bySection = group.compareTo(section(b.day));
+      final group = section(a.row, a.day);
+      final bySection = group.compareTo(section(b.row, b.day));
       if (bySection != 0) return bySection;
       if (a.day != null && b.day != null) {
         final byDay = a.day!.compareTo(b.day!);
@@ -110,6 +121,9 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     _xnm = current.xnm;
     _xqm = current.xqm;
     _bootstrap();
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _exams.isNotEmpty) setState(() {});
+    });
   }
 
   /// 首次进入：先读本地缓存；**没有缓存时自动查一次** ——
@@ -124,6 +138,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
 
   @override
   void dispose() {
+    _clock?.cancel();
     _timer?.cancel();
     super.dispose();
   }
@@ -166,6 +181,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
       _xnm = options[picked].xnm;
       _xqm = options[picked].xqm;
       // 换了学期，之前的结果不属于它，清掉等重新查询
+      _changed = {};
       _exams = [];
       _semester = null;
       _fromCache = false;
@@ -227,16 +243,19 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     var fallbackApplied = false;
     try {
       // 不传账密：用本机已保存的凭证；学期用当前选择的
+      final owner = await StorageService.accountOwner();
+      if (owner == null) return;
       final resp = await ApiService.fetchExams(
         xnm: _xnm,
         xqm: _xqm,
       );
+      if (owner != await StorageService.accountOwner() || !mounted) return;
       final data = resp['data'] as Map<String, dynamic>? ?? {};
       final rawList = (data['exams'] as List<dynamic>?) ?? [];
       final parsed =
           rawList.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       if (current && parsed.isNotEmpty) {
-        await ExamStorage.saveExams(parsed, semester: data['semester'] as String?);
+        await ExamStorage.saveExams(parsed, expectedOwner: owner, semester: data['semester'] as String?);
       }
       unawaited(WidgetSyncService.syncExamWidget());
       // 合并后重新读取：保留本地手动项，避免界面只显示本次教务结果。
@@ -246,6 +265,8 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
       final last = retained ? await ExamStorage.loadUpdatedAt() : null;
       if (!mounted) return;
       setState(() {
+        _changed = retained || _semester != data['semester']
+            ? <ExamRow>{} : ExamPlan.changes(_exams, merged);
         _exams = merged;
         _semester = data['semester'] as String?;
         _fromCache = retained;
@@ -665,14 +686,15 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
       ];
     }
 
+    final plan = ExamPlan(_exams, DateTime.now());
+    final remaining = _exams.length - plan.finished.length;
     return [
-      // 仿掌上徐工：顶部一行小结（还剩几门）
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: SizedBox(
           width: double.infinity,
           child: Text(
-            S.trArgs('还剩 {n} 门考试', {'n': _upcomingExamCount}),
+            S.trArgs('还剩 {n} 门考试', {'n': remaining}),
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
@@ -723,8 +745,23 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
             ],
           ),
         ),
-      for (final e in _examsInDisplayOrder)
-        _ExamTile(exam: e, onDelete: () => _deleteExam(e)),
+      if (plan.timed.isNotEmpty) ...[
+        OutlinedButton.icon(
+          onPressed: _sharing ? null : _export,
+          icon: const Icon(Icons.event_available_outlined, size: 19),
+          label: Text(S.trArgs('导出 {n} 场考试到日历', {'n': plan.timed.length})),
+        ),
+      ],
+      for (final e in _displayOrder(plan))
+        _ExamTile(exam: e, onDelete: () => _deleteExam(e),
+          conflict: plan.conflicts.contains(e), changed: _changed.contains(e),
+          done: plan.finished.contains(e)),
+      if (plan.timed.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 14),
+          child: Text(S.tr('仅导出起止时间完整的未结束考试。导入系统日历后，可提前 1 天和 2 小时提醒。安排变更后请核对日历。'),
+            style: TextStyle(fontSize: AppTheme.fontSmall, height: 1.45, color: context.textSecondary)),
+        ),
     ];
   }
 
@@ -763,7 +800,11 @@ class _ExamTile extends StatelessWidget {
   final Map<String, dynamic> exam;
   final VoidCallback? onDelete;
 
-  const _ExamTile({required this.exam, this.onDelete});
+  final bool conflict;
+  final bool changed;
+  final bool done;
+  const _ExamTile({required this.exam, this.onDelete, required this.conflict,
+    required this.changed, required this.done});
 
   @override
   Widget build(BuildContext context) {
@@ -787,11 +828,7 @@ class _ExamTile extends StatelessWidget {
     final isManual = exam['source'] == ExamStorage.sourceManual;
     final now = DateTime.now();
     final days = _daysUntil(exam, now);
-    final active = crossesDay &&
-        ExamStorage.upcoming([exam], now).any((entry) => entry.rank(now) == 0);
-    // 2026-11-27 第 5 条：考完的（日期已过）画一道斜线并标「已完成」。
-    // 只认日期，不认教务状态 —— 教务的状态列经常是空的，日期才是硬事实。
-    final done = days != null && days < 0 && !active;
+    final active = !done && ExamStorage.upcoming([exam], now).any((entry) => entry.rank(now) == 0);
 
     Widget badge(String label, Color tone) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -845,13 +882,15 @@ class _ExamTile extends StatelessWidget {
               if (canDelete) const SizedBox(width: 32),
             ],
           ),
-          if (isResit || done)
+          if (isResit || done || conflict || changed)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Wrap(
                 spacing: 8,
                 runSpacing: 4,
                 children: [
+                  if (conflict) badge(S.tr('考试时间冲突'), context.dangerColor),
+                  if (changed) badge(S.tr('新增或有调整'), context.warningColor),
                   if (isResit) badge(S.tr('补考'), context.dangerColor),
                   if (done) badge(S.tr('已完成'), context.successColor),
                 ],
@@ -867,7 +906,7 @@ class _ExamTile extends StatelessWidget {
                     style:
                         TextStyle(fontSize: AppTheme.fontBody, color: muted)),
               ),
-              if (active || (days != null && days >= 0))
+              if (!done && (active || (days != null && days >= 0)))
                 Text(active ? S.tr('进行中') : S.trArgs('{n} 天', {'n': days}),
                     style:
                         TextStyle(fontSize: AppTheme.fontBody, color: muted)),
@@ -993,6 +1032,8 @@ class ExamSync {
           now.difference(_attempt!) < const Duration(minutes: 10)) {
         return;
       }
+      final owner = await StorageService.accountOwner();
+      if (owner == null) return;
       final account = (await StorageService.loadUserConfig()).username;
       if (account.trim().isEmpty) return;
       final last = await ExamStorage.loadUpdatedAt();
@@ -1015,7 +1056,7 @@ class ExamSync {
           (await StorageService.loadUserConfig()).username != account) {
         return;
       }
-      await ExamStorage.saveExams(rows, semester: data['semester'] as String?);
+      await ExamStorage.saveExams(rows, expectedOwner: owner, semester: data['semester'] as String?);
       await WidgetSyncService.syncExamWidget();
     } catch (_) {
       return;
