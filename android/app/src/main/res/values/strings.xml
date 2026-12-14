@@ -15,4 +15,6 @@
     <string name="widget_name_countdown">倒数日 1</string>
     <string name="widget_name_countdown2">倒数日 2</string>
     <string name="widget_desc_countdown">离重要日子还有几天（2×2）</string>
+    <string name="widget_name_weather">校园天气</string>
+    <string name="widget_desc_weather">无锡学院气温、降水与逐时预报，点卡片查看详情</string>
 </resources>

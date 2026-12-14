@@ -63,39 +63,63 @@ void main() {
     }
   });
 
-  test('首页与天气页共用一次请求，缓存保留实况、校区和源时间', () async {
+  test('首页与天气页共用校区数据并保留来源与短时降水', () async {
     final calls = <Uri>[];
     final time = WeatherService.nowWuxi.toIso8601String().substring(0, 16);
     await http.runWithClient(() async {
       final results =
           await Future.wait([WeatherService.load(), WeatherService.load()]);
       final w = results.first!;
-      expect(w.observed, isTrue);
+      expect(w.observed, isFalse);
       expect(w.campusForecast, isTrue);
-      expect(w.temp, 3.8);
-      expect(w.feelsLike, .9);
-      expect(w.humidity, 79);
-      expect(w.days.single.high, 7);
-      expect(w.updateLabel, time.substring(11));
-      final cached = (await WeatherService.load())!;
-      expect(cached.observed, isTrue);
-      expect(cached.checkedAt!.isAtSameMomentAs(w.checkedAt!), isTrue);
-      expect(cached.updatedAt, w.updatedAt);
+      expect(w.temp, 5.8);
+      expect(w.rainTip, contains('带伞'));
+      expect((await WeatherService.load())!.source, '和风天气');
+      expect((await WeatherService.load())!.upcomingRain.length, 1);
     },
         () => MockClient((request) async {
               calls.add(request.url);
-              final data = request.url.host == 'www.nmc.cn'
-                  ? observation(time.replaceFirst('T', ' '))
-                  : forecast(time);
-              return http.Response.bytes(utf8.encode(jsonEncode(data)), 200);
+              return http.Response.bytes(
+                  utf8.encode(jsonEncode({
+                    ...forecast(time),
+                    'source': '和风天气',
+                    'step': 5,
+                    'rainTime': time,
+                    'rain': [
+                      {'time': time, 'mm': 0.5}
+                    ]
+                  })),
+                  200);
             }));
-    expect(calls, hasLength(2));
-    final model = calls.singleWhere((uri) => uri.host == 'api.open-meteo.com');
-    expect(model.queryParameters['latitude'], '31.58517');
-    expect(model.queryParameters['longitude'], '120.4656');
+    expect(calls.single.path, '/api/v2/weather/campus');
   });
 
-  test('实况不可用则保留模型温度，旧预报不能用刚下载的时间冒充新数据', () async {
+  test('共享接口不可用时仍使用校区网格的降水，且不传课表', () async {
+    final time = WeatherService.nowWuxi.toIso8601String().substring(0, 16);
+    final calls = <Uri>[];
+    final result = await http.runWithClient(
+        () => WeatherService.load(),
+        () => MockClient((request) async {
+              calls.add(request.url);
+              if (calls.length == 1) return http.Response('', 503);
+              return http.Response(
+                  jsonEncode({
+                    ...forecast(time),
+                    'minutely_15': {
+                      'time': [time],
+                      'precipitation': [0.5]
+                    }
+                  }),
+                  200);
+            }));
+    expect(calls.first.query, isEmpty);
+    expect(calls.last.queryParameters['latitude'], '31.58517');
+    expect(calls.last.queryParameters['longitude'], '120.4656');
+    expect(result!.step, 15);
+    expect(result.rainTip, contains('带伞'));
+  });
+
+  test('一小时前的数据不能用刚下载的时间冒充新数据', () async {
     final time = WeatherService.nowWuxi
         .subtract(const Duration(hours: 2))
         .toIso8601String()
@@ -109,11 +133,25 @@ void main() {
                   ...forecast(time),
                   'updatedAt': DateTime.now().toIso8601String()
                 }),
-                200))))!;
-    expect(w.observed, isFalse);
-    expect(w.temp, 5.8);
-    expect(w.updatedAt, DateTime.parse('$time+08:00'));
-    expect(w.isStale, isTrue);
-    expect(WeatherSnapshot.fromJson(w.toJson()).staleForecast, isTrue);
+                200))));
+    expect(w, isNull);
+  });
+
+  test('课前窗口使用本地课表，过期降水不会触发提醒', () {
+    final now = WeatherService.nowWuxi;
+    String fmt(DateTime date) => date.toIso8601String().substring(0, 16);
+    final j = {
+      ...forecast(fmt(now)),
+      'step': 5,
+      'rainTime': fmt(now),
+      'rain': [
+        {'time': fmt(now.add(const Duration(minutes: 15))), 'mm': 0.1}
+      ]
+    };
+    WeatherService.nextClass = DateTime.now().add(const Duration(minutes: 30));
+    addTearDown(() => WeatherService.nextClass = null);
+    expect(WeatherSnapshot.fromOpenMeteo(j).rainTip, contains('课前'));
+    j['rainTime'] = fmt(now.subtract(const Duration(minutes: 20)));
+    expect(WeatherSnapshot.fromOpenMeteo(j).rainTip, isNull);
   });
 }

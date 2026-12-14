@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'widgets/course_day_header.dart' show courseBackgroundInk;
 import 'pages/home_page.dart';
+import 'pages/weather_page.dart';
 import 'pages/notification_page.dart';
 import 'pages/toolbox_page.dart';
 import 'pages/user_page.dart';
@@ -121,6 +122,7 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
+  bool _openingWeather=false;
   /// 小组件点击订阅（dispose 时取消）。
   StreamSubscription<Uri?>? _widgetSub;
 
@@ -341,6 +343,17 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
       final target = uri.host.isNotEmpty ? uri.host : uri.path;
       if (target.isEmpty) return; // 空 Uri() 不当成「打开课表」
       switch (target) {
+        case 'weather':
+          if (_openingWeather) return;
+          _openingWeather = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const WeatherPage()))
+                .whenComplete(() => _openingWeather = false);
+          });
+          WidgetsBinding.instance.ensureVisualUpdate();
+          return;
         case 'exam':
           // 2026-11-05（用户 m24495 #2）：考试组件应直达「考试查询」页，
           // 不能只切到服务页让用户自己找。

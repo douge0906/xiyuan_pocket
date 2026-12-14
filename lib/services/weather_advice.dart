@@ -7,9 +7,16 @@ import 'weather_service.dart';
 List<String> weatherAdvice(WeatherSnapshot w) {
   final tips = <String>[];
   final today = w.today;
-  final rain = today?.rainChance ?? _rainSoon(w);
+  final tip = w.rainTip;
+  final rain = w.upcomingRain.isNotEmpty
+      ? null
+      : _rainSoon(w) ?? (w.hours.isEmpty ? today?.rainChance : null);
   final rainy = (rain != null && rain >= 40) || _isRainCode(w.code);
-  if (rainy) tips.add('出门带伞');
+  if (tip != null) {
+    tips.add(tip);
+  } else if (rainy) {
+    tips.add('出门带伞');
+  }
 
   if (today != null) {
     final low = today.low;
@@ -20,7 +27,9 @@ List<String> weatherAdvice(WeatherSnapshot w) {
       tips.add('早晚偏凉，注意添衣');
     }
     if (high != null && high >= 32) tips.add('午间炎热，补水防晒');
-    if (low != null && high != null && high - low >= 10) tips.add('昼夜温差大，别急着减衣');
+    if (low != null && high != null && high - low >= 10) {
+      tips.add('昼夜温差大，别急着减衣');
+    }
   }
 
   if (w.wind >= 25) tips.add('风大，骑行注意');

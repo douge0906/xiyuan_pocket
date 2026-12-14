@@ -20,7 +20,6 @@ class DailyWeatherBrief extends StatefulWidget {
 
 class _DailyWeatherBriefState extends State<DailyWeatherBrief>
     with WidgetsBindingObserver, WeatherFeed<DailyWeatherBrief> {
-
   void _open() {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const WeatherPage()),
@@ -87,8 +86,7 @@ class _DailyWeatherBriefState extends State<DailyWeatherBrief>
 
   Widget _retry(BuildContext context) => Row(
         children: [
-          Icon(Icons.cloud_off_rounded,
-              size: 20, color: context.textTertiary),
+          Icon(Icons.cloud_off_rounded, size: 20, color: context.textTertiary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -134,8 +132,9 @@ class DailyWeatherBriefView extends StatelessWidget {
             'h': today.high?.round().toString() ?? '—',
             'd': desc,
           });
-    final tips = weather.isStale ? '${weather.updateLabel} · ${S.tr("离线数据")}' :
-        weatherAdvice(weather).map(S.tr).join(' · ');
+    final tips = weather.isStale
+        ? '${weather.updateLabel} · ${S.tr("离线数据")}'
+        : weatherAdvice(weather).map(S.tr).join(' · ');
     final radius = BorderRadius.circular(AppTheme.radiusLg);
 
     return Semantics(
@@ -223,6 +222,9 @@ class DailyWeatherBriefView extends StatelessWidget {
                             ),
                           ],
                         ),
+                        Text(weather.attribution,
+                            style: TextStyle(
+                                fontSize: 11, color: context.textTertiary)),
                       ],
                     ),
                   ),

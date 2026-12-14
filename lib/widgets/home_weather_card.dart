@@ -170,7 +170,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
                   const SizedBox(width: 3),
                   Flexible(
                     child: Text(
-                      '${S.tr(w.observed ? "无锡站实况" : "无锡气温估算")} · ${w.updateLabel}',
+                      '${S.tr(w.observed ? "无锡站实况" : "无锡学院附近")} · ${w.updateLabel}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -208,15 +208,15 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
               ),
               const SizedBox(height: 4),
               Text(
-                w.isStale
-                    ? '${S.tr("离线数据")} · $detail'
-                    : detail,
+                w.isStale ? '${S.tr("离线数据")} · $detail' : w.rainTip ?? detail,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     fontSize: AppTheme.fontCaption,
                     color: context.textTertiary),
               ),
+              Text(w.attribution,
+                  style: TextStyle(fontSize: 11, color: context.textTertiary)),
             ],
           ),
         ),
