@@ -1672,8 +1672,8 @@ class _AppIconMarkState extends State<_AppIconMark>
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(24),
-              child: Image.asset(
-                'assets/images/app_icon.png',
+              child: Image(
+                image: _onboardingLogo,
                 width: 96,
                 height: 96,
                 fit: BoxFit.cover,
@@ -2853,8 +2853,8 @@ Widget _tabIcon(
   if (page == NavPage.home) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(size * 0.28),
-      child: Image.asset(
-        'assets/images/app_icon.png',
+      child: Image(
+        image: _onboardingLogo,
         width: size,
         height: size,
         fit: BoxFit.cover,
@@ -3022,3 +3022,8 @@ class _ModeCard extends StatelessWidget {
     );
   }
 }
+
+// 网页沿用启动页的同一张图，避免旧版七天缓存继续显示旧标志。
+final ImageProvider _onboardingLogo = kIsWeb
+    ? NetworkImage(Uri.base.resolve('icons/Icon-192.png?v=deer').toString())
+    : const AssetImage('assets/images/app_icon.png');
