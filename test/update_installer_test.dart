@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -83,16 +84,13 @@ void main() {
   test('已知大小时下载进度随接收更新，中途取消清理临时文件', () async {
     final progress = ValueNotifier<double>(0);
     addTearDown(progress.dispose);
-    final server = await serve((req) {
-      req.response.contentLength = 1024 * 1024;
-      req.response.add(List.filled(1024 * 1024, 0));
-      req.response.close();
-    });
-    addTearDown(() => server.close(force: true));
-    final result = await UpdateInstaller.downloadAndInstall(
-      uri: Uri.parse('http://127.0.0.1:${server.port}/app.apk'),
-      progress: progress,
-      isCancelled: () => progress.value > 0,
+    final result = await HttpOverrides.runZoned(
+      () => UpdateInstaller.downloadAndInstall(
+        uri: Uri.parse('https://example.invalid/app.apk'),
+        progress: progress,
+        isCancelled: () => progress.value > 0,
+      ),
+      createHttpClient: (_) => _ChunkClient(),
     );
     expect(progress.value, greaterThan(0));
     expect(progress.value, lessThan(1));
@@ -117,4 +115,46 @@ void main() {
     await server.close(force: true);
     expect(hits, lessThanOrEqualTo(1));
   });
+}
+
+// 真实 TCP 可能将多次写入合并，导致测试看不到中间进度。
+// 只替换本用例的传输层，写盘、进度更新、取消和清理都走真实实现。
+class _ChunkClient implements HttpClient {
+  @override
+  Duration? connectionTimeout;
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _ChunkRequest();
+  @override
+  void close({bool force = false}) {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ChunkRequest implements HttpClientRequest {
+  @override
+  HttpHeaders get headers => _Headers();
+  @override
+  Future<HttpClientResponse> close() async => _ChunkResponse();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Headers implements HttpHeaders {
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ChunkResponse extends StreamView<List<int>>
+    implements HttpClientResponse {
+  _ChunkResponse()
+      : super(
+            Stream.fromIterable([List.filled(4096, 0), List.filled(4096, 0)]));
+  @override
+  int get statusCode => HttpStatus.ok;
+  @override
+  int get contentLength => 8192;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

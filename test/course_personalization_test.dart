@@ -141,6 +141,8 @@ void main() {
 
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
+    // 每个导入测试都从独立的选择器开始，不能假定上一条用例已初始化插件。
+    FilePicker.platform = _JsonPicker({});
     SharedPreferences.setMockInitialValues({});
     CourseStorage.applyDisplayToCache(CourseStorage.defaultDisplaySettings());
   });
