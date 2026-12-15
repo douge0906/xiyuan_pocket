@@ -16,6 +16,9 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({'user_username': 'sample'});
     FlutterSecureStorage.setMockInitialValues({});
+    // 同一测试进程会保留 30 秒防重复检查状态，先隔离上一场景的会话。
+    await http.runWithClient(ControlService.logout,
+        () => MockClient((_) async => http.Response('{}', 200)));
     await DeviceIdentity.saveToken('test-device');
     await DeviceIdentity.saveSession('old', 'test-refresh', expiresIn: 60);
   });
