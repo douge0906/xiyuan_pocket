@@ -42,7 +42,36 @@ jobs:
         run: flutter analyze lib test
 
       - name: 单元测试
-        run: flutter test
+        run: flutter test --file-reporter "json:$RUNNER_TEMP/flutter-tests.json"
+
+      - name: 在检查摘要标出失败用例
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "flutter-tests.json"
+          if not report.is_file():
+              raise SystemExit(0)
+          tests = {}
+          suites = {}
+          for line in report.open(encoding="utf8"):
+              event = json.loads(line)
+              if event["type"] == "suite":
+                  suite = event["suite"]
+                  suites[suite["id"]] = Path(suite["path"]).name
+              elif event["type"] == "testStart":
+                  test = event["test"]
+                  tests[test["id"]] = test
+              elif event["type"] == "testDone" and event["result"] in ("error", "failure"):
+                  test = tests.get(event["testID"], {})
+                  filename = suites.get(test.get("suiteID"), "Flutter")
+                  # 只输出测试名称和文件名，不上传日志或响应数据。
+                  name = str(test.get("name", "unknown"))[:200]
+                  text = f"{filename} - {name}".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error title=Flutter test::{text}")
+          PY
 
   # 自动构建 release APK。
   # 这是**校验用途**的产物，不是发布渠道：仓库不含 keystore，构建会用 debug 签名。
