@@ -1,3 +1,4 @@
+import 'game_feedback.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
@@ -41,12 +42,20 @@ class GomokuBoardView extends StatelessWidget {
                   if (point != null) onTap!(point.$1, point.$2);
                 }
               : null,
-          child: CustomPaint(
-            painter: _BoardPainter(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(board.history.length),
+            duration: !GameFeedback.motion('gomoku') ||
+                    MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            tween: Tween(begin: 1.65, end: 1),
+            builder: (_, scale, child) => CustomPaint(
+                painter: _BoardPainter(
               board: board,
+              scale: scale,
               geometry: geometry,
               colors: colors,
-            ),
+            )),
           ),
         ),
       );
@@ -95,7 +104,9 @@ class _BoardGeometry {
 }
 
 class _BoardPainter extends CustomPainter {
+  final double scale;
   _BoardPainter({
+    required this.scale,
     required this.board,
     required this.geometry,
     required this.colors,
@@ -153,11 +164,11 @@ class _BoardPainter extends CustomPainter {
     final last = board.lastMove;
     if (last != null && !winning.contains((last.x, last.y))) {
       final center = geometry.center(last.x, last.y);
-      canvas.drawCircle(
-          center, geometry.radius * 0.41, Paint()..color = Colors.white);
+      canvas.drawCircle(center, geometry.radius * scale * 0.41,
+          Paint()..color = Colors.white);
       canvas.drawCircle(
         center,
-        geometry.radius * 0.30,
+        geometry.radius * scale * 0.30,
         Paint()
           ..color = colors.accent
           ..style = PaintingStyle.fill,
@@ -255,7 +266,8 @@ class _BoardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BoardPainter oldDelegate) {
-    return !listEquals(oldDelegate.position, position) ||
+    return scale != oldDelegate.scale ||
+        !listEquals(oldDelegate.position, position) ||
         oldDelegate.geometry.count != geometry.count ||
         oldDelegate.geometry.side != geometry.side ||
         oldDelegate.colors.background != colors.background;

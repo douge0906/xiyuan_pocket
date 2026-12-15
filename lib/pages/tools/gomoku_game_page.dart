@@ -1,3 +1,4 @@
+import '../../widgets/game_feedback.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -64,6 +65,7 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
   void _onTap(int x, int y) {
     if (!_myTurn) return;
     if (!_board.place(x, y, _playerSeat)) return;
+    GameFeedback.play('gomoku');
     if (!_board.finished) {
       _thinking = true;
       _aiTimer = Timer(const Duration(milliseconds: 320), _aiMove);
