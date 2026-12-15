@@ -8,7 +8,7 @@ import 'package:xiyuan_pocket/services/update_installer.dart';
 /// 应用内更新的下载环节：只测「不该继续的时候会不会硬着头皮往下走」。
 ///
 /// 真正的安装动作（open_filex 拉起系统安装器）只能在真机上验，
-/// 这里不碰它 —— 三个用例都保证在 OpenFilex.open 之前就返回。
+/// 这里不碰它 —— 这些用例都保证在 OpenFilex.open 之前就返回。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // flutter_test 的 binding 会把 HttpClient 换成「永远回 400」的假实现，
@@ -78,6 +78,26 @@ void main() {
     );
     expect(result, UpdateInstallResult.downloadFailed);
     await server.close(force: true);
+  });
+
+  test('已知大小时下载进度随接收更新，中途取消清理临时文件', () async {
+    final progress = ValueNotifier<double>(0);
+    addTearDown(progress.dispose);
+    final server = await serve((req) {
+      req.response.contentLength = 1024 * 1024;
+      req.response.add(List.filled(1024 * 1024, 0));
+      req.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    final result = await UpdateInstaller.downloadAndInstall(
+      uri: Uri.parse('http://127.0.0.1:${server.port}/app.apk'),
+      progress: progress,
+      isCancelled: () => progress.value > 0,
+    );
+    expect(progress.value, greaterThan(0));
+    expect(progress.value, lessThan(1));
+    expect(result, UpdateInstallResult.cancelled);
+    expect(tmp.listSync(), isEmpty);
   });
 
   test('用户一上来就取消 → cancelled，不下载完也不安装', () async {

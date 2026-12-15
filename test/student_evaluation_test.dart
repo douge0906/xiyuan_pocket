@@ -45,6 +45,23 @@ void main() {
     }
   });
 
+  test('评分表缺少保存许可时仅填入，不能自动提交', () {
+    final snapshot = {
+      'signature': 'sample',
+      'kind': 'adviser',
+      'term': '请核对学期',
+      'target': '当前班主任',
+      'criteria': [
+        for (final max in adviser) {'title': '示例', 'max': max}
+      ]
+    };
+    final local = EvaluationForm.fromJson(snapshot);
+    expect(local.canSubmit, isFalse);
+    expect(local.distribute(local.maximum), adviser);
+    expect(EvaluationForm.fromJson({...snapshot, 'canSubmit': true}).canSubmit,
+        isTrue);
+  });
+
   test('JS 仅接受奥蓝 HTTPS 源且兼容两端回传编码', () {
     expect(
         StudentEvaluationPortal.allows(StudentEvaluationPortal.home), isTrue);

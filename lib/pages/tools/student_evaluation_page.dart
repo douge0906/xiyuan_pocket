@@ -13,7 +13,10 @@ import '../../theme/app_theme.dart';
 import '../../widgets/entry_dialog.dart';
 
 class StudentEvaluationPage extends StatefulWidget {
-  const StudentEvaluationPage({super.key});
+  const StudentEvaluationPage(
+      {super.key, this.initialRole, this.peers = false});
+  final StudentEvaluationKind? initialRole;
+  final bool peers;
 
   @override
   State<StudentEvaluationPage> createState() => _StudentEvaluationPageState();
@@ -35,6 +38,8 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
   bool _autoFilled = false;
   bool _recognizingCaptcha = false;
   bool _reading = false;
+  bool _triedPeer = false;
+  Map<String, dynamic> _peer = const {};
   bool _reviewing = false;
   bool _saving = false;
 
@@ -101,7 +106,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
       // Older ASP.NET pages can replace the contents through AJAX without a
       // navigation callback. Reading the DOM does not make another request.
       _poll = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
-      await _goHome();
+      await _goHome(kind: widget.initialRole);
     } catch (_) {
       _connectionFailed();
     }
@@ -139,8 +144,11 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
       final form = screen == 'form'
           ? EvaluationForm.fromJson(response['form'] as Map<String, dynamic>)
           : null;
-      if (_screen != screen || _form?.signature != form?.signature) {
+      if (_screen != screen ||
+          _form?.signature != form?.signature ||
+          _peer['signature'] != response['signature']) {
         setState(() {
+          _peer = screen == 'peerGrid' ? response : const {};
           _screen = screen;
           _form = form;
         });
@@ -177,6 +185,12 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
           } catch (_) {
             _message('已登录，账号保存失败');
           }
+        }
+      }
+      if (widget.peers && screen == 'menu' && !_triedPeer) {
+        _triedPeer = true;
+        if ((await _command('peer'))['ok'] != true) {
+          _message('未找到互评入口，请在奥蓝查看本学期开放的任务');
         }
       }
       final kind = _pendingRole;
@@ -360,7 +374,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
       if (!mounted) return;
       final snapshot = page['form'];
       if (snapshot is! Map<String, dynamic>) {
-        _message('表单已变化，请重新打开测评');
+        _message('未识别到完整评分表，请等待评分项加载后重试');
         return;
       }
       final form = EvaluationForm.fromJson(snapshot);
@@ -372,8 +386,14 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
       if (!mounted || scores == null) return;
       setState(() => _saving = true);
       final data = {'signature': form.signature, 'scores': scores};
-      if ((await _command('apply', data))['ok'] != true || !mounted) {
+      final applied = await _command('apply', data);
+      if (!mounted) return;
+      if (applied['ok'] != true) {
         _message('填写未确认，请检查奥蓝表单');
+        return;
+      }
+      if (!form.canSubmit || applied['canSubmit'] != true) {
+        _message('分数已填入，请在奥蓝核对对象、学期和总分后手动保存');
         return;
       }
       // Mark before clicking. A postback/timeout cannot trigger a second POST.
@@ -391,6 +411,66 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
     }
   }
 
+  Widget _peerPanel() {
+    final grid = _peer;
+    final filled = grid['filled'] == true;
+    return Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(children: [
+          Text(switch (_screen) {
+            'peerGrid' =>
+              "${grid['term']} · ${grid['count']} 人 · 每人 ${grid['total']} 分",
+            'peerNotice' => '请先阅读学校的互评说明。',
+            'peerBlocked' => '未找到可编辑的互评表，请核对学期和开放时间。',
+            _ => '进入奥蓝同学互评后，可按每项上限一键填分。',
+          }),
+          if (_screen == 'peerNotice')
+            TextButton(
+                onPressed: _saving ? null : () => _handlePeer(true),
+                child: const Text('已阅读，进入互评')),
+          if (_screen == 'peerGrid')
+            if (filled)
+              const Text('已填满分，请核对后点网页「保存记录」')
+            else
+              FilledButton(
+                  onPressed: _saving ? null : () => _handlePeer(false),
+                  child: const Text('一键满分')),
+        ]));
+  }
+
+  Future<void> _handlePeer(bool notice) async {
+    if (_saving) return;
+    final grid = _peer;
+    setState(() => _saving = true);
+    try {
+      if (!notice &&
+          await showDialog<bool>(
+                  context: context,
+                  builder: (c) => EntryDialog(
+                          title: '同学互评 · 一键满分',
+                          action: '填入满分',
+                          onSave: () => Navigator.pop(c, true),
+                          children: [
+                            Text(
+                                "将本页 ${grid['count']} 位同学的各项分数改为满分，每人 ${grid['total']} 分。会覆盖本页已填内容，确认后仍需在奥蓝手动保存。")
+                          ])) !=
+              true) {
+        return;
+      }
+      if (!mounted) return;
+      final result =
+          await _command(notice ? 'peerNext' : 'peerMax', grid['signature']);
+      if (result['ok'] != true) _message('互评页面已变化，请核对后再试');
+    } catch (_) {
+      _message('操作未完成，请在奥蓝核对');
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+        unawaited(_refresh());
+      }
+    }
+  }
+
   @override
   void dispose() {
     _poll?.cancel();
@@ -404,7 +484,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
     final web = _web;
     return Scaffold(
       appBar: AppBar(
-        title: Text(S.tr('一键教评')),
+        title: Text(S.tr(widget.peers ? '同学互评' : '奥蓝测评')),
         actions: [
           if (_saved != null)
             IconButton(
@@ -425,26 +505,29 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
           : SafeArea(
               child: Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppTheme.gapLg,
-                      vertical: AppTheme.gapSm,
+                  if (widget.peers)
+                    _peerPanel()
+                  else
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppTheme.gapLg,
+                        vertical: AppTheme.gapSm,
+                      ),
+                      child: Wrap(
+                        spacing: AppTheme.gapSm,
+                        runSpacing: AppTheme.gapXs,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          for (final kind in StudentEvaluationKind.values)
+                            OutlinedButton(
+                              onPressed: _saving || _screen == 'loading'
+                                  ? null
+                                  : () => _selectRole(kind),
+                              child: Text(S.tr(kind.label)),
+                            ),
+                        ],
+                      ),
                     ),
-                    child: Wrap(
-                      spacing: AppTheme.gapSm,
-                      runSpacing: AppTheme.gapXs,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        for (final kind in StudentEvaluationKind.values)
-                          OutlinedButton(
-                            onPressed: _saving || _screen == 'loading'
-                                ? null
-                                : () => _selectRole(kind),
-                            child: Text(S.tr(kind.label)),
-                          ),
-                      ],
-                    ),
-                  ),
                   if (_screen == 'login')
                     Wrap(
                       alignment: WrapAlignment.center,
@@ -468,10 +551,10 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
                       onPressed: _acceptNotice,
                       child: Text(S.tr('已阅读说明，进入测评')),
                     ),
-                  if (_screen == 'unknown')
+                  if (_screen == 'unknown' && !widget.peers)
                     Padding(
                       padding: const EdgeInsets.all(AppTheme.gapSm),
-                      child: Text(S.tr('请按奥蓝网页继续，识别评分表后可一键填分')),
+                      child: Text(S.tr('打开评分表后，可点击下方按钮重新识别')),
                     ),
                   if (_screen == 'loading' || _saving)
                     const LinearProgressIndicator(),
@@ -501,7 +584,10 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
                       ],
                     ),
                   ),
-                  if (form != null || _submitted != null)
+                  if (!widget.peers &&
+                      (form != null ||
+                          _submitted != null ||
+                          _screen == 'unknown'))
                     Padding(
                       padding: const EdgeInsets.all(AppTheme.gapMd),
                       child: SizedBox(
@@ -509,8 +595,11 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
                         child: FilledButton(
                           onPressed:
                               _saving || _submitted != null ? null : _review,
-                          child: Text(
-                              S.tr(_submitted == null ? '一键填分' : '请查看奥蓝保存结果')),
+                          child: Text(S.tr(_submitted != null
+                              ? '请查看奥蓝保存结果'
+                              : form == null
+                                  ? '重新识别评分表'
+                                  : '一键填分')),
                         ),
                       ),
                     ),
@@ -599,7 +688,7 @@ class _EvaluationReviewDialogState extends State<_EvaluationReviewDialog> {
         total != null && total <= maximum ? form.distribute(total) : null;
     return EntryDialog(
       title: S.tr(form.kind.label),
-      action: S.tr('确认并提交'),
+      action: S.tr(form.canSubmit ? '确认并提交' : '仅填入网页'),
       error: _showError && scores == null
           ? S.trArgs('请输入 0–{max} 的整数总分', {'max': maximum})
           : null,
@@ -615,7 +704,9 @@ class _EvaluationReviewDialogState extends State<_EvaluationReviewDialog> {
             style: const TextStyle(
                 fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         const SizedBox(height: AppTheme.gapSm),
-        Text(S.tr('输入你的总评分，按各项满分比例分配。请核对分项后提交。')),
+        Text(S.tr(form.canSubmit
+            ? '输入你的总评分，按各项满分比例分配。请核对分项后提交。'
+            : '仅按总分填入各项。请在奥蓝网页核对测评对象、学期和总分后手动保存。')),
         const SizedBox(height: AppTheme.gapMd),
         TextField(
           onChanged: (value) => setState(() => _total = int.tryParse(value)),

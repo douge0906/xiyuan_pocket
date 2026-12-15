@@ -46,6 +46,7 @@ class EvaluationForm {
     required this.term,
     required this.target,
     required this.criteria,
+    this.canSubmit = false,
   });
 
   final String signature;
@@ -53,6 +54,7 @@ class EvaluationForm {
   final String term;
   final String target;
   final List<EvaluationCriterion> criteria;
+  final bool canSubmit;
 
   static EvaluationForm fromJson(Map<String, dynamic> json) {
     return EvaluationForm(
@@ -60,6 +62,7 @@ class EvaluationForm {
       kind: StudentEvaluationKind.values.byName(json['kind'] as String),
       term: json['term'] as String,
       target: json['target'] as String,
+      canSubmit: json['canSubmit'] == true,
       criteria: [
         for (final row in json['criteria'] as List<dynamic>)
           (
@@ -216,35 +219,40 @@ abstract final class StudentEvaluationPortal {
   function evaluationForms(doc) {
     const forms = [];
     const kind = pages.get(doc.location.pathname.toLowerCase());
+    if (!kind) return forms;
+    // The instructions and the live form share the same document.
+    if (Array.from(doc.querySelectorAll('img[onclick]')).some(el =>
+        visible(el) && /^ckxyb\(/i.test(el.getAttribute('onclick')))) return forms;
     const term = doc.body?.innerText.match(/学期\s*[-：:>]*\s*(\d{4}\s*-\s*\d{4}\s*-\s*[12])/);
     const save = doc.getElementById('databc');
     const total = doc.getElementById('cpzf');
-    const container = save?.form;
-    if (!kind || !term || !container || !visible(save) || save.disabled ||
-        label(save) !== '保存修改' || !visible(total) || total.form !== container ||
-        new URL(container.action, doc.URL).origin !== origin) return forms;
+    const container = doc.getElementById('cp1')?.form;
+    if (!container || new URL(container.action, doc.URL).origin !== origin ||
+        (save && (save.disabled || save.form !== container))) return forms;
 
-    let target;
-    let targetId;
+    let target = '', targetId = '';
     if (kind === 'counselor') {
       const select = doc.getElementById('fdyxm');
-      const option = select?.selectedOptions[0];
-      if (!visible(select) || select.form !== container || !option?.value) return forms;
-      target = text(option.text);
-      targetId = option.value;
+      const option = select?.selectedOptions?.[0];
+      if (visible(select) && select.form === container && option?.value) {
+        target = text(option.text);
+        targetId = option.value;
+      }
     } else {
       const labels = Array.from(container.querySelectorAll('td')).filter((cell) =>
-        visible(cell) && cell.children.length === 0 && /^班主任\s*[:：]/.test(text(cell.innerText)));
-      if (labels.length !== 1) return forms;
-      target = text(labels[0].innerText).replace(/^班主任\s*[:：]\s*/, '');
-      targetId = target;
+        visible(cell) && !cell.querySelector('table,input,select') &&
+        /^班主任\s*[:：]/.test(text(cell.innerText)));
+      if (labels.length === 1) {
+        target = text(labels[0].innerText).replace(/^班主任\s*[:：]\s*/, '');
+        targetId = target;
+      }
     }
-    if (!target || /^(无|暂无|未设置|未分配|请选择)$/.test(target)) return forms;
+    if (/^(无|暂无|未设置|未分配|请选择)$/.test(target)) return forms;
 
     for (const table of doc.querySelectorAll('table')) {
       const rows = Array.from(table.rows).filter(visible);
       const header = rows.findIndex((row) => {
-        const names = Array.from(row.cells).map((cell) => text(cell.innerText));
+        const names = Array.from(row.cells).map((cell) => text(cell.innerText).replace(/\s/g, ''));
         return names[0] === '序号' && names[2] === '评分' &&
           names[1] === (kind === 'counselor' ? '测评要点' : '说明');
       });
@@ -252,41 +260,102 @@ abstract final class StudentEvaluationPortal {
       const fields = [];
       const criteria = [];
       let totalRow = false;
+      let invalid = false;
       for (const row of rows.slice(header + 1)) {
         const cells = Array.from(row.cells);
         const inputs = Array.from(row.querySelectorAll('input')).filter((el) =>
-          visible(el) && !el.readOnly && !el.disabled && /^(text|number)$/.test(el.type));
+          visible(el) && !el.readOnly && !el.matches(':disabled') && /^(text|number|tel)$/.test(el.type));
         // 班主任表的合计行说明留空，cpzf 是两张表共同的只读总分字段。
-        if (row.contains(total)) {
+        if (total && row.contains(total)) {
           totalRow = total.readOnly && inputs.length === 0;
           break;
         }
         const title = text(cells[1]?.innerText);
-        const limit = title.match(/[（(]\s*(\d{1,3})\s*分\s*[）)]$/);
+        const limit = title.match(/[（(]\s*(\d{1,3})\s*分\s*[）)]\s*[。.]?$/);
         const index = fields.length + 1;
         if (cells.length < 3 || +text(cells[0].innerText) !== index ||
             !limit || +limit[1] <= 0 || inputs.length !== 1 ||
-            inputs[0].id !== 'cp' + index || inputs[0].form !== container) {
+            inputs[0].id !== 'cp' + index || inputs[0].form !== container ||
+            !cells[2].contains(inputs[0])) {
+          invalid = inputs.length > 0;
           break;
         }
         const field = inputs[0];
         const max = +limit[1];
         if (field.type === 'number' && (Number(field.min || 0) > 0 ||
             (field.max && Number(field.max) < max) || !['','1','any'].includes(field.step))) {
+          invalid = true;
           break;
         }
         fields.push(field);
         const value = text(field.value);
         criteria.push({title, max, current: /^\d+$/.test(value) && +value <= max ? +value : null});
       }
-      if (!totalRow || !criteria.length || criteria.reduce((sum, row) => sum + row.max, 0) > 1000) continue;
+      const scoreFields = Array.from(container.querySelectorAll('input')).filter(el =>
+        visible(el) && /^cp[0-9]+$/.test(el.id));
+      if (invalid || fields.length !== (kind === 'adviser' ? 18 : 16) ||
+          fields.length !== scoreFields.length ||
+          criteria.reduce((sum, row) => sum + row.max, 0) > 1000) continue;
+      // Some mobile layouts omit the teacher, term or total. Only allow
+      // local filling on a complete, known rubric in that case.
+      const canSubmit = !!(term && target && targetId && visible(save) &&
+        label(save) === '保存修改' && totalRow && visible(total) && total.form === container);
       const names = fields.map((field) => field.name || field.id);
       if (names.some((name) => !name) || new Set(names).size !== fields.length) continue;
-      const signature = JSON.stringify([doc.location.pathname, term[1], kind, target,
+      const signature = JSON.stringify([doc.location.pathname, term?.[1], kind, target, canSubmit,
         targetId, criteria.map((row, i) => [names[i], row.title, row.max])]);
-      forms.push({signature, kind, term: term[1], target, criteria, fields, save, total});
+      forms.push({signature, kind, term: term?.[1] || '请核对学期',
+        target: target || (kind === 'adviser' ? '当前班主任' : '当前辅导员'),
+        canSubmit, criteria, fields, save, total});
     }
     return forms;
+  }
+
+  // Only the student peer task. The introduction and the actual form share
+  // a page, so never touch the hidden grid behind the instructions.
+  const peerDocs = docs.filter(d => d.location.pathname.toLowerCase() === '/txxm/sthp.aspx');
+  if (peerDocs.length === 1 && ['read','peerMax','peerNext'].includes(action)) {
+    const doc = peerDocs[0];
+    const next = [...doc.querySelectorAll('img[onclick]')].filter(e =>
+      visible(e) && /^ckxyb\('0'\);?$/.test(e.getAttribute('onclick')));
+    const fail = result({page:'peerBlocked',ok:false});
+    if (next.length === 1) {
+      if (action === 'peerNext') next[0].click();
+      return result({page:'peerNotice',ok:action === 'peerNext'});
+    }
+    const grid = doc.getElementById('MyDataGrid'), save = doc.getElementById('tjck1');
+    const term = doc.body.innerText.match(/学期\s*[-：:>]*\s*(\d{4}-\d{4}-[12])/);
+    if (!term || !visible(grid) || !visible(save) || save.disabled ||
+        label(save)!=='保存记录' || !save.form || grid.closest('form')!==save.form ||
+        new URL(save.form.action,doc.URL).origin!==origin || !grid.rows?.length) return fail;
+    const header = [...grid.rows[0].cells].map(c=>text(c.innerText));
+    if (header[0]!=='同学学号' || header[1]!=='同学姓名' || header.length<3) return fail;
+    const caps = header.slice(2).map(h=>Number(h.match(/[（(]\s*总分\s*(\d{1,3})\s*分\s*[)）]$/)?.[1]));
+    if (!caps.every(n=>n>0 && n<=100)) return fail;
+    const items = [];
+    for (const row of [...grid.rows].slice(1)) {
+      if (!row.cells.length) continue; // portal can leave an empty spacer
+      if (row.cells.length!==header.length) return fail;
+      for (let i=0;i<caps.length;i++) {
+        const fields = row.cells[i+2].querySelectorAll('input');
+        const el = fields[0];
+        if (fields.length!==1 || !visible(el) || el.form!==save.form ||
+            el.type!=='text' || el.disabled || el.readOnly ||
+            !/^MyDataGrid__ctl\d+_cp\d+_\d+$/.test(el.id) ||
+            !el.id.includes('_cp'+(i+1)+'_')) return fail;
+        items.push([el,String(caps[i])]);
+      }
+    }
+    if (!items.length) return fail;
+    const count = items.length/caps.length, total = caps.reduce((x,y)=>x+y,0);
+    const signature = JSON.stringify([term[1],header,count,items.map(([e])=>e.value)]);
+    if (action==='peerMax') {
+      if (data!==signature) return fail;
+      for (const [el,value] of items) el.value=value;
+      return result({ok:items.every(([el,value])=>el.value===value),count,total});
+    }
+    return result({page:'peerGrid',count,total,term:term[1],signature,
+      filled:items.every(([el,value])=>el.value===value)});
   }
 
   const forms = docs.flatMap(evaluationForms);
@@ -296,8 +365,9 @@ abstract final class StudentEvaluationPortal {
         form.criteria.length !== data.scores.length ||
         !data.scores.every((score, i) => Number.isInteger(score) &&
           score >= 0 && score <= form.criteria[i].max)) return result({ok: false});
-    const matches = (candidate) => candidate?.signature === data.signature &&
-      candidate.criteria.every((row, i) => row.current === data.scores[i]) &&
+    const filled = (candidate) => candidate?.signature === data.signature &&
+      candidate.criteria.every((row, i) => row.current === data.scores[i]);
+    const matches = (candidate) => filled(candidate) && candidate.canSubmit &&
       /^\d+$/.test(text(candidate.total.value)) &&
       Number(candidate.total.value) === data.scores.reduce((sum, score) => sum + score, 0);
     if (action === 'apply') {
@@ -309,7 +379,8 @@ abstract final class StudentEvaluationPortal {
         field.dispatchEvent(new Event('blur'));
       }
       const updated = docs.flatMap(evaluationForms);
-      return result({ok: updated.length === 1 && matches(updated[0])});
+      return result({ok: updated.length === 1 && filled(updated[0]),
+        canSubmit: updated.length === 1 && matches(updated[0])});
     }
     if (!matches(form)) return result({ok: false});
     // Yield so the platform WebView can relay any native website confirmation.
@@ -322,6 +393,13 @@ abstract final class StudentEvaluationPortal {
 
   const links = types.map(([kind, , re]) => [kind, docs.flatMap(controls).find((el) =>
     el.matches('a') && re.test(label(el)))]);
+  const peers = docs.flatMap(controls).filter(el => el.matches('a') &&
+    /^(同学互评|学生互评|同班互评|班级互评)$/.test(label(el)));
+  if (action === 'peer') {
+    if (peers.length !== 1) return result({ok:false});
+    peers[0].click();
+    return result({ok:true});
+  }
   if (action === 'open') {
     const link = links.find(([kind]) => kind === data)?.[1];
     if (!link) return result({ok: false});
@@ -340,7 +418,7 @@ abstract final class StudentEvaluationPortal {
     const {fields, save, total, ...snapshot} = form;
     return result({page: 'form', form: snapshot, authenticatedStamp: readStamp()});
   }
-  if (links.some(([, link]) => !!link)) return result({page: 'menu', authenticatedStamp: readStamp()});
+  if (peers.length || links.some(([, link]) => !!link)) return result({page: 'menu', authenticatedStamp: readStamp()});
   const notice = next.length === 1;
   return result({page: notice ? 'notice' : 'unknown', authenticatedStamp: notice ? readStamp() : null});
 })

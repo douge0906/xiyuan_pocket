@@ -6,7 +6,7 @@ import '../pages/tools/grade_query_page.dart';
 import '../pages/tools/exam_query_page.dart';
 import '../pages/tools/empty_classroom_page.dart';
 import '../pages/tools/my_study_page.dart';
-import '../pages/tools/student_evaluation_page.dart';
+import '../pages/tools/evaluation_hub_page.dart';
 import '../pages/tools/resource_center_page.dart';
 import '../pages/tools/xyl_calendar_page.dart';
 import '../pages/tools/textbook_page.dart';
@@ -82,16 +82,16 @@ class ToolNavigator {
             .push(MaterialPageRoute(builder: (_) => const MyStudyPage()));
         break;
       case 'student_evaluation':
-        Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const StudentEvaluationPage()));
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const EvaluationHubPage()));
         break;
       case 'xyl_calendar':
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const XylCalendarPage()));
         break;
       case 'library':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ResourceCenterPage()));
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const ResourceCenterPage()));
         break;
       // 地图不需要登录（纯内置 3D 白模，离线单文件）；教材已在上面过闸门
       case 'textbook':
@@ -137,8 +137,8 @@ class ToolNavigator {
         break;
       // 锡院在线课表：主入口在课表页的导入面板，这里是服务页的次入口。
       case 'timetable_library':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const TimetableSearchPage()));
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const TimetableSearchPage()));
         break;
       case 'countdown':
         Navigator.of(context).push(MaterialPageRoute(

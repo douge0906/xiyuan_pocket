@@ -38,6 +38,21 @@ import 'service_settings_page.dart';
 class ToolboxPage extends StatefulWidget {
   const ToolboxPage({super.key});
 
+  static Future<void> openWidgetTool(
+      BuildContext context, String target, int slot) async {
+    if (target == 'card') {
+      final balance = await DormService.loadCardCache();
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => CardBalancePage(balance: balance)),
+      );
+    } else if (target == 'exam') {
+      await ToolNavigator.open(context, 'exam_query');
+    } else if (target == 'countdown') {
+      await ToolNavigator.open(context, 'countdown', arguments: slot);
+    }
+  }
+
   @override
   State<ToolboxPage> createState() => _ToolboxPageState();
 }
@@ -127,26 +142,13 @@ class _ToolboxPageState extends State<ToolboxPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       try {
-        if (openExam) {
-          await ToolNavigator.open(context, 'exam_query');
-        } else if (openCard) {
-          await _openCardDetail();
-        } else {
-          await ToolNavigator.open(context, 'countdown', arguments: slot);
-        }
+        await ToolboxPage.openWidgetTool(context,
+            openExam ? 'exam' : (openCard ? 'card' : 'countdown'), slot);
       } finally {
         _openingWidget = false;
         if (_canIntroduce) _maybeShowIntro();
       }
     });
-  }
-
-  Future<void> _openCardDetail() async {
-    final balance = await DormService.loadCardCache();
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => CardBalancePage(balance: balance)),
-    );
   }
 
   Future<void> _loadAll() async {
@@ -468,8 +470,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(
           color: accent
-              ? AppTheme.primaryColor
-                  .withValues(alpha: ctx.isDark ? .22 : .10)
+              ? AppTheme.primaryColor.withValues(alpha: ctx.isDark ? .22 : .10)
               : ctx.surfaceColor,
           borderRadius: BorderRadius.circular(4),
           border: Border.all(
@@ -525,8 +526,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
       return Container(
         decoration: BoxDecoration(
           color: accent
-              ? AppTheme.primaryColor
-                  .withValues(alpha: ctx.isDark ? .22 : .10)
+              ? AppTheme.primaryColor.withValues(alpha: ctx.isDark ? .22 : .10)
               : ctx.surfaceColor,
           borderRadius: BorderRadius.circular(4),
           border: Border.all(
@@ -652,62 +652,62 @@ class _ToolboxPageState extends State<ToolboxPage> {
       backgroundColor: context.scaffoldColor,
       body: StyleAtmosphereBackdrop(
         child: Stack(
-        children: [
-          SafeArea(
-            child: Column(
           children: [
-            const SizedBox(height: 12),
-            // 标题居中 + 右上角服务管理入口。
-            // 用「等宽左占位 + Expanded(Center) + 图标」三栏，标题才真正居中（对齐「我的」页头部）；
-            // Stack + Positioned 方案下 Stack 宽度会被标题文字撑成"文字宽"，图标看起来卡在中间。
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
-              child: Row(
+            SafeArea(
+              child: Column(
                 children: [
-                  const SizedBox(width: 48), // 与右侧图标等宽
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        S.tr('服务'),
-                        style: TextStyle(
-                          fontSize: AppTheme.fontDisplay,
-                          fontWeight: FontWeight.bold,
-                          color: context.textPrimary,
+                  const SizedBox(height: 12),
+                  // 标题居中 + 右上角服务管理入口。
+                  // 用「等宽左占位 + Expanded(Center) + 图标」三栏，标题才真正居中（对齐「我的」页头部）；
+                  // Stack + Positioned 方案下 Stack 宽度会被标题文字撑成"文字宽"，图标看起来卡在中间。
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 48), // 与右侧图标等宽
+                        Expanded(
+                          child: Center(
+                            child: Text(
+                              S.tr('服务'),
+                              style: TextStyle(
+                                fontSize: AppTheme.fontDisplay,
+                                fontWeight: FontWeight.bold,
+                                color: context.textPrimary,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                        _buildManageActionButton(context),
+                      ],
                     ),
                   ),
-                  _buildManageActionButton(context),
+                  const SizedBox(height: 4),
+                  _searchBar(),
+                  Expanded(
+                    child: tools.isEmpty
+                        ? _emptyScroll()
+                        : shown.isEmpty
+                            ? _noMatch()
+                            : _query.trim().isNotEmpty
+                                ? _searchResults(shown)
+                                : _grouped
+                                    ? _groupedList(shown, favorites)
+                                    : _flatList(shown),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 4),
-            _searchBar(),
-            Expanded(
-              child: tools.isEmpty
-                  ? _emptyScroll()
-                  : shown.isEmpty
-                      ? _noMatch()
-                      : _query.trim().isNotEmpty
-                          ? _searchResults(shown)
-                          : _grouped
-                              ? _groupedList(shown, favorites)
-                              : _flatList(shown),
-            ),
-          ],
-          ),
-            ),
-          if (_introTools.isNotEmpty)
-            GuideLayer(
-              child: ServiceIntroOverlay(
-                tools: _introTools,
-                onDecided: _onIntroDecided,
-                onAcceptAll: _onIntroAcceptAll,
-                onFinished: _finishIntro,
+            if (_introTools.isNotEmpty)
+              GuideLayer(
+                child: ServiceIntroOverlay(
+                  tools: _introTools,
+                  onDecided: _onIntroDecided,
+                  onAcceptAll: _onIntroAcceptAll,
+                  onFinished: _finishIntro,
+                ),
               ),
-            ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -783,7 +783,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
                 ),
               ],
             ),
-            child: const Icon(Icons.tune_rounded, size: 19, color: Colors.white),
+            child:
+                const Icon(Icons.tune_rounded, size: 19, color: Colors.white),
           ),
         ),
       );
@@ -1031,11 +1032,13 @@ class _ToolboxPageState extends State<ToolboxPage> {
               const SizedBox(height: 12),
               Text(S.tr('所有服务已隐藏'),
                   style: TextStyle(
-                      fontSize: AppTheme.fontTitle, color: context.textSecondary)),
+                      fontSize: AppTheme.fontTitle,
+                      color: context.textSecondary)),
               const SizedBox(height: 6),
               Text(S.tr('点右上角设置图标可重新开启'),
                   style: TextStyle(
-                      fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textTertiary)),
               const SizedBox(height: 16),
               TextButton.icon(
                 onPressed: _openServiceSettings,
