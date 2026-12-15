@@ -1,9 +1,12 @@
+import 'study_links.dart';
+import '../services/sync_policy.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'home/home_cards.dart';
 import '../widgets/home_week_strip.dart';
+import '../widgets/daily_updates_card.dart';
 import '../widgets/home_todo_list.dart';
 import '../widgets/home_weather_card.dart';
 import '../widgets/liquid_glass.dart';
@@ -28,7 +31,7 @@ import '../theme/app_theme.dart';
 import '../widgets/style_chrome.dart';
 
 import 'add_todo_dialog.dart';
-import '../app.dart' show AppTabs;
+import 'home_layout_settings_page.dart';
 import 'todo_calendar_page.dart';
 
 class _DaySnapshot {
@@ -119,6 +122,7 @@ class HomePageState extends ConsumerState<HomePage>
   @override
   void initState() {
     super.initState();
+    todoChanges.addListener(_refreshLearning);
     // 语言切换：问候语要立刻跟着变（首页是被 IndexedStack 保活的同一实例）。
     AppLocale.notifier.addListener(_onLocaleChanged);
     _selectedDate = DateTime.now();
@@ -150,7 +154,7 @@ class HomePageState extends ConsumerState<HomePage>
       // 学习通同步：放这里是为了不跟首屏抢 IO，也不阻塞 runApp。
       // 服务自己会判断「有没有绑定 / 开关关没关 / 距上次是否满 6 小时」，
       // 三个条件任一不满足就直接返回，平时连一次网络请求都不会发。
-      unawaited(ChaoxingSyncService.syncIfDue());
+      unawaited(SyncPolicy.refreshLearning());
     });
     _rescheduleAll();
     _loadOverview();
@@ -305,6 +309,7 @@ class HomePageState extends ConsumerState<HomePage>
 
   @override
   void dispose() {
+    todoChanges.removeListener(_refreshLearning);
     ExamStorage.revision.removeListener(_refreshExamDays);
     ChaoxingSyncService.revision.removeListener(_refreshLearning);
     AppLocale.notifier.removeListener(_onLocaleChanged);
@@ -390,7 +395,7 @@ class HomePageState extends ConsumerState<HomePage>
   void onHomeTabResumed() {
     if (!mounted) return;
     _checkDayChange();
-    unawaited(ChaoxingSyncService.syncIfDue());
+    unawaited(SyncPolicy.refreshLearning());
     setState(() => _refreshTick++);
     _load(forDay: _selectedDate);
     _loadOverview();
@@ -705,8 +710,10 @@ class HomePageState extends ConsumerState<HomePage>
         const SizedBox(width: 2),
         _overlayAction(
           icon: Icons.settings_outlined,
-          tooltip: S.tr('设置'),
-          onTap: AppTabs.openSettings,
+          tooltip: S.tr('首页个性化'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => const HomeLayoutSettingsPage(),
+          )),
         ),
         const SizedBox(width: 4),
       ],
@@ -908,8 +915,11 @@ class HomePageState extends ConsumerState<HomePage>
                                 const SizedBox(height: 10),
                                 // 2026-12-08：交流群号搬去「我的 → 关于」。
                                 // 首页头部是「今天要做什么」，群号和它无关，还占着首屏。
-                                Row(
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 14,
                                   children: [
+                                    const DeerShortcut(),
                                     if (kIsWeb)
                                       const _WebVersionTag()
                                     else
@@ -1125,7 +1135,7 @@ class HomePageState extends ConsumerState<HomePage>
     if (state == AppLifecycleState.resumed) {
       _checkDayChange();
       _refreshCampusNet();
-      unawaited(ChaoxingSyncService.syncIfDue());
+      unawaited(SyncPolicy.refreshLearning());
       unawaited(ExamSync.refresh());
       _ensureStats();
       _load();

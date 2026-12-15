@@ -31,7 +31,8 @@ const String _kWebFileHint = '网页版没有本地文件列表，下载的文�
 /// 按「课程 + 教材」聚合，不按教师区分 —— 同一门课可能换老师、换教材。
 /// 课程内两区：教材 PDF / 试卷（答案绑定在试卷下，未关联答案单列）。
 class ResourceCenterPage extends StatefulWidget {
-  const ResourceCenterPage({super.key});
+  const ResourceCenterPage({super.key,this.courseName});
+  final String? courseName;
 
   @override
   State<ResourceCenterPage> createState() => _ResourceCenterPageState();
@@ -51,6 +52,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
   @override
   void initState() {
     super.initState();
+    if(widget.courseName!=null){_query=widget.courseName!;_search.text=_query;}
     _load();
   }
 

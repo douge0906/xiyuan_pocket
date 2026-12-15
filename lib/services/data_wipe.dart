@@ -48,6 +48,7 @@ class DataWipe {
       final prefs = await SharedPreferences.getInstance();
       removed = prefs.getKeys().length;
       await prefs.clear();
+      StorageService.accountRevision.value++;
       await prefs.reload();
     } catch (_) {
       // 清不掉也不能让退出流程卡住
@@ -92,7 +93,9 @@ class DataWipe {
     } catch (_) {}
 
     try {
-      if (!kIsWeb) await clearOwnedDocuments(await getApplicationDocumentsDirectory());
+      if (!kIsWeb) {
+        await clearOwnedDocuments(await getApplicationDocumentsDirectory());
+      }
     } on Exception catch (error) {
       debugPrint('[DataWipe] Documents cleanup: $error');
     }

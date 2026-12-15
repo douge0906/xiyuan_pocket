@@ -30,6 +30,17 @@ class CampusMapPage extends StatefulWidget {
     return names.length == 1 ? names.single : null;
   }
 
+  /// 只传正规化后的楼名和教室号。多地点、楼层描述或座位号不参与猜测。
+  static String? classroomTarget(String room) {
+    final name = teachingBuilding(room);
+    if (name == null) return null;
+    final compact = room.replaceAll(RegExp(r'\s+'), '');
+    final match =
+        RegExp(r'^(.+?)楼?[-－]?(\d{3,4})(?:教室|室)?$').firstMatch(compact);
+    if (match == null || '${match[1]}楼' != name) return name;
+    return '$name${match[2]}';
+  }
+
   @override
   State<CampusMapPage> createState() => _CampusMapPageState();
 }

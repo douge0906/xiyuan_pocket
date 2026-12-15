@@ -107,7 +107,7 @@ button:active{background:#374151}
 <canvas aria-label="校园地图，拖动平移，双指缩放或旋转"></canvas>
 <footer>无锡学院总平面图 · © OpenStreetMap contributors</footer>
 <header class="panel">
-<input id="query" placeholder="搜索校园地点" enterkeyhint="search" autocomplete="off" aria-label="搜索地点">
+<input id="query" placeholder="地点或教室，如勤学301" enterkeyhint="search" autocomplete="off" aria-label="搜索地点">
 <button id="directory" aria-label="楼栋列表"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
 <button id="openRoute" aria-label="路线规划"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"><path d="M12 2 22 12 12 22 2 12Z M8 15v-4h8m-3-3 3 3-3 3"/></svg>路线</button>
 <button id="reset" aria-label="全校视图"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="7"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/></svg></button>
@@ -491,8 +491,9 @@ function label(item,placement){
   let left=placement?.[0]??anchor
   const base=top-structureHeight(item)
   let row=placement?.[1]??base
+  const text=item===state.selected&&selectedRoom?item.name+' '+selectedRoom:item.name
   if(!lengths.has(item.name)) lengths.set(item.name,brush.measureText(item.name).width+12)
-  const length=lengths.get(item.name)
+  const length=text===item.name?lengths.get(item.name):brush.measureText(text).width+12
   const serviceOverview=item.model&&scale<.7&&!state.angle&&!placement
   if(serviceOverview){
     const away=item.model==='parcel'?-26:item.model==='locker'&&item.c[0]<0?-49:0
@@ -562,10 +563,10 @@ function label(item,placement){
     path(line,null,'#ffffffcf',3)
     path(line,null,tint(item),1)
   }
-  labels.push(box)
+  labels.push({...box,text})
 }
 function paintLabel(box){
-  const {item}=box
+  const {item,text}=box
   const left=(box.left+box.right)/2,row=box.top+10
   brush.beginPath()
   brush.moveTo(box.left+10,row)
@@ -581,7 +582,7 @@ function paintLabel(box){
     brush.fill()
     brush.fillStyle='#29394b'
   }
-  brush.fillText(item.name,left,row)
+  brush.fillText(text,left,row)
 }
 function teachingLabels(){
   for(const [index,items] of teachingRows.entries()){
@@ -920,11 +921,21 @@ function hideList(){
   query.value=''
   query.blur()
 }
-function focusBuilding(name){
-  const item=buildings.find(building=>building.name===name)
-  if(item) focusItem(item)
+// 仅有楼栋轮廓。对明确的三位教室号按首位提示楼层，不能推断室内坐标。
+function roomHint(item,value){
+  if(item.cat!=='teach') return ''
+  const m=normalize(value).match(/^(.+?)楼?[-－]?(\d{3,4})(?:教室|室)?$/)
+  if(!m||m[1]!==item.name.replace(/楼$/,'')) return ''
+  const floor=Number(m[2][0])
+  return m[2]+'室'+(m[2].length===3&&floor>0&&floor<=item.floors?' · 推测'+floor+'楼':'')
 }
-function focusItem(item){
+let selectedRoom=''
+function focusBuilding(name){
+  const item=buildings.find(building=>building.name===name||roomHint(building,name))
+  if(item) focusItem(item,name)
+}
+function focusItem(item,value=query.value){
+  selectedRoom=roomHint(item,value)
   hideList()
   if(!matches(item)) setFilter('all')
   state.selected=item
@@ -948,9 +959,7 @@ function search(value){
   const found=priority.filter(item=>{
     const terms=[item.name,categories[item.cat][0],phrase.length>1&&item.sub,phrase.length>1&&item.alias].filter(Boolean)
     if(terms.some(term=>normalize(term).includes(phrase))) return true
-    if(item.cat!=='teach') return false
-    const classroom=phrase.match(/^(.+?)楼?[-－]?\d{3,4}$/)
-    return classroom&&classroom[1]===item.name.replace(/楼$/,'')
+    return !!roomHint(item,phrase)
   })
   if(!phrase) return found
   const rank=item=>{
@@ -981,7 +990,8 @@ function renderOptions(container,items,onSelect){
     name.className='name'
     name.textContent=item.name
     const hint=document.createElement('small')
-    hint.textContent=item.sub||categories[item.cat][0]
+    const input=container===results?query:activeField
+    hint.textContent=roomHint(item,input?.value||'')||item.sub||categories[item.cat][0]
     const marker=dot(item.cat)
     marker.style.background=tint(item)
     button.append(marker,name,hint)

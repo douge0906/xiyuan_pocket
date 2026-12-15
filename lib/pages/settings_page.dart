@@ -1,3 +1,11 @@
+import 'weather_page.dart';
+import 'brief_settings_page.dart';
+import 'tools/course_table_settings_page.dart';
+import 'message_settings_page.dart';
+import 'home_layout_settings_page.dart';
+import 'widget_settings_page.dart';
+import 'todo_manager_page.dart';
+import 'sync_settings_page.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -52,6 +60,51 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  String _query = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<Widget> _matches() {
+    final links = <String, Widget>{
+      '应用背景 · 主题色与手绘背景': const DisplaySettingsPage(locate: true),
+      '日间背景': const DisplaySettingsPage(locate: true, night: false),
+      '夜间背景': const DisplaySettingsPage(locate: true, night: true),
+      '界面风格 · 外观与深色模式': const DisplaySettingsPage(),
+      '课表背景 · 课程样式': const CourseTableSettingsPage.appearance(),
+      '首页 · 布局管理': const HomeLayoutSettingsPage(),
+      if (!kIsWeb) '小组件背景 · 透明度与隐私': const WidgetSettingsPage(),
+      if (!kIsWeb) '上课提醒 · 课程通知': const NotificationReminderPage(),
+      '待办提醒 · 默认时间': const TodoPreferencesPage(),
+      '成绩更新提醒': const BriefSettingsPage(),
+      '考试提醒 · 倒计时': const BriefSettingsPage(),
+      '学习通作业提醒': const BriefSettingsPage(),
+      '电费提醒 · 一卡通余额': const BriefSettingsPage(group: '校园生活'),
+      '锡小鹿提醒 · 消息免打扰': const BriefSettingsPage(group: '显示'),
+      '天气提醒': const WeatherPage(),
+      '消息设置 · 订阅与关键词': const MessageSettingsPage(),
+      '数据同步 · 自动更新与重试': const SyncSettingsPage(),
+    };
+    final results = <Widget>[
+      for (final e in links.entries)
+        if (e.key.toLowerCase().contains(_query))
+          ListTile(
+              title: Text(e.key),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                FocusScope.of(context).unfocus();
+                _push(e.value);
+              }),
+      if ('通用设置'.contains(_query))
+        ListTile(title: const Text('通用设置'), onTap: _openGeneral)
+    ];
+    return results.isEmpty ? [const ListTile(title: Text('未找到相关设置'))] : results;
+  }
+
   /// 版本号。
   String _version = '';
   bool _working = false;
@@ -122,165 +175,196 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                 children: [
                   if (_working) const LinearProgressIndicator(),
-                  SettingsSectionLabel(S.t('sec_function')),
-                  SettingsCard(
-                    children: settingsWithDividers(context, [
-                      if (!kIsWeb)
-                        SettingsEntryRow(
-                          icon: Icons.notifications_active_outlined,
-                          title: S.t('item_notifications'),
-                          onTap: () => _push(const NotificationReminderPage()),
-                        ),
-                      ValueListenableBuilder<NavLayout>(
-                        valueListenable: NavPrefs.notifier,
-                        builder: (context, _, __) => SettingsEntryRow(
-                          icon: Icons.view_compact_outlined,
-                          title: S.tr('模式选择'),
-                          value: NavPrefs.preset == NavPreset.minimal
-                              ? S.tr('极简模式')
-                              : S.tr('普通模式'),
-                          onTap: _selectMode,
-                        ),
-                      ),
-                      ValueListenableBuilder<AppDesignStyle>(
-                        valueListenable: AppTheme.styleNotifier,
-                        builder: (context, style, _) => SettingsEntryRow(
-                          icon: Icons.palette_outlined,
-                          title: S.t('sec_display'),
-                          value: AppLocale.current == AppLanguage.en
-                              ? style.englishLabel
-                              : style.label,
-                          onTap: () => _push(const DisplaySettingsPage()),
-                        ),
-                      ),
-                      if (kIsWeb)
-                        SettingsEntryRow(
-                          icon: Icons.sync_lock_rounded,
-                          title: S.t('item_refresh_token'),
-                          onTap: _refreshDeviceToken,
-                        )
-                      else
-                        SettingsEntryRow(
-                          icon: Icons.widgets_outlined,
-                          title: S.tr('桌面与小组件'),
-                          onTap: () => _push(const WidgetHubPage()),
-                        ),
-                      SettingsEntryRow(
-                        icon: Icons.tune_rounded,
-                        title: S.t('sec_general'),
-                        onTap: _openGeneral,
-                      ),
-                    ]),
-                  ),
-                  SettingsSectionLabel(S.tr('隐私与协议')),
-                  SettingsCard(
+                  TextField(
+                      controller: _search,
+                      onChanged: (v) =>
+                          setState(() => _query = v.trim().toLowerCase()),
+                      decoration: InputDecoration(
+                          hintText: '搜索设置',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.clear),
+                                  onPressed: () {
+                                    _search.clear();
+                                    setState(() => _query = '');
+                                  }))),
+                  if (_query.isNotEmpty)
+                    ..._matches()
+                  else ...[
+                    const SizedBox(height: 8),
+                    SettingsSectionLabel(S.t('sec_function')),
+                    SettingsCard(
                       children: settingsWithDividers(context, [
-                    SettingsEntryRow(
-                      icon: Icons.privacy_tip_outlined,
-                      title: S.t('item_privacy'),
-                      onTap: () => _openLegal(S.t('item_privacy'),
-                          'assets/legal/privacy_policy.md'),
-                    ),
-                    // 2026-12-07：个人信息收集清单单独给一页。
-                    // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
-                    SettingsEntryRow(
-                      icon: Icons.checklist_rtl_rounded,
-                      title: S.tr('个人信息收集清单'),
-                      onTap: () => _openLegal(S.tr('个人信息收集清单'),
-                          'assets/legal/data_and_permissions.md'),
-                    ),
-                    SettingsEntryRow(
-                      icon: Icons.description_outlined,
-                      title: S.t('item_terms'),
-                      onTap: () => _openLegal(
-                          S.t('item_terms'), 'assets/legal/user_agreement.md'),
-                    ),
-                  ])),
-                  // ==================== 帮助与反馈 ====================
-                  SettingsSectionLabel(S.t('sec_help')),
-                  SettingsCard(
-                    children: settingsWithDividers(context, [
-                      if (kIsWeb)
-                        SettingsEntryRow(
-                          icon: Icons.new_releases_outlined,
-                          title: S.tr('网页版更新说明'),
-                          value: WebUpdateNotice.date,
-                          onTap: () => WebUpdateNotice.show(context),
+                        if (!kIsWeb)
+                          SettingsEntryRow(
+                            icon: Icons.notifications_active_outlined,
+                            title: S.t('item_notifications'),
+                            onTap: () =>
+                                _push(const NotificationReminderPage()),
+                          ),
+                        ValueListenableBuilder<NavLayout>(
+                          valueListenable: NavPrefs.notifier,
+                          builder: (context, _, __) => SettingsEntryRow(
+                            icon: Icons.view_compact_outlined,
+                            title: S.tr('模式选择'),
+                            value: NavPrefs.preset == NavPreset.minimal
+                                ? S.tr('极简模式')
+                                : S.tr('普通模式'),
+                            onTap: _selectMode,
+                          ),
                         ),
-                      if (kIsWeb)
-                        SettingsEntryRow(
-                          icon: Icons.add_to_home_screen_rounded,
-                          title: '添加到主屏幕与浏览器帮助',
-                          onTap: _browserHelp,
+                        ValueListenableBuilder<AppDesignStyle>(
+                          valueListenable: AppTheme.styleNotifier,
+                          builder: (context, style, _) => SettingsEntryRow(
+                            icon: Icons.palette_outlined,
+                            title: S.t('sec_display'),
+                            value: AppLocale.current == AppLanguage.en
+                                ? style.englishLabel
+                                : style.label,
+                            onTap: () => _push(const DisplaySettingsPage()),
+                          ),
                         ),
-                      SettingsEntryRow(
-                        icon: Icons.feedback_outlined,
-                        title: S.t('item_feedback'),
-                        onTap: () => showFeedbackDialog(context),
-                      ),
-                      if (kLegalContactEmail.isNotEmpty)
+                        if (kIsWeb)
+                          SettingsEntryRow(
+                            icon: Icons.sync_lock_rounded,
+                            title: S.t('item_refresh_token'),
+                            onTap: _refreshDeviceToken,
+                          )
+                        else
+                          SettingsEntryRow(
+                            icon: Icons.widgets_outlined,
+                            title: S.tr('桌面与小组件'),
+                            onTap: () => _push(const WidgetHubPage()),
+                          ),
                         SettingsEntryRow(
-                          icon: Icons.mail_outline_rounded,
-                          title: S.t('item_contact'),
-                          onTap: _contactEmail,
+                          icon: Icons.tune_rounded,
+                          title: S.t('sec_general'),
+                          onTap: _openGeneral,
                         ),
+                        SettingsEntryRow(
+                          icon: Icons.notifications_none_rounded,
+                          title: '锡小鹿提醒',
+                          onTap: () => _push(const BriefSettingsPage()),
+                        ),
+                        SettingsEntryRow(
+                          icon: Icons.sync_rounded,
+                          title: '数据同步',
+                          onTap: () => _push(const SyncSettingsPage()),
+                        ),
+                      ]),
+                    ),
+                    SettingsSectionLabel(S.tr('隐私与协议')),
+                    SettingsCard(
+                        children: settingsWithDividers(context, [
                       SettingsEntryRow(
-                        icon: Icons.movie_filter_outlined,
-                        title: S.tr('贡献者'),
-                        onTap: () => _push(const ContributorsPage()),
+                        icon: Icons.privacy_tip_outlined,
+                        title: S.t('item_privacy'),
+                        onTap: () => _openLegal(S.t('item_privacy'),
+                            'assets/legal/privacy_policy.md'),
+                      ),
+                      // 2026-12-07：个人信息收集清单单独给一页。
+                      // 隐私政策是"法律文本"，这张表是"给人看的"，两者不适合挤在一页。
+                      SettingsEntryRow(
+                        icon: Icons.checklist_rtl_rounded,
+                        title: S.tr('个人信息收集清单'),
+                        onTap: () => _openLegal(S.tr('个人信息收集清单'),
+                            'assets/legal/data_and_permissions.md'),
                       ),
                       SettingsEntryRow(
-                        icon: kIsWeb
-                            ? Icons.refresh_rounded
-                            : Icons.system_update_outlined,
-                        title: kIsWeb ? '重新加载页面' : S.t('item_check_update'),
-                        value: _checkingUpdate
-                            ? S.tr('正在检查…')
-                            : _version.isEmpty
-                                ? null
-                                : 'v$_version',
-                        onTap:
-                            _checkingUpdate || _working ? null : _checkUpdate,
+                        icon: Icons.description_outlined,
+                        title: S.t('item_terms'),
+                        onTap: () => _openLegal(S.t('item_terms'),
+                            'assets/legal/user_agreement.md'),
                       ),
-                    ]),
-                  ),
+                    ])),
+                    // ==================== 帮助与反馈 ====================
+                    SettingsSectionLabel(S.t('sec_help')),
+                    SettingsCard(
+                      children: settingsWithDividers(context, [
+                        if (kIsWeb)
+                          SettingsEntryRow(
+                            icon: Icons.new_releases_outlined,
+                            title: S.tr('网页版更新说明'),
+                            value: WebUpdateNotice.date,
+                            onTap: () => WebUpdateNotice.show(context),
+                          ),
+                        if (kIsWeb)
+                          SettingsEntryRow(
+                            icon: Icons.add_to_home_screen_rounded,
+                            title: '添加到主屏幕与浏览器帮助',
+                            onTap: _browserHelp,
+                          ),
+                        SettingsEntryRow(
+                          icon: Icons.feedback_outlined,
+                          title: S.t('item_feedback'),
+                          onTap: () => showFeedbackDialog(context),
+                        ),
+                        if (kLegalContactEmail.isNotEmpty)
+                          SettingsEntryRow(
+                            icon: Icons.mail_outline_rounded,
+                            title: S.t('item_contact'),
+                            onTap: _contactEmail,
+                          ),
+                        SettingsEntryRow(
+                          icon: Icons.movie_filter_outlined,
+                          title: S.tr('贡献者'),
+                          onTap: () => _push(const ContributorsPage()),
+                        ),
+                        SettingsEntryRow(
+                          icon: kIsWeb
+                              ? Icons.refresh_rounded
+                              : Icons.system_update_outlined,
+                          title: kIsWeb ? '重新加载页面' : S.t('item_check_update'),
+                          value: _checkingUpdate
+                              ? S.tr('正在检查…')
+                              : _version.isEmpty
+                                  ? null
+                                  : 'v$_version',
+                          onTap:
+                              _checkingUpdate || _working ? null : _checkUpdate,
+                        ),
+                      ]),
+                    ),
 
-                  const SizedBox(height: 16),
-                  // 版本号 + 备案号合并成一行：两个都是「看着但不用点」的信息，
-                  // 分两行放就是多一行噪音。
-                  InkWell(
-                    onTap: _openIcp,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 6, horizontal: 8),
-                      child: Text(
-                        _version.isEmpty
-                            ? kIcpNumber
-                            : 'v$_version · $kIcpNumber',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            color: context.textTertiary),
-                      ),
-                    ),
-                  ),
-                  if (widget.signedIn) ...[
-                    const SizedBox(height: 20),
-                    SettingsCard(children: [
-                      InkWell(
-                        onTap: _working ? null : _confirmLogout,
-                        child: Padding(
-                          padding: const EdgeInsets.all(15),
-                          child: Center(
-                              child: Text(S.t('item_logout'),
-                                  style: TextStyle(
-                                      fontSize: AppTheme.fontBody,
-                                      fontWeight: FontWeight.w600,
-                                      color: context.dangerColor))),
+                    const SizedBox(height: 16),
+                    // 版本号 + 备案号合并成一行：两个都是「看着但不用点」的信息，
+                    // 分两行放就是多一行噪音。
+                    InkWell(
+                      onTap: _openIcp,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 6, horizontal: 8),
+                        child: Text(
+                          _version.isEmpty
+                              ? kIcpNumber
+                              : 'v$_version · $kIcpNumber',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: AppTheme.fontCaption,
+                              color: context.textTertiary),
                         ),
                       ),
-                    ]),
+                    ),
+                    if (widget.signedIn) ...[
+                      const SizedBox(height: 20),
+                      SettingsCard(children: [
+                        InkWell(
+                          onTap: _working ? null : _confirmLogout,
+                          child: Padding(
+                            padding: const EdgeInsets.all(15),
+                            child: Center(
+                                child: Text(S.t('item_logout'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontBody,
+                                        fontWeight: FontWeight.w600,
+                                        color: context.dangerColor))),
+                          ),
+                        ),
+                      ]),
+                    ],
                   ],
                 ],
               ),

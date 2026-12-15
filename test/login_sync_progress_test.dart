@@ -74,7 +74,9 @@ void main() {
 
     test('skipRest 把新步骤也收掉（对话框不会卡住不关）', () {
       LoginSyncProgress.done(LoginSyncStep.courses);
+      LoginSyncProgress.running(LoginSyncStep.grades);
       LoginSyncProgress.skipRest(note: '已跳过');
+      expect(LoginSyncProgress.isRunning, isFalse);
       expect(LoginSyncProgress.hasPending, isFalse);
       for (final e in LoginSyncProgress.notifier.value) {
         expect(e.status,

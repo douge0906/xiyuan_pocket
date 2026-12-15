@@ -112,7 +112,7 @@ void main() {
     await tester.pump(const Duration(seconds: 35));
   });
 
-  testWidgets('经典首页齿轮和未登录页都直达通用与界面设置', (tester) async {
+  testWidgets('首页齿轮只管理首页，返回仍在首页，未登录页保留应用设置', (tester) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('wxxy/widget_status'),
             (_) async => <String, dynamic>{});
@@ -127,6 +127,7 @@ void main() {
       'user_remember_password': false,
       'onboarding_done_v1': true,
       'guide_seen_login_tip': true,
+      'guide_seen_home_reorder': true,
       'course_welcome_shown': true,
     });
     await LegalConsentService.accept();
@@ -139,13 +140,23 @@ void main() {
     }
 
     await finishTransition();
-    await tester.tap(find.byTooltip('设置').first);
-    await finishTransition();
-    expect(AppTabs.currentPage, NavPage.user);
-    expect(AppTabs.pendingOpenSettings, isFalse);
-    expect(find.text('通用'), findsOneWidget);
-    expect(find.text('界面与显示'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
+    for (final style in AppDesignStyle.values) {
+      AppTheme.setDesignStyle(style);
+      await finishTransition();
+      expect(find.text('锡小鹿 · 今日提醒').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('首页个性化').first);
+      await finishTransition();
+      expect(AppTabs.currentPage, NavPage.home);
+      expect(find.text('首页个性化'), findsOneWidget);
+      expect(find.text('界面与显示'), findsNothing);
+      await tester.tap(find.byType(BackButton));
+      await tester.pump();
+      await finishTransition();
+      expect(AppTabs.currentPage, NavPage.home);
+      expect(find.byTooltip('首页个性化'), findsOneWidget);
+    }
+    AppTheme.setDesignStyle(AppDesignStyle.classic);
+    AppTabs.goUser();
     await finishTransition();
     await tester.tap(find.byKey(const ValueKey('login-settings')));
     await finishTransition();

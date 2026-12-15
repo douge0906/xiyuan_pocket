@@ -43,7 +43,8 @@ class ApiService {
       LocalCampusService.verifyLogin(username, password);
 
   /// Web 两步登录 · 第一步：取验证码图，建立待提交会话。
-  static Future<WebLoginStart> beginWebLogin(String username, String password) =>
+  static Future<WebLoginStart> beginWebLogin(
+          String username, String password) =>
       LocalCampusService.beginWebLogin(username, password);
 
   /// Web 两步登录 · 第二步：回填人工识别的验证码，完成 CAS 登录。
@@ -74,11 +75,15 @@ class ApiService {
     String password = '',
   }) async {
     final c = await _resolveCredential(username, password);
+    final revision = StorageService.accountRevision.value;
     final data =
         await LocalCampusService.fetchCardBalance(c.username, c.password);
     // 门面返回的是「余额本身」，而页面读的是 res['data']['balance'] —— 包一层对齐旧契约。
     final balance = data['balance'];
-    if (balance is num) {
+    if (balance is num &&
+        revision == StorageService.accountRevision.value &&
+        await StorageService.matchesUser(c.username) &&
+        revision == StorageService.accountRevision.value) {
       await DormService.saveCardCache(balance.toDouble());
       await WidgetSyncService.syncCardWidget();
     }
@@ -137,8 +142,8 @@ class ApiService {
   }) async {
     final c = await _resolveCredential(username, password);
     // ⚠️ 同上：页面读 res['data']['exams']，不包一层就会「查询成功但 0 门考试」。
-    final data = await LocalCampusService.queryExams(
-        c.username, c.password, xnm, xqm);
+    final data =
+        await LocalCampusService.queryExams(c.username, c.password, xnm, xqm);
     return {'data': data};
   }
 
@@ -177,7 +182,8 @@ class ApiService {
       {bool forceRefresh = false}) async {
     final c = await _resolveCredential('', '');
     final options = await LocalCampusService.fetchEmptyClassroomOptions(
-        c.username, c.password, forceRefresh: forceRefresh);
+        c.username, c.password,
+        forceRefresh: forceRefresh);
     return {'data': options.toJson()};
   }
 

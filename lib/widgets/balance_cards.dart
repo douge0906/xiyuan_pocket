@@ -1,3 +1,4 @@
+import '../services/storage_service.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -25,15 +26,29 @@ import 'tie_dye_patchwork.dart';
 /// 点一卡通卡片可强制刷新。
 ///
 /// 数据由客户端**直连融合门户**获取（见 `LocalCampusService.fetchCardBalance`）。
-class BalanceCardsSection extends StatefulWidget {
+class BalanceCardsSection extends StatelessWidget {
   const BalanceCardsSection({super.key});
 
   @override
-  State<BalanceCardsSection> createState() => _BalanceCardsSectionState();
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: StorageService.accountRevision,
+        builder: (_, generation, child) =>
+            _AccountBalances(key: ValueKey(generation)),
+      );
 }
 
-class _BalanceCardsSectionState extends State<BalanceCardsSection>
+class _AccountBalances extends StatefulWidget {
+  const _AccountBalances({super.key});
+  @override
+  State<_AccountBalances> createState() => _BalanceCardsSectionState();
+}
+
+class _BalanceCardsSectionState extends State<_AccountBalances>
     with WidgetsBindingObserver {
+  final _account = StorageService.accountRevision.value;
+  bool get _current =>
+      mounted && _account == StorageService.accountRevision.value;
+
   double? _balance;
   bool _loading = false;
   bool _refreshing = false;
@@ -93,7 +108,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
   /// 已退出登录就把卡片上的旧数据抹掉，别让它跨账号显示。
   Future<void> _resetIfLoggedOut() async {
     final logged = await AuthGate.isLoggedIn();
-    if (!mounted || logged) return;
+    if (!_current || logged) return;
     if (_balance == null && _elec == null && _error == null) return;
     setState(() {
       _balance = null;
@@ -108,7 +123,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
   /// 旧实现只在 initState 读一次，改完宿舍首页毫无反应（2026-10-26 反馈）。
   void _onDormChanged() {
     final d = DormStore.current.value;
-    if (!mounted || d?.display == _dorm?.display) return;
+    if (!_current || d?.display == _dorm?.display) return;
     _applyDorm(d);
   }
 
@@ -118,7 +133,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
   Future<void> _applyDorm(DormInfo? d) async {
     // 先取新宿舍自己的缓存（按楼栋+房号分键，换房间不会串）
     final cached = d == null ? null : await DormService.loadElecCache(d);
-    if (!mounted) return;
+    if (!_current) return;
     setState(() {
       _dorm = d;
       _elec = cached; // 新房间的缓存（没有就是 null，不显示旧房间的数）
@@ -140,7 +155,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
   Future<void> _refreshAll() async {
     if (!_canQuery) return;
     await _load();
-    if (!mounted) return;
+    if (!_current) return;
     if (!_skipAutoElec) await _loadElec();
   }
 
@@ -151,16 +166,16 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
     if (!_canQuery) {
       // Web 端不需要校园网：能不能查只取决于控制端在不在线。
       _error = kIsWeb ? '服务暂不可用' : '未连接校园网';
-      if (mounted) setState(() {});
+      if (_current) setState(() {});
       return;
     }
     if (!await AuthGate.isLoggedIn()) {
-      if (mounted) setState(() => _error = '登录后查看');
+      if (_current) setState(() => _error = '登录后查看');
       return;
     }
 
     final hasValue = _balance != null;
-    if (mounted) {
+    if (_current) {
       setState(() {
         if (hasValue) {
           _refreshing = true;
@@ -177,10 +192,10 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
       // 干等 1.2 秒解决不了问题，只会拖慢（2026-10-26）。
       if (!kIsWeb && res.balance == null && res.reason != '登录失败(密码)') {
         await NetMode.probe(force: true);
-        if (!mounted) return;
+        if (!_current) return;
         res = await DormService.fetchCardBalanceDetailed();
       }
-      if (!mounted) return;
+      if (!_current) return;
       if (res.balance != null) {
         try {
           await DormService.saveCardCache(res.balance!);
@@ -188,7 +203,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
           // 存储不可用时，仍展示当前余额。
         }
         if (!kIsWeb) unawaited(WidgetSyncService.syncCardWidget());
-        if (!mounted) return;
+        if (!_current) return;
         setState(() {
           _balance = res.balance;
           _error = null;
@@ -203,7 +218,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
         });
       }
     } catch (_) {
-      if (!mounted) return;
+      if (!_current) return;
       setState(() {
         _error = '暂不可用';
         _loading = false;
@@ -217,10 +232,10 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
     //    否则首屏会先闪一下「--」再出数（2026-10-26 反馈）。
     final cachedBalance = await DormService.loadCardCache();
     // 2) 宿舍先于电费缓存：缓存按「楼栋+房号」区分
-    _dorm = await DormStore.load();
+    _dorm = await DormStore.load(publish: false);
     final cachedElec =
         _dorm == null ? null : await DormService.loadElecCache(_dorm!);
-    if (!mounted) return;
+    if (!_current) return;
     setState(() {
       _balance = cachedBalance ?? _balance;
       _elec = cachedElec ?? _elec;
@@ -248,14 +263,14 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
     // 进入页面必须重新确认「现在能不能走内网」：复用 App 启动时的旧结果
     // 会在刚连上校园网 / 刚切到校外时走错路径，表现为偶发自动登录失败。
     await NetMode.ensureFresh();
-    if (!mounted) return;
+    if (!_current) return;
     setState(() => _mode = NetMode.current);
     NetMode.notifier.removeListener(_onModeChanged);
     NetMode.notifier.addListener(_onModeChanged);
   }
 
   void _onModeChanged() {
-    if (!mounted) return;
+    if (!_current) return;
     final m = NetMode.current;
     if (m == _mode) return;
     setState(() => _mode = m);
@@ -278,7 +293,7 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
     _dormChecking = true;
     final d = await DormStore.load();
     _dormChecking = false;
-    if (!mounted) return;
+    if (!_current) return;
     if (d != null && (_dorm?.display != d.display)) {
       // 换宿舍：旧电费立刻清掉，避免显示上一个房间的数
       setState(() {
@@ -299,12 +314,10 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
       await _initNet();
       // 🔴 2026-11-04 审查 P2：原来重探一次就直接 return，界面毫无变化，
       //    用户点电费卡片完全没反应（首次使用、校外都会撞上）。
-      if (!mounted) return;
+      if (!mounted || !_current) return;
       if (!_canQuery) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(kIsWeb
-              ? '服务暂不可用，请稍后重试'
-              : '未连接校园网，电费需在校园网内查询'),
+          content: Text(kIsWeb ? '服务暂不可用，请稍后重试' : '未连接校园网，电费需在校园网内查询'),
         ));
         return;
       }
@@ -313,14 +326,14 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
       // 用户可能在「我的」页刚填过，先回读一次，避免又弹一遍
       final saved = await DormStore.load();
       if (saved != null) {
-        if (!mounted) return;
+        if (!mounted || !_current) return;
         setState(() => _dorm = saved);
         await _loadElec();
         return;
       }
-      if (!mounted) return;
+      if (!mounted || !_current) return;
       final d = await showDormDialog(context, current: null);
-      if (d == null || !mounted) return;
+      if (d == null || !_current) return;
       await DormStore.save(d);
       setState(() {
         _dorm = d;
@@ -341,12 +354,12 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
   Future<void> _openElectricity() async {
     if (_dorm == null) {
       await _onElecTap();
-      if (!mounted || _dorm == null) return;
+      if (!mounted || !_current || _dorm == null) return;
     } else {
       // 有宿舍时也要先取一次最新值，否则详情页首屏永远是卡片上那份
       // 可能已过期数天的缓存（详情页 initState 只读 widget.info）。
       if (!_skipAutoElec) await _loadElec();
-      if (!mounted || _dorm == null) return;
+      if (!mounted || !_current || _dorm == null) return;
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -354,9 +367,9 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
       ),
     );
     // 详情页里可能点过「手动更新」—— 回来按缓存同步卡片，否则卡片还显示旧数
-    if (!mounted) return;
+    if (!mounted || !_current) return;
     final cached = await DormService.loadElecCache(_dorm!);
-    if (cached != null && mounted) setState(() => _elec = cached);
+    if (cached != null && _current) setState(() => _elec = cached);
   }
 
   /// 两个宿舍是否同一间（楼栋 + 房号）。
@@ -376,17 +389,18 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
     if (info == null) {
       // 同上：重探网络比干等有效
       await NetMode.probe(force: true);
-      if (!mounted) return;
+      if (!_current) return;
       info = await DormService.query(dorm);
     }
-    if (info != null) {
+    if (!_current) return;
+    if (info != null && _sameDorm(dorm, _dorm)) {
       await DormService.saveElecCache(info, dorm);
-      if (info.balance != null) {
+      if (_current && info.balance != null) {
         await DormService.saveElecPoint(info.balance!,
             kwh: info.kwh, dorm: dorm);
       }
     }
-    if (!mounted) return;
+    if (!_current) return;
     // 🔴 丢弃过期结果：查询期间用户可能改了宿舍号（_dorm 已变），
     //    这时旧房间的余额不能写进 _elec（会显示成新房间的数据）。
     if (!_sameDorm(dorm, _dorm)) {
@@ -413,10 +427,10 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
   Future<void> _manualRefresh() async {
     if (_loading || _refreshing) return;
     await NetMode.ensureFresh();
-    if (!mounted) return;
+    if (!_current) return;
     if (_canQuery) {
       await _load();
-      if (!mounted) return;
+      if (!_current) return;
       await _loadElec();
     }
   }
@@ -443,9 +457,9 @@ class _BalanceCardsSectionState extends State<BalanceCardsSection>
           ),
         );
         // 详情页里可能刚手动更新过余额 → 回读缓存同步卡片
-        if (!mounted) return;
+        if (!_current) return;
         final cached = await DormService.loadCardCache();
-        if (cached != null && mounted) setState(() => _balance = cached);
+        if (cached != null && _current) setState(() => _balance = cached);
       },
       onElecTap: _openElectricity,
     );
@@ -522,9 +536,7 @@ class UserBalanceCards extends StatelessWidget {
       // Web 端没有「校园网」这个概念，写「未连接校园网」只会让用户
       // 以为要连校园网才能用；这里改成与实际相符的「点击查询 / 重试」。
       cardHint = balanceError ??
-          (campusOnline
-              ? '暂无数据'
-              : (kIsWeb ? '点击查询' : '未连接校园网'));
+          (campusOnline ? '暂无数据' : (kIsWeb ? '点击查询' : '未连接校园网'));
     }
 
     // 电费：必须先连校园网，再填宿舍号，才查得到。

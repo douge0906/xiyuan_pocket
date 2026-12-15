@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../services/storage_service.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +51,8 @@ class MyStudyPage extends ConsumerStatefulWidget {
 }
 
 class _MyStudyPageState extends ConsumerState<MyStudyPage> {
+  final _revision = StorageService.accountRevision.value;
+  bool get _sameAccount => _revision == StorageService.accountRevision.value;
   bool _checking = true;
   bool _credentialBound = false;
 
@@ -97,14 +100,18 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
   /// 是这轮刚统一掉的死路（考试页/教材页同规矩）。
   Future<void> _bootstrap() async {
     final config = await ref.read(userConfigProvider.notifier).ensureLoaded();
-    if (!mounted) return;
+    if (!mounted || !_sameAccount) return;
     setState(() {
       _credentialBound = config.username.trim().isNotEmpty;
       _checking = false;
     });
 
     await _loadCache();
-    if (mounted && _credentialBound && _archive == null && !_loading) {
+    if (_credentialBound &&
+        !await StudyStore.isFresh() &&
+        mounted &&
+        _sameAccount &&
+        !_loading) {
       unawaited(_refresh(silent: true));
     }
   }
@@ -116,9 +123,9 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       unawaited(_loadLocalCourses());
       return;
     }
-    if (!mounted) return;
+    if (!mounted || !_sameAccount) return;
     final updatedAt = await StudyStore.loadUpdatedAt();
-    if (!mounted) return;
+    if (!mounted || !_sameAccount) return;
     setState(() {
       _archive = cached;
       _fromCache = true;
@@ -144,7 +151,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       if (key.isEmpty || !seen.add(key)) continue;
       out.add(c);
     }
-    if (!mounted) return;
+    if (!mounted || !_sameAccount) return;
     setState(() => _localCourses = out);
   }
 
@@ -173,8 +180,14 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     try {
       final data = await ApiService.fetchStudy(xnm: _xnm, xqm: _xqm);
       final archive = data['data'] as StudyArchive;
-      await StudyStore.save(archive);
-      if (!mounted) return;
+      final saved = await StudyStore.save(archive, revision: _revision);
+      if (!saved && _archive != null) {
+        if (mounted && _sameAccount) {
+          setState(() => _errorText = '未取得完整档案，已保留上次记录');
+        }
+        return;
+      }
+      if (!mounted || !_sameAccount) return;
       setState(() {
         _archive = archive;
         _fromCache = false;
@@ -188,7 +201,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       if (archive.isUnconfigured) unawaited(_loadLocalCourses());
     } catch (e) {
       final msg = _humanize(e);
-      if (!mounted) return;
+      if (!mounted || !_sameAccount) return;
       // 抓取失败但本机有缓存 → 继续展示缓存，不清空（本项目的铁律）
       if (_archive != null) {
         setState(() => _errorText = msg);
@@ -210,7 +223,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
   }
 
   void _toast(String msg) {
-    if (!mounted) return;
+    if (!mounted || !_sameAccount) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(msg)));
@@ -221,9 +234,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return StyledPageScaffold(
       appBar: AppBar(
-        title:
-            Text(S.tr('我的学业'),
-                style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(S.tr('我的学业'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.styledBarColor,
         foregroundColor: context.actionColor,
         elevation: 0,
@@ -248,7 +260,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
               : Stack(
                   children: [
                     Positioned.fill(child: _buildBody(isDark)),
-                    if (_loading)
+                    if (_loading && _archive == null)
                       Positioned.fill(
                         child: LoadingOverlay(
                           seconds: _seconds,
@@ -281,8 +293,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       } else {
         parts.add(c.pattern.label);
       }
-      parts.add(
-          S.trArgs('第 {a}-{b} 节', {'a': c.startSlot, 'b': c.endSlot}));
+      parts.add(S.trArgs('第 {a}-{b} 节', {'a': c.startSlot, 'b': c.endSlot}));
       if (c.weeks.trim().isNotEmpty) parts.add(c.weeks.trim());
       return parts.join(' · ');
     }
@@ -345,7 +356,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: context.textTertiary)),
-                if (c.teacher.trim().isNotEmpty || c.classroom.trim().isNotEmpty)
+                if (c.teacher.trim().isNotEmpty ||
+                    c.classroom.trim().isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 3),
                     child: Text(
@@ -509,7 +521,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: AppTheme.fontSmall, color: context.textSecondary),
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary),
                   ),
                 ),
                 if (a.mode == StudyMode.degraded)
@@ -543,7 +556,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
             ),
             const SizedBox(height: 6),
             Text(creditText,
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall, color: context.textTertiary)),
           ],
         ],
       ),
@@ -561,7 +575,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                 color: context.textPrimary)),
         const SizedBox(width: 3),
         Text(label,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+            style: TextStyle(
+                fontSize: AppTheme.fontCaption, color: context.textTertiary)),
       ],
     );
   }
@@ -572,8 +587,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     final got = a.earnedCredits;
     final need = a.requiredCredits;
     if (got == null || need == null || need <= 0) return null;
-    return S.trArgs('已获 {got} / 要求 {need} 学分',
-        {'got': _trim(got), 'need': _trim(need)});
+    return S.trArgs(
+        '已获 {got} / 要求 {need} 学分', {'got': _trim(got), 'need': _trim(need)});
   }
 
   double _creditProgress(StudyArchive a) {
@@ -685,7 +700,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                       Text(
                         '${b.courseCount}${S.tr('门')} · ${S.tr('通过')} ${b.passedCount}',
                         style: TextStyle(
-                            fontSize: AppTheme.fontSmall, color: context.textTertiary),
+                            fontSize: AppTheme.fontSmall,
+                            color: context.textTertiary),
                       ),
                       const SizedBox(width: 2),
                       AnimatedRotation(
@@ -774,11 +790,13 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
         Expanded(
           child: Text(
             parts.join(' · '),
-            style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary),
+            style: TextStyle(
+                fontSize: AppTheme.fontSmall, color: context.textSecondary),
           ),
         ),
         Text(S.trArgs('完成 {p}%', {'p': pct}),
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+            style: TextStyle(
+                fontSize: AppTheme.fontCaption, color: context.textTertiary)),
       ],
     );
   }
@@ -863,7 +881,10 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       child: Text(
         s.label,
         style: TextStyle(
-            fontSize: AppTheme.fontCaption, height: 1.1, color: color, fontWeight: FontWeight.w500),
+            fontSize: AppTheme.fontCaption,
+            height: 1.1,
+            color: color,
+            fontWeight: FontWeight.w500),
       ),
     );
   }
@@ -873,8 +894,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
-        backgroundColor:
-            context.cardColor,
+        backgroundColor: context.cardColor,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
         insetPadding: const EdgeInsets.symmetric(horizontal: 28),
@@ -955,13 +975,16 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
           SizedBox(
             width: 68,
             child: Text(label,
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall, color: context.textTertiary)),
           ),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                  fontSize: AppTheme.fontSmall, height: 1.4, color: context.textPrimary),
+                  fontSize: AppTheme.fontSmall,
+                  height: 1.4,
+                  color: context.textPrimary),
             ),
           ),
         ],
@@ -989,7 +1012,9 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
             child: Text(
               S.trArgs('{msg}\n下面是上次成功获取的数据。', {'msg': msg}),
               style: TextStyle(
-                  fontSize: AppTheme.fontSmall, height: 1.5, color: context.textPrimary),
+                  fontSize: AppTheme.fontSmall,
+                  height: 1.5,
+                  color: context.textPrimary),
             ),
           ),
         ],
@@ -1015,7 +1040,9 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
         parts.join(' · '),
         textAlign: TextAlign.center,
         style: TextStyle(
-            fontSize: AppTheme.fontCaption, height: 1.7, color: context.textTertiary),
+            fontSize: AppTheme.fontCaption,
+            height: 1.7,
+            color: context.textTertiary),
       ),
     );
   }

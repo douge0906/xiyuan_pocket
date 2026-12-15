@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../services/storage_service.dart';
 
 import 'package:flutter/material.dart';
 import '../../widgets/empty_state_art.dart';
@@ -21,13 +22,16 @@ import '../../widgets/app_card.dart';
 /// 先打开业务页拿 csrftoken，再 POST 查询接口，解析正方返回的 JSON。
 /// 学期可选（默认当前学期），结果缓存在本地，下次进入先显示再刷新。
 class TextbookPage extends ConsumerStatefulWidget {
-  const TextbookPage({super.key});
+  const TextbookPage({super.key, this.courseName});
+  final String? courseName;
 
   @override
   ConsumerState<TextbookPage> createState() => _TextbookPageState();
 }
 
 class _TextbookPageState extends ConsumerState<TextbookPage> {
+  final _revision = StorageService.accountRevision.value;
+  bool get _sameAccount => _revision == StorageService.accountRevision.value;
   bool _checking = true;
   bool _credentialBound = false;
 
@@ -84,14 +88,18 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
   Future<void> _bootstrap() async {
     await _load();
     await _loadCache();
-    if (mounted && _credentialBound && _books.isEmpty && !_loading) {
+    if (mounted &&
+        _sameAccount &&
+        _credentialBound &&
+        _books.isEmpty &&
+        !_loading) {
       unawaited(_query());
     }
   }
 
   Future<void> _load() async {
     final config = await ref.read(userConfigProvider.notifier).ensureLoaded();
-    if (!mounted) return;
+    if (!mounted || !_sameAccount) return;
     final bound = config.username.trim().isNotEmpty;
     setState(() {
       _credentialBound = bound;
@@ -100,11 +108,13 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
   }
 
   Future<void> _loadCache() async {
-    final cached = await TextbookStorage.loadBooks();
-    if (cached.isEmpty || !mounted) return;
-    final semester = await TextbookStorage.loadSemester();
-    final updatedAt = await TextbookStorage.loadUpdatedAt();
-    if (!mounted) return;
+    final year = _xnm, term = _xqm;
+    final cached = await TextbookStorage.loadBooks(year: year, term: term);
+    if (cached.isEmpty || !mounted || !_sameAccount) return;
+    final semester = await TextbookStorage.loadSemester(year: _xnm, term: _xqm);
+    final updatedAt =
+        await TextbookStorage.loadUpdatedAt(year: _xnm, term: _xqm);
+    if (!mounted || !_sameAccount || _xnm != year || _xqm != term) return;
     setState(() {
       _books = cached;
       _semester = semester;
@@ -144,8 +154,11 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
       final parsed =
           rawList.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       await TextbookStorage.saveBooks(parsed,
+          year: _xnm,
+          term: _xqm,
+          revision: _revision,
           semester: data['semester'] as String?);
-      if (!mounted) return;
+      if (!mounted || !_sameAccount) return;
       setState(() {
         _books = parsed;
         _semester = data['semester'] as String?;
@@ -156,12 +169,14 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     } catch (e) {
       final msg = e.toString().replaceFirst('Exception: ', '').trim();
       // 查询失败但本地有缓存 → 继续展示缓存（不把已有内容清空）
-      final cached = await TextbookStorage.loadBooks();
+      final cached = await TextbookStorage.loadBooks(year: _xnm, term: _xqm);
       if (cached.isNotEmpty && mounted) {
-        final semester = await TextbookStorage.loadSemester();
-        final updatedAt = await TextbookStorage.loadUpdatedAt();
+        final semester =
+            await TextbookStorage.loadSemester(year: _xnm, term: _xqm);
+        final updatedAt =
+            await TextbookStorage.loadUpdatedAt(year: _xnm, term: _xqm);
         fallbackApplied = true;
-        if (!mounted) return;
+        if (!mounted || !_sameAccount) return;
         setState(() {
           _books = cached;
           _semester = semester;
@@ -194,7 +209,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
       labels: options.map((o) => o.label).toList(),
       currentIndex: currentIndex,
     );
-    if (picked == null || !mounted) return;
+    if (picked == null || !mounted || _loading || !_sameAccount) return;
     setState(() {
       _xnm = options[picked].xnm;
       _xqm = options[picked].xqm;
@@ -209,7 +224,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
   }
 
   void _toast(String msg) {
-    if (!mounted) return;
+    if (!mounted || !_sameAccount) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(msg)));
@@ -237,13 +252,13 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
       body: _checking
           ? const LoadingState()
           : ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                  children: [
-                    _buildSemesterRow(),
-                    const SizedBox(height: 16),
-                    ..._buildBody(),
-                  ],
-                ),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+              children: [
+                _buildSemesterRow(),
+                const SizedBox(height: 16),
+                ..._buildBody(),
+              ],
+            ),
     );
   }
 
@@ -263,8 +278,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
             child: Row(
               children: [
                 Icon(Icons.date_range_rounded,
-                    size: 20,
-                    color: context.textSecondary),
+                    size: 20, color: context.textSecondary),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -277,8 +291,7 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
                   ),
                 ),
                 Icon(Icons.keyboard_arrow_down_rounded,
-                    size: 22,
-                    color: context.textSecondary),
+                    size: 22, color: context.textSecondary),
               ],
             ),
           ),
@@ -407,9 +420,6 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     ];
   }
 
-
-
-
   /// 实际展示的教材：**只保留「当前选中的学期」且「确实有教材」的条目**。
   ///
   /// 两条过滤都来自用户实测反馈：
@@ -422,6 +432,10 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     final sem = _xnm.trim();
     final term = _xqm.trim();
     final filtered = _books.where((b) {
+      if (widget.courseName != null &&
+          (b['name'] ?? '').toString().trim() != widget.courseName) {
+        return false;
+      }
       // ① 没有教材信息 → 不显示
       if ((b['book'] ?? '').toString().trim().isEmpty) return false;
       // ② 学期不匹配 → 不显示（字段缺失时不参与判断）
@@ -432,20 +446,6 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
       return true;
     }).toList();
 
-    // 🔴 2026-10-13：缓存与当前筛选学期不一致时不要「装空」。
-    //    缓存可能是**别的学期**查的，而 _xnm/_xqm 是当前学期 —— 照原样过滤会把
-    //    整份缓存滤掉，页面显示「暂无教材」，其实数据就在本地（代码审查报告：
-    //    缓存学期过滤错 / 有数据却显示暂无教材）。
-    //    这里只在「来自缓存 + 过滤后为空 + 缓存里确有教材」时回退为不过滤，
-    //    正常联网查询的结果不受影响。
-    if (filtered.isEmpty && _fromCache && _books.isNotEmpty) {
-      final hasAny = _books.any((b) => (b['book'] ?? '').toString().trim().isNotEmpty);
-      if (hasAny) {
-        return _books
-            .where((b) => (b['book'] ?? '').toString().trim().isNotEmpty)
-            .toList();
-      }
-    }
     return filtered;
   }
 
@@ -532,7 +532,8 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(meta,
-                      style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
+                      style:
+                          TextStyle(fontSize: AppTheme.fontBody, color: muted)),
                 ),
               ],
             ),
@@ -546,7 +547,8 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(book,
-                      style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
+                      style:
+                          TextStyle(fontSize: AppTheme.fontBody, color: muted)),
                 ),
               ],
             ),
@@ -559,7 +561,8 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(classroom,
-                      style: TextStyle(fontSize: AppTheme.fontBody, color: muted)),
+                      style:
+                          TextStyle(fontSize: AppTheme.fontBody, color: muted)),
                 ),
               ],
             ),
@@ -580,5 +583,4 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
           : S.trArgs('{semester} 暂无教材预订信息', {'semester': _semester}),
     );
   }
-
 }

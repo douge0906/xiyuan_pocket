@@ -1,3 +1,4 @@
+import 'course/course_actions.dart';
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
@@ -101,7 +102,8 @@ String _semesterLabel(String xnm, String xqm) {
 final RegExp _kClockRe = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
 
 class CourseTableHomePage extends ConsumerStatefulWidget {
-  const CourseTableHomePage({super.key});
+  const CourseTableHomePage({super.key,this.initialDate});
+  final DateTime? initialDate;
 
   @override
   ConsumerState<CourseTableHomePage> createState() =>
@@ -363,7 +365,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     setState(() {
       _semesterStart = s;
       _selectedWeek =
-          CourseStorage.teachingWeek(DateTime.now(), _effectiveStart);
+          CourseStorage.teachingWeek(widget.initialDate??DateTime.now(), _effectiveStart);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1667,7 +1669,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         onEditTime: _showTimeEditDialog,
         onSyncTodos: () => _syncTodayCoursesToTodos(manual: true),
         onClearAll: _clearAll,
-        onTablesChanged: _load,
+        onTablesChanged: ()async{await ref.read(courseProvider.notifier).load();if(mounted)await _load();},
       ),
     ));
     await _loadDisplaySettings();
@@ -1697,7 +1699,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     //    `_loadSemesterStart` / `_changeSemesterStart` 都重算并跳页，这里漏了。
     final startChanged = _semesterStart != snap.semesterStart;
     final newWeek = CourseStorage.teachingWeek(
-        DateTime.now(),
+        widget.initialDate??DateTime.now(),
         snap.semesterStart ??
             CourseStorage.defaultSemesterStart(DateTime.now()));
 
@@ -3189,6 +3191,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         onSave: _saveCourse,
         onDelete: _deleteCourse,
       ),
+      onCourseActions:(c,w,d){if(!byId.containsKey(c.id))courseActions(context,c,w,d,()async{if(!mounted)return;await ref.read(courseProvider.notifier).load();if(mounted)await _load();});},
       onOpenDetail: (course) => byId.containsKey(course.id)
           ? WeekExam.show(context, [byId[course.id]!])
           : showCourseDetailSheet(

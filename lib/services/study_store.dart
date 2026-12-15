@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'storage_service.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,7 +24,7 @@ class StudyStore {
 
   static Future<StudyArchive?> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kArchive);
+    final raw = prefs.getString(StorageService.scopedKey(prefs, _kArchive));
     if (raw == null || raw.isEmpty) return null;
     try {
       final map = jsonDecode(raw);
@@ -36,7 +37,7 @@ class StudyStore {
 
   static Future<DateTime?> loadUpdatedAt() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kUpdatedAt);
+    final raw = prefs.getString(StorageService.scopedKey(prefs, _kUpdatedAt));
     if (raw == null || raw.isEmpty) return null;
     return DateTime.tryParse(raw);
   }
@@ -47,7 +48,8 @@ class StudyStore {
     if (at == null) return false;
     final a = await load();
     if (a == null) return false;
-    return DateTime.now().difference(at) < cacheTtl;
+    final age = DateTime.now().difference(at);
+    return !age.isNegative && age < cacheTtl;
   }
 
   /// 写缓存。**空档案一律不写；但「未配置」这个结论要写**（见类文档第 2 条）。
@@ -66,25 +68,34 @@ class StudyStore {
   ///
   ///    修法：内存里已有 full 档案时，**降级态不许覆盖它**，只更新一个「上次
   ///    尝试时间」供下次重试用。真要让用户看到「未配置」，得先清缓存。
-  static Future<bool> save(StudyArchive archive) async {
+  static Future<bool> save(StudyArchive archive, {int? revision}) async {
+    final start = revision ?? StorageService.accountRevision.value;
+    final store = await SharedPreferences.getInstance();
+    if (start != StorageService.accountRevision.value) return false;
+    final key = StorageService.scopedKey(store, _kArchive);
+    final timeKey = StorageService.scopedKey(store, _kUpdatedAt);
+    final failKey = StorageService.scopedKey(store, _kLastFailedAt);
     if (archive.blocks.isEmpty && !archive.isUnconfigured) return false;
 
     // 降级态 vs 已有完整档案：只允许降级态在「本来就没有完整档案」时落盘。
     if (archive.isUnconfigured) {
       final existing = await load();
-      if (existing != null && !existing.isUnconfigured && existing.blocks.isNotEmpty) {
+      if (existing != null &&
+          !existing.isUnconfigured &&
+          existing.blocks.isNotEmpty) {
         // 保住旧档案，只记一笔「这次抓取失败过」。
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_kLastFailedAt, DateTime.now().toIso8601String());
+        if (start != StorageService.accountRevision.value) return false;
+        await prefs.setString(failKey, DateTime.now().toIso8601String());
         return false;
       }
     }
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kArchive, jsonEncode(archive.toJson()));
-    await prefs.setString(
-        _kUpdatedAt, DateTime.now().toIso8601String());
-    await prefs.remove(_kLastFailedAt);
+    if (start != StorageService.accountRevision.value) return false;
+    await prefs.setString(key, jsonEncode(archive.toJson()));
+    await prefs.setString(timeKey, DateTime.now().toIso8601String());
+    await prefs.remove(failKey);
     return true;
   }
 
@@ -94,7 +105,8 @@ class StudyStore {
   static Future<DateTime?> loadLastFailedAt() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kLastFailedAt);
+      final raw =
+          prefs.getString(StorageService.scopedKey(prefs, _kLastFailedAt));
       if (raw == null || raw.isEmpty) return null;
       return DateTime.tryParse(raw);
     } catch (_) {
@@ -104,7 +116,11 @@ class StudyStore {
 
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kArchive);
-    await prefs.remove(_kUpdatedAt);
+    final keys = [_kArchive, _kUpdatedAt, _kLastFailedAt]
+        .map((k) => StorageService.scopedKey(prefs, k))
+        .toList();
+    for (final key in keys) {
+      await prefs.remove(key);
+    }
   }
 }

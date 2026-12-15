@@ -1,3 +1,4 @@
+import 'sync_policy.dart';
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -97,8 +98,28 @@ class CourseSyncService {
       final (xnm, xqm) = CourseStorage.semesterArgsFor(DateTime.now());
 
       // 不传账密：用本机已保存的统一认证凭证（未登录会在这里抛错）。
+      final session = StorageService.accountRevision.value;
+      Future<void> recordSuccess() async {
+        if (asNewTableName != null ||
+            session != StorageService.accountRevision.value) {
+          return;
+        }
+        try {
+          final p = await SyncPolicy.load();
+          if (session == StorageService.accountRevision.value && p.current) {
+            await p.record('courses', true);
+          }
+        } catch (_) {
+          // 同步日志无法写入不影响已保存的课表。
+        }
+      }
+
       final resp = await ApiService.fetchSchedule(xnm: xnm, xqm: xqm);
-      final data = resp['data'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+      if (session != StorageService.accountRevision.value) {
+        throw StateError('账号已切换');
+      }
+      final data =
+          resp['data'] as Map<String, dynamic>? ?? const <String, dynamic>{};
       final rawList = data['courses'] as List<dynamic>? ?? const <dynamic>[];
 
       final parsed = <Course>[];
@@ -136,6 +157,7 @@ class CourseSyncService {
       // 不需要再写「回滚空表 + 切回原来那份」那套逻辑（同理）。
       final asNew = asNewTableName;
       final List<Course> merged;
+      var changeNote = '';
       var conflicts = const <CourseConflict>[];
       // 教务自己排课就撞上的（用户改不了，只提示）—— 先算，两条路径都要用。
       final selfConflicts = CourseStorage.detectSelfConflicts(parsed);
@@ -163,8 +185,25 @@ class CourseSyncService {
             message: '当前没有「我的课表」可更新（现有课表都是导入或手动建的）',
           );
         }
+        final before = (await CourseStorage.loadTables())
+            .where((t) => t.id == targetId)
+            .firstOrNull;
+        if (session != StorageService.accountRevision.value) {
+          throw StateError('账号已切换');
+        }
         final res = await notifier.mergeServerInto(targetId, parsed);
         merged = res.merged;
+        if (before != null) {
+          final diff = CourseStorage.changes(before.courses, merged);
+          if (diff.isNotEmpty) {
+            final summary = [
+              for (final kind in ['新增', '删除', '时间', '教室'])
+                if (diff.any((v) => v.startsWith(kind)))
+                  '$kind ${diff.where((v) => v.startsWith(kind)).length}'
+            ];
+            changeNote = '\n${summary.join(' · ')}（课表历史可查看详情）';
+          }
+        }
         conflicts = res.conflicts;
         // ⚠️ 合并期间用户可能删掉目标表（loadTables 先取 targetId、这里再查名字），
         //    裸 firstWhere 会抛 StateError 被外层 catch 兜成「同步失败」。
@@ -173,11 +212,11 @@ class CourseSyncService {
         final targetName = tables.isEmpty
             ? '当前课表'
             : tables
-                .firstWhere((t) => t.id == targetId,
-                    orElse: () => tables.first)
+                .firstWhere((t) => t.id == targetId, orElse: () => tables.first)
                 .name;
         final activeId = await CourseStorage.activeTableId();
         if (activeId != targetId) {
+          await recordSuccess();
           // 目标不是当前看的那份 → 明确告诉用户写了哪份，避免"我明明在看这份"
           return CourseSyncResult(
             ok: true,
@@ -203,13 +242,16 @@ class CourseSyncService {
       }
 
       // 课表变了 → 上课提醒要跟着重排（本地通知的时刻来自课程表）。
+      await recordSuccess();
       unawaited(CourseReminderService.rescheduleAll());
 
       return CourseSyncResult(
         ok: true,
         fetched: parsed.length,
         totalCourses: merged.length,
-        message: _syncMessage(merged.length, conflicts.length, selfConflicts.length),
+        message: _syncMessage(
+                merged.length, conflicts.length, selfConflicts.length) +
+            changeNote,
         conflicts: conflicts,
         selfConflicts: selfConflicts,
       );
@@ -263,7 +305,8 @@ class CourseSyncService {
   ///
   /// [prefix] 只影响生成的课程 id（同步用 `srv`、导入用 `imp`）。
   /// 返回 null = 星期认不出来，该条应当**跳过**（绝不生成"第一节"的假课）。
-  static Course? courseFromRaw(Map<String, dynamic> m, {String prefix = 'srv'}) {
+  static Course? courseFromRaw(Map<String, dynamic> m,
+      {String prefix = 'srv'}) {
     final wd = parseWeekday(m['weekday']);
     if (wd == null) return null;
     final (start, end) = parseSlots(m['slots'], m['start_slot'], m['end_slot']);
@@ -300,13 +343,21 @@ class CourseSyncService {
 
   /// 星期：抓取器给的是字符串（"1".."7"，个别版本会是「周一」），统一转成 1..7。
   /// 返回 null 表示无法识别 → 该条跳过。
-  static int? parseWeekday(Object? v) {    if (v == null) return null;
+  static int? parseWeekday(Object? v) {
+    if (v == null) return null;
     if (v is int) return (v >= 1 && v <= 7) ? v : null;
     final s = v.toString().trim();
     final n = int.tryParse(s);
     if (n != null) return (n >= 1 && n <= 7) ? n : null;
     const cn = {
-      '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 7, '天': 7,
+      '一': 1,
+      '二': 2,
+      '三': 3,
+      '四': 4,
+      '五': 5,
+      '六': 6,
+      '日': 7,
+      '天': 7,
     };
     for (final e in cn.entries) {
       if (s.contains(e.key)) return e.value;

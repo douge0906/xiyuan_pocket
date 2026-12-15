@@ -8,6 +8,13 @@
 /// 3. [fromJson] 兼容历史数据：旧版本存过 `notifyId` 字段，读取时忽略并按 id 重算，
 ///    保证升级后同一条待办的通知 id 保持稳定。
 class Todo {
+  final String tag;
+  final String category;
+  final String linkedCourse;
+  final String noteId;
+  final List<String> steps;
+  final List<int> checked;
+  final List<int> extraLeads;
   final String id;
   final String title;
   final String? description;
@@ -83,6 +90,13 @@ class Todo {
     this.repeatDays = const <int>[],
     this.completedDates = const <String>[],
     this.completedDay,
+    this.tag = '',
+    this.category = '',
+    this.linkedCourse = '',
+    this.noteId = '',
+    this.steps = const [],
+    this.checked = const [],
+    this.extraLeads = const [],
     this.remindLeadMinutes = 0,
   });
 
@@ -123,8 +137,7 @@ class Todo {
 
   /// 这一天要不要显示这条待办（重复任务按规则展开）。
   bool occursOn(DateTime day, {DateTime? now}) {
-    final start =
-        DateTime(date.year, date.month, date.day);
+    final start = DateTime(date.year, date.month, date.day);
     final d = DateTime(day.year, day.month, day.day);
     if (isLearningWork) {
       if (completed) return (completedDay ?? dayKey) == dayKeyOf(d);
@@ -218,13 +231,19 @@ class Todo {
     List<String>? completedDates,
     String? completedDay,
     bool clearCompletedDay = false,
+    String? tag,
+    String? category,
+    String? linkedCourse,
+    String? noteId,
+    List<String>? steps,
+    List<int>? checked,
+    List<int>? extraLeads,
     int? remindLeadMinutes,
   }) {
     return Todo(
       id: id ?? this.id,
       title: title ?? this.title,
-      description:
-          clearDescription ? null : (description ?? this.description),
+      description: clearDescription ? null : (description ?? this.description),
       date: date ?? this.date,
       reminderTime: clearReminder ? null : (reminderTime ?? this.reminderTime),
       completed: completed ?? this.completed,
@@ -238,11 +257,25 @@ class Todo {
       completedDates: completedDates ?? this.completedDates,
       completedDay:
           clearCompletedDay ? null : (completedDay ?? this.completedDay),
+      tag: tag ?? this.tag,
+      category: category ?? this.category,
+      linkedCourse: linkedCourse ?? this.linkedCourse,
+      noteId: noteId ?? this.noteId,
+      steps: steps ?? this.steps,
+      checked: checked ?? this.checked,
+      extraLeads: extraLeads ?? this.extraLeads,
       remindLeadMinutes: remindLeadMinutes ?? this.remindLeadMinutes,
     );
   }
 
   Map<String, dynamic> toJson() => {
+        if (tag.isNotEmpty) 'tag': tag,
+        if (category.isNotEmpty) 'category': category,
+        if (linkedCourse.isNotEmpty) 'linkedCourse': linkedCourse,
+        if (noteId.isNotEmpty) 'noteId': noteId,
+        if (steps.isNotEmpty) 'steps': steps,
+        if (checked.isNotEmpty) 'checked': checked,
+        if (extraLeads.isNotEmpty) 'extraLeads': extraLeads,
         'id': id,
         'title': title,
         'description': description,
@@ -266,8 +299,7 @@ class Todo {
   /// 一条脏数据上抛出，被上层 `catch (_) { return []; }` 吞掉后整份待办被清空。
   factory Todo.fromJson(Map<String, dynamic> json) {
     final rawDate = json['date'];
-    final parsedDate =
-        rawDate is String ? DateTime.tryParse(rawDate) : null;
+    final parsedDate = rawDate is String ? DateTime.tryParse(rawDate) : null;
     final reminderRaw = json['reminderTime'];
     final parsedReminder = reminderRaw is String && reminderRaw.isNotEmpty
         ? DateTime.tryParse(reminderRaw)
@@ -275,8 +307,9 @@ class Todo {
     // 2026-10-17：新字段一律宽松解析（缺字段/脏数据都不能把整份待办带崩）
     final typeRaw = json['type'];
     final dueRaw = json['dueAt'];
-    final parsedDue =
-        dueRaw is String && dueRaw.isNotEmpty ? DateTime.tryParse(dueRaw) : null;
+    final parsedDue = dueRaw is String && dueRaw.isNotEmpty
+        ? DateTime.tryParse(dueRaw)
+        : null;
     // 2026-10-18：重复规则三个字段，同样宽松解析（旧数据没有这些字段 → 不重复）。
     final repeatRaw = json['repeatType'];
     final repeatType = (repeatRaw is String && repeatRaw.trim().isNotEmpty)
@@ -295,10 +328,10 @@ class Todo {
         doneRaw is List ? doneRaw.whereType<String>().toList() : <String>[];
     // 2026-10-31：完成态归属日。脏数据（非字符串）一律当没有。
     final completedDayRaw = json['completedDay'];
-    final completedDay = completedDayRaw is String &&
-            completedDayRaw.trim().isNotEmpty
-        ? completedDayRaw.trim()
-        : null;
+    final completedDay =
+        completedDayRaw is String && completedDayRaw.trim().isNotEmpty
+            ? completedDayRaw.trim()
+            : null;
     // 2026-10-31：提前提醒分钟数（脏数据 → 0 = 准点）。
     final leadRaw = json['remindLeadMinutes'];
     final remindLeadMinutes =
@@ -311,10 +344,9 @@ class Todo {
       reminderTime: parsedReminder,
       courseEdited: json['courseEdited'] == true,
       completed: json['completed'] == true || json['completed'] == 1,
-      priority: (json['priority'] is num
-              ? (json['priority'] as num).toInt()
-              : 0)
-          .clamp(0, 2),
+      priority:
+          (json['priority'] is num ? (json['priority'] as num).toInt() : 0)
+              .clamp(0, 2),
       type: (typeRaw is String && typeRaw.trim().isNotEmpty)
           ? typeRaw.trim()
           : null,
@@ -324,6 +356,19 @@ class Todo {
       repeatDays: repeatDays,
       completedDates: completedDates,
       completedDay: completedDay,
+      tag: json['tag']?.toString() ?? '',
+      category: json['category']?.toString() ?? '',
+      linkedCourse: json['linkedCourse']?.toString() ?? '',
+      noteId: json['noteId']?.toString() ?? '',
+      steps: json['steps'] is List
+          ? (json['steps'] as List).whereType<String>().toList()
+          : const [],
+      checked: json['checked'] is List
+          ? (json['checked'] as List).whereType<int>().toList()
+          : const [],
+      extraLeads: json['extraLeads'] is List
+          ? (json['extraLeads'] as List).whereType<int>().toList()
+          : const [],
       remindLeadMinutes: remindLeadMinutes,
     );
   }

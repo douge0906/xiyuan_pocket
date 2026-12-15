@@ -14,6 +14,40 @@ part 'course_presets.dart';
 
 /// 课程表本地存储：用 SharedPreferences 持久化课程列表（自主添加 + 教务导入）
 class CourseStorage {
+  static String historyKey(SharedPreferences p,String id)=>StorageService.scopedKey(p,'course_history_$id');
+  static Future<List<({String at,CourseTable table})>> history(String id)async{
+    final p=await SharedPreferences.getInstance();
+    final list=<({String at,CourseTable table})>[];
+    for(final raw in p.getStringList(historyKey(p,id))??<String>[]){
+      try{
+        final v=jsonDecode(raw);
+        final t=CourseTable.fromJson(v['table']);
+        if(t!=null&&t.id==id&&t.courses.length==(v['table']['courses'] as List).length)list.add((at:v['at'].toString().replaceFirst('T',' ').split('.').first,table:t));
+      }catch(_){continue;}
+    }
+    return list;
+  }
+  static String slot(Course c)=>'${c.weeks.isEmpty?'每':c.weeks}周 · ${c.weekType.label} · ${c.pattern==CoursePattern.fixed?'周${c.weekday}':c.pattern.label} ${c.startSlot}–${c.endSlot}节${c.exceptions.isEmpty?'':'，停课 ${c.exceptions.map((e)=>'第${e~/10}周周${e%10}').join('、')}'}';
+  static List<String> changes(List<Course> old,List<Course> fresh){
+    final rest=[...fresh];
+    final lines=<String>[];
+    final unmatched=<Course>[];
+    for(final c in old){
+      final i=rest.indexWhere((v)=>v.name==c.name&&v.teacher==c.teacher&&slot(v)==slot(c)&&v.classroom==c.classroom);
+      if(i>=0){rest.removeAt(i);}else{unmatched.add(c);}
+    }
+    for(final c in unmatched){
+      final i=rest.indexWhere((v)=>v.name==c.name&&v.teacher==c.teacher);
+      if(i<0){lines.add('删除 · ${c.name} ${slot(c)}');continue;}
+      final n=rest.removeAt(i);
+      if(slot(c)!=slot(n))lines.add('时间 · ${c.name} ${slot(c)} → ${slot(n)}');
+      if(c.classroom!=n.classroom)lines.add('教室 · ${c.name} ${c.classroom} → ${n.classroom}');
+    }
+    return [...lines,for(final c in rest)'新增 · ${c.name} ${slot(c)} ${c.classroom}'];
+  }
+  static List<Course> preserveExceptions(List<Course> before,List<Course> after){
+    return [for(final c in after)c.copyWith(exceptions:before.where((v)=>v.source==CourseSource.server&&v.academicYear==c.academicYear&&v.academicTerm==c.academicTerm&&v.name==c.name&&v.teacher==c.teacher&&v.weekday==c.weekday&&v.startSlot==c.startSlot&&v.endSlot==c.endSlot&&v.weeks==c.weeks).firstOrNull?.exceptions)];
+  }
   /// ⚠️ 下面这几个键是**老结构**（一份课表的时代）。多课表改造后它们只用于
   /// **一次性搬家**，搬完**保留不删** —— 万一要回滚，原始数据还在。
   static const String _key = 'course_table_courses';
@@ -136,8 +170,17 @@ class CourseStorage {
     if (current != null && current.isNotEmpty && current != encoded) {
       try {
         await prefs.setString(_kTablesBak, current);
+        final old=(jsonDecode(current)['tables'] as List).map(CourseTable.fromJson).whereType<CourseTable>();
+        for(final t in old){
+          final after=tables.where((n)=>n.id==t.id).firstOrNull;
+          if(after==null||changes(t.courses,after.courses).isEmpty)continue;
+          final key=historyKey(prefs,t.id);
+          final versions=prefs.getStringList(key)??[];
+          await prefs.setStringList(key,[jsonEncode({'at':DateTime.now().toIso8601String(),'table':t.toJson()}),...versions.take(7)]);
+        }
       } catch (_) {}
     }
+    if(prefs.getString(_kTables)!=current)throw StateError('课表已更新，请重新打开后再操作');
     await prefs.setString(_kTables, encoded);
   }
 
@@ -290,9 +333,11 @@ class CourseStorage {
     DateTime? semesterStart,
     String? semesterStartSource,
     bool clearSemesterStart = false,
+    List<Course>? expected,
   }) async {
     final all = await _loadAll();
     final idx = all.tables.indexWhere((t) => t.id == id);
+    if(expected!=null&&(idx<0||all.activeId!=id||jsonEncode(all.tables[idx].courses)!=jsonEncode(expected)))return false;
     if (idx < 0) return false;
     final next = List<CourseTable>.of(all.tables);
     next[idx] = next[idx].copyWith(
@@ -419,8 +464,9 @@ class CourseStorage {
     // ⚠️ 空列表直接返回：导入失败/解析失败时若照常「先删后加」，
     //    会把上次成功导入的课表整份清空（用户看到的就是「导入后课表没了」）。
     if (incoming.isEmpty) return courses;
+    final kept=preserveExceptions(courses,incoming);
     courses.removeWhere((c) => c.source == CourseSource.server);
-    courses.addAll(incoming);
+    courses.addAll(kept);
     await saveCourses(courses);
     return courses;
   }
@@ -448,8 +494,9 @@ class CourseStorage {
     final locals = List<Course>.of(target.courses)
       ..removeWhere((c) => c.source == CourseSource.server);
     // 2026-10-13（任务三）：检出「教务 vs 本地」的时间冲突，随结果带给界面。
-    final conflicts = detectConflicts(locals, incoming);
-    final courses = List<Course>.of(locals)..addAll(incoming);
+    final kept=preserveExceptions(target.courses,incoming);
+    final conflicts = detectConflicts(locals, kept);
+    final courses = List<Course>.of(locals)..addAll(kept);
     final next = List<CourseTable>.of(all.tables);
     next[idx] = target.copyWith(courses: courses);
     await _writeAll(next, all.activeId);

@@ -1,3 +1,4 @@
+import 'brief_prefs.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -890,7 +891,7 @@ class DormService {
       final owner = _currentOwner(p);
       if (owner.isEmpty || p.getString('web_card_owner') != owner) return null;
     }
-    final v = p.getDouble(_kCardCache);
+    final v = p.getDouble(_isWeb ? _kCardCache : StorageService.scopedKey(p, _kCardCache));
     return v;
   }
 
@@ -902,11 +903,15 @@ class DormService {
       await Future.wait([
         p.setDouble(_kCardCache, v),
         p.setString('web_card_owner', owner),
+          BriefPrefs.balanceSaved(p),
       ]);
       return;
     }
-    await p.setDouble(_kCardCache, v);
+    final generation = StorageService.accountRevision.value;
+    await p.setDouble(StorageService.scopedKey(p, _kCardCache), v);
+    if (generation != StorageService.accountRevision.value) return;
     // 同步到旧缓存键，桌面小组件读的是这份。
+    await BriefPrefs.balanceSaved(p);
     await StorageService.saveCardBalanceCache(v);
   }
 
@@ -916,7 +921,7 @@ class DormService {
 
   static Future<ElectricityInfo?> loadElecCache(DormInfo dorm) async {
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_kElecCache);
+    final raw = p.getString(StorageService.scopedKey(p, _kElecCache));
     if (raw == null || raw.isEmpty) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
@@ -943,7 +948,7 @@ class DormService {
       ElectricityInfo i, DormInfo dorm) async {
     final p = await SharedPreferences.getInstance();
     await p.setString(
-      _kElecCache,
+      StorageService.scopedKey(p, _kElecCache),
       jsonEncode({
         'key': elecCacheKey(dorm),
         'ts': DateTime.now().millisecondsSinceEpoch,
@@ -1298,7 +1303,7 @@ class DormService {
 
   static Future<CardTurnoverPage?> loadTurnoverCache() async {
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_kTxnCache);
+    final raw = p.getString(StorageService.scopedKey(p, _kTxnCache));
     if (raw == null || raw.isEmpty) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
@@ -1331,7 +1336,7 @@ class DormService {
   static Future<void> saveTurnoverCache(CardTurnoverPage page) async {
     final p = await SharedPreferences.getInstance();
     await p.setString(
-      _kTxnCache,
+      StorageService.scopedKey(p, _kTxnCache),
       jsonEncode({
         if (_isWeb) 'owner': _currentOwner(p),
         'items': [
@@ -1525,6 +1530,7 @@ class DormService {
 
   // ---------------- 电费趋势快照 ----------------
 
+  static final electricityRevision = ValueNotifier<int>(0);
   static const String _kElecPoints = 'elec_points_v1';
 
   /// 记录一次电费余额（按宿舍隔离，各保留最近 60 条）。
@@ -1534,7 +1540,7 @@ class DormService {
       {double? kwh, DormInfo? dorm}) async {
     final key = dorm == null ? '' : elecCacheKey(dorm);
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_kElecPoints);
+    final raw = p.getString(StorageService.scopedKey(p, _kElecPoints));
     final list = <Map<String, dynamic>>[];
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -1548,7 +1554,10 @@ class DormService {
       if ((list[i]['k'] as String?) == key) {
         final t =
             DateTime.fromMillisecondsSinceEpoch((list[i]['t'] as num).toInt());
-        if (now.difference(t) < const Duration(minutes: 30)) {
+        // 充值前的低点必须保留，预测时才能识别余额上升的分界。
+        final previous = list[i]['b'];
+        if (previous is num && balance <= previous &&
+            now.difference(t) < const Duration(minutes: 30)) {
           list.removeAt(i);
         }
         break;
@@ -1561,14 +1570,16 @@ class DormService {
       'k': key,
     });
     if (list.length > 60) list.removeRange(0, list.length - 60);
-    await p.setString(_kElecPoints, jsonEncode(list));
+    if (await p.setString(StorageService.scopedKey(p, _kElecPoints), jsonEncode(list))) {
+      electricityRevision.value++;
+    }
   }
 
   static Future<List<({DateTime time, double balance, double? kwh})>>
       loadElecPoints({DormInfo? dorm}) async {
     final key = dorm == null ? '' : elecCacheKey(dorm);
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString(_kElecPoints);
+    final raw = p.getString(StorageService.scopedKey(p, _kElecPoints));
     if (raw == null || raw.isEmpty) return const [];
     try {
       return (jsonDecode(raw) as List<dynamic>)

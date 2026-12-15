@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/course_model.dart';
+import '../tools/campus_map_page.dart';
 import '../../services/app_locale.dart';
 import '../../services/course_storage.dart';
 import '../../theme/app_theme.dart';
@@ -40,6 +41,7 @@ void showCourseFormSheet(
   Course? course,
   int? presetWeekday,
   int? presetStartSlot,
+  int? presetWeek,
   int? presetEndSlot,
   required void Function(Course course) onSave,
   required void Function(Course course) onDelete,
@@ -50,6 +52,7 @@ void showCourseFormSheet(
         course: course,
         presetWeekday: presetWeekday,
         presetStartSlot: presetStartSlot,
+        presetWeek: presetWeek,
         presetEndSlot: presetEndSlot,
         onSave: onSave,
         onDelete: onDelete,
@@ -64,6 +67,7 @@ class _CourseFormPage extends StatefulWidget {
     this.course,
     this.presetWeekday,
     this.presetStartSlot,
+    this.presetWeek,
     this.presetEndSlot,
     required this.onSave,
     required this.onDelete,
@@ -72,6 +76,7 @@ class _CourseFormPage extends StatefulWidget {
   final Course? course;
   final int? presetWeekday;
   final int? presetStartSlot;
+  final int? presetWeek;
   final int? presetEndSlot;
   final void Function(Course course) onSave;
   final void Function(Course course) onDelete;
@@ -133,7 +138,9 @@ class _CourseFormPageState extends State<_CourseFormPage> {
     //    `5-15周(单)` 改成 `1-16周(单)`，17-20 周的课直接凭空消失。
     //    `parseWeeks` 能处理 `(单)/(双)` 后缀（会展开成对应奇偶周），
     //    所以这里统一走它，拿不到才退回 1..16。
-    selectedWeeks = parseWeeks(c?.weeks) ?? {for (int i = 1; i <= 16; i++) i};
+    selectedWeeks = widget.presetWeek != null
+        ? {widget.presetWeek!}
+        : parseWeeks(c?.weeks) ?? {for (int i = 1; i <= 16; i++) i};
     colorValue = c?.colorValue ?? coursePalette[0];
   }
 
@@ -260,88 +267,92 @@ class _CourseFormPageState extends State<_CourseFormPage> {
               ),
             ),
             const SizedBox(height: 8),
-            _expandSection(
-              context,
-              title: weekType == CourseWeekType.every
-                  ? (selectedWeeks.isEmpty
-                      ? S.tr('请选择上课周数')
-                      : S.trArgs('上课周数：{weeks}',
-                          {'weeks': formatWeeks(selectedWeeks)}))
-                  : S.trArgs(
-                      '上课周数：{label}（1-16周）', {'label': S.tr(weekType.label)}),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (weekType != CourseWeekType.every)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Text(S.tr('选择「单周」或「双周」时，默认覆盖 1-16 周，无需再选具体周数。'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              color: context.textSecondary)),
-                    )
-                  else
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children:
-                              List.generate(CourseStorage.weekCountCache, (i) {
-                            final w = i + 1;
-                            final on = selectedWeeks.contains(w);
-                            return CourseNumberChip(
-                              label: '$w',
-                              selected: on,
-                              onTap: () => setState(() {
-                                if (on) {
-                                  selectedWeeks.remove(w);
-                                } else {
-                                  selectedWeeks.add(w);
-                                }
-                              }),
-                            );
-                          }),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            TextButton(
-                              onPressed: () => setState(() => selectedWeeks = {
-                                    for (int i = 1;
-                                        i <= CourseStorage.weekCountCache;
-                                        i++)
-                                      i
-                                  }),
-                              child: Text(S.tr('全选'),
-                                  style:
-                                      TextStyle(fontSize: AppTheme.fontSmall)),
-                            ),
-                            TextButton(
-                              // 🔴 2026-11-04 审查 P0：这里原来是
-                              //    `selectedWeeks.clear()`。清空之后保存，
-                              //    `formatWeeks({})` 返回空串 → `weeks = ''`
-                              //    → `parseWeeks('')` 返回 null → 而 null 在
-                              //    `isActiveOnWeek` 里的语义是「每周都上」。
-                              //    用户操作是「一周都不上」，落库却是「全部周都上」，
-                              //    而且没有任何提示 —— 这门课随后会出现在全部 25 周
-                              //    的课表、提醒、待办和桌面小组件里。
-                              //    改成「重置为第 1 周」：保留一个合法的非空选择，
-                              //    想改周次直接点 chip 即可。
-                              onPressed: () =>
-                                  setState(() => selectedWeeks = {1}),
-                              child: Text(S.tr('清空'),
-                                  style:
-                                      TextStyle(fontSize: AppTheme.fontSmall)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                ],
+            if (widget.presetWeek != null)
+              Text('仅修改第 ${widget.presetWeek} 周，其他周保持不变')
+            else
+              _expandSection(
+                context,
+                title: weekType == CourseWeekType.every
+                    ? (selectedWeeks.isEmpty
+                        ? S.tr('请选择上课周数')
+                        : S.trArgs('上课周数：{weeks}',
+                            {'weeks': formatWeeks(selectedWeeks)}))
+                    : S.trArgs(
+                        '上课周数：{label}（1-16周）', {'label': S.tr(weekType.label)}),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (weekType != CourseWeekType.every)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(S.tr('选择「单周」或「双周」时，默认覆盖 1-16 周，无需再选具体周数。'),
+                            style: TextStyle(
+                                fontSize: AppTheme.fontSmall,
+                                color: context.textSecondary)),
+                      )
+                    else
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: List.generate(
+                                CourseStorage.weekCountCache, (i) {
+                              final w = i + 1;
+                              final on = selectedWeeks.contains(w);
+                              return CourseNumberChip(
+                                label: '$w',
+                                selected: on,
+                                onTap: () => setState(() {
+                                  if (on) {
+                                    selectedWeeks.remove(w);
+                                  } else {
+                                    selectedWeeks.add(w);
+                                  }
+                                }),
+                              );
+                            }),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              TextButton(
+                                onPressed: () => setState(() =>
+                                    selectedWeeks = {
+                                      for (int i = 1;
+                                          i <= CourseStorage.weekCountCache;
+                                          i++)
+                                        i
+                                    }),
+                                child: Text(S.tr('全选'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontSmall)),
+                              ),
+                              TextButton(
+                                // 🔴 2026-11-04 审查 P0：这里原来是
+                                //    `selectedWeeks.clear()`。清空之后保存，
+                                //    `formatWeeks({})` 返回空串 → `weeks = ''`
+                                //    → `parseWeeks('')` 返回 null → 而 null 在
+                                //    `isActiveOnWeek` 里的语义是「每周都上」。
+                                //    用户操作是「一周都不上」，落库却是「全部周都上」，
+                                //    而且没有任何提示 —— 这门课随后会出现在全部 25 周
+                                //    的课表、提醒、待办和桌面小组件里。
+                                //    改成「重置为第 1 周」：保留一个合法的非空选择，
+                                //    想改周次直接点 chip 即可。
+                                onPressed: () =>
+                                    setState(() => selectedWeeks = {1}),
+                                child: Text(S.tr('清空'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontSmall)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 8),
             _expandSection(
               context,
@@ -388,7 +399,7 @@ class _CourseFormPageState extends State<_CourseFormPage> {
             const SizedBox(height: 14),
             Row(
               children: [
-                if (widget.course != null)
+                if (widget.course != null && widget.presetWeek == null)
                   Expanded(
                     child: OutlinedButton(
                       // v2.4.0：与课程格长按删除保持一致，删除前二次确认，
@@ -418,7 +429,8 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                       child: Text(S.tr('删除')),
                     ),
                   ),
-                if (widget.course != null) const SizedBox(width: 10),
+                if (widget.course != null && widget.presetWeek == null)
+                  const SizedBox(width: 10),
                 Expanded(
                   flex: 2,
                   child: ElevatedButton(
@@ -475,6 +487,7 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                         endSlot: endSlot,
                         weeks: weeksText,
                         colorValue: colorValue,
+                        exceptions: widget.course?.exceptions ?? const [],
                         source: widget.course?.source ?? CourseSource.manual,
                         weekType: weekType,
                         pattern: pattern,
@@ -585,6 +598,18 @@ void showCourseDetailSheet(
                       if (course.classroom.isNotEmpty)
                         _detailRow(Icons.place_outlined, S.tr('地点'),
                             course.classroom, context),
+                      if (CampusMapPage.classroomTarget(course.classroom)
+                          case final target?)
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(ctx).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  CampusMapPage(initialBuilding: target),
+                            ),
+                          ),
+                          icon: const Icon(Icons.map_outlined, size: 18),
+                          label: Text(S.tr('在地图中查看教室')),
+                        ),
                       _detailRow(
                           Icons.schedule_rounded,
                           S.tr('节次'),

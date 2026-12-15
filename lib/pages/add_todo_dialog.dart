@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -157,6 +158,8 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
   late int _minute;
 
   /// true 时盒子内容换成日期选择面板（同一个 Dialog 内切换，不叠第二层）。
+  int _advance = 0;
+  bool changedLead = false;
   bool _pickingDate = false;
 
   /// 重复规则（2026-10-18）：null=不重复 / 'daily'=每天 / 'weekly'=每周几。
@@ -189,6 +192,20 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
     super.initState();
     final now = DateTime.now();
     final edit = widget.editTodo;
+    if (edit == null) {
+      SharedPreferences.getInstance().then((p) {
+        if (mounted && !changedLead) {
+          setState(() => _advance = p.getInt('todo_advance') ?? 0);
+        }
+      });
+    } else {
+      _advance = edit.reminderTime == null
+          ? -1
+          : edit.dueAt?.difference(edit.reminderTime!).inMinutes ?? 0;
+    }
+    if (edit != null && _advance < 0 && edit.reminderTime != null) {
+      _advance = -2;
+    }
     if (edit != null) {
       // 编辑模式：预填已有数据。
       _day = DateTime(edit.date.year, edit.date.month, edit.date.day);
@@ -317,7 +334,17 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
     // 提醒时间：普通待办 = 当天该时刻（默认开启、准点）；课程待办留空，
     // 上课提醒交由 CourseReminderService 统一排程，避免重复响铃与误拦编辑。
     // 是否真正排铃由「通知与提醒」里的全局开关统一门控。
-    final reminder = AddTodoDialog.submitReminder(dueAt: dueAt, editTodo: base);
+    final keepCustom = !changedLead &&
+        base?.reminderTime != null &&
+        base?.dueAt != null &&
+        base!.reminderTime!.isAfter(base.dueAt!);
+    final reminder = base?.id.startsWith('course_') == true
+        ? null
+        : keepCustom
+            ? base.reminderTime!.add(dueAt.difference(base.dueAt!))
+            : _advance < 0
+                ? null
+                : dueAt.subtract(Duration(minutes: _advance));
     // 时间已过：明确拦截，不静默存一条永远不响的提醒。
     // 编辑**已经过期**的待办时放行 —— 用户可能只改错别字，时间本就在过去，
     // 不该逼他顺带改期。判据是「这次有没有动过时间」而非「现在是不是过去」。
@@ -353,7 +380,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
             date: _day,
             dueAt: dueAt,
             reminderTime: reminder,
-            remindLeadMinutes: 0,
+            remindLeadMinutes: reminder == null ? 0 : _advance,
             priority: _priority,
             repeatType: _repeatType,
             // 只有「每周」才需要 repeatDays：不重复 / 每天写进去是脏数据
@@ -370,9 +397,8 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
             dueAt: dueAt,
             reminderTime: reminder,
             clearReminder: clearReminder,
-            remindLeadMinutes: reminder == null
-                ? 0
-                : dueAt.difference(reminder).inMinutes,
+            remindLeadMinutes:
+                reminder == null ? 0 : dueAt.difference(reminder).inMinutes,
             priority: _priority,
             repeatType: _repeatType,
             clearRepeat: _repeatType == null,
@@ -507,48 +533,49 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
           ),
         ),
       ));
-  }
+    }
 
-  /// 弹窗内容宽度（2026-11-03 自适应）。
-  ///
-  /// 原来写死 330：`minSdk = 21`，320dp 宽的小屏上 `330 + contentPadding(20×2)`
-  /// 直接超出屏幕，弹窗左右被裁、按钮点不到。现在取
-  /// `min(330, 屏宽 - 48)`，48 = 两侧各留 24 的呼吸位。
-  double dialogWidth() {
-    final w = MediaQuery.of(context).size.width;
-    final max = w - 48;
-    return max < 330 ? (max < 200 ? 200 : max) : 330;
-  }
+    /// 弹窗内容宽度（2026-11-03 自适应）。
+    ///
+    /// 原来写死 330：`minSdk = 21`，320dp 宽的小屏上 `330 + contentPadding(20×2)`
+    /// 直接超出屏幕，弹窗左右被裁、按钮点不到。现在取
+    /// `min(330, 屏宽 - 48)`，48 = 两侧各留 24 的呼吸位。
+    double dialogWidth() {
+      final w = MediaQuery.of(context).size.width;
+      final max = w - 48;
+      return max < 330 ? (max < 200 ? 200 : max) : 330;
+    }
 
-  /// 「每周几」的横向圆点（周一到周日，可多选）。
-  Widget weekdayDot(int weekday) {
-    final lineColor = context.borderColor;
-    final txtColor = context.textTertiary;
-    final active = _weekdays.contains(weekday);
-    return GestureDetector(
-      onTap: () => setState(() {
-        if (!_weekdays.remove(weekday)) _weekdays.add(weekday);
-      }),
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        width: 34,
-        height: 34,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? AppTheme.primaryColor : Colors.transparent,
-          shape: BoxShape.circle,
-          border: Border.all(color: active ? AppTheme.primaryColor : lineColor),
-        ),
-        child: Text(
-          S.tr(const ['一', '二', '三', '四', '五', '六', '日'][weekday - 1]),
-          style: TextStyle(
-            fontSize: AppTheme.fontSmall,
-            color: active ? Colors.white : txtColor,
+    /// 「每周几」的横向圆点（周一到周日，可多选）。
+    Widget weekdayDot(int weekday) {
+      final lineColor = context.borderColor;
+      final txtColor = context.textTertiary;
+      final active = _weekdays.contains(weekday);
+      return GestureDetector(
+        onTap: () => setState(() {
+          if (!_weekdays.remove(weekday)) _weekdays.add(weekday);
+        }),
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? AppTheme.primaryColor : Colors.transparent,
+            shape: BoxShape.circle,
+            border:
+                Border.all(color: active ? AppTheme.primaryColor : lineColor),
+          ),
+          child: Text(
+            S.tr(const ['一', '二', '三', '四', '五', '六', '日'][weekday - 1]),
+            style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              color: active ? Colors.white : txtColor,
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
+    }
 
     // 日期选择态：同一个盒子里换成月历面板（标题、圆角、边框保持一致）。
     if (_pickingDate) {
@@ -680,6 +707,36 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
         const SizedBox(height: 16),
 
         // ③ 优先级
+        if (widget.editTodo?.id.startsWith('course_') != true)
+          DropdownButton<int>(
+              isExpanded: true,
+              value: _advance,
+              onChanged: (v) => setState(() {
+                    if (v == _advance && _advance < -1) return;
+                    changedLead = true;
+                    _advance = v!;
+                  }),
+              items: [
+                for (final n in <int>{
+                  -1,
+                  0,
+                  5,
+                  10,
+                  15,
+                  30,
+                  60,
+                  120,
+                  1440,
+                  _advance
+                })
+                  DropdownMenuItem(
+                      value: n,
+                      child: Text(n < 0
+                          ? (n == -2 ? '保留自定义提醒时间' : '不提醒')
+                          : n == 0
+                              ? '截止时提醒'
+                              : '提前 $n 分钟提醒'))
+              ]),
         sectionLabel(S.tr('优先级')),
         Row(
           children: [

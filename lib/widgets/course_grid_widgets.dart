@@ -401,6 +401,7 @@ class CourseWeekGrid extends StatelessWidget {
   final bool isDark;
   final Color surfaceColor;
   final void Function(int weekday, int startSlot, int endSlot) onOpenAdd;
+  final void Function(Course,int,int)? onCourseActions;
   final void Function(Course course) onOpenDetail;
 
   /// 点击「冲突格」（同一时段多门课）→ 打开冲突解决弹窗（v1.6.0）。
@@ -427,6 +428,7 @@ class CourseWeekGrid extends StatelessWidget {
     required this.isDark,
     required this.surfaceColor,
     required this.onOpenAdd,
+    this.onCourseActions,
     required this.onOpenDetail,
     required this.onResolveConflict,
     this.onResolveForWeek,
@@ -487,6 +489,7 @@ class CourseWeekGrid extends StatelessWidget {
                 week == selectedWeek) {
               continue;
             }
+            if(course.exceptions.contains(week*10+wd))continue;
             final active = course.occursOn(wd, week);
             if (!active) {
               if (!CourseStorage.showOtherWeeksCache ||
@@ -566,6 +569,7 @@ class CourseWeekGrid extends StatelessWidget {
               child: cellCourses.length == 1
                   ? CourseCardWidget(
                       course: cellCourses.first,
+                      onLongPress:onCourseActions==null?null:()=>onCourseActions!(cellCourses.first,cellWeek,wd),
                       onTap: () => onOpenDetail(cellCourses.first),
                       dimmed: !displayOrder.first.active,
                     )

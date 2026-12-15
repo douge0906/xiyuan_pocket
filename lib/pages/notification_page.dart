@@ -1,7 +1,11 @@
+import '../services/inbox_prefs.dart';
+import '../services/brief_prefs.dart';
+import 'message/inbox_settings.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../widgets/daily_weather_brief.dart';
+import '../widgets/daily_updates_card.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/state_views.dart';
 
@@ -99,8 +103,31 @@ class _NotificationPageState extends State<NotificationPage>
   String _messageStyle = StorageService.kMessageStyleCard;
 
   /// 当前页签（顺序 = 注册顺序 = chip 顺序 = PageView 页序）。
-  List<MessageChannel> get _tabs =>
-      _repo.registeredSources.map((s) => s.channel).toList();
+  InboxPrefs? inbox;
+  String mode='全部';
+  Timer? boundary;
+  List<MessageChannel> get _tabs {
+    final list=_repo.registeredSources.map((s)=>s.channel).toList();
+    final order=inbox?.list('order')??[];
+    return [for(final id in {...order,...list.map((c)=>c.id)})...list.where((c)=>c.id==id)];
+  }
+  Future<void> updateInbox()async{
+    final v=await InboxPrefs.load();
+    if(!mounted||!v.current)return;
+    setState(()=>inbox=v);
+    final now=DateTime.now();
+    final time=v.brief.boundary(now);
+    boundary?.cancel();
+    if(time!=null)boundary=Timer(time.difference(now),updateInbox);
+    if(!_booting){
+      await _repo.load(kDailyChannelId,silent:true);
+      if(mounted&&_tabPageController.hasClients)_tabPageController.jumpToPage(_currentTabIndex);
+    }
+  }
+  Future<void> _manualRefresh()async{
+    _noticeWanted=true;
+    try{await _repo.syncAll();}finally{_noticeWanted=false;}
+  }
 
   /// 当前选中的页签下标；找不到时回落 0。
   int get _currentTabIndex {
@@ -114,6 +141,8 @@ class _NotificationPageState extends State<NotificationPage>
   @override
   void initState() {
     super.initState();
+    for(final v in [InboxPrefs.revision,BriefPrefs.revision,StorageService.accountRevision]){v.addListener(updateInbox);}
+    updateInbox();
     // 第 9 条 C：只在真正进到消息页且没看过时弹。
     unawaited(StorageService.loadGuideSeen('message_add').then((seen) {
       if (!mounted || seen) return;
@@ -289,6 +318,8 @@ class _NotificationPageState extends State<NotificationPage>
 
   @override
   void dispose() {
+    boundary?.cancel();
+    for(final v in [InboxPrefs.revision,BriefPrefs.revision,StorageService.accountRevision]){v.removeListener(updateInbox);}
     MessageSettingsSignals.autoRefreshChanged
         .removeListener(_onAutoRefreshSignal);
     MessageSettingsSignals.styleChanged.removeListener(_loadMessageStyle);
@@ -440,7 +471,7 @@ class _NotificationPageState extends State<NotificationPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  S.tr('消息通知'),
+                  mode=='全部'?S.tr('消息通知'):mode,
                   style: const TextStyle(
                     fontSize: AppTheme.fontDisplay,
                     fontWeight: FontWeight.bold,
@@ -462,6 +493,9 @@ class _NotificationPageState extends State<NotificationPage>
               ],
             ),
           ),
+          PopupMenuButton<String>(tooltip:'消息筛选',icon:Icon(mode=='全部'?Icons.filter_list:Icons.filter_alt),onSelected:(v){
+            if(v=='阅读与栏目'){Navigator.push(context,MaterialPageRoute(builder:(_)=>const InboxSettings()));}else{setState(()=>mode=v);}
+          },itemBuilder:(_)=>[for(final v in ['全部','未读','收藏','关注','阅读与栏目'])CheckedPopupMenuItem(value:v,checked:mode==v,child:Text(v))]),
           // 「全部已读」：没有未读时置灰。热区 48，视觉仍是 40。
           Tooltip(
             message: S.tr('全部标为已读'),
@@ -670,26 +704,40 @@ class _NotificationPageState extends State<NotificationPage>
     );
   }
 
-  /// 单个页签的内容区：「每日消息」顶部多一张天气简报，其余就是列表。
+  /// 每日提醒、天气和公告共用列表，窄屏和放大字体时也能一次滑到底。
   Widget _buildChannelContent(MessageChannel ch) {
-    final body = _buildChannelBody(ch);
-    if (ch.id != kDailyChannelId) return body;
-    return Column(
-      children: [
-        const DailyWeatherBrief(),
-        Expanded(child: body),
-      ],
-    );
-  }
-
-  /// 单个页签的列表内容。
-  ///
-  /// 三态严格区分：加载中 / 失败（[ChannelState.error] 非空）/ 空。
-  /// 🔴 **绝不能用 `items.isEmpty` 判断失败** —— 那是本项目发作次数最多的 bug。
-  Widget _buildChannelBody(MessageChannel ch) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final state = _repo.stateOf(ch.id);
+    final raw=_repo.stateOf(ch.id);
+    final state=raw.copyWith(items:inbox?.current==true?inbox!.filter(raw.items,mode,_repo.isUnread,channel:ch.id,search:_searchQuery):raw.items);
+    final daily = mode=='全部'&&ch.id == kDailyChannelId && _searchQuery.trim().isEmpty;
+    const header = Column(mainAxisSize: MainAxisSize.min, children: [
+      DailyUpdatesCard(),
+      DailyWeatherBrief(),
+    ]);
 
+    if (daily && state.items.isEmpty) {
+      return RefreshIndicator(
+        color: context.actionColor,
+        onRefresh: _manualRefresh,
+        child: ListView(
+          padding: EdgeInsets.zero,
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            header,
+            if (state.loading)
+              const SizedBox(height: 150, child: LoadingState())
+            else if (state.error != null)
+              _channelError(ch, state.error!, isDark)
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                child: Text('暂无新的订阅消息，下拉可刷新', textAlign: TextAlign.center,
+                    style: TextStyle(color: context.textSecondary)),
+              ),
+          ],
+        ),
+      );
+    }
     if (state.loading && state.items.isEmpty) {
       return const LoadingState();
     }
@@ -701,7 +749,7 @@ class _NotificationPageState extends State<NotificationPage>
       // 而空态文案写着「下拉可刷新」—— 用户拉半天毫无反应（审查 A5 P1-1）。
       return RefreshIndicator(
         color: context.actionColor,
-        onRefresh: () => _refreshFromEntry(silent: false),
+        onRefresh: _manualRefresh,
         child: LayoutBuilder(
           builder: (ctx, cons) => ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -723,17 +771,7 @@ class _NotificationPageState extends State<NotificationPage>
       // 理由：更新条只有一条、进度是「N 个源里的第几个」，单刷一个源时
       // 那条进度只会显示 1/1 —— 与「总的更新」这个概念自相矛盾。
       // 另外它**不受「每次进入自动更新」影响** —— 那是用户的明确动作。
-      onRefresh: () async {
-        // 用户明确要求的更新 —— 这一轮跑完要告诉 TA 拿到了多少条。
-        _noticeWanted = true;
-        try {
-          await _repo.syncAll();
-        } finally {
-          // syncAll 抛错时不弹（错误态自己会显示）；顺手清掉闸门，
-          // 免得下一次自动更新捡到这面旗子。
-          _noticeWanted = false;
-        }
-      },
+      onRefresh: _manualRefresh,
       // 🔴 移动端默认**没有**滚动条（MaterialScrollBehavior 只给桌面平台加），
       //    长列表滑到哪儿全靠记忆 —— 这就是「滑动质感缺失」的一大块。
       //    这里显式加一根细滚动条，滑动时右侧淡入、停手后淡出。
@@ -753,13 +791,15 @@ class _NotificationPageState extends State<NotificationPage>
         padding: MsgStyle.card
             ? const EdgeInsets.fromLTRB(14, 10, 14, 24)
             : const EdgeInsets.fromLTRB(0, 4, 0, 24),
-        itemCount: state.items.length + 1,
-        separatorBuilder: (_, i) => i < state.items.length - 1
+        itemCount: state.items.length + (daily ? 2 : 1),
+        separatorBuilder: (_, i) => (daily ? i > 0 && i < state.items.length : i < state.items.length - 1)
             ? (MsgStyle.card
                 ? const SizedBox.shrink()
                 : Divider(height: 1, color: context.borderColor))
             : const SizedBox.shrink(),
-        itemBuilder: (ctx, i) {
+        itemBuilder: (ctx, index) {
+          if (daily && index == 0) return header;
+          final i = daily ? index - 1 : index;
           // 末尾一行：已加载条数（不再有「加载更多」，也就没有分页状态）
           if (i == state.items.length) {
             return _loadedCountLabel(state.items.length);
@@ -768,9 +808,9 @@ class _NotificationPageState extends State<NotificationPage>
           return MessageCard(
             // 🔴 列表项必须有**稳定 key**：没有 key 时数据更新会按位置
             //    复用子节点 → 已读红点、标题在滑动中错位串行。
-            key: ValueKey(m.id),
+            key: ValueKey(m.key),
             message: m,
-            isUnread: _repo.isUnread(m),
+            isUnread: _repo.isUnread(m)&&(inbox?.alerts(m)??true)&&inbox?.has('mute',ch.id)!=true,
             // 来源小标识：只有「每日消息」这种**跨来源混合列表**才需要，
             // 单一栏目的列表里来源是显然的（页签写着），再标一次是噪音。
             showBadge: ch.id == kDailyChannelId,

@@ -1,3 +1,4 @@
+import '../inbox_prefs.dart';
 import '../../models/message.dart';
 import '../message_archive.dart';
 import '../message_channel_service.dart';
@@ -83,7 +84,7 @@ class DailyDigestSource extends CachedMessageSource {
 
   /// 读各栏目档案 → 过滤近 2 天 → 打来源标识 → 按日期倒序。
   Future<List<Message>> _collect() async {
-    final cutoff = _cutoffKey();
+    final cutoff = _cutoffKey((await InboxPrefs.load()).number('range', days));
     final out = <Message>[];
     for (final ch in MessageChannelService.allChannels) {
       if (ch.id == kDailyChannelId) continue; // 不汇总自己
@@ -102,9 +103,9 @@ class DailyDigestSource extends CachedMessageSource {
   }
 
   /// 近 N 天的下界，`YYYY-MM-DD`（与各源写进档案的日期格式一致，可直接字符串比）。
-  static String _cutoffKey() {
+  static String _cutoffKey(int days) {
     final now = DateTime.now();
-    final from = now.subtract(const Duration(days: days - 1));
+    final from = now.subtract(Duration(days: days - 1));
     final mm = from.month.toString().padLeft(2, '0');
     final dd = from.day.toString().padLeft(2, '0');
     return '${from.year}-$mm-$dd';

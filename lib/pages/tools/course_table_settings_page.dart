@@ -1,3 +1,4 @@
+import '../course/course_actions.dart';
 import '../../widgets/style_chrome.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1385,6 +1386,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               // v1.1.1：不再自动返回课表（用户反馈「点设置就跳回主页」很突兀）
               onTap: widget.onAddCourse!,
             ),
+            _actionTile(icon:Icons.history,title:S.tr('课表历史与同步变动'),onTap:()async{if(await courseHistory(context)&&mounted)widget.onTablesChanged?.call();}),
             _actionTile(
               icon: Icons.schedule_rounded,
               title: S.tr('调整上课时间'),

@@ -23,54 +23,59 @@ import '../../models/study_models.dart';
 class CampusStore {
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
 
-  static const String _kSession = 'local_campus_session';
-  static const String _kSessionAt = 'local_campus_session_at';
-  /// 🔴 会话归属人（2026-10-13 修跨账号数据串台）。
-  static const String _kSessionUser = 'local_campus_session_user';
+  static const _snapshot = 'local_campus_session_v2';
+  static const sessionTtl = Duration(minutes: 20);
+  static Future<void> _writes = Future.value();
 
-  /// 会话缓存有效期（保守 20 分钟；教务侧约 30 分钟不活动才过期）
-  static const Duration sessionTtl = Duration(minutes: 20);
+  // 所有者、时间和 cookie 在同一个安全存储条目里，避免切号中途读到混合数据。
+  static Future<void> _write(Future<void> Function() action) {
+    final next = _writes.then((_) => action());
+    _writes = next.catchError((Object _) {});
+    return next;
+  }
 
-  /// 保存会话：**连同账号一起存**。
-  ///
-  /// 为什么必须带账号：cookie 是账号绑定的凭证，只存 cookie 不加归属，
-  /// 下次换账号登录就会复用上一个人的会话 —— 查到**别人的成绩/课表**
-  /// （代码审查报告：严重·跨账号数据错误）。
   static Future<void> saveSession(
     Map<String, String> cookies, {
     required String username,
-  }) async {
-    await _secure.write(key: _kSession, value: jsonEncode(cookies));
-    await _secure.write(
-        key: _kSessionAt, value: DateTime.now().toIso8601String());
-    await _secure.write(key: _kSessionUser, value: username);
-  }
+  }) =>
+      _write(() => _secure.write(
+          key: _snapshot,
+          value: jsonEncode({
+            'user': username,
+            'at': DateTime.now().toIso8601String(),
+            'cookies': cookies,
+          })));
 
-  /// 读取会话：**只有归属人与本次请求的账号一致**才复用。
-  static Future<Map<String, String>?> loadFreshSession(
-      {required String username}) async {
-    final at = await _secure.read(key: _kSessionAt);
-    final raw = await _secure.read(key: _kSession);
-    final owner = await _secure.read(key: _kSessionUser);
-    if (at == null || raw == null || raw.isEmpty) return null;
-    // 账号不符 / 老数据没有归属人 → 一律不复用（宁可多登一次，也不能查错人）
-    if (owner == null || owner.isEmpty || owner != username) return null;
-    final savedAt = DateTime.tryParse(at);
-    if (savedAt == null ||
-        DateTime.now().difference(savedAt) >= sessionTtl) {
-      return null;
-    }
+  static Future<Map<String, String>?> loadFreshSession({
+    required String username,
+  }) async {
+    await _writes;
+    final raw = await _secure.read(key: _snapshot);
+    if (username.isEmpty || raw == null) return null;
     try {
-      return Map<String, String>.from(jsonDecode(raw) as Map);
+      final data = jsonDecode(raw) as Map;
+      if (data['user'] != username) return null;
+      final at = DateTime.tryParse(data['at'].toString());
+      if (at == null) return null;
+      final age = DateTime.now().difference(at);
+      if (age.isNegative || age >= sessionTtl) return null;
+      return Map<String, String>.from(data['cookies'] as Map);
     } catch (_) {
       return null;
     }
   }
 
   static Future<void> clearSession() async {
-    await _secure.delete(key: _kSession);
-    await _secure.delete(key: _kSessionAt);
-    await _secure.delete(key: _kSessionUser);
+    await _write(() async {
+      await _secure.delete(key: _snapshot);
+      for (final key in const [
+        'local_campus_session',
+        'local_campus_session_at',
+        'local_campus_session_user'
+      ]) {
+        await _secure.delete(key: key);
+      }
+    });
     EmptyClassroomFetcher.clearCache();
   }
 }
@@ -109,7 +114,10 @@ class LocalCampusService {
   /// 上一次登录说明（成功尝试次数 / 失败原因），便于排查
   static String lastLoginNote = '';
 
+  static int _generation = 0;
+
   static void clear() {
+    _generation++;
     _session?.close();
     _session = null;
     _sessionUser = null;
@@ -122,7 +130,8 @@ class LocalCampusService {
     EmptyClassroomFetcher.clearCache();
   }
 
-  static Future<WebLoginStart> beginWebLogin(String username, String password) =>
+  static Future<WebLoginStart> beginWebLogin(
+          String username, String password) =>
       _web.begin(username, password);
 
   static Future<void> submitWebCaptcha(String code) => _web.submit(code);
@@ -141,72 +150,84 @@ class LocalCampusService {
     }
   }
 
+  static void _check(int generation) {
+    if (_generation != generation) throw CampusException('登录状态已变化');
+  }
+
   static Future<CampusSession> _ensure(
-      String username, String password) {
-    return _ensureLocked<CampusSession>(() async {
+      String username, String password, int generation) {
+    _check(generation);
+    final pending = _loginInflight;
+    if (pending != null && _loginInflightUser == username) return pending;
+
+    // 在读缓存前登记，失败也由同时到达的请求共享，避免逐个重新登录。
+    final future = _ensureLocked<CampusSession>(() async {
+      _check(generation);
       if (_session != null && _sessionUser == username) return _session!;
-
-      final pending = _loginInflight;
-      if (pending != null && _loginInflightUser == username) {
-        return pending;
-      }
-
-      final s = CampusSession();
       final cached = await CampusStore.loadFreshSession(username: username);
-      if (cached != null && cached.isNotEmpty) {
-        s.importCookies(cached);
+      _check(generation);
+      final s = CampusSession();
+      try {
+        if (cached != null && cached.isNotEmpty) {
+          s.importCookies(cached);
+        } else {
+          final res = await CasClient.loginAndSso(s, username, password);
+          _check(generation);
+          lastLoginNote = res.note;
+          if (!res.ok) {
+            throw CampusException(res.note,
+                needRelogin: res.status == CasClient.badCredential);
+          }
+          await CampusStore.saveSession(s.exportCookies(), username: username);
+          _check(generation);
+        }
         _session = s;
         _sessionUser = username;
         return s;
+      } catch (_) {
+        s.close();
+        rethrow;
       }
-
-      final future = _doLogin(s, username, password).then((_) => s);
-      _loginInflight = future;
-      _loginInflightUser = username;
-      return future.whenComplete(() {
-        if (identical(_loginInflight, future)) {
-          _loginInflight = null;
-          _loginInflightUser = null;
-        }
-      });
+    });
+    _loginInflight = future;
+    _loginInflightUser = username;
+    return future.whenComplete(() {
+      if (identical(_loginInflight, future)) {
+        _loginInflight = null;
+        _loginInflightUser = null;
+      }
     });
   }
 
-  static Future<void> _doLogin(
-      CampusSession s, String username, String password) async {
-    final res = await CasClient.loginAndSso(s, username, password);
-    lastLoginNote = res.note;
-    if (!res.ok) {
-      throw CampusException(res.note,
-          needRelogin: res.status == CasClient.badCredential);
-    }
-    await CampusStore.saveSession(s.exportCookies(), username: username);
-    _session = s;
-    _sessionUser = username;
-  }
-
-  /// 执行一次查询；若会话被教务系统判为失效，则清缓存重登一次再试。
+  /// 仅读取操作允许在会话失效后重试一次。
   static Future<T> _withRelogin<T>(
     String username,
     String password,
     Future<T> Function(CampusSessionBase) run,
   ) async {
     if (kIsWeb) return _web.query(username, password, run);
-    var s = await _ensure(username, password);
+    final generation = _generation;
+    var session = await _ensure(username, password, generation);
+    _check(generation);
     try {
-      return await run(s);
+      final result = await run(session);
+      _check(generation);
+      return result;
     } on CampusException catch (e) {
       if (!e.needRelogin) rethrow;
-      await CampusStore.clearSession();
-      if (identical(_session, s)) {
-        _session?.close();
+      _check(generation);
+      // 一个迟到的失效响应不能清掉其他请求刚刚换好的会话。
+      if (identical(_session, session)) {
         _session = null;
         _sessionUser = null;
-      } else {
-        s.close();
+        session.close();
+        await CampusStore.clearSession();
       }
-      s = await _ensure(username, password);
-      return await run(s);
+      session = await _ensure(username, password, generation);
+      _check(generation);
+      final result = await run(session);
+      _check(generation);
+      return result;
     }
   }
 
@@ -229,8 +250,11 @@ class LocalCampusService {
 
   /// 空教室：读取教务真实楼号、节次和学期/校区上下文。
   static Future<EmptyClassroomOptions> fetchEmptyClassroomOptions(
-          String username, String password, {bool forceRefresh = false}) =>
-      _withRelogin(username, password,
+          String username, String password,
+          {bool forceRefresh = false}) =>
+      _withRelogin(
+          username,
+          password,
           (s) => EmptyClassroomFetcher.fetchOptions(
                 s,
                 forceRefresh: forceRefresh,
@@ -247,19 +271,22 @@ class LocalCampusService {
     required String buildingValue,
     EmptyClassroomOptions? options,
   }) =>
-      _withRelogin(username, password, (s) => EmptyClassroomFetcher.query(
-            s,
-            EmptyClassroomQuery(
-              xnm: options?.xnm ?? '',
-              xqm: options?.xqm ?? '',
-              campusId: options?.campusId ?? '',
-              weeks: weeks,
-              weekdays: weekdays,
-              slots: slots,
-              buildingValue: buildingValue,
-            ),
-            cacheKey: username,
-          ));
+      _withRelogin(
+          username,
+          password,
+          (s) => EmptyClassroomFetcher.query(
+                s,
+                EmptyClassroomQuery(
+                  xnm: options?.xnm ?? '',
+                  xqm: options?.xqm ?? '',
+                  campusId: options?.campusId ?? '',
+                  weeks: weeks,
+                  weekdays: weekdays,
+                  slots: slots,
+                  buildingValue: buildingValue,
+                ),
+                cacheKey: username,
+              ));
 
   /// 校验统一认证账密（登录用）。
   ///
@@ -267,6 +294,7 @@ class LocalCampusService {
   /// 会误判为登录成功。成功后 [_session] 被设好，后续查询直接复用，不用再过验证码。
   /// 失败抛 [CampusException]，message 已是中文可读文案。
   static Future<void> verifyLogin(String username, String password) async {
+    final generation = _generation;
     _guardWeb();
     final session = CampusSession();
 
@@ -285,8 +313,10 @@ class LocalCampusService {
     try {
       final ok = await CasClient.ssoTo(session, res.tgt!);
       if (ok) {
+        _check(generation);
         await CampusStore.saveSession(session.exportCookies(),
             username: username);
+        _check(generation);
         _session = session;
         _sessionUser = username;
         return;
@@ -295,6 +325,7 @@ class LocalCampusService {
       // 忽略：登录已经成功，教务会话让后续查询自己去建
     }
     session.close();
+    _check(generation);
   }
 
   /// 取学生信息（姓名 / 学号 / 专业 / 学院 / 年级）。
@@ -331,8 +362,7 @@ class LocalCampusService {
   /// 返回结构，界面层无需改动。
   static Future<Map<String, dynamic>> fetchSchedule(
           String username, String password, String xnm, String xqm) =>
-      _withRelogin(
-          username, password, (s) => CourseFetcher.fetch(s, xnm, xqm));
+      _withRelogin(username, password, (s) => CourseFetcher.fetch(s, xnm, xqm));
 
   /// 跨专业自选 · 步骤1：列出全部班级（可按关键字过滤）。
   /// 教务「班级课表打印」模块，客户端直连（v2.1.0）。
@@ -391,13 +421,19 @@ class LocalCampusService {
       return _withRelogin(username, password,
           (s) => CardBalanceClient.fetch(s, username, password));
     }
-    if (_portalSession != null && _portalUser == username) {
+    final generation = _generation;
+    final portal = _portalSession;
+    if (portal != null && _portalUser == username) {
       try {
-        return await CardBalanceClient.fetch(
-            _portalSession!, username, password);
+        final result =
+            await CardBalanceClient.fetch(portal, username, password);
+        _check(generation);
+        return result;
       } on CampusException catch (e) {
         if (!e.needRelogin) rethrow;
-        _portalSession!.close();
+        _check(generation);
+        if (!identical(_portalSession, portal)) rethrow;
+        portal.close();
         _portalSession = null;
         _portalUser = null;
       }
@@ -405,6 +441,7 @@ class LocalCampusService {
     final s = CampusSession();
     try {
       final r = await CardBalanceClient.fetch(s, username, password);
+      _check(generation);
       _portalSession = s;
       _portalUser = username;
       return r;
