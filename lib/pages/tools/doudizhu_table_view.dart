@@ -257,7 +257,10 @@ class _DealFlight extends StatelessWidget {
   const _DealFlight({super.key});
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return const SizedBox.shrink();
+    if ((MediaQuery.disableAnimationsOf(context) ||
+        !GameFeedback.motion('ddz'))) {
+      return const SizedBox.shrink();
+    }
     const targets = [Alignment(-.78, 0), Alignment(.78, 0), Alignment(0, 1)];
     return IgnorePointer(
         child: ExcludeSemantics(
@@ -500,7 +503,8 @@ class _HandState extends State<_Hand> with SingleTickerProviderStateMixin {
                   (box.maxWidth - width) / (widget.cards.length - 1));
           final left =
               (box.maxWidth - width - step * (widget.cards.length - 1)) / 2;
-          final reduced = MediaQuery.disableAnimationsOf(context);
+          final reduced = (MediaQuery.disableAnimationsOf(context) ||
+              !GameFeedback.motion('ddz'));
           final stack = AnimatedBuilder(
             animation: _deal,
             builder: (context, _) => Stack(children: [
@@ -554,7 +558,8 @@ class _HandState extends State<_Hand> with SingleTickerProviderStateMixin {
         top: lift - (1 - t) * width,
         child: AnimatedSlide(
             offset: Offset(0, raised ? -lift / (width * 1.38) : 0),
-            duration: MediaQuery.disableAnimationsOf(context)
+            duration: (MediaQuery.disableAnimationsOf(context) ||
+                    !GameFeedback.motion('ddz'))
                 ? Duration.zero
                 : const Duration(milliseconds: 110),
             curve: Curves.easeOut,

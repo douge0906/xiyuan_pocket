@@ -1,3 +1,4 @@
+import '../../widgets/game_feedback.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -232,6 +233,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
       ? _multiplayerLobby()
       : StyledPageScaffold(
           appBar: AppBar(centerTitle: true, title: Text(S.tr('斗地主')), actions: [
+            const GameFeedback('ddz'),
             IconButton(
                 onPressed: () => _showRules(context),
                 tooltip: S.tr('玩法说明'),
@@ -510,7 +512,8 @@ class _TablePageState extends State<_TablePage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _reduceMotion = (MediaQuery.disableAnimationsOf(context) ||
+        !GameFeedback.motion('ddz'));
     if (!_checkedInitialDeal) {
       _checkedInitialDeal = true;
       _beginDeal(_state);
@@ -629,6 +632,7 @@ class _TablePageState extends State<_TablePage> {
         bid: bid,
         cards: action == 'play' ? _selected.toList() : null,
       );
+      GameFeedback.play('ddz');
       if (action == 'pass') _selected.clear();
       _update(response);
     } on DoudizhuRoomError catch (error) {
@@ -738,7 +742,7 @@ class _TablePageState extends State<_TablePage> {
                           _expired
                               ? S.tr('座位已失效，请重新加入')
                               : _disconnected
-                                  ? S.tr('连接中断，正在重连')
+                                  ? S.tr('正在重连 · 暂停出牌')
                                   : S.trArgs('等待好友重连 · {n} 秒',
                                       {'n': _state.pauseSeconds!}),
                           style: TextStyle(color: context.warningColor),
@@ -861,7 +865,7 @@ class _TablePageState extends State<_TablePage> {
         notice: _expired
             ? S.tr('座位已失效，请重新加入')
             : _disconnected
-                ? S.tr('连接中断，正在重连')
+                ? S.tr('正在重连 · 暂停出牌')
                 : _state.pauseSeconds != null
                     ? S.trArgs('等待好友重连 · {n} 秒', {'n': _state.pauseSeconds!})
                     : null,

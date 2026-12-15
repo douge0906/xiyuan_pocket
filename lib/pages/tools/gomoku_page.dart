@@ -1,3 +1,4 @@
+import '../../widgets/game_feedback.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/gomoku.dart';
@@ -111,6 +112,7 @@ class GomokuPage extends StatelessWidget {
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('五子棋')),
+        actions: const [GameFeedback('gomoku')],
       ),
       body: SafeArea(
         child: ListView(

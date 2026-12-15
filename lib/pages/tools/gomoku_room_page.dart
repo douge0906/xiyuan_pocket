@@ -1,3 +1,4 @@
+import '../../widgets/game_feedback.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -141,6 +142,7 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
       if (!mounted || _left) return;
       final room = reply.room;
       if (reply.ok && room != null) {
+        GameFeedback.play('gomoku');
         setState(() => _applyRoom(room));
       } else if (!_handleClosedRoom(reply)) {
         if (reply.code == 'network_error') {
@@ -733,7 +735,8 @@ class _TurnCard extends StatelessWidget {
             ),
           ),
           Text(
-            S.trArgs('第 {n} 手', {'n': room.moves.length}),
+            S.trArgs('第 {n} 手',
+                {'n': room.moves.length}),
             style: TextStyle(fontSize: 12, color: context.textTertiary),
           ),
         ],
