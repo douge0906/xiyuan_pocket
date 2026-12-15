@@ -42,6 +42,8 @@ enum LoginSyncStep {
 
 /// 单步状态。
 enum LoginSyncStatus {
+  skipped,
+
   /// 还没开始
   pending,
 
@@ -92,8 +94,8 @@ class LoginSyncProgress {
       [for (final s in order) LoginSyncItem(step: s)];
 
   /// 这一轮是否真的在跑（对话框据此决定要不要自己关掉）。
-  static bool get isRunning => notifier.value.any(
-      (e) => e.status == LoginSyncStatus.running);
+  static bool get isRunning =>
+      notifier.value.any((e) => e.status == LoginSyncStatus.running);
 
   static void reset() => notifier.value = _blank();
 
@@ -111,7 +113,8 @@ class LoginSyncProgress {
   static void done(LoginSyncStep step, {String? note}) =>
       mark(step, LoginSyncStatus.done, note: note);
 
-  static void running(LoginSyncStep step) => mark(step, LoginSyncStatus.running);
+  static void running(LoginSyncStep step) =>
+      mark(step, LoginSyncStatus.running);
 
   static void failed(LoginSyncStep step, {String? note}) =>
       mark(step, LoginSyncStatus.failed, note: note);
@@ -120,7 +123,8 @@ class LoginSyncProgress {
   static void skipRest({String? note}) {
     notifier.value = [
       for (final it in notifier.value)
-        it.status == LoginSyncStatus.pending
+        it.status == LoginSyncStatus.pending ||
+                it.status == LoginSyncStatus.running
             ? it.copyWith(status: LoginSyncStatus.failed, note: note)
             : it,
     ];

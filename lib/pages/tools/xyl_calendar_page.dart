@@ -1,3 +1,7 @@
+import '../course_table_home_page.dart';
+import '../study_links.dart';
+import '../../services/course_storage.dart';
+import '../../services/exam_storage.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/app_locale.dart';
@@ -189,6 +193,38 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
         ),
         children: [
           _buildSummaryCard(context),
+          Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: FutureBuilder<List<ExamCountdown>>(
+                  future: ExamStorage.upcomingExamDays(),
+                  builder: (_, snap) {
+                    final now = DateUtils.dateOnly(DateTime.now());
+                    final vacation = _termStart.add(Duration(
+                        days: 7 * _rows.indexWhere((r) => r.vacation)));
+                    final exam = snap.data
+                        ?.where((e) =>
+                            e.daysLeft >= 0 &&
+                            now
+                                .add(Duration(days: e.daysLeft))
+                                .isBefore(vacation) &&
+                            !now
+                                .add(Duration(days: e.daysLeft))
+                                .isBefore(_termStart))
+                        .firstOrNull;
+                    final examWeek = exam == null
+                        ? null
+                        : CourseStorage.mondayOf(
+                                now.add(Duration(days: exam.daysLeft)))
+                            .difference(now)
+                            .inDays;
+                    return Text([
+                      if (!vacation.isBefore(now))
+                        '距${_term == 0 ? '寒' : '暑'}假 ${vacation.difference(now).inDays} 天',
+                      if (examWeek != null)
+                        examWeek <= 0 ? '本周有考试' : '距最近考试周 $examWeek 天',
+                      '点日期查看课表或加待办'
+                    ].join(' · '));
+                  })),
           const SizedBox(height: AppTheme.gapMd),
           _buildTermSwitch(context),
           const SizedBox(height: AppTheme.gapMd),
@@ -239,7 +275,9 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
                 const SizedBox(height: AppTheme.gapXs),
                 Text(
                   week != null
-                      ? '${S.tr(_termNames[_term])} · ${S.trArgs('第 {n} 周', {'n': week})}'
+                      ? '${S.tr(_termNames[_term])} · ${S.trArgs('第 {n} 周', {
+                              'n': week
+                            })}'
                       : '${S.tr(_termNames[_term])} · ${S.tr('假期中')}',
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
@@ -514,44 +552,82 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     final isRed = row.vacation || colIndex >= 5; // 假期期间 7 天全红（官方同款）
     final isHoliday = row.holidayCol == colIndex;
 
-    final Color numColor = isToday
-        ? Colors.white
-        : (isRed ? red : context.textPrimary);
+    final Color numColor =
+        isToday ? Colors.white : (isRed ? red : context.textPrimary);
 
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 24,
-            height: 24,
-            alignment: Alignment.center,
-            decoration: isToday
-                ? BoxDecoration(color: accent, shape: BoxShape.circle)
-                : null,
-            child: Text(
-              '${row.days[colIndex]}',
-              style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                fontWeight: isToday ? FontWeight.bold : FontWeight.w500,
-                color: numColor,
+    return InkWell(
+        onTap: () async {
+          final result = await showDialog<int>(
+              context: context,
+              builder: (ctx) => SimpleDialog(
+                      title: Row(children: [
+                        Expanded(child: Text('${date.month} 月 ${date.day} 日')),
+                        const CloseButton()
+                      ]),
+                      children: [
+                        SimpleDialogOption(
+                            onPressed: () => Navigator.pop(ctx, 1),
+                            child: const Text('查看该周课表')),
+                        SimpleDialogOption(
+                            onPressed: () => Navigator.pop(ctx, 2),
+                            child: const Text('添加待办'))
+                      ]));
+          if (!context.mounted) return;
+          if (result == 2) {
+            await openTodoDraft(context, date: date);
+          }
+          if (result == 1) {
+            final start = await CourseStorage.loadSemesterStart() ??
+                CourseStorage.defaultSemesterStart(DateTime.now());
+            if (!context.mounted) return;
+            final n = date.difference(CourseStorage.mondayOf(start)).inDays;
+            if (n < 0 || n >= 7 * CourseStorage.weekCountCache) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('日期不在当前课表范围，请先切换学期')));
+              return;
+            }
+            await Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                        appBar: AppBar(title: Text('第 ${n ~/ 7 + 1} 周')),
+                        body: CourseTableHomePage(initialDate: date))));
+          }
+        },
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                alignment: Alignment.center,
+                decoration: isToday
+                    ? BoxDecoration(color: accent, shape: BoxShape.circle)
+                    : null,
+                child: Text(
+                  '${row.days[colIndex]}',
+                  style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    fontWeight: isToday ? FontWeight.bold : FontWeight.w500,
+                    color: numColor,
+                  ),
+                ),
               ),
-            ),
+              if (isHoliday)
+                Text(
+                  S.tr(row.holidayName!),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: AppTheme.fontCaption - 1, // 10，压进 36 行高且仍可读
+                    height: 1.0,
+                    fontWeight: FontWeight.w600,
+                    color: red,
+                  ),
+                ),
+            ],
           ),
-          if (isHoliday)
-            Text(
-              S.tr(row.holidayName!),
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: AppTheme.fontCaption - 1, // 10，压进 36 行高且仍可读
-                height: 1.0,
-                fontWeight: FontWeight.w600,
-                color: red,
-              ),
-            ),
-        ],
-      ),
-    );
+        ));
   }
 
   /// 颜色图例：说明红色 / 蓝色 / 圆点各代表什么。

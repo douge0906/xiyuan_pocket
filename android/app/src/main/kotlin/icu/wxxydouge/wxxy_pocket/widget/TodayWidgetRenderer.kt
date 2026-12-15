@@ -106,7 +106,7 @@ object TodayWidgetRenderer {
             // 一个组件渲染失败不能连带其它组件一起不刷新，
             // 更不能把异常抛给 Provider 让 App 闪退。
             try {
-                manager.updateAppWidget(id, build(context, data, size, heightDp))
+                manager.updateAppWidget(id, WidgetPresentation.apply(context, build(context, data, size, heightDp), R.id.widget_root, "course"))
                 applied++
             } catch (t: Throwable) {
                 WidgetDiagnostics.recordError(context, "updateAppWidget($size, id=$id)", t)
@@ -117,7 +117,7 @@ object TodayWidgetRenderer {
                 // 全是 RemoteViews 最基础的 setTextViewText，几乎不可能再失败。
                 // 这样桌面本身会把错误原话打出来，不用打开 App 也能定位。
                 try {
-                    manager.updateAppWidget(id, buildFallback(context, size, t))
+                    manager.updateAppWidget(id, WidgetPresentation.apply(context, buildFallback(context, size, t), R.id.widget_root, "course"))
                 } catch (_: Throwable) {
                     // 连兜底都失败就只能靠日志了
                 }

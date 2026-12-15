@@ -54,7 +54,7 @@ object CountdownWidgetRenderer {
             // 动作再播一遍。
             val views = build(context, selectForInstance(context, json, id, slot), slot)
             try {
-                manager.updateAppWidget(id, views)
+                manager.updateAppWidget(id, WidgetPresentation.apply(context, views, R.id.cd_root, "countdown", slot))
                 applied++
             } catch (t: Throwable) {
                 // RemoteViews 在某些 Launcher 上会抛（组件被移除的瞬间等），

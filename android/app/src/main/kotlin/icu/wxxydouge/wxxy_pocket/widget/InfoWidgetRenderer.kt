@@ -49,7 +49,7 @@ object InfoWidgetRenderer {
         for (id in ids) {
             // 2026-11-04（用户 m20455 #7）：逐 id 兜底，见 TodayWidgetRenderer 同处注释。
             try {
-                manager.updateAppWidget(id, build(context, json, kind))
+                manager.updateAppWidget(id, WidgetPresentation.apply(context, build(context, json, kind), R.id.info_root, if (kind == Kind.EXAM) "exam" else "card"))
                 applied++
             } catch (t: Throwable) {
                 WidgetDiagnostics.recordError(context, "info.updateAppWidget($kind, id=$id)", t)

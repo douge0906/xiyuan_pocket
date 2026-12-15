@@ -160,6 +160,7 @@ String formatWeeks(Set<int> weeks) {
 
 /// 单门课程模型
 class Course {
+  final List<int> exceptions;
   final String id;
   final String name;
   final String teacher;
@@ -214,10 +215,12 @@ class Course {
     required this.colorValue,
     this.source = CourseSource.manual,
     this.weekType = CourseWeekType.every,
+    this.exceptions = const [],
     this.pattern = CoursePattern.fixed,
   });
 
   Course copyWith({
+    List<int>? exceptions,
     String? id,
     String? name,
     String? teacher,
@@ -236,6 +239,7 @@ class Course {
     CoursePattern? pattern,
   }) {
     return Course(
+      exceptions: exceptions ?? this.exceptions,
       id: id ?? this.id,
       name: name ?? this.name,
       teacher: teacher ?? this.teacher,
@@ -272,6 +276,7 @@ class Course {
         'weeks': weeks,
         'colorValue': colorValue,
         'source': source.name,
+        if (exceptions.isNotEmpty) 'exceptions': exceptions,
         'weekType': weekType.name,
         'pattern': pattern.name,
       };
@@ -312,6 +317,9 @@ class Course {
         (e) => e.name == json['source'],
         orElse: () => CourseSource.manual,
       ),
+      exceptions: json['exceptions'] is List
+          ? (json['exceptions'] as List).whereType<int>().toList()
+          : const [],
       weekType: CourseWeekType.values.firstWhere(
         (e) => e.name == weekTypeRaw,
         orElse: () =>
@@ -331,6 +339,10 @@ class Course {
 
   /// 当前课程在指定周是否上课（v2.0.7：单/双周选项与旧文本格式都支持）。
   bool isActiveOnWeek(int week) {
+    if (pattern == CoursePattern.fixed &&
+        exceptions.contains(week * 10 + weekday)) {
+      return false;
+    }
     if (weekType == CourseWeekType.odd && week.isEven) return false;
     if (weekType == CourseWeekType.even && week.isOdd) return false;
     final set = parseWeeks(weeks);
@@ -342,7 +354,10 @@ class Course {
   /// v2.3.1：唯一真相源——课表页/上课提醒/桌面小组件共用，
   /// 此前同一段 switch 判定在三个文件各有一份拷贝。
   bool occursOn(int weekday, int week) {
-    if (week < 1 || week > kMaxCourseWeeks || !isActiveOnWeek(week)) return false;
+    if (exceptions.contains(week * 10 + weekday)) return false;
+    if (week < 1 || week > kMaxCourseWeeks || !isActiveOnWeek(week)) {
+      return false;
+    }
     return switch (pattern) {
       CoursePattern.fixed => this.weekday == weekday,
       CoursePattern.daily => true,

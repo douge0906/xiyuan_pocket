@@ -1,3 +1,4 @@
+import 'message/inbox_settings.dart';
 import '../widgets/style_chrome.dart';
 import 'dart:async';
 
@@ -166,6 +167,15 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
+                ListTile(
+                    leading: const Icon(Icons.tune),
+                    title: const Text('阅读与栏目'),
+                    subtitle: const Text('关键词、栏目顺序、提醒与字号'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const InboxSettings()))),
                 _card([
                   _switchRow(
                     icon: Icons.sync_rounded,

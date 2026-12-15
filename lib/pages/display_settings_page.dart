@@ -13,7 +13,9 @@ import '../widgets/design_style_picker.dart';
 
 /// 应用级风格、主题与背景设置。
 class DisplaySettingsPage extends StatefulWidget {
-  const DisplaySettingsPage({super.key});
+  const DisplaySettingsPage({super.key, this.locate = false, this.night});
+  final bool locate;
+  final bool? night;
 
   @override
   State<DisplaySettingsPage> createState() => _DisplaySettingsPageState();
@@ -29,6 +31,14 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.locate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _backgroundKey.currentContext;
+        if (mounted && target != null) {
+          Scrollable.ensureVisible(target, alignment: .15);
+        }
+      });
+    }
     _mode = AppTheme.currentMode;
     _designStyle = AppTheme.designStyle;
     _radiusScale = AppTheme.radiusScale;
@@ -383,7 +393,8 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
           ),
         );
 
-    final preview = _preview?.dark == isDark ? _preview?.color : null;
+    final editingDark = widget.night ?? isDark;
+    final preview = _preview?.dark == editingDark ? _preview?.color : null;
     return StyledPageScaffold(
       previewTint: preview,
       appBar: AppBar(
@@ -458,9 +469,14 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                 KeyedSubtree(
                   key: _backgroundKey,
                   child: row(
-                      S.t('display_bg'),
+                      widget.night == null
+                          ? S.t('display_bg')
+                          : editingDark
+                              ? '夜间背景'
+                              : '日间背景',
                       _backgroundPicker(
-                          preview ?? AppTheme.backgroundSeed(isDark), isDark)),
+                          preview ?? AppTheme.backgroundSeed(editingDark),
+                          editingDark)),
                 ),
                 Divider(height: 1, color: context.borderColor),
                 // 纸纹只铺在经典风格的内容下方，切换自选底色时仍保留。

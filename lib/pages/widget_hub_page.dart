@@ -1,3 +1,4 @@
+import 'widget_options.dart';
 import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
@@ -113,7 +114,14 @@ class _WidgetHubPageState extends State<WidgetHubPage>
       appBar: AppBar(
         title: Text(S.tr('桌面与小组件'),
             style: const TextStyle(fontWeight: FontWeight.w600)),
-        actions: [TextButton(onPressed: _guide, child: Text(S.tr('如何添加')))],
+        actions: [
+          IconButton(
+              tooltip: '组件隐私与背景',
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const WidgetOptions())),
+              icon: const Icon(Icons.tune)),
+          TextButton(onPressed: _guide, child: Text(S.tr('如何添加')))
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,

@@ -94,41 +94,31 @@ class DormStore {
   static final ValueNotifier<DormInfo?> current =
       ValueNotifier<DormInfo?>(null);
 
-  static const String _kFee = 'dorm_feeitemid_v1';
-  static const String _kValue = 'dorm_building_value_v1';
-  static const String _kName = 'dorm_building_name_v1';
-  static const String _kRoom = 'dorm_room_v1';
-  static const String _kCampus = 'dorm_campus_v1';
+  // 旧版设备级宿舍没有账号归属，不能给新账号自动绑定。
+  static String _key(SharedPreferences p) =>
+      StorageService.scopedKey(p, 'dorm_v2');
 
-  static Future<DormInfo?> load() async {
+  static Future<DormInfo?> load({bool publish = true}) async {
     final p = await SharedPreferences.getInstance();
-    final fee = p.getInt(_kFee);
-    final value = p.getString(_kValue);
-    final name = p.getString(_kName);
-    final room = p.getString(_kRoom);
-    if (fee == null || value == null || name == null || room == null) {
-      current.value = null;
-      return null;
+    final raw = p.getString(_key(p));
+    DormInfo? info;
+    if (raw != null) {
+      try {
+        info = DormInfo.fromMap(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {
+        // 损坏的本地绑定视为未绑定。
+      }
     }
-    final info = DormInfo.fromMap({
-      'feeitemid': fee,
-      'value': value,
-      'name': name,
-      'room': room,
-      'campus': p.getString(_kCampus) ?? '1',
-    });
-    current.value = info;
+    if (publish) current.value = info;
     return info;
   }
 
   static Future<void> save(DormInfo d) async {
     final p = await SharedPreferences.getInstance();
-    await p.setInt(_kFee, d.feeitemid);
-    await p.setString(_kValue, d.buildingValue);
-    await p.setString(_kName, d.buildingName);
-    await p.setString(_kRoom, d.room);
-    await p.setString(_kCampus, d.campus);
-    current.value = d;
+    final key = _key(p);
+    if (await p.setString(key, jsonEncode(d.toMap())) && key == _key(p)) {
+      current.value = d;
+    }
   }
 }
 

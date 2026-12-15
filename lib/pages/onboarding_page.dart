@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/deer_state.dart';
 
 import '../services/app_locale.dart';
 import '../services/haptics.dart';
@@ -1483,12 +1484,7 @@ class _AppIconMarkState extends State<_AppIconMark>
                 width: 96,
                 height: 96,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(
-                  color: AppTheme.primaryColor,
-                  alignment: Alignment.center,
-                  child: Icon(Icons.calendar_month_rounded,
-                      color: AppTheme.onPrimaryColor, size: 46),
-                ),
+                errorBuilder: (_, __, ___) => const DeerPortrait(size: 96),
               ),
             ),
           ),
@@ -2664,7 +2660,7 @@ Widget _tabIcon(
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Icon(icon, size: size),
+        errorBuilder: (_, __, ___) => DeerPortrait(size: size),
       ),
     );
   }

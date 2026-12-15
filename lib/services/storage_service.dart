@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../theme/app_theme.dart';
+import 'daily_updates.dart';
 
 /// 统一用户配置：ShowDoc 链接、统一认证账密、游客/登录状态、主题、最后版本。
 class UserConfig {
@@ -46,6 +47,11 @@ class UserConfig {
 
 /// 本地存储服务：用 SharedPreferences 持久化用户配置
 class StorageService {
+  static final accountRevision = ValueNotifier<int>(0);
+  static final gradeRevision = ValueNotifier<int>(0);
+  static String scopedKey(SharedPreferences prefs, String key) =>
+      '${key}_${accountKey(prefs) ?? 'guest'}';
+
   static const String _kShowdoc = 'user_showdoc_url';
   static const String _kUsername = 'user_username';
   static const String _kPassword = 'user_password';
@@ -123,6 +129,7 @@ class StorageService {
     await preserveLocalExams(prefs);
     await prefs.remove(_kUsername);
     await prefs.remove(_kOldUsername);
+    accountRevision.value++;
     await prefs.remove(_kRemember);
     await prefs.remove(_kOldRemember);
     await prefs.remove(_kPassword);
@@ -136,7 +143,11 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kShowdoc, config.showdocUrl);
     await preserveLocalExams(prefs);
+    final previous = accountKey(prefs);
     await prefs.setString(_kUsername, config.username);
+    if (previous != accountKey(prefs)) {
+      accountRevision.value++;
+    }
     await prefs.setBool(_kRemember, config.rememberPassword);
     await prefs.setString(_kThemeMode, config.themeMode.name);
     await prefs.setInt(_kPrimaryColor, config.primaryColor);
@@ -312,7 +323,8 @@ class StorageService {
 
   static Future<Set<String>> loadServiceIntroSeen() async {
     final prefs = await SharedPreferences.getInstance();
-    return (prefs.getStringList(_kServiceIntroSeen) ?? const <String>[]).toSet();
+    return (prefs.getStringList(_kServiceIntroSeen) ?? const <String>[])
+        .toSet();
   }
 
   static Future<void> saveServiceIntroSeen(Set<String> ids) async {
@@ -328,7 +340,8 @@ class StorageService {
 
   static Future<void> saveServiceSortMode(String mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kServiceSortMode, mode == 'usage' ? 'usage' : 'manual');
+    await prefs.setString(
+        _kServiceSortMode, mode == 'usage' ? 'usage' : 'manual');
   }
 
   // ---------------- 服务页是否分组（2026-11-25） ----------------
@@ -364,7 +377,9 @@ class StorageService {
 
   // 旧缓存未携带可信的账号归属，绝不将它分配给下一位登录者。
   static String? accountKey(SharedPreferences prefs) {
-    final user = (prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '').trim();
+    final user =
+        (prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '')
+            .trim();
     if (user.isEmpty) return null;
     final digest = SHA256Digest().process(utf8.encode('academic|$user'));
     return base64Url.encode(digest);
@@ -385,7 +400,9 @@ class StorageService {
     if (!prefs.containsKey(key)) {
       try {
         final rows = (jsonDecode(prefs.getString(old)!) as List)
-            .whereType<Map>().where((e) => e['source'] == 'manual').toList();
+            .whereType<Map>()
+            .where((e) => e['source'] == 'manual')
+            .toList();
         if (rows.isNotEmpty && !await prefs.setString(key, jsonEncode(rows))) {
           return;
         }
@@ -393,10 +410,22 @@ class StorageService {
         return;
       }
     }
-    if (!await prefs.setString('exam_cache_legacy', prefs.getString(old)!)) return;
+    if (!await prefs.setString('exam_cache_legacy', prefs.getString(old)!)) {
+      return;
+    }
     await prefs.remove(old);
     await prefs.remove('exam_cache_semester');
     await prefs.remove('exam_cache_updated_at');
+  }
+
+  static Future<bool> matchesUser(String username) async {
+    final prefs = await SharedPreferences.getInstance();
+    return username.trim().isNotEmpty &&
+        username.trim() ==
+            (prefs.getString(_kUsername) ??
+                    prefs.getString(_kOldUsername) ??
+                    '')
+                .trim();
   }
 
   static Future<String?> accountOwner() async =>
@@ -406,12 +435,18 @@ class StorageService {
       _gradeKey(await SharedPreferences.getInstance());
 
   /// 保存成绩缓存（semesters/summary/saved_at），不遗漏任何学期。
-  static Future<void> saveGradeCache(Map<String, dynamic> data, {String? expectedOwner}) async {
+  static Future<void> saveGradeCache(Map<String, dynamic> data,
+      {String? expectedOwner}) async {
     final prefs = await SharedPreferences.getInstance();
     final key = _gradeKey(prefs);
     if (key == null || (expectedOwner != null && key != expectedOwner)) return;
     try {
-      await prefs.setString(key, jsonEncode(data));
+      final snapshot =
+          GradeNotice.withNotice(prefs.getString(key), data, DateTime.now());
+      if (await prefs.setString(key, jsonEncode(snapshot)) &&
+          key == _gradeKey(prefs)) {
+        gradeRevision.value++;
+      }
     } catch (_) {
       // 序列化异常时忽略，不阻断主流程
     }
@@ -442,7 +477,7 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     try {
       await prefs.setString(
-        _kCardBalanceCache,
+        scopedKey(prefs, _kCardBalanceCache),
         jsonEncode({
           'balance': balance,
           'saved_at': DateTime.now().toIso8601String(),
@@ -457,7 +492,7 @@ class StorageService {
   static Future<({double balance, DateTime savedAt})?>
       loadCardBalanceCache() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kCardBalanceCache);
+    final raw = prefs.getString(scopedKey(prefs, _kCardBalanceCache));
     if (raw == null || raw.isEmpty) return null;
     try {
       final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -473,7 +508,7 @@ class StorageService {
   /// 清除一卡通余额缓存（解除绑定、切换账号时调用，避免残留上个账号的金额）。
   static Future<void> clearCardBalanceCache() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kCardBalanceCache);
+    await prefs.remove(scopedKey(prefs, _kCardBalanceCache));
   }
 
   // ---------------- 全局外观：圆角缩放（2026-10-13） ----------------
@@ -656,7 +691,8 @@ class StorageService {
   }
 
   /// 外观读写仅使用偏好设置，避免启动或重置主题时依赖账号存储。
-  static Future<({ThemeMode themeMode, int primaryColor})> loadThemePreferences() async {
+  static Future<({ThemeMode themeMode, int primaryColor})>
+      loadThemePreferences() async {
     final prefs = await SharedPreferences.getInstance();
     final mode = prefs.get(_kThemeMode);
     final color = prefs.get(_kPrimaryColor);
@@ -666,7 +702,8 @@ class StorageService {
     );
   }
 
-  static Future<void> saveThemePreferences({ThemeMode? mode, int? primaryColor}) async {
+  static Future<void> saveThemePreferences(
+      {ThemeMode? mode, int? primaryColor}) async {
     final prefs = await SharedPreferences.getInstance();
     if (mode != null) await prefs.setString(_kThemeMode, mode.name);
     if (primaryColor != null) await prefs.setInt(_kPrimaryColor, primaryColor);

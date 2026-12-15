@@ -1,3 +1,4 @@
+import 'storage_service.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -45,6 +46,7 @@ class DataWipe {
       final prefs = await SharedPreferences.getInstance();
       removed = prefs.getKeys().length;
       await prefs.clear();
+      StorageService.accountRevision.value++;
       await prefs.reload();
     } catch (_) {
       // 清不掉也不能让退出流程卡住

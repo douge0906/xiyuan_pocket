@@ -37,7 +37,8 @@ import '../../widgets/entry_dialog.dart';
 /// - 「本学期还没有考试安排」属于正常状态（开学初很常见），按空状态展示，
 ///   不计为失败 —— 教务系统此时返回 200 + 空列表。
 class ExamQueryPage extends ConsumerStatefulWidget {
-  const ExamQueryPage({super.key});
+  const ExamQueryPage({super.key,this.courseName});
+  final String? courseName;
 
   @override
   ConsumerState<ExamQueryPage> createState() =>
@@ -117,6 +118,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
   @override
   void initState() {
     super.initState();
+    if(widget.courseName!=null){WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_openAddDialog();});}
     final current = _semesterOptions().first;
     _xnm = current.xnm;
     _xqm = current.xqm;
@@ -380,7 +382,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
 
   /// 手动添加一场考试（标记为 manual，教务同步不会覆盖）。
   Future<void> _openAddDialog() async {
-    final nameCtl = TextEditingController();
+    final nameCtl = TextEditingController(text:widget.courseName);
     final dateCtl = TextEditingController();
     final timeCtl = TextEditingController();
     final endTimeCtl = TextEditingController();
@@ -1176,7 +1178,7 @@ class WeekExam {
               separatorBuilder: (_, __) => Divider(color: context.borderColor),
               itemBuilder: (context, index) {
                 final exam = exams[index];
-                final building = CampusMapPage.teachingBuilding(exam.room);
+                final building = CampusMapPage.classroomTarget(exam.room);
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(exam.title),

@@ -7,9 +7,16 @@ class PocketNote {
       {required this.id,
       required this.text,
       required this.updated,
+      this.category = '',
+      this.course = '',
+      this.image = '',
+      this.deleted = false,
+      this.draft = false,
       this.title,
       this.pinned = false});
 
+  final String category, course, image;
+  final bool deleted, draft;
   final String id;
   final String text;
   final String? title;
@@ -18,11 +25,25 @@ class PocketNote {
   final DateTime updated;
   final bool pinned;
 
-  PocketNote withPin(bool value) => PocketNote(
-      id: id, title: title, text: text, updated: updated, pinned: value);
+  PocketNote withPin(bool value, {bool? trash}) => PocketNote(
+      category: category,
+      course: course,
+      image: image,
+      deleted: trash ?? deleted,
+      draft: draft,
+      id: id,
+      title: title,
+      text: text,
+      updated: updated,
+      pinned: value);
 
   Map<String, Object> toJson() => {
         'id': id,
+        'category': category,
+        'course': course,
+        if (image.isNotEmpty) 'image': image,
+        if (deleted) 'deleted': true,
+        if (draft) 'draft': true,
         'text': text,
         if (title != null) 'title': title!,
         'updated': updated.toIso8601String(),
@@ -31,6 +52,11 @@ class PocketNote {
 
   factory PocketNote.fromJson(Map<String, dynamic> json) => PocketNote(
         id: json['id'] as String,
+        category: json['category']?.toString() ?? '',
+        course: json['course']?.toString() ?? '',
+        image: json['image']?.toString() ?? '',
+        deleted: json['deleted'] == true,
+        draft: json['draft'] == true,
         text: json['text'] as String,
         title: json['title'] as String?,
         updated: DateTime.parse(json['updated'] as String),
@@ -45,7 +71,22 @@ class NotebookStore {
   static Future<void>? _queue;
 
   static Future<List<PocketNote>> read() async =>
-      _read(await SharedPreferences.getInstance());
+      _read(await SharedPreferences.getInstance())
+          .where((e) => !e.deleted && !e.draft)
+          .toList();
+  static Future<List<PocketNote>> hidden() async =>
+      _read(await SharedPreferences.getInstance())
+          .where((e) => e.deleted || e.draft)
+          .toList();
+  static Future<List<PocketNote>> purge(String id) => _write((notes) =>
+      notes.removeWhere((n) => n.id == id && (n.deleted || n.draft)));
+  static Future<List<PocketNote>> autosave(PocketNote draft) => _write((notes) {
+        if (!draft.draft || !draft.id.startsWith('draft:')) {
+          throw ArgumentError('草稿编号无效');
+        }
+        notes.removeWhere((n) => n.id == draft.id && n.draft);
+        notes.add(draft);
+      });
 
   static List<PocketNote> _read(SharedPreferences prefs,
       {List<Object?>? unreadable}) {
@@ -66,7 +107,8 @@ class NotebookStore {
         unreadable?.add(entry);
       }
     }
-    return notes..sort((left, right) => left.pinned != right.pinned
+    return notes
+      ..sort((left, right) => left.pinned != right.pinned
           ? left.pinned
               ? -1
               : 1
@@ -94,7 +136,12 @@ class NotebookStore {
   }
 
   static Future<List<PocketNote>> save(String text,
-          {String? title, PocketNote? existing}) =>
+          {String? title,
+          PocketNote? existing,
+          String? course,
+          String? category,
+          String? image,
+          String? draftId}) =>
       _write((notes) {
         final content = text.trim();
         if (content.isEmpty && (title?.trim().isEmpty ?? true)) {
@@ -103,7 +150,14 @@ class NotebookStore {
         final now = DateTime.now();
         final index = notes.indexWhere((note) => note.id == existing?.id);
         if (existing != null && index == -1) throw StateError('记事已删除');
+        if (index >= 0 &&
+            (notes[index].deleted || notes[index].updated != existing!.updated)) {
+          throw StateError('原笔记已变更');
+        }
         final note = PocketNote(
+          category: category ?? existing?.category ?? '',
+          course: course ?? existing?.course ?? '',
+          image: image ?? existing?.image ?? '',
           id: existing?.id ?? now.microsecondsSinceEpoch.toString(),
           text: content,
           title: title?.trim(),
@@ -115,6 +169,7 @@ class NotebookStore {
         } else {
           notes[index] = note;
         }
+        notes.removeWhere((n) => n.draft && n.id == draftId);
       });
 
   static Future<List<PocketNote>> togglePin(PocketNote note) => _write((notes) {
@@ -124,10 +179,17 @@ class NotebookStore {
         }
       });
 
-  static Future<List<PocketNote>> remove(PocketNote note) =>
-      _write((notes) => notes.removeWhere((item) => item.id == note.id));
+  static Future<List<PocketNote>> remove(PocketNote note) => _write((notes) {
+        final i = notes.indexWhere((v) => v.id == note.id);
+        if (i >= 0) notes[i] = notes[i].withPin(notes[i].pinned, trash: true);
+      });
 
   static Future<List<PocketNote>> restore(PocketNote note) => _write((notes) {
-        if (!notes.any((item) => item.id == note.id)) notes.add(note);
+        final i = notes.indexWhere((v) => v.id == note.id);
+        if (i < 0) {
+          notes.add(note.withPin(note.pinned, trash: false));
+        } else if (notes[i].deleted) {
+          notes[i] = notes[i].withPin(notes[i].pinned, trash: false);
+        }
       });
 }

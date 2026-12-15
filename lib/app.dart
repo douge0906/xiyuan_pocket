@@ -17,7 +17,7 @@ import 'services/current_tab.dart';
 import 'services/nav_prefs.dart';
 import 'services/app_update_service.dart';
 import 'services/course_storage.dart';
-import 'services/course_sync_service.dart';
+import 'services/login_prefetch_service.dart';
 import 'services/onboarding_prefs.dart';
 import 'services/legal_consent.dart';
 import 'services/storage_service.dart';
@@ -59,28 +59,10 @@ class AppTabs {
   static void goService() => go(NavPage.service);
   static void goUser() => go(NavPage.user);
 
-  /// 「打开设置」的一次性请求（2026-11-03）。
-  ///
-  /// 首页齿轮不再进那个 82 行的残页 `HomeSettingsPage`，而是切到「我的」
-  /// 并打开那一套唯一完整的设置页。但首页自己**造不出** `SettingsPage`
-  /// 需要的回调（`onLogout` / `onThemeChanged` / `onPrimaryChanged` 全都
-  /// 属于「我的」页的状态），所以改成发一个信号：
-  ///   首页齿轮 → 置位 + 切 Tab → “我的”页在 Tab 可见时消费并打开设置。
-  ///
-  /// 用一次性布尔（消费即清）而不是每次 goUser 都打开 —— 否则用户单纯
-  /// 点「我的」Tab 也会被弹设置页。
-  static bool pendingOpenSettings = false;
-
-  /// 请求「切到我的页并打开设置」。
-  static void openSettings() {
-    pendingOpenSettings = true;
-    go(NavPage.user);
-  }
-
   /// 「打开倒数日」的一次性请求（2026-11-04）。
   ///
   /// 桌面上倒数日组件被点击时，原生只给一个 `homewidget://countdown`，
-  /// 而倒数日页挂在「服务」页的工具列表里 —— 和上面两个 pending 是同一种
+  /// 而倒数日页挂在「服务」页的工具列表里 —— 和其他小组件使用同一种
   /// 处境：信号由 `route()` 置位，由服务页在可见时消费并 push 页面。
   /// 用一次性布尔而不是「每次 goService 都开」，否则用户点「服务」Tab
   /// 也会被弹一次倒数日。
@@ -122,6 +104,7 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   bool _openingWeather=false;
+  bool _openingHiddenTool = false;
   /// 小组件点击订阅（dispose 时取消）。
   StreamSubscription<Uri?>? _widgetSub;
 
@@ -320,7 +303,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     //      · 已装的旧包（裸串 `exam`，path = "exam"）
     //      · 插件腿（完整 URI）
     void route(Uri? uri) {
-      if (uri == null) return;
+      if (!mounted || uri == null) return;
       // xiyuan://invite?c=XXXXXXXX：邀请落地页「打开 App」深链。
       // 先把码落到待填缓存，再由「我的」页消费 pendingOpenInvite 打开邀请页。
       if (uri.scheme == 'xiyuan' && uri.host == 'invite') {
@@ -334,6 +317,24 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
       }
       final target = uri.host.isNotEmpty ? uri.host : uri.path;
       if (target.isEmpty) return; // 空 Uri() 不当成「打开课表」
+      // 极简或自定义布局隐藏了服务页时，没有监听器能消费待跳转信号。
+      // 在当前页上打开工具，返回时仍保留用户原来的布局和位置。
+      if (!NavPrefs.visible.contains(NavPage.service) &&
+          const {'exam', 'card', 'countdown'}.contains(target)) {
+        if (_openingHiddenTool) return;
+        _openingHiddenTool = true;
+        final slot = int.tryParse(uri.queryParameters['slot'] ?? '') ?? -1;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) return;
+          try {
+            await ToolboxPage.openWidgetTool(context, target, slot);
+          } finally {
+            _openingHiddenTool = false;
+          }
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+        return;
+      }
       switch (target) {
         case 'weather':
           if (_openingWeather) return;
@@ -414,12 +415,8 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   /// （CourseSyncService 里挡着「失败≠空」）。
   Future<void> _autoUpdateCourseTable() async {
     try {
-      final s = await CourseStorage.loadDisplaySettings();
-      // 缺字段按默认开处理（老用户升级上来不会因为没这个 key 而不更新）
-      if (s['autoUpdateOnLaunch'] == false) return;
       if (!mounted) return;
-      await CourseSyncService.sync(
-          ProviderScope.containerOf(context, listen: false));
+      await LoginPrefetchService.selected(ProviderScope.containerOf(context,listen:false));
     } catch (_) {
       // 静默：自动同步失败不影响任何功能，用户随时可用课表页刷新键手动同步
     }
@@ -495,14 +492,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     _pageFadeCtrl.forward(from: 0);
     // 通知目标页「用户真正进来了」→ 一次性引导在这里弹（而非 initState）。
     //
-    // 🔴 2026-11-03 修「首页设置跳转失败」：必须延后一帧广播。
-    //   五个 Tab 的 State 是**懒建**的（`_visited` 含某页时 IndexedStack 才
-    //   真正 build 它），上面那个 `setState` 只是把页标脏，此刻目标页的
-    //   `initState` 还没跑、`CurrentTab.addListener` 也还没注册 —— 同步广播
-    //   等于广播给空列表，监听器永远收不到「我进来了」，一次性信号
-    //   （例如 `pendingOpenSettings`）就永久残留。
-    //   症状正是「第一次点齿轮没反应，第二次才有」。
-    //   延后到 post-frame：那时目标页已 build 完、监听器已就位。
+    // 等懒加载的目标页注册监听后，再通知它处理深链。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       CurrentTab.notifyEntered(_navRef(page));
@@ -526,8 +516,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
       if (page == _current) {
         setState(() => _visited.add(page));
         // 🔴 2026-11-03：已在当前页时也必须广播一次。
-        //   否则「用户在『我的』页按首页齿轮」这条
-        //   路径永远消费不到一次性信号（监听器只在 notifyEntered 时被调）。
+        //   例如邀请深链在「我的」页也需被消费。
         //   同样延后一帧，理由见 _onTap。
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;

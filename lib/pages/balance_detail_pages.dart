@@ -1,3 +1,6 @@
+import '../services/brief_prefs.dart';
+import '../services/daily_updates.dart';
+import '../services/storage_service.dart';
 import 'package:flutter/material.dart';
 
 import '../services/dorm_service.dart';
@@ -40,6 +43,7 @@ class CardBalancePage extends StatefulWidget {
 }
 
 class _CardBalancePageState extends State<CardBalancePage> {
+  final _revision = StorageService.accountRevision.value;
   static const int _pageSize = 20;
   /// 一次「查看更多」最多连取几页，省得反复点。
   static const int _moreBatch = 3;
@@ -67,15 +71,16 @@ class _CardBalancePageState extends State<CardBalancePage> {
   }
 
   Future<void> _init() async {
-    // 详情页也可能在切网后打开：先确认直连/网关路径，再拉流水。
+    // 缓存先显示，网络探测只阻塞远端刷新。
     final ensureFresh = DormService.debugEnsureNetworkFresh ?? NetMode.ensureFresh;
-    await ensureFresh();
     final cached = await DormService.loadTurnoverCache();
+    if (!mounted || _revision != StorageService.accountRevision.value) return;
     if (cached != null && mounted) {
       setState(() {
         _items
           ..clear()
           ..addAll(_dedupe(cached.items));
+        _total = cached.total;
         _page = cached.current;
         _pages = cached.pages;
         _loading = false;
@@ -85,6 +90,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
     // 缓存的 current 已在上面同步到 _page，避免随后请求下一页时再次追加首页。
     // 有缓存时它包含此前已加载的多页记录，必须把第一页当「刷新」而非
     // 普通请求处理；否则 refresh=false 且 page=1 会清空缓存并覆盖列表。
+    await ensureFresh();
+    if (!mounted || _revision != StorageService.accountRevision.value) return;
     await _fetch(refresh: true);
   }
 
@@ -94,7 +101,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
     // `await loadTurnoverCache()` 之间有几秒的异步间隙，用户在这期间按返回
     // 就会让下面的 setState 落在已 dispose 的 State 上
     // （`setState() called after dispose()`）。
-    if (!mounted) return false;
+    if (!mounted || _revision != StorageService.accountRevision.value) return false;
     if (refresh) {
       setState(() {
         _loading = true;
@@ -104,7 +111,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
       });
     }
     final res = await DormService.fetchTurnover(page: _page, size: _pageSize);
-    if (!mounted) return false;
+    if (!mounted || _revision != StorageService.accountRevision.value) return false;
     if (res == null) {
       setState(() {
         _loading = false;
@@ -503,6 +510,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
   /// 注意 [_fetch] 只刷交易明细、不碰余额 —— 余额要在这里单独查，
   /// 否则点了按钮只有列表在动、数字纹丝不动（2026-10-26 用户反馈）。
   Future<void> _manualUpdate() async {
+    final account = StorageService.accountRevision.value;
     if (_updating) return;
     setState(() => _updating = true);
     try {
@@ -522,7 +530,9 @@ class _CardBalancePageState extends State<CardBalancePage> {
       }
       if (!mounted) return;
       if (res.balance != null) {
+        if (account != StorageService.accountRevision.value) return;
         await DormService.saveCardCache(res.balance!);
+        if (account != StorageService.accountRevision.value) return;
         if (!mounted) return;
         setState(() => _balance = res.balance);
       } else {
@@ -561,7 +571,14 @@ class _CardBalancePageState extends State<CardBalancePage> {
 
 /// 电费详情：余额 + 剩余电量，支持「元 / 度」切换（先做展示切换）。
 class ElectricityPage extends StatefulWidget {
-  const ElectricityPage({super.key, required this.info, required this.dorm});
+  const ElectricityPage({
+    super.key,
+    required this.info,
+    required this.dorm,
+    this.refreshOnOpen = false,
+  });
+
+  final bool refreshOnOpen;
 
   final ElectricityInfo? info;
   final DormInfo dorm;
@@ -593,23 +610,32 @@ class _ElectricityPageState extends State<ElectricityPage> {
       if (!mounted) return;
       setState(() => _showKwh = ElecUnitStore.unit.value == ElecUnit.kwh);
     });
-    DormService.loadElecPoints(dorm: _dorm).then((v) {
-      if (!mounted) return;
+    final initialDorm = _dorm;
+    final account = StorageService.accountRevision.value;
+    DormService.loadElecPoints(dorm: initialDorm).then((v) {
+      if (!mounted || initialDorm != _dorm || _updating ||
+          account != StorageService.accountRevision.value) {
+        return;
+      }
       setState(() => _points = v);
+      if (widget.refreshOnOpen) _manualUpdate();
     });
   }
 
   /// 手动更新：重探内网路径 → 重查电费 → 补一条查询记录 → 重读记录列表。
   Future<void> _manualUpdate() async {
+    final account = StorageService.accountRevision.value;
     if (_updating) return;
     setState(() => _updating = true);
     try {
       // 先重读宿舍：用户可能刚在「我的」页改过，这里必须跟上
       final latest = await DormStore.load();
+      if (!mounted || account != StorageService.accountRevision.value) return;
       if (latest != null && latest.display != _dorm.display) {
         if (!mounted) return;
         setState(() {
           _dorm = latest;
+          _points = const [];
           _info = null; // 换房间后旧数据立即作废
         });
       }
@@ -621,13 +647,16 @@ class _ElectricityPageState extends State<ElectricityPage> {
       if (fresh == null) {
         // 可能是网络模式刚变（如从校外回到校园网），重探一次再试
         await NetMode.probe(force: true);
+        if (!mounted || account != StorageService.accountRevision.value) return;
         fresh = await DormService.query(_dorm).timeout(
           const Duration(seconds: 30),
           onTimeout: () => null,
         );
       }
+      if (account != StorageService.accountRevision.value) return;
       if (fresh != null) {
         await DormService.saveElecCache(fresh, _dorm);
+        if (account != StorageService.accountRevision.value) return;
         if (fresh.balance != null) {
           await DormService.saveElecPoint(fresh.balance!,
               kwh: fresh.kwh, dorm: _dorm);
@@ -642,7 +671,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
         );
       }
       final pts = await DormService.loadElecPoints(dorm: _dorm);
-      if (!mounted) return;
+      if (!mounted || account != StorageService.accountRevision.value) return;
       setState(() {
         if (fresh != null) _info = fresh;
         _points = pts;
@@ -745,6 +774,19 @@ class _ElectricityPageState extends State<ElectricityPage> {
           _section(context, [
             _unitRow(context),
           ]),
+          if (ElectricityEstimate.from(_points, DateTime.now()) case final estimate?) ...[
+            const SizedBox(height: 12),
+            FutureBuilder<BriefPrefs>(future:BriefPrefs.load(),builder:(context,snap){
+              final n=snap.data?['elec']??0;
+              final low=n>0&&estimate.point.balance<=n;
+              return Text([
+              if (low) '电费余额偏低（≤$n 元）',
+              estimate.forecast,
+              '截至 ${updateTime(estimate.point.time)}',
+            ].join(' · '), style: TextStyle(
+              color: low ? context.dangerColor : context.textSecondary,
+              height: 1.5, fontSize: AppTheme.fontSmall));}),
+          ],
           if (_points.length >= 2) ...[
             const SizedBox(height: 16),
             _trendCard(context),

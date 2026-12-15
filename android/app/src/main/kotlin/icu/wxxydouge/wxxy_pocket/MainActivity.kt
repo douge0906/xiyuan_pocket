@@ -44,6 +44,20 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wxxy/sync")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "wifi") {
+                    val manager = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                    val wifi = if (android.os.Build.VERSION.SDK_INT >= 23) {
+                        manager.getNetworkCapabilities(manager.activeNetwork)
+                            ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+                    } else {
+                        @Suppress("DEPRECATION")
+                        manager.activeNetworkInfo?.type == android.net.ConnectivityManager.TYPE_WIFI
+                    }
+                    result.success(wifi)
+                } else result.notImplemented()
+            }
         icu.wxxydouge.wxxy_pocket.widget.WeatherJob.bind(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         // 首帧前先把「本次是点小组件进来的」记下来（onCreate 路径没有 onNewIntent）。

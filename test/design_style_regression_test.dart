@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:xiyuan_pocket/app.dart';
 import 'package:xiyuan_pocket/main.dart' show loadAppearance, XiYuanToolboxApp;
 import 'package:xiyuan_pocket/pages/home_page.dart';
+import 'package:xiyuan_pocket/pages/countdown_page.dart';
 import 'package:xiyuan_pocket/services/legal_consent.dart';
 import 'package:xiyuan_pocket/widgets/home_week_strip.dart';
 import 'package:xiyuan_pocket/models/course_model.dart';
@@ -112,7 +113,7 @@ void main() {
     await tester.pump(const Duration(seconds: 35));
   });
 
-  testWidgets('经典首页齿轮和未登录页都直达通用与界面设置', (tester) async {
+  testWidgets('首页齿轮只管理首页，返回仍在首页，未登录页保留应用设置', (tester) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('wxxy/widget_status'),
             (_) async => <String, dynamic>{});
@@ -127,6 +128,7 @@ void main() {
       'user_remember_password': false,
       'onboarding_done_v1': true,
       'guide_seen_login_tip': true,
+      'guide_seen_home_reorder': true,
       'course_welcome_shown': true,
     });
     await LegalConsentService.accept();
@@ -139,18 +141,68 @@ void main() {
     }
 
     await finishTransition();
-    await tester.tap(find.byTooltip('设置').first);
-    await finishTransition();
-    expect(AppTabs.currentPage, NavPage.user);
-    expect(AppTabs.pendingOpenSettings, isFalse);
-    expect(find.text('通用'), findsOneWidget);
-    expect(find.text('界面与显示'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
+    for (final style in AppDesignStyle.values) {
+      AppTheme.setDesignStyle(style);
+      await finishTransition();
+      expect(find.text('锡小鹿 · 今日提醒').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('首页个性化').first);
+      await finishTransition();
+      expect(AppTabs.currentPage, NavPage.home);
+      expect(find.text('首页个性化'), findsOneWidget);
+      expect(find.text('界面与显示'), findsNothing);
+      await tester.tap(find.byType(BackButton));
+      await tester.pump();
+      await finishTransition();
+      expect(AppTabs.currentPage, NavPage.home);
+      expect(find.byTooltip('首页个性化'), findsOneWidget);
+    }
+    AppTheme.setDesignStyle(AppDesignStyle.classic);
+    AppTabs.goUser();
     await finishTransition();
     await tester.tap(find.byKey(const ValueKey('login-settings')));
     await finishTransition();
     expect(find.text('通用'), findsOneWidget);
     expect(find.text('退出登录'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 35));
+  });
+
+  testWidgets('极简模式从倒数日小组件直达，恢复服务页不再误开', (tester) async {
+    size(tester, 390);
+    const channel = MethodChannel('wxxy/launch_route');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+        channel,
+        (call) async =>
+            call.method == 'getInitialRoute' ? 'homewidget://countdown' : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.setMockInitialValues({
+      'onboarding_done_v1': true,
+      'course_welcome_shown': true,
+      'guide_seen_login_tip': true,
+      'user_remember_password': false,
+    });
+    await LegalConsentService.accept();
+    await NavPrefs.applyPreset(NavPreset.minimal);
+    await tester.pumpWidget(const ProviderScope(child: XiYuanToolboxApp()));
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    await settle();
+    expect(find.byType(CountdownPage), findsOneWidget);
+    expect(AppTabs.pendingOpenCountdown, isFalse);
+    expect(NavPrefs.visible, isNot(contains(NavPage.service)));
+    await tester.binding.handlePopRoute();
+    await settle();
+    await NavPrefs.applyPreset(NavPreset.full);
+    AppTabs.goService();
+    await settle();
+    expect(find.byType(CountdownPage), findsNothing);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 35));
   });

@@ -1,3 +1,4 @@
+import '../services/sync_policy.dart';
 import 'onboarding_page.dart';
 import 'dart:async';
 
@@ -15,7 +16,7 @@ import '../services/campus/cprint_client.dart';
 import '../services/campus/cprint_scan_storage.dart';
 import '../services/api_service.dart';
 import '../services/control_service.dart';
-import '../services/course_sync_service.dart';
+
 import '../theme/app_theme.dart';
 import 'dorm_dialog.dart';
 import 'user/user_cards.dart';
@@ -28,7 +29,7 @@ import '../services/auth_gate.dart';
 import 'invite/invite_page.dart';
 import '../app.dart';
 import '../services/login_prefetch_service.dart';
-import '../services/login_sync_progress.dart';
+
 import '../widgets/login_sync_dialog.dart';
 import '../services/widget_sync_service.dart';
 import '../providers/course_provider.dart';
@@ -102,7 +103,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   /// 点了「以后再说」也算问过（用户已经知道这件事在哪改）。
   static const String _kDormAsked = 'dorm_asked_after_login_v1';
 
-  /// 「用户进入本页」的监听注销函数（首页齿轮请求打开设置时用）。
+  /// 「用户进入本页」的监听注销函数（处理邀请深链）。
   void Function()? _unsubEntered;
 
   // ---------------- 教程锚点 ----------------
@@ -157,32 +158,12 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     }));
     // 设置页改了导航（隐藏/排序）→ 本页开关状态跟着变
     NavPrefs.notifier.addListener(_onNavPrefsChanged);
-    // 首页齿轮请求「打开设置」时，由本页接收并打开（2026-11-03）。
     _unsubEntered = CurrentTab.addListener((page) {
       if (page == NavPageRef.user) {
-        _consumePendingSettings();
         _consumePendingInvite();
       }
     });
     _load();
-  }
-
-  /// 首页齿轮点了「打开设置」→ 本页被切到前台时消费这个信号（2026-11-03）。
-  ///
-  /// 为什么由「我的」页接：`SettingsPage` 要的 `onLogout` / `onThemeChanged` /
-  /// `onPrimaryChanged` 全是本页的私有方法，首页造不出来。
-  ///
-  /// 用 [CurrentTab] 而不是在 initState 里判 —— 首次预热时本页会被建出来，
-  /// 但用户还没真正切过来；只有在 `notifyEntered(NavPageRef.user)` 之后
-  /// 打开设置才符合「点了齿轮就该看到设置」。
-  void _consumePendingSettings() {
-    if (_loading || !AppTabs.pendingOpenSettings) return;
-    if (CurrentTab.current != NavPageRef.user) return;
-    AppTabs.pendingOpenSettings = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _openSettings();
-    });
   }
 
   /// 邀请深链（`xiyuan://invite?c=...`）→ 切到「我的」页后直接打开邀请页。
@@ -243,7 +224,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     // dorm_asked，否则登录后本该补问的一次也被这条标记吞掉。
     if (d == null) return null;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kDormAsked, true);
+    await prefs.setBool(StorageService.scopedKey(prefs, _kDormAsked), true);
     await DormStore.save(d);
     if (!mounted) return null;
     setState(() => _dorm = d);
@@ -261,12 +242,12 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (_dorm != null) return;
     final prefs = await SharedPreferences.getInstance();
-    if ((prefs.getBool(_kDormAsked) ?? false)) return;
+    if ((prefs.getBool(StorageService.scopedKey(prefs, _kDormAsked)) ?? false)) return;
     if (!mounted) return;
 
     final d = await showDormDialog(context);
     if (!mounted) return;
-    await prefs.setBool(_kDormAsked, true);
+    await prefs.setBool(StorageService.scopedKey(prefs, _kDormAsked), true);
     if (d == null) return; // 「以后再说」：不追问，入口一直在「我的」页
 
     await DormStore.save(d);
@@ -275,9 +256,12 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
 
     // 顺手查一次，首页电费卡不用等用户再去点一次
     try {
+      final revision = StorageService.accountRevision.value;
       final info = await DormService.query(d);
+      if (revision != StorageService.accountRevision.value) return;
       if (info != null) {
         await DormService.saveElecCache(info, d);
+        if (revision != StorageService.accountRevision.value) return;
         if (info.balance != null) {
           await DormService.saveElecPoint(info.balance!,
               kwh: info.kwh, dorm: d);
@@ -378,7 +362,6 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       _dorm = dorm;
       _loading = false;
     });
-    _consumePendingSettings();
     if (config.username.trim().isNotEmpty) {
       _ensureStudentName();
     }
@@ -508,8 +491,11 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       container.invalidate(gradeProvider);
       if (!mounted) return;
 
+      final activeDorm = await DormStore.load();
+      if (!mounted) return;
       setState(() {
         _config = cfg;
+        _dorm = activeDorm;
         _loggingIn = false;
       });
 
@@ -534,30 +520,12 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       // 「后台继续」也不会中断。
       if (!mounted) return; // 上面有 await，用 context 前必须再确认一次
       unawaited(LoginSyncDialog.show(context));
-      LoginSyncProgress.running(LoginSyncStep.courses);
-      unawaited(
-        CourseSyncService.sync(container).then((r) {
-          LoginSyncProgress.mark(
-            LoginSyncStep.courses,
-            r.ok ? LoginSyncStatus.done : LoginSyncStatus.failed,
-            note: r.ok ? S.trArgs('{n} 门课', {'n': r.totalCourses}) : r.message,
-          );
-          // 课表同步会顺手把姓名写进缓存（含新生），这里立刻读回来显示，
-          // 否则要等下次冷启动 _load() 才看得到。
-          if (r.ok) unawaited(_reloadStudentName());
-        }).catchError((Object e) {
-          LoginSyncProgress.failed(LoginSyncStep.courses, note: S.tr('网络异常'));
-        }).whenComplete(
-          () => LoginPrefetchService.run(
-            container,
-            onRequireDorm: _requireDormForPrefetch,
-          ).then((_) {
-            // 预取跑完（含「电费」那步）再问宿舍号：此时若宿舍已绑定，
-            // 预取里已经把余额写进缓存，不需要再问。
-            if (mounted) _askDormAfterLogin();
-          }),
-        ),
-      );
+      final revision=StorageService.accountRevision.value;
+      unawaited(LoginPrefetchService.selected(container,login:true,onRequireDorm:_requireDormForPrefetch).then((_) async{
+        if (!mounted||revision!=StorageService.accountRevision.value)return;
+        await _reloadStudentName();
+        if(mounted && revision==StorageService.accountRevision.value && (await SyncPolicy.load()).login('elec')) await _askDormAfterLogin();
+      }));
     } catch (e) {
       if (!mounted) return;
       final message = e.toString().replaceFirst('Exception: ', '').trim();
@@ -580,6 +548,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   /// 拿不到就保持为空（界面显示「—」）—— 例如新生尚无成绩记录时，
   /// 正方教务的成绩行里没有学生信息。**不弹错、不阻塞**。
   Future<void> _ensureStudentName() async {
+    final account = StorageService.accountRevision.value;
     if (!_loggedIn || _studentName.isNotEmpty) return;
 
     // 先看缓存：课表同步会把课表响应里的 `xsxx.XM` 落进 `student_name`
@@ -588,7 +557,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     try {
       final cached = await StorageService.loadStudentName();
       if (cached.isNotEmpty) {
-        if (mounted) setState(() => _studentName = cached);
+        if (mounted && account == StorageService.accountRevision.value) setState(() => _studentName = cached);
         return;
       }
     } catch (_) {
@@ -598,9 +567,9 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     try {
       final info = await ApiService.tryFetchStudentInfo();
       final name = (info?['xm'] ?? '').toString().trim();
-      if (name.isEmpty) return;
+      if (name.isEmpty || account != StorageService.accountRevision.value) return;
       await StorageService.saveStudentName(name);
-      if (mounted) setState(() => _studentName = name);
+      if (mounted && account == StorageService.accountRevision.value) setState(() => _studentName = name);
     } catch (_) {
       // 静默：姓名只是展示信息，拿不到不影响任何功能
     }
@@ -654,6 +623,13 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     // 2026-10-13：退出时把内存里的教务会话也清掉 ——
     // 否则同进程内继续查询仍会复用上一个账号的会话（配合 DataWipe 清落盘部分）。
     LocalCampusService.clear();
+    try {
+      await CampusStore.clearSession();
+    } catch (_) {
+      // 安全存储不可用时仍须继续清理本机登录状态。
+    }
+    DormService.clearToken();
+    DormStore.current.value = null;
 
     if (wipe) {
       // 全量清空本地数据（含待办、课表、成绩、已读、订阅、教程标记）
@@ -674,9 +650,6 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
       resetAppearanceInMemory();
     } else {
       // 只清账号与会话；主题、字号、课表、待办都还在。
-      try {
-        DormService.clearToken();
-      } catch (_) {}
       try {
         await CprintClient.clear();
       } catch (_) {}
@@ -702,6 +675,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     _passwordCtl.clear();
     setState(() {
       _config = config;
+      _dorm = null;
       _studentName = '';
       _loginError = null;
       _obscurePassword = true;

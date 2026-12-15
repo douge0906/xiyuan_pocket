@@ -1,3 +1,4 @@
+import 'todo_manager_page.dart';
 import 'package:flutter/material.dart';
 
 import '../models/todo.dart';
@@ -196,7 +197,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
       cells.add(const SizedBox.shrink());
     }
     for (var day = 1; day <= daysInMonth; day++) {
-      cells.add(_dayCell(DateTime(_month.year, _month.month, day), today, counts, courseCounts));
+      cells.add(_dayCell(DateTime(_month.year, _month.month, day), today,
+          counts, courseCounts));
     }
     while (cells.length % 7 != 0) {
       cells.add(const SizedBox.shrink());
@@ -226,14 +228,25 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
         title: Text(
           S.tr('待办日历'),
           style: TextStyle(
-              fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold, color: _text),
+              fontSize: AppTheme.fontTitle,
+              fontWeight: FontWeight.bold,
+              color: _text),
         ),
         iconTheme: IconThemeData(color: _text),
         actions: [
+          IconButton(
+              icon: const Icon(Icons.checklist_rounded),
+              tooltip: '待办管理',
+              onPressed: () async {
+                await Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const TodoManagerPage()));
+                if (mounted) await _load();
+              }),
           TextButton(
             onPressed: _goToday,
             child: Text(S.tr('今天'),
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: context.actionColor)),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall, color: context.actionColor)),
           ),
         ],
       ),
@@ -243,7 +256,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
               children: [
                 AppCard(
-                  radius: context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
+                  radius:
+                      context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
                   bordered: true,
                   padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
                   child: Column(
@@ -287,7 +301,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                               child: Center(
                                 child: Text(S.tr(w),
                                     style: TextStyle(
-                                        fontSize: AppTheme.fontCaption, color: _faint)),
+                                        fontSize: AppTheme.fontCaption,
+                                        color: _faint)),
                               ),
                             ),
                         ],
@@ -311,7 +326,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
 
                 // 下半部分：选中那天的待办
                 AppCard(
-                  radius: context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
+                  radius:
+                      context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
                   bordered: true,
                   patchIndex: 1,
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
@@ -340,15 +356,16 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                               'n': dayTodos.length,
                               'c': courseNames.length,
                             }),
-                            style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint),
+                            style: TextStyle(
+                                fontSize: AppTheme.fontSmall, color: _faint),
                           ),
                         ],
                       ),
                       if (courseNames.isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Text(
-                          S.trArgs('课程：{names}',
-                              {'names': courseNames.join(' · ')}),
+                          S.trArgs(
+                              '课程：{names}', {'names': courseNames.join(' · ')}),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -362,7 +379,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Text(S.tr('这一天没有待办'),
-                              style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall, color: _faint)),
                         )
                       else
                         for (final t in dayTodos) _todoLine(t),
@@ -452,8 +470,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                   children: [
                     if (n > 0)
                       Text('$n',
-                          style: TextStyle(
-                              fontSize: 9, height: 1, color: todoFg)),
+                          style:
+                              TextStyle(fontSize: 9, height: 1, color: todoFg)),
                     if (n > 0 && c > 0) const SizedBox(width: 4),
                     if (c > 0)
                       Text('$c',
@@ -474,7 +492,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     // 与 _todosOf 的排序口径保持一致（reminderTime ?? dueAt）。
     // 课程待办只写 reminderTime 不写 dueAt，只看 dueAt 会全部显示成「全天」。
     final t0 = t.isLearningWork && !DateUtils.isSameDay(_selected, t.dueAt)
-        ? null : t.reminderTime ?? t.dueAt;
+        ? null
+        : t.reminderTime ?? t.dueAt;
     final time = t0 != null
         ? '${t0.hour.toString().padLeft(2, '0')}:'
             '${t0.minute.toString().padLeft(2, '0')}'
@@ -523,7 +542,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
             ),
           ),
           const SizedBox(width: 8),
-          Text(time, style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
+          Text(time,
+              style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
         ],
       ),
     );

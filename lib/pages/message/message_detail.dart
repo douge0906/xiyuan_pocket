@@ -1,3 +1,7 @@
+import '../study_links.dart';
+import '../../services/inbox_prefs.dart';
+import 'dart:convert';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -50,10 +54,69 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
   /// 抓取失败（`loadDetail` 返回 null 或抛异常）。
   bool _failed = false;
   bool _loading = true;
+  InboxPrefs? options;
+  Future<void> action(String key) async {
+    final m = widget.message;
+    if (key == 'todo') {
+      await openTodoDraft(context, title: m.title, note: m.url);
+      return;
+    }
+    if (key == 'date') {
+      final now = DateTime.now();
+      final d = await showDatePicker(
+          context: context,
+          firstDate: DateTime(now.year - 1),
+          lastDate: DateTime(now.year + 5));
+      if (d == null) return;
+      String date(DateTime v) =>
+          v.toIso8601String().substring(0, 10).replaceAll('-', '');
+      String esc(String v) => v
+          .replaceAll('\\', '\\\\')
+          .replaceAll('\r', '')
+          .replaceAll('\n', '\\n')
+          .replaceAll(',', '\\,')
+          .replaceAll(';', '\\;');
+      final data = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Pocket//Notice//CN',
+        'BEGIN:VEVENT',
+        'UID:${m.key.hashCode}-${date(d)}@pocket',
+        'DTSTAMP:${now.toUtc().toIso8601String().split('.').first.replaceAll(RegExp('[-:]'), '')}Z',
+        'DTSTART;VALUE=DATE:${date(d)}',
+        'DTEND;VALUE=DATE:${date(DateTime(d.year, d.month, d.day + 1))}',
+        'SUMMARY:${esc(m.title)}',
+        'DESCRIPTION:${esc(m.url)}',
+        'END:VEVENT',
+        'END:VCALENDAR',
+        ''
+      ].join('\r\n');
+      const name = '校园通知.ics';
+      try {
+        await Share.shareXFiles([
+          XFile.fromData(utf8.encode(data),
+              mimeType: 'text/calendar', name: name)
+        ], fileNameOverrides: [
+          name
+        ]);
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('日历文件导出失败')));
+        }
+      }
+      return;
+    }
+    await options?.toggle(key, m);
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    InboxPrefs.load().then((v) {
+      if (mounted) setState(() => options = v);
+    });
     _load();
   }
 
@@ -99,24 +162,41 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
     final title = _detail?.title.isNotEmpty == true
         ? _detail!.title
         : widget.message.title;
-    final date = _detail?.date.isNotEmpty == true
-        ? _detail!.date
-        : widget.message.date;
-    final url = _detail?.url.isNotEmpty == true
-        ? _detail!.url
-        : widget.message.url;
+    final date =
+        _detail?.date.isNotEmpty == true ? _detail!.date : widget.message.date;
+    final url =
+        _detail?.url.isNotEmpty == true ? _detail!.url : widget.message.url;
     final author = (_detail?.author ?? '').trim();
     final content = (_detail?.content ?? '').trim();
     final attachments = _detail?.attachments ?? const [];
 
     return StyledPageScaffold(
       appBar: AppBar(
-        backgroundColor: context.designStyle.isClassic ? context.scaffoldColor : Colors.transparent,
+        backgroundColor: context.designStyle.isClassic
+            ? context.scaffoldColor
+            : Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         title: Text(widget.sourceName,
-            style: const TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
+            style: const TextStyle(
+                fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         actions: [
+          if (options != null)
+            PopupMenuButton<String>(
+                tooltip: '消息操作',
+                onSelected: action,
+                itemBuilder: (_) => [
+                      for (final (id, label) in [('fav', '收藏'), ('pin', '置顶')])
+                        PopupMenuItem(
+                            value: id,
+                            child: Text(options!
+                                    .saved(id)
+                                    .any((m) => m.key == widget.message.key)
+                                ? '取消$label'
+                                : label)),
+                      const PopupMenuItem(value: 'todo', child: Text('添加待办')),
+                      const PopupMenuItem(value: 'date', child: Text('添加到日历'))
+                    ]),
           IconButton(
             tooltip: S.tr('复制全文'),
             onPressed: () {
@@ -152,7 +232,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                       const SizedBox(width: 4),
                       Text(
                         date.isNotEmpty ? date : S.tr('日期未知'),
-                        style: TextStyle(fontSize: AppTheme.fontSmall, color: subText),
+                        style: TextStyle(
+                            fontSize: AppTheme.fontSmall, color: subText),
                       ),
                       if (author.isNotEmpty) ...[
                         const SizedBox(width: 12),
@@ -160,7 +241,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                           child: Text(
                             author,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: AppTheme.fontSmall, color: subText),
+                            style: TextStyle(
+                                fontSize: AppTheme.fontSmall, color: subText),
                           ),
                         ),
                       ],
@@ -186,7 +268,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                               ? S.tr('正文获取失败，请稍后重试或查看原文。')
                               : S.tr('正文未获取到。\n可点下方「查看原文」在浏览器中打开。'),
                           style: TextStyle(
-                            fontSize: AppTheme.fontBody,
+                            fontSize: options?.number('size', 16).toDouble() ??
+                                AppTheme.fontBody,
                             height: 1.7,
                             color: context.textSecondary,
                           ),
@@ -207,7 +290,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                     const SizedBox(height: 24),
                     Text(S.tr('附件'),
                         style: TextStyle(
-                            fontSize: AppTheme.fontBody,
+                            fontSize: options?.number('size', 16).toDouble() ??
+                                AppTheme.fontBody,
                             fontWeight: FontWeight.w600,
                             color: mainText)),
                     const SizedBox(height: 10),
@@ -228,7 +312,8 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                           foregroundColor: AppTheme.onPrimaryColor,
                           padding: const EdgeInsets.symmetric(vertical: 13),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusMd),
                           ),
                         ),
                       ),
