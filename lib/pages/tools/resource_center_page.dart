@@ -1,3 +1,6 @@
+import '../../widgets/action_panel.dart';
+import '../../widgets/feature_tip.dart';
+import '../../services/resource_export.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -187,7 +190,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: TextField(
+            child: FeatureTip(FeatureHelp.resources, child: TextField(
               controller: _search,
               onChanged: (v) => setState(() => _query = v),
               decoration: InputDecoration(
@@ -206,7 +209,7 @@ class _ResourceCenterPageState extends State<ResourceCenterPage> {
                   borderSide: BorderSide(color: context.borderColor),
                 ),
               ),
-            ),
+            )),
           ),
           _buildToolbar(),
           if (_failure != null) _buildOfflineBanner(),
@@ -672,13 +675,10 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
       }
       // 「重新下载」：落到下面原来的流程。
     }
-    final path = await _downloadWithProgress(entry, save: true);
+    final path = await _downloadWithProgress(entry, save: true, force: local != null);
     if (path == null || !mounted) return;
     unawaited(_loadQuota());
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text(S.trArgs('已保存到：{path}', {'path': path}))),
-    );
+    await ResourceExport.save(context,path);
   }
 
   /// 本机是否已有这个文件（按服务端 fileId 认，同名不同课不会串）。
@@ -695,58 +695,18 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
 
   /// 「这个文件已经下载过了」→ true = 重新下载，false = 直接打开，null = 取消。
   Future<bool?> _askReuseLocal(DownloadedResource local) async {
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          side: BorderSide(color: context.borderColor),
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(S.tr('这个文件已经下载过了'),
-                  style: const TextStyle(fontSize: AppTheme.fontTitle)),
-            ),
-            IconButton(
-              tooltip: S.tr('关闭'),
-              onPressed: () => Navigator.pop(ctx),
-              icon: Icon(Icons.close_rounded,
-                  size: 20, color: context.textTertiary),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(local.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: AppTheme.fontSmall)),
-            const SizedBox(height: 8),
-            Text(S.tr('本机已保存，可以直接打开，不用再下一遍。'),
-                style: TextStyle(
-                    fontSize: AppTheme.fontCaption,
-                    color: context.textSecondary)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(S.tr('取消')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(S.tr('重新下载')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(S.tr('直接打开')),
-          ),
-        ],
-      ),
-    );
+    final choice = await pickAction(context, S.tr('这个文件已经下载过了'), [
+      panelItem(S.tr('直接打开'), Icons.open_in_new_rounded, id: 'open'),
+      if (ResourceExport.available)
+        panelItem('另存到手机', Icons.save_alt_rounded, id: 'export'),
+      panelItem(S.tr('重新下载'), Icons.refresh_rounded, id: 'download'),
+    ], caption: '${local.name}\n本机已保存，可直接打开。重新下载会再次请求服务器。');
+    if (!mounted || choice == null) return null;
+    if (choice == 'export') {
+      await ResourceExport.save(context, local.path, choose: true);
+      return null;
+    }
+    return choice == 'download';
   }
 
   /// 打开本机已保存的那份（不联网）。
@@ -798,6 +758,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
   Future<String?> _downloadWithProgress(
     ResourceEntry entry, {
     required bool save,
+    bool force = false,
   }) async {
     if (_busy) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -808,7 +769,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
     }
     _busy = true;
     try {
-      return await _downloadWithProgressInner(entry, save: save);
+      return await _downloadWithProgressInner(entry, save: save, force: force);
     } finally {
       _busy = false;
     }
@@ -817,6 +778,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
   Future<String?> _downloadWithProgressInner(
     ResourceEntry entry, {
     required bool save,
+    bool force = false,
   }) async {
     BuildContext? dialogCtx;
     StateSetter? setDialog;
@@ -909,6 +871,7 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
           ? await ResourceDownloadService.saveToDocuments(
               entry,
               _course.name,
+              force: force,
               cancelToken: cancelToken,
               onProgress: report,
             )
