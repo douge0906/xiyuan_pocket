@@ -118,8 +118,6 @@ const Map<String, String> enToolsB = {
   '正在上传到图书馆云打印，请不要离开':
       'Uploading to Library Cloud Print. Please stay on this screen.',
   '上传没有成功，请稍后再试。': 'Upload failed. Please try again later.',
-  'PDF 上传超时了。图书馆这台服务器转 PDF 经常卡住，建议先把 PDF 转成图片再传。':
-      'The PDF upload timed out. This library server often gets stuck converting PDFs; try converting the PDF to images first.',
   '上传超时了，请检查网络后重试。':
       'The upload timed out. Check your network and try again.',
   '这个文件没能传上去，换一个再试。':
@@ -152,8 +150,8 @@ const Map<String, String> enToolsB = {
   '黑白': 'Black & white',
   '{color} · {paper} · {duplex} · {copies} 份':
       '{color} · {paper} · {duplex} · {copies} copies',
-  'PDF 在图书馆这台服务器上经常传不上去，建议先在手机里转成图片。':
-      'PDFs often fail to upload on this library server. Convert them to images on your phone first.',
+  '建议优先使用 PDF，上传成功率通常更高。':
+      'We recommend PDF files for more reliable uploads.',
 
   // ---- 资源中心 ----
   '还没有收录课程，去「我的教材」同步后再来看看':
