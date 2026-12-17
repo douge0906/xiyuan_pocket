@@ -35,8 +35,10 @@ void main() {
         ),
         home: const DoudizhuPage(),
       ));
-      await tester.pump();
-      expect(find.text('创建房间'), findsNothing);
+      await tester.pumpAndSettle();
+       await tester.tap(find.text('知道了'));
+       await tester.pumpAndSettle();
+       expect(find.text('创建房间'), findsNothing);
       await tester.tap(find.text('单人模式'));
       await tester.pumpAndSettle();
       expect(find.text('电脑 1'), findsOneWidget);

@@ -17,6 +17,8 @@ class _GameTable extends StatelessWidget {
       required this.controls,
       required this.dealing,
       required this.notice,
+      required this.onHistory,
+      required this.onSettings,
       required this.onLeave,
       required this.onRules,
       required this.clearSelection,
@@ -26,7 +28,7 @@ class _GameTable extends StatelessWidget {
   final Widget controls;
   final bool dealing;
   final String? notice;
-  final VoidCallback onLeave, onRules, clearSelection;
+  final VoidCallback onSettings, onHistory, onLeave, onRules, clearSelection;
   final ValueChanged<Set<int>>? select;
 
   String get _status {
@@ -154,6 +156,11 @@ class _GameTable extends StatelessWidget {
               child: i < state.bottom.length
                   ? _Face(id: state.bottom[i], width: 23)
                   : const _CardBack(width: 23)),
+        GameFeedback('ddz', inMatch: true, changed: onSettings),
+        IconButton(
+            onPressed: onHistory,
+            tooltip: '本局出牌',
+            icon: const Icon(Icons.history)),
         Expanded(
             child: Align(
                 alignment: Alignment.centerRight,

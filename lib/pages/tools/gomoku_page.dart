@@ -1,3 +1,4 @@
+import '../../widgets/feature_tip.dart';
 import '../../widgets/game_feedback.dart';
 import 'package:flutter/material.dart';
 
@@ -112,7 +113,7 @@ class GomokuPage extends StatelessWidget {
       appBar: AppBar(
         centerTitle: true,
         title: Text(S.tr('五子棋')),
-        actions: const [GameFeedback('gomoku')],
+        actions: const [FeatureTip(FeatureHelp.gomoku, child: GameFeedback('gomoku'))],
       ),
       body: SafeArea(
         child: ListView(

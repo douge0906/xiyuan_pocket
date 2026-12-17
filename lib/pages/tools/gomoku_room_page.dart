@@ -1,3 +1,4 @@
+import '../../widgets/gomoku_replay.dart';
 import '../../widgets/game_feedback.dart';
 import 'dart:async';
 
@@ -89,6 +90,27 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
 
   void _applyRoom(GomokuRoom room) {
     if (_room != null && room.version < _room!.version) return;
+    final old = _room;
+    if (old != null && old.version < room.version) {
+      if (!old.isFinished && room.isFinished) {
+        GameFeedback.cue(
+            'gomoku',
+            room.winner == GomokuBoard.draw
+                ? 'draw'
+                : room.winner == room.me?.seat
+                    ? 'win'
+                    : 'lose');
+      } else if (room.moves.length > old.moves.length) {
+        if (room.moves.last.seat == room.me?.seat) {
+          GameFeedback.play('gomoku');
+        } else {
+          GameFeedback.cue('gomoku', 'reply');
+        }
+      } else if (room.moves.length < old.moves.length &&
+          room.moves.isNotEmpty) {
+        GameFeedback.cue('gomoku', 'undo');
+      }
+    }
     _room = room;
     _error = null;
   }
@@ -134,6 +156,7 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
 
   Future<void> _act(Future<GomokuReply> Function() action) async {
     if (!_canAct) return;
+    GameFeedback.prepare('gomoku');
     // 已发出的查询可能早于本次操作，不能用它覆盖操作结果。
     _requestEpoch++;
     setState(() => _busy = true);
@@ -142,7 +165,6 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
       if (!mounted || _left) return;
       final room = reply.room;
       if (reply.ok && room != null) {
-        GameFeedback.play('gomoku');
         setState(() => _applyRoom(room));
       } else if (!_handleClosedRoom(reply)) {
         if (reply.code == 'network_error') {
@@ -216,6 +238,13 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
+              if (room != null && !room.isWaiting)
+                const GameFeedback('gomoku', inMatch: true),
+              if (room != null && room.isFinished && room.moves.isNotEmpty)
+                IconButton(
+                    tooltip: '棋局复盘',
+                    onPressed: () => reviewBoard(context, room.board),
+                    icon: const Icon(Icons.history)),
               if (room != null && !room.isWaiting)
                 IconButton(
                   tooltip: S.tr('复制房间码'),
@@ -735,8 +764,7 @@ class _TurnCard extends StatelessWidget {
             ),
           ),
           Text(
-            S.trArgs('第 {n} 手',
-                {'n': room.moves.length}),
+            S.trArgs('第 {n} 手', {'n': room.moves.length}),
             style: TextStyle(fontSize: 12, color: context.textTertiary),
           ),
         ],

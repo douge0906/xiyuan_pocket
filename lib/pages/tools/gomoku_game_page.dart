@@ -1,3 +1,4 @@
+import '../../widgets/gomoku_replay.dart';
 import '../../widgets/game_feedback.dart';
 import 'dart:async';
 
@@ -65,7 +66,14 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
   void _onTap(int x, int y) {
     if (!_myTurn) return;
     if (!_board.place(x, y, _playerSeat)) return;
-    GameFeedback.play('gomoku');
+    GameFeedback.prepare('gomoku');
+    if (_board.finished) {
+      GameFeedback.cue(
+          'gomoku', _board.winner == GomokuBoard.draw ? 'draw' : 'win',
+          touch: true);
+    } else {
+      GameFeedback.play('gomoku');
+    }
     if (!_board.finished) {
       _thinking = true;
       _aiTimer = Timer(const Duration(milliseconds: 320), _aiMove);
@@ -93,7 +101,13 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
     if (!mounted || generation != _aiGeneration) return;
     setState(() {
       _thinking = false;
-      if (move != null) _board.place(move.x, move.y, _aiSeat);
+      if (move != null && _board.place(move.x, move.y, _aiSeat)) {
+        GameFeedback.cue(
+            'gomoku',
+            _board.finished
+                ? (_board.winner == GomokuBoard.draw ? 'draw' : 'lose')
+                : 'reply');
+      }
     });
   }
 
@@ -110,6 +124,7 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
 
   void _undo() {
     if (!_canUndo) return;
+    GameFeedback.cue('gomoku', 'undo', touch: true);
     setState(() {
       _cancelAi();
       _board.undo();
@@ -168,8 +183,9 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
     return StyledPageScaffold(
       appBar: AppBar(
         centerTitle: true,
-        title: Text(S.tr('单人模式')),
+        title: FittedBox(fit: BoxFit.scaleDown, child: Text(S.tr('单人模式'))),
         actions: [
+          const GameFeedback('gomoku', inMatch: true),
           IconButton(
             tooltip: S.tr('撤回'),
             onPressed: _canUndo ? _undo : null,
@@ -252,6 +268,11 @@ class _GomokuGamePageState extends State<GomokuGamePage> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (_board.history.isNotEmpty)
+                    IconButton(
+                        tooltip: '棋局复盘',
+                        icon: const Icon(Icons.history_rounded),
+                        onPressed: () => reviewBoard(context, _board)),
                   _StoneDot(seat: _playerSeat, size: 12),
                   const SizedBox(width: 6),
                   Flexible(
