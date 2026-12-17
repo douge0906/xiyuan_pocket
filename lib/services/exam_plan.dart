@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:pointycastle/digests/sha256.dart';
 
 import 'exam_storage.dart';
 
@@ -53,78 +52,5 @@ class ExamPlan {
         .where(school)
         .where((e) => !previous.contains(signature(e)))
         .toSet();
-  }
-
-  static String _escape(String value) => value
-      .replaceAll('\\', '\\\\')
-      .replaceAll(RegExp(r'[\r\n]+'), r'\n')
-      .replaceAll(',', r'\,')
-      .replaceAll(';', r'\;');
-
-  static String _wrap(String line) {
-    final out = StringBuffer();
-    var bytes = 0;
-    for (final rune in line.runes) {
-      final char = String.fromCharCode(rune);
-      final width = utf8.encode(char).length;
-      if (bytes + width > 75) {
-        out.write('\r\n ');
-        bytes = 1;
-      }
-      out.write(char);
-      bytes += width;
-    }
-    return out.toString();
-  }
-
-  static String _utc(DateTime time) {
-    final value = time
-        .toUtc()
-        .toIso8601String()
-        .split('.')
-        .first
-        .replaceAll(RegExp('[-:]'), '');
-    return '${value}Z';
-  }
-
-  static String _campus(DateTime wall) =>
-      _utc(DateTime.utc(wall.year, wall.month, wall.day, wall.hour, wall.minute)
-          .subtract(const Duration(hours: 8)));
-
-  String calendar(DateTime generated) {
-    final lines = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//XiYuan//Exams//ZH',
-      'CALSCALE:GREGORIAN'
-    ];
-    final ids = <String>{};
-    for (final exam in timed.values) {
-      final start = _campus(exam.startsAt!);
-      final end = _campus(exam.endsAt!);
-      final id = base64Url
-          .encode(SHA256Digest().process(utf8.encode('$start|${exam.name}')))
-          .replaceAll('=', '');
-      if (!ids.add(id)) continue;
-      lines.addAll([
-        'BEGIN:VEVENT',
-        'UID:$id@exams.xiyuan',
-        'DTSTAMP:${_utc(generated)}',
-        'DTSTART:$start',
-        'DTEND:$end',
-        'SUMMARY:考试 · ${_escape(exam.name)}',
-        if (exam.classroom.isNotEmpty) 'LOCATION:${_escape(exam.classroom)}',
-        for (final ahead in ['P1D', 'PT2H']) ...[
-          'BEGIN:VALARM',
-          'TRIGGER:-$ahead',
-          'ACTION:DISPLAY',
-          'DESCRIPTION:考试提醒 · ${_escape(exam.name)}',
-          'END:VALARM',
-        ],
-        'END:VEVENT',
-      ]);
-    }
-    lines.add('END:VCALENDAR');
-    return [...lines.map(_wrap), ''].join('\r\n');
   }
 }

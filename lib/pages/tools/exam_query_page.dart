@@ -1,5 +1,3 @@
-import '../../services/web_window_stub.dart'
-    if (dart.library.html) '../../services/web_window_web.dart';
 import '../../services/exam_plan.dart';
 import 'dart:async';
 
@@ -48,28 +46,6 @@ class ExamQueryPage extends ConsumerStatefulWidget {
 class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
   Set<ExamRow> _changed = {};
   Timer? _clock;
-  bool _sharing = false;
-
-  Future<void> _export() async {
-    if (_sharing) return;
-    final now = DateTime.now();
-    final plan = ExamPlan(_exams, now);
-    if (plan.timed.isEmpty) {
-      _toast(S.tr('没有起止时间完整的待考安排'));
-      return;
-    }
-    setState(() => _sharing = true);
-    try {
-      final content = plan.calendar(now);
-      const name = '掌上锡院-考试安排.ics';
-      downloadCalendar(name, content);
-    } catch (_) {
-      if (mounted) _toast(S.tr('日历导出失败，请稍后重试'));
-    } finally {
-      if (mounted) setState(() => _sharing = false);
-    }
-  }
-
   bool _checking = true;
   bool _credentialBound = false;
 
@@ -381,13 +357,25 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
   }
 
   /// 手动添加一场考试（标记为 manual，教务同步不会覆盖）。
-  Future<void> _openAddDialog() async {
-    final nameCtl = TextEditingController(text:widget.courseName);
-    final dateCtl = TextEditingController();
-    final timeCtl = TextEditingController();
-    final endTimeCtl = TextEditingController();
-    final roomCtl = TextEditingController();
-    final teacherCtl = TextEditingController();
+  Future<void> _openAddDialog([ExamRow? original]) async {
+    final account = StorageService.accountRevision.value;
+    final editing=original!=null;
+    final synced=editing && original['source']!=ExamStorage.sourceManual;
+    String field(String key)=>original?[key]?.toString()??'';
+    String time(String key) {
+      final n=WeekExam._minutes(field(key));
+      return n==null?'':_fmtTime(TimeOfDay(hour:n~/60, minute:n%60));
+    }
+    final start=ExamStorage.parseDate(field('date'));
+    final end=ExamStorage.parseDate(field('end_date'));
+    final multi=end!=null&&start!=null&&end.isAfter(start);
+    final nameCtl = TextEditingController(text:editing?field('name'):widget.courseName);
+    final dateCtl = TextEditingController(text:start==null?'':_fmtDate(start));
+    final untilCtl = TextEditingController(text:multi?_fmtDate(end):'');
+    final timeCtl = TextEditingController(text:time('start_time'));
+    final endTimeCtl = TextEditingController(text:time('end_time'));
+    final roomCtl = TextEditingController(text:field('classroom'));
+    final teacherCtl = TextEditingController(text:field('teacher'));
     String? error;
 
     final route = DialogRoute<bool>(
@@ -395,10 +383,16 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialog) => EntryDialog(
-          title: S.tr('手动添加考试'),
-          action: S.tr('添加'),
+          title: S.tr(editing?'修改考试信息':'手动添加考试'),
+          action: S.tr(editing?'保存修改':'添加'),
           error: error,
           children: [
+            if(synced) ...[
+              const Text('仅修改本机安排，不会提交到学校。学校调整原始信息后，以最新同步为准。',style:TextStyle(fontSize:13)),
+              if(ExamStorage.adjusted(original))
+                TextButton.icon(onPressed:()=>Navigator.of(ctx).pop(false),icon:const Icon(Icons.restore),label:const Text('恢复同步信息')),
+              const SizedBox(height:8),
+            ],
             _textField(nameCtl, S.tr('科目名称'), Icons.menu_book_outlined),
             const SizedBox(height: 6),
             Text(S.tr('考试时间'),
@@ -408,6 +402,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
                     fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             _dateField(dateCtl, S.tr('选择考试日期'), ctx),
+            if(multi)_dateField(untilCtl,'结束日期',ctx),
             LayoutBuilder(builder: (context, bounds) {
               final start = _timeField(timeCtl, S.tr('开始时间'), ctx);
               final end = _timeField(endTimeCtl, S.tr('结束时间'), ctx);
@@ -442,7 +437,11 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
               setDialog(() => error = S.tr('请选择考试日期'));
               return;
             }
-            if (timeCtl.text.isNotEmpty &&
+            if (multi&&untilCtl.text.compareTo(date)<0){
+              setDialog(()=>error='结束日期应在考试日期当天或之后');
+              return;
+            }
+            if ((!multi||untilCtl.text==date) && timeCtl.text.isNotEmpty &&
                 endTimeCtl.text.isNotEmpty &&
                 timeCtl.text.compareTo(endTimeCtl.text) >= 0) {
               setDialog(() => error = S.tr('结束时间应晚于开始时间'));
@@ -457,23 +456,10 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
         await Navigator.of(context, rootNavigator: true).push(route);
     await route.completed;
 
-    if (confirmed != true) {
-      for (final c in [
-        nameCtl,
-        dateCtl,
-        timeCtl,
-        endTimeCtl,
-        roomCtl,
-        teacherCtl
-      ]) {
-        c.dispose();
-      }
-      return;
-    }
-
     final payload = <String, String>{
       'name': nameCtl.text.trim(),
       'date': dateCtl.text.trim(),
+      if(multi || field('end_date').isNotEmpty) 'end_date':multi?untilCtl.text.trim():dateCtl.text.trim(),
       'start_time': timeCtl.text.trim(),
       'end_time': endTimeCtl.text.trim(),
       'classroom': roomCtl.text.trim(),
@@ -482,6 +468,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     for (final c in [
       nameCtl,
       dateCtl,
+      untilCtl,
       timeCtl,
       endTimeCtl,
       roomCtl,
@@ -489,13 +476,20 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     ]) {
       c.dispose();
     }
-    if (!mounted) return;
-
-    final list = await ExamStorage.addManualExam(payload);
-    if (!mounted) return;
-    setState(() => _exams = list);
-    unawaited(WidgetSyncService.syncExamWidget());
-    _toast(S.tr('已添加手动考试'));
+    if (!mounted||confirmed==null||account!=StorageService.accountRevision.value) return;
+    try {
+      final list = original==null ? await ExamStorage.addManualExam(payload)
+          : await ExamStorage.editExam(original,confirmed?payload:null,revisionAtOpen:account);
+      if (!mounted||account!=StorageService.accountRevision.value) return;
+      setState(() {
+        _exams = list;
+        _changed={for(final row in list) if(_changed.any((v)=>v['id']==row['id']))row};
+      });
+      unawaited(WidgetSyncService.syncExamWidget());
+      _toast(S.tr(!editing?'已添加手动考试':confirmed?'已修改考试信息':'已恢复同步信息'));
+    } catch(e){
+      if(mounted)_toast('未能保存，请刷新考试安排后重试');
+    }
   }
 
   /// 删除一场考试（仅手动项在界面上提供入口）。
@@ -600,7 +594,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
                   const FirstUseTip(
                     id: 'exam_manual',
                     title: '补充考试安排',
-                    message: '点右上角的加号可添加考试。手动添加的考试会保留，不会被教务同步覆盖。',
+                    message: '右上角加号可添加考试，点当学期考试卡片的铅笔可修改信息。同步考试的修改仅保存在本机。',
                     inset: 58,
                   ),
               ],
@@ -689,21 +683,7 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
     }
 
     final plan = ExamPlan(_exams, DateTime.now());
-    final remaining = _exams.length - plan.finished.length;
     return [
-      Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: SizedBox(
-          width: double.infinity,
-          child: Text(
-            S.trArgs('还剩 {n} 门考试', {'n': remaining}),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                color: context.textTertiary),
-          ),
-        ),
-      ),
       if (_semester != null)
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 10),
@@ -747,23 +727,12 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
             ],
           ),
         ),
-      if (plan.timed.isNotEmpty) ...[
-        OutlinedButton.icon(
-          onPressed: _sharing ? null : _export,
-          icon: const Icon(Icons.event_available_outlined, size: 19),
-          label: Text(S.trArgs('导出 {n} 场考试到日历', {'n': plan.timed.length})),
-        ),
-      ],
       for (final e in _displayOrder(plan))
         _ExamTile(exam: e, onDelete: () => _deleteExam(e),
+          onEdit: e['id']==null||_querying||_xnm!=currentAcademicTerm().xnm||_xqm!=currentAcademicTerm().xqm
+              ? null : ()=>_openAddDialog(e),
           conflict: plan.conflicts.contains(e), changed: _changed.contains(e),
           done: plan.finished.contains(e)),
-      if (plan.timed.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 14),
-          child: Text(S.tr('仅导出起止时间完整的未结束考试。导入系统日历后，可提前 1 天和 2 小时提醒。安排变更后请核对日历。'),
-            style: TextStyle(fontSize: AppTheme.fontSmall, height: 1.45, color: context.textSecondary)),
-        ),
     ];
   }
 
@@ -801,11 +770,12 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
 class _ExamTile extends StatelessWidget {
   final Map<String, dynamic> exam;
   final VoidCallback? onDelete;
+  final VoidCallback? onEdit;
 
   final bool conflict;
   final bool changed;
   final bool done;
-  const _ExamTile({required this.exam, this.onDelete, required this.conflict,
+  const _ExamTile({required this.exam, this.onDelete, this.onEdit, required this.conflict,
     required this.changed, required this.done});
 
   @override
@@ -845,10 +815,16 @@ class _ExamTile extends StatelessWidget {
                   color: Color.lerp(tone, context.textPrimary, .55))),
         );
 
-    final canDelete = isManual && onDelete != null;
+    Widget detail(IconData icon, String value) => Row(
+       mainAxisSize: MainAxisSize.min, children: [
+         Icon(icon, size: 15, color: muted),
+         const SizedBox(width: 4),
+         Flexible(child: Text(value, style: TextStyle(fontSize: AppTheme.fontSmall, color: muted))),
+       ]);
+     final canDelete = isManual && onDelete != null;
     final content = AppCard(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       radius: AppTheme.radiusMd,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -858,7 +834,7 @@ class _ExamTile extends StatelessWidget {
               Expanded(
                 child: Text(
                   name,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: AppTheme.fontTitle,
@@ -867,38 +843,27 @@ class _ExamTile extends StatelessWidget {
                   ),
                 ),
               ),
-              if (classroom.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Icon(Icons.place_outlined, size: 15, color: muted),
-                const SizedBox(width: 2),
-                // 教室名可能很长（「笃学楼 A 座 305」），必须可收缩，
-                // 否则会把这一行顶爆（窄屏 + 大字体时最明显）。
-                Flexible(
-                  child: Text(classroom,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall, color: muted)),
-                ),
-              ],
-              if (canDelete) const SizedBox(width: 32),
-            ],
+              if (canDelete || onEdit != null)
+                 SizedBox(width: (canDelete && onEdit != null) ? 76 : 36),
+             ],
           ),
-          if (isResit || done || conflict || changed)
+          if (isResit || done || conflict || changed || isManual || ExamStorage.adjusted(exam))
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Wrap(
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  if (conflict) badge(S.tr('考试时间冲突'), context.dangerColor),
+                  if (isManual || ExamStorage.adjusted(exam))
+                     badge(S.tr(isManual ? '手动' : '本机修改'), context.actionColor),
+                   if (conflict) badge(S.tr('考试时间冲突'), context.dangerColor),
                   if (changed) badge(S.tr('新增或有调整'), context.warningColor),
                   if (isResit) badge(S.tr('补考'), context.dangerColor),
                   if (done) badge(S.tr('已完成'), context.successColor),
                 ],
               ),
             ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(
             children: [
               Icon(Icons.schedule_rounded, size: 15, color: muted),
@@ -914,48 +879,31 @@ class _ExamTile extends StatelessWidget {
                         TextStyle(fontSize: AppTheme.fontBody, color: muted)),
             ],
           ),
-          // 教师行预留最小高度槽位：有无教师都占同一行，避免卡片高低不齐。
-          const SizedBox(height: 4),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 20),
-            child: Row(
-              children: [
-                if (teacher.isNotEmpty) ...[
-                  Icon(Icons.person_outline_rounded, size: 15, color: muted),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: Text(teacher,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall, color: muted)),
-                ),
-                if (isManual)
-                  Text(S.tr('手动'),
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall, color: muted)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    // 保留完整点击区域，不让 IconButton 的最小尺寸撑高标题行。
-    final card = !canDelete
-        ? content
-        : Stack(children: [
-            content,
-            Positioned(
-              top: 0,
-              right: 4,
-              child: IconButton(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline_rounded, size: 19),
-                tooltip: S.tr('删除此考试'),
-                color: muted,
-              ),
-            ),
-          ]);
-    if (!done) return card;
+          if (classroom.isNotEmpty || teacher.isNotEmpty) ...[
+             const SizedBox(height: 5),
+             Wrap(spacing: 14, runSpacing: 4, children: [
+               if (classroom.isNotEmpty) detail(Icons.place_outlined, classroom),
+               if (teacher.isNotEmpty) detail(Icons.person_outline_rounded, teacher),
+             ]),
+           ],
+         ],
+       ),
+     );
+     // 编辑按钮与标题并排，点击区域独立于正文行高。
+     final card = Stack(children: [
+       content,
+       Positioned(top: 2, right: 4, child: Row(mainAxisSize: MainAxisSize.min, children: [
+         if (onEdit != null)
+           SizedBox.square(dimension: 40, child: IconButton(
+             tooltip: '修改考试信息', onPressed: onEdit, padding: EdgeInsets.zero,
+             icon: Icon(Icons.edit_outlined, size: 18, color: context.actionColor))),
+         if (canDelete)
+           SizedBox.square(dimension: 40, child: IconButton(
+             onPressed: onDelete, tooltip: S.tr('删除此考试'), padding: EdgeInsets.zero,
+             icon: Icon(Icons.delete_outline_rounded, size: 19, color: muted))),
+       ])),
+     ]);
+     if (!done) return card;
     // 斜线单独盖在卡片上（`AppCard` 自带外边距，所以不套 Positioned.fill
     // 到外层，而是按卡片自身尺寸画，线不会跑到两张卡之间）。
     return Stack(

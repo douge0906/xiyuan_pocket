@@ -8,7 +8,9 @@ import '../pages/home/home_widgets.dart';
 import '../services/app_locale.dart';
 import '../services/ui_prefs.dart';
 import '../theme/app_theme.dart';
+import '../theme/home_scale.dart';
 import 'empty_todo_art.dart';
+import 'liquid_chrome.dart';
 import 'liquid_glass.dart';
 import 'tie_dye_patchwork.dart';
 
@@ -479,7 +481,7 @@ class _HomeTodoListState extends State<HomeTodoList>
             title,
             style: TextStyle(
               fontFamily: 'serif',
-              fontSize: 19,
+              fontSize: HomeScale.body,
               fontWeight: FontWeight.w600,
               color: context.textPrimary,
             ),
@@ -489,7 +491,7 @@ class _HomeTodoListState extends State<HomeTodoList>
             subtitle,
             style: TextStyle(
               fontFamily: 'serif',
-              fontSize: AppTheme.fontSmall,
+              fontSize: HomeScale.meta,
               color: context.textTertiary,
             ),
           ),
@@ -553,7 +555,7 @@ class _HomeTodoListState extends State<HomeTodoList>
     final t = context.tokens;
     final label =
         _showAllDoneArt ? S.tr('不对，我作业还没写完') : S.tr('你今天的任务都完成了吗？');
-    if (t.style == AppDesignStyle.native) {
+    if (t.isNativeGlass) {
       return Center(
         child: LiquidGlassInteractive(
           onTap: _onCheckAllDone,
@@ -568,10 +570,36 @@ class _HomeTodoListState extends State<HomeTodoList>
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: AppTheme.fontSmall,
+                fontSize: HomeScale.meta,
                 fontWeight: FontWeight.w500,
                 color: t.ink,
               ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (t.isNativeChrome) {
+      return Center(
+        child: LiquidChromeMetalButton(
+          onTap: _onCheckAllDone,
+          tone: LiquidChromeMetalTone.solid,
+          borderRadius: 999,
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: FontWeight.w700,
+              color: LiquidChromePalette.rimBright,
+              shadows: [
+                Shadow(
+                  color: Color(0x66000000),
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+              ],
             ),
           ),
         ),
@@ -606,7 +634,7 @@ class _HomeTodoListState extends State<HomeTodoList>
               label,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: AppTheme.fontSmall,
+                fontSize: HomeScale.meta,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
               ),
@@ -637,7 +665,7 @@ class _HomeTodoListState extends State<HomeTodoList>
           child: Text(
             label,
             style: TextStyle(
-              fontSize: AppTheme.fontSmall,
+              fontSize: HomeScale.meta,
               fontWeight: FontWeight.w800,
               color: t.ink,
             ),
@@ -665,7 +693,7 @@ class _HomeTodoListState extends State<HomeTodoList>
       ),
       child: Text(
         label,
-        style: const TextStyle(fontSize: AppTheme.fontSmall),
+        style: const TextStyle(fontSize: HomeScale.meta),
       ),
     );
   }

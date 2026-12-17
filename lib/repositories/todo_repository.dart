@@ -195,6 +195,19 @@ class TodoRepository {
         await _syncNotification(todo);
       });
 
+  /// 导入与普通写操作共用串行锁。确认框打开期间新建的同键待办仍保留。
+  Future<int> mergeMissing(List<Todo> rows)=>_exclusive(()async{
+    final list=await _db.readAll();
+    final keys=list.map((t)=>t.compositeKey).toSet();
+    final fresh=rows.where((t)=>keys.add(t.compositeKey)).toList();
+    if(fresh.isEmpty)return 0;
+    await _db.writeAll([...list,...fresh]);
+    for(final task in fresh){
+      if(task.reminderTime!=null)await _syncNotification(task);
+    }
+    return fresh.length;
+  });
+
   /// 批量新增：一次读表、一次写表、逐条排通知。
   ///
   /// 为什么要批量：课程待办同步一次可能要写十几条（7 天 × 每天几门课），

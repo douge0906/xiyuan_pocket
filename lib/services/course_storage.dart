@@ -27,7 +27,7 @@ class CourseStorage {
     }
     return list;
   }
-  static String slot(Course c)=>'${c.weeks.isEmpty?'每':c.weeks}周 · ${c.weekType.label} · ${c.pattern==CoursePattern.fixed?'周${c.weekday}':c.pattern.label} ${c.startSlot}–${c.endSlot}节${c.exceptions.isEmpty?'':'，停课 ${c.exceptions.map((e)=>'第${e~/10}周周${e%10}').join('、')}'}';
+  static String slot(Course c)=>'${c.weeks.isEmpty?'每':c.weeks}周 · ${c.weekType.label} · ${c.pattern==CoursePattern.fixed?'周${c.weekday}':c.pattern.label} ${c.startSlot}–${c.endSlot}节${c.exceptions.isEmpty?'':'，${c.exceptions.map((e)=>'${c.moved.contains(e)?'调出':'停课'}第${e~/10}周周${e%10}').join('、')}'}';
   static List<String> changes(List<Course> old,List<Course> fresh){
     final rest=[...fresh];
     final lines=<String>[];
@@ -46,7 +46,10 @@ class CourseStorage {
     return [...lines,for(final c in rest)'新增 · ${c.name} ${slot(c)} ${c.classroom}'];
   }
   static List<Course> preserveExceptions(List<Course> before,List<Course> after){
-    return [for(final c in after)c.copyWith(exceptions:before.where((v)=>v.source==CourseSource.server&&v.academicYear==c.academicYear&&v.academicTerm==c.academicTerm&&v.name==c.name&&v.teacher==c.teacher&&v.weekday==c.weekday&&v.startSlot==c.startSlot&&v.endSlot==c.endSlot&&v.weeks==c.weeks).firstOrNull?.exceptions)];
+    return after.map((c) {
+      final prior = before.where((v)=>v.source==CourseSource.server&&v.academicYear==c.academicYear&&v.academicTerm==c.academicTerm&&v.name==c.name&&v.teacher==c.teacher&&v.weekday==c.weekday&&v.startSlot==c.startSlot&&v.endSlot==c.endSlot&&v.weeks==c.weeks).firstOrNull;
+      return prior == null ? c : c.copyWith(exceptions: prior.exceptions, moved: prior.moved);
+    }).toList();
   }
   /// ⚠️ 下面这几个键是**老结构**（一份课表的时代）。多课表改造后它们只用于
   /// **一次性搬家**，搬完**保留不删** —— 万一要回滚，原始数据还在。

@@ -1,3 +1,4 @@
+import 'credit_text.dart';
 import 'dart:convert';
 
 /// 「我的学业」数据模型 + 状态推导（纯 Dart，无 IO，便于单测）。
@@ -168,7 +169,7 @@ class StudyCourse {
   String get subtitleLine {
     final parts = <String>[];
     if (nature.isNotEmpty) parts.add(nature);
-    parts.add('${_trimZero(credits)}学分');
+    parts.add('${creditText(credits)}学分');
     if (hours.isNotEmpty) parts.add(hours);
     return parts.join(' · ');
   }
@@ -572,12 +573,6 @@ String _academicYear(String raw) {
   final y = int.tryParse(v);
   if (y == null) return v;
   return '$v-${y + 1}';
-}
-
-/// `6.0` → `6`，`2.5` → `2.5`。学分展示不拖 `.0` 尾巴。
-String _trimZero(double v) {
-  if (v == v.roundToDouble()) return v.toInt().toString();
-  return v.toStringAsFixed(1);
 }
 
 /// 板块 JSON 顶层（缓存文件结构）。

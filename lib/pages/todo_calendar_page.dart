@@ -19,14 +19,15 @@ import '../widgets/style_chrome.dart';
 ///
 /// 只做「看」，不做拖拽改期：改期在详情/编辑里做，避免误触。
 class TodoCalendarPage extends StatefulWidget {
-  const TodoCalendarPage({super.key});
+  const TodoCalendarPage({super.key, this.initialDate});
+  final DateTime? initialDate;
 
-  static Future<void> open(BuildContext context) {
+  static Future<void> open(BuildContext context, {DateTime? date}) {
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 320),
         reverseTransitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, __, ___) => const TodoCalendarPage(),
+        pageBuilder: (_, __, ___) => TodoCalendarPage(initialDate: date),
         transitionsBuilder: (context, animation, secondary, child) {
           final curved = CurvedAnimation(
             parent: animation,
@@ -71,7 +72,7 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = widget.initialDate ?? DateTime.now();
     _selected = DateTime(now.year, now.month, now.day);
     _month = DateTime(now.year, now.month);
     ChaoxingSyncService.revision.addListener(_load);

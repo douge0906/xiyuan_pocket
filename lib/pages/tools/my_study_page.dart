@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/academic_term.dart';
 import '../../models/course_model.dart';
+import '../../models/credit_text.dart';
 import '../../models/study_models.dart';
 import '../../providers/user_config_provider.dart';
 import '../../services/api_service.dart';
@@ -588,7 +589,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     final need = a.requiredCredits;
     if (got == null || need == null || need <= 0) return null;
     return S.trArgs(
-        '已获 {got} / 要求 {need} 学分', {'got': _trim(got), 'need': _trim(need)});
+        '已获 {got} / 要求 {need} 学分', {'got': creditText(got), 'need': creditText(need)});
   }
 
   double _creditProgress(StudyArchive a) {
@@ -766,10 +767,10 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
   Widget _buildBlockStats(StudyBlock b, bool isDark,
       {double? originalProgress}) {
     final parts = <String>[
-      S.trArgs('学分合计 {c}', {'c': _trim(b.courseCredits)})
+      S.trArgs('学分合计 {c}', {'c': creditText(b.courseCredits)})
     ];
     if (b.earnedCredits != null && b.earnedCredits! > 0) {
-      parts.add(S.trArgs('已获 {c}', {'c': _trim(b.earnedCredits!)}));
+      parts.add(S.trArgs('已获 {c}', {'c': creditText(b.earnedCredits!)}));
     }
     if (b.courses.any((c) => c.state == StudyState.studying)) {
       final n = b.courses.where((c) => c.state == StudyState.studying).length;
@@ -936,7 +937,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
               if (c.courseNo.isNotEmpty) _detailRow(S.tr('课程号'), c.courseNo),
               _detailRow(S.tr('课程性质'), c.nature.isEmpty ? '—' : c.nature),
               _detailRow(S.tr('课程类别'), c.category.isEmpty ? '—' : c.category),
-              _detailRow(S.tr('学分'), _trim(c.credits)),
+              _detailRow(S.tr('学分'), creditText(c.credits)),
               if (c.hours.isNotEmpty) _detailRow(S.tr('学时'), c.hours),
               if (c.studyYear.isNotEmpty || c.studyTerm.isNotEmpty)
                 _detailRow(
@@ -1050,11 +1051,5 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
   static String _fmtTime(DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${t.month}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
-  }
-
-  /// `6.0` → `6`，`2.5` → `2.5`。学分不拖 `.0` 尾巴。
-  static String _trim(double v) {
-    if (v == v.roundToDouble()) return v.toInt().toString();
-    return v.toStringAsFixed(1);
   }
 }

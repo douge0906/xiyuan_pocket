@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../services/app_locale.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
+import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 import 'course_date_picker.dart';
 import 'course_background.dart';
@@ -123,20 +126,35 @@ class CourseDayHeader extends StatelessWidget {
                 );
                 dayTextColor = Colors.white;
                 dateTextColor = Colors.white.withValues(alpha: 0.88);
-              } else if (showTodayBg && t.style == AppDesignStyle.native) {
+              } else if (showTodayBg && t.style == AppDesignStyle.bisqueDrip) {
                 cellDecor = BoxDecoration(
-                  color: t.ctaFill,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: t.ctaFill.withValues(alpha: 0.30),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
+                  color: DesignTokens.bisquePersimmon,
+                  borderRadius: BorderRadius.circular(16),
                 );
-                dayTextColor = t.ctaForeground;
-                dateTextColor = t.ctaForeground.withValues(alpha: 0.82);
+                dayTextColor = DesignTokens.bisqueCream;
+                dateTextColor =
+                    DesignTokens.bisqueCream.withValues(alpha: 0.85);
+              } else if (showTodayBg && t.style == AppDesignStyle.stubClub) {
+                cellDecor = BoxDecoration(
+                  color: StubClubPalette.tomato,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: t.cardStrokeColor, width: 1.5),
+                );
+                dayTextColor = StubClubPalette.canvas;
+                dateTextColor = StubClubPalette.canvas.withValues(alpha: 0.85);
+              } else if (showTodayBg && t.style == AppDesignStyle.lilacBento) {
+                cellDecor = BoxDecoration(
+                  color: LilacBentoPalette.lime,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: t.cardStrokeColor, width: 2.0),
+                );
+                dayTextColor = LilacBentoPalette.ink;
+                dateTextColor = LilacBentoPalette.ink.withValues(alpha: 0.82);
+              } else if (showTodayBg && t.isNativeChrome) {
+                cellDecor = null;
+                dayTextColor = LiquidChromePalette.rimBright;
+                dateTextColor =
+                    LiquidChromePalette.rimBright.withValues(alpha: 0.84);
               } else {
                 cellDecor = BoxDecoration(
                   color: showTodayBg
@@ -149,42 +167,57 @@ class CourseDayHeader extends StatelessWidget {
                     : (ink?.withValues(alpha: .82) ?? t.inkSecondary);
               }
 
+              final dayColumn = FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      S.tr(courseDayLabels[weekday - 1]),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        height: 1.1,
+                        fontWeight: isToday
+                            ? (isStomp ? FontWeight.w900 : FontWeight.bold)
+                            : FontWeight.w500,
+                        color: dayTextColor,
+                      ),
+                    ),
+                    if (!CourseStorage.hideDateRowCache) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        '${firstDay.add(Duration(days: i)).month}/${firstDay.add(Duration(days: i)).day}',
+                        style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: dateTextColor,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+
+              if (showTodayBg && t.isNativeChrome) {
+                return Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                  child: LiquidChromeMetalBox(
+                    tone: LiquidChromeMetalTone.solid,
+                    borderRadius: 14,
+                    elevated: true,
+                    child: dayColumn,
+                  ),
+                );
+              }
+
               return Container(
                 margin: (!t.style.isClassic && !isStomp && showTodayBg)
                     ? const EdgeInsets.symmetric(horizontal: 2, vertical: 1)
                     : EdgeInsets.zero,
                 decoration: cellDecor,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        S.tr(courseDayLabels[weekday - 1]),
-                        style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          height: 1.1,
-                          fontWeight: isToday
-                              ? (isStomp ? FontWeight.w900 : FontWeight.bold)
-                              : FontWeight.w500,
-                          color: dayTextColor,
-                        ),
-                      ),
-                      if (!CourseStorage.hideDateRowCache) ...[
-                        const SizedBox(height: 1),
-                        Text(
-                          '${firstDay.add(Duration(days: i)).month}/${firstDay.add(Duration(days: i)).day}',
-                          style: TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: dateTextColor,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                child: dayColumn,
               );
             }),
           ),
@@ -308,6 +341,41 @@ class CourseDayHeader extends StatelessWidget {
   }
 
   Widget _weekButton(BuildContext context) {
+    final t = context.tokens;
+    if (t.isNativeChrome) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+        child: LiquidChromeMetalButton(
+          onTap: preview ? null : () => pickWeek(context),
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 12,
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          elevated: false,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  S.trArgs('第{n}周', {'n': selectedWeek}),
+                  style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    fontWeight: FontWeight.w700,
+                    color: t.ink,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 14,
+                color: t.ink,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return InkWell(
       onTap: preview ? null : () => pickWeek(context),
       child: Column(

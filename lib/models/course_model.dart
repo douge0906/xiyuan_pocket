@@ -161,6 +161,13 @@ String formatWeeks(Set<int> weeks) {
 /// 单门课程模型
 class Course {
   final List<int> exceptions;
+  /// 已移至其他时段的例外，不能作为停课在原格恢复。
+  final List<int> moved;
+  bool isSuspended(int day, int week) {
+    final key = week * 10 + day;
+    return exceptions.contains(key) && !moved.contains(key) &&
+        copyWith(exceptions: const []).occursOn(day, week);
+  }
   final String id;
   final String name;
   final String teacher;
@@ -216,11 +223,13 @@ class Course {
     this.source = CourseSource.manual,
     this.weekType = CourseWeekType.every,
     this.exceptions = const [],
+    this.moved = const [],
     this.pattern = CoursePattern.fixed,
   });
 
   Course copyWith({
     List<int>? exceptions,
+    List<int>? moved,
     String? id,
     String? name,
     String? teacher,
@@ -240,6 +249,7 @@ class Course {
   }) {
     return Course(
       exceptions: exceptions ?? this.exceptions,
+      moved: moved ?? this.moved,
       id: id ?? this.id,
       name: name ?? this.name,
       teacher: teacher ?? this.teacher,
@@ -277,6 +287,7 @@ class Course {
         'colorValue': colorValue,
         'source': source.name,
         if (exceptions.isNotEmpty) 'exceptions': exceptions,
+        if (moved.isNotEmpty) 'moved': moved,
         'weekType': weekType.name,
         'pattern': pattern.name,
       };
@@ -317,6 +328,9 @@ class Course {
         (e) => e.name == json['source'],
         orElse: () => CourseSource.manual,
       ),
+      moved: json['moved'] is List
+          ? (json['moved'] as List).whereType<int>().toList()
+          : const [],
       exceptions: json['exceptions'] is List
           ? (json['exceptions'] as List).whereType<int>().toList()
           : const [],

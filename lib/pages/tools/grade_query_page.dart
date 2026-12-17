@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/api_service.dart';
 import '../../services/app_locale.dart';
 import '../../providers/user_config_provider.dart';
+import '../../models/credit_text.dart';
 import '../../models/grade_stats.dart';
 import '../../providers/grade_provider.dart';
 import '../../theme/app_theme.dart';
@@ -345,7 +346,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
               _metric(S.trArgs('{tag}加权', {'tag': mainTag}), main.avgText, '',
                   context.textPrimary),
               _metric(S.trArgs('{tag}学分', {'tag': mainTag}),
-                  main.credits.toStringAsFixed(1), '', context.textPrimary),
+                  creditText(main.credits), '', context.textPrimary),
             ],
           ),
           // 2026-11-30：按学年那一块整段删除（用户要求）。
@@ -401,7 +402,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
             S.trArgs('绩点 {g} · 加权 {a} · {c} 学分 · {n} 门', {
               'g': s.gpa.toStringAsFixed(2),
               'a': s.avgText,
-              'c': s.credits.toStringAsFixed(1),
+              'c': creditText(s.credits),
               'n': s.count,
             }),
             maxLines: 1,
@@ -679,7 +680,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       S.trArgs(
           '{tag}绩点 {g}', {'tag': reqTag, 'g': stats.gpa.toStringAsFixed(2)}),
       S.trArgs('{tag}加权 {a}', {'tag': reqTag, 'a': stats.avgText}),
-      S.trArgs('{c} 学分', {'c': stats.credits.toStringAsFixed(1)}),
+      S.trArgs('{c} 学分', {'c': creditText(stats.credits)}),
       if (eleOnly.isNotEmpty) S.trArgs('另有选修 {n} 门', {'n': eleOnly.length}),
     ].join(' · ');
 

@@ -1,3 +1,7 @@
+import '../widgets/feature_tip.dart';
+import '../widgets/settings_rows.dart';
+import '../widgets/action_panel.dart';
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/todo.dart';
@@ -10,8 +14,12 @@ import 'tools/notebook_page.dart';
 class TodoPreferencesPage extends StatelessWidget {
   const TodoPreferencesPage({super.key});
   @override
-  Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('默认待办提醒')),
+  Widget build(BuildContext context) => StyledPageScaffold(
+      appBar: AppBar(
+          backgroundColor: context.styledBarColor,
+          scrolledUnderElevation: 0,
+          centerTitle: true,
+          title: const Text('默认待办提醒')),
       body: FutureBuilder<SharedPreferences>(
           future: SharedPreferences.getInstance(),
           builder: (ctx, s) {
@@ -19,21 +27,24 @@ class TodoPreferencesPage extends StatelessWidget {
             if (p == null) {
               return const Center(child: CircularProgressIndicator());
             }
-            return ListView(children: [
-              for (final n in [-1, 0, 5, 10, 15, 30, 60, 120, 1440])
-                ListTile(
-                    title: Text(n < 0
-                        ? '不提醒'
-                        : n == 0
-                            ? '截止时提醒'
-                            : '提前 $n 分钟'),
-                    trailing: (p.getInt('todo_advance') ?? 0) == n
-                        ? const Icon(Icons.check)
-                        : null,
-                    onTap: () async {
-                      await p.setInt('todo_advance', n);
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    })
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              SettingsCard(
+                  children: settingsWithDividers(context, [
+                for (final n in [-1, 0, 5, 10, 15, 30, 60, 120, 1440])
+                  ListTile(
+                      title: Text(n < 0
+                          ? '不提醒'
+                          : n == 0
+                              ? '截止时提醒'
+                              : '提前 $n 分钟'),
+                      trailing: (p.getInt('todo_advance') ?? 0) == n
+                          ? const Icon(Icons.check)
+                          : null,
+                      onTap: () async {
+                        await p.setInt('todo_advance', n);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      })
+              ]))
             ]);
           }));
 }
@@ -172,26 +183,31 @@ class _Manager extends State<TodoManagerPage> {
       '改期',
       '删除'
     ];
-    return Scaffold(
-        appBar: AppBar(title: const Text('待办管理'), actions: [
-          IconButton(
-              tooltip: '默认提醒',
-              onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const TodoPreferencesPage())),
-              icon: const Icon(Icons.alarm)),
-          IconButton(
-              tooltip: '全选',
-              icon: const Icon(Icons.select_all),
-              onPressed: () => setState(() {
-                    if (active.length == rows.length) {
-                      selected.clear();
-                    } else {
-                      selected.addAll(rows.map((t) => t.compositeKey));
-                    }
-                  }))
-        ]),
+    return StyledPageScaffold(
+        appBar: AppBar(
+            backgroundColor: context.styledBarColor,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            title: const Text('待办管理'),
+            actions: [
+              IconButton(
+                  tooltip: '默认提醒',
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const TodoPreferencesPage())),
+                  icon: const Icon(Icons.alarm)),
+              FeatureTip(FeatureHelp.tasks, child: IconButton(
+                  tooltip: '全选',
+                  icon: const Icon(Icons.select_all),
+                  onPressed: () => setState(() {
+                        if (active.length == rows.length) {
+                          selected.clear();
+                        } else {
+                          selected.addAll(rows.map((t) => t.compositeKey));
+                        }
+                      })))
+            ]),
         bottomNavigationBar: active.isEmpty
             ? null
             : SafeArea(
@@ -223,9 +239,6 @@ class _Manager extends State<TodoManagerPage> {
                                 selected.clear();
                               })))
               ])),
-          const Padding(
-              padding: EdgeInsets.all(10),
-              child: Text('普通单次待办 · 右滑完成，左滑改期或删除。重复、课程与学习通事项在原日历管理。')),
           if (busy) const LinearProgressIndicator(),
           Expanded(
               child: rows.isEmpty
@@ -246,54 +259,59 @@ class _Manager extends State<TodoManagerPage> {
                               if (d == DismissDirection.startToEnd) {
                                 await change([t], t.completed ? '恢复' : '完成');
                               } else {
-                                final a = await showDialog<String>(
-                                    context: ctx,
-                                    builder: (c) => SimpleDialog(
-                                            title: const Row(children: [
-                                              Expanded(child: Text('选择操作')),
-                                              CloseButton()
-                                            ]),
-                                            children: [
-                                              for (final a in [
-                                                '明天',
-                                                '改期',
-                                                '删除'
-                                              ])
-                                                SimpleDialogOption(
-                                                    onPressed: () =>
-                                                        Navigator.pop(c, a),
-                                                    child: Text(a))
-                                            ]));
+                                final a = await pickAction(ctx, t.title, [
+                                  panelItem('推迟到明天', Icons.next_plan_outlined,
+                                      id: '明天'),
+                                  panelItem('改期', Icons.edit_calendar_outlined),
+                                  panelItem('删除', Icons.delete_outline_rounded)
+                                ]);
                                 if (a != null && mounted) await change([t], a);
                               }
                               return false;
                             },
-                            child: ListTile(
-                                leading: Checkbox(
-                                    value: selected.contains(t.compositeKey),
-                                    onChanged: (v) => setState(() {
-                                          if (v == true) {
-                                            selected.add(t.compositeKey);
-                                          } else {
-                                            selected.remove(t.compositeKey);
-                                          }
-                                        })),
-                                title: Text(t.title),
-                                subtitle: Text([
-                                  t.dayKey,
-                                  t.category,
-                                  t.tag,
-                                  t.linkedCourse,
+                            child: Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                                child: SettingsCard(children: [
+                                  ListTile(
+                                      leading: Checkbox(
+                                          value:
+                                              selected.contains(t.compositeKey),
+                                          onChanged: (v) => setState(() {
+                                                if (v == true) {
+                                                  selected.add(t.compositeKey);
+                                                } else {
+                                                  selected
+                                                      .remove(t.compositeKey);
+                                                }
+                                              })),
+                                      title: Text(t.title),
+                                      subtitle: Text([
+                                        t.dayKey,
+                                        t.category,
+                                        t.tag,
+                                        t.linkedCourse,
+                                        if (t.steps.isNotEmpty)
+                                          '进度 ${t.checked.length}/${t.steps.length}'
+                                      ].where((e) => e.isNotEmpty).join(' · ')),
+                                      onTap: () => edit(t),
+                                      trailing: IconButton(
+                                          tooltip: '推迟到明天',
+                                          icon: const Icon(
+                                              Icons.next_plan_outlined),
+                                          onPressed: busy
+                                              ? null
+                                              : () => change([t], '明天'))),
                                   if (t.steps.isNotEmpty)
-                                    '进度 ${t.checked.length}/${t.steps.length}'
-                                ].where((e) => e.isNotEmpty).join(' · ')),
-                                onTap: () => edit(t),
-                                trailing: IconButton(
-                                    tooltip: '推迟到明天',
-                                    icon: const Icon(Icons.next_plan_outlined),
-                                    onPressed: busy
-                                        ? null
-                                        : () => change([t], '明天'))));
+                                    Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            18, 0, 18, 12),
+                                        child: LinearProgressIndicator(
+                                            value: t.checked.length /
+                                                t.steps.length,
+                                            borderRadius:
+                                                BorderRadius.circular(8)))
+                                ])));
                       }))
         ])));
   }
@@ -352,29 +370,34 @@ class _StepEditor extends State<_Steps> {
   @override
   Widget build(BuildContext context) {
     final linked = notes.where((e) => e.id == note).firstOrNull;
-    return Scaffold(
-        appBar: AppBar(title: Text(t.title), actions: [
-          TextButton(
-              onPressed: () {
-                add();
-                Navigator.pop(
-                    context,
-                    t.copyWith(
-                        category: category.trim(),
-                        tag: tag.trim(),
-                        linkedCourse: course,
-                        noteId: note,
-                        steps: steps,
-                        checked: checked.toList(),
-                        extraLeads: leads.toList(),
-                        reminderTime: alarm,
-                        clearReminder: alarm == null,
-                        remindLeadMinutes: alarm == null
-                            ? 0
-                            : t.dueAt?.difference(alarm!).inMinutes ?? 0));
-              },
-              child: const Text('保存'))
-        ]),
+    return StyledPageScaffold(
+        appBar: AppBar(
+            backgroundColor: context.styledBarColor,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            title: Text(t.title),
+            actions: [
+              TextButton(
+                  onPressed: () {
+                    add();
+                    Navigator.pop(
+                        context,
+                        t.copyWith(
+                            category: category.trim(),
+                            tag: tag.trim(),
+                            linkedCourse: course,
+                            noteId: note,
+                            steps: steps,
+                            checked: checked.toList(),
+                            extraLeads: leads.toList(),
+                            reminderTime: alarm,
+                            clearReminder: alarm == null,
+                            remindLeadMinutes: alarm == null
+                                ? 0
+                                : t.dueAt?.difference(alarm!).inMinutes ?? 0));
+                  },
+                  child: const Text('保存'))
+            ]),
         body: SafeArea(
             child: ListView(padding: const EdgeInsets.all(16), children: [
           Text('子任务 · ${checked.length}/${steps.length}'),
