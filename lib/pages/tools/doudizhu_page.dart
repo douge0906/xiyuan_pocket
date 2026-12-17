@@ -1,3 +1,5 @@
+import '../../widgets/feature_tip.dart';
+import '../../widgets/action_panel.dart';
 import '../../widgets/game_feedback.dart';
 import 'dart:async';
 import 'dart:math';
@@ -233,7 +235,7 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
       ? _multiplayerLobby()
       : StyledPageScaffold(
           appBar: AppBar(centerTitle: true, title: Text(S.tr('斗地主')), actions: [
-            const GameFeedback('ddz'),
+            const FeatureTip(FeatureHelp.cards, child: GameFeedback('ddz')),
             IconButton(
                 onPressed: () => _showRules(context),
                 tooltip: S.tr('玩法说明'),
@@ -574,6 +576,62 @@ class _TablePageState extends State<_TablePage> {
     super.dispose();
   }
 
+  final _plays = <String>[];
+  void _showPlays() {
+    showDialog<void>(
+        context: context,
+        builder: (ctx) => ActionPanel(
+            title: '本局出牌',
+            caption: '仅记录本机看到的公开出牌，最新在前。联机重连时可能有遗漏。',
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_plays.isEmpty) const Text('还没有出牌'),
+                  for (final line in _plays.reversed)
+                    Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Text(line))
+                ])));
+  }
+
+  void _record(DoudizhuState next) {
+    if (next.deal != _state.deal || next.phase == DoudizhuPhase.lobby) {
+      _plays.clear();
+    }
+    if (next.version <= _state.version) return;
+    String? sound;
+    if (next.deal != _state.deal) {
+      sound = 'deal';
+    }
+    if (next.leader != null &&
+        next.leader! >= 0 &&
+        next.leader! < next.players.length &&
+        next.trick.isNotEmpty &&
+        next.trick.every((v) => v >= 0 && v < 54) &&
+        (!listEquals(_state.trick, next.trick) ||
+            _state.leader != next.leader)) {
+      final cards = next.trick
+          .map((id) => DoudizhuRules.ranks[DoudizhuRules.rankOf(id)])
+          .join(' ');
+      final kind = DoudizhuRules.classify(next.trick)?.kind;
+      final name = next.leader == next.you
+          ? '我'
+          : next.players[next.leader!]?.name ?? '对家';
+      _plays.add('$name · ${kind?.label ?? '出牌'}   $cards');
+      sound = kind == DoudizhuKind.bomb || kind == DoudizhuKind.rocket
+          ? 'bomb'
+          : 'cards';
+    }
+    if (next.phase == DoudizhuPhase.finished &&
+        _state.phase != next.phase &&
+        next.winner != null) {
+      sound = (next.winner == next.landlord) == (next.you == next.landlord)
+          ? 'win'
+          : 'lose';
+    }
+    if (sound != null) GameFeedback.cue('ddz', sound, touch: _acting);
+  }
+
   void _update(DoudizhuState next) {
     if (!mounted || next.version < _state.version) return;
     _sinceContact.reset();
@@ -584,6 +642,7 @@ class _TablePageState extends State<_TablePage> {
         listEquals(next.players, _state.players)) {
       return;
     }
+    _record(next);
     setState(() {
       if (next.deal != _state.deal || next.phase != _state.phase) {
         _selected.clear();
@@ -622,6 +681,7 @@ class _TablePageState extends State<_TablePage> {
 
   Future<void> _act(String action, {int? bid}) async {
     if (_acting || _disconnected || _leaving || _dealing) return;
+    GameFeedback.prepare('ddz');
     final startingState = _state;
     _activity++;
     setState(() => _acting = true);
@@ -632,7 +692,12 @@ class _TablePageState extends State<_TablePage> {
         bid: bid,
         cards: action == 'play' ? _selected.toList() : null,
       );
-      GameFeedback.play('ddz');
+      if (!mounted || _leaving) return;
+      if (action == 'pass' || action == 'bid') {
+        GameFeedback.cue('ddz', action, touch: true);
+      } else if (action != 'play' && response.deal == _state.deal) {
+        GameFeedback.play('ddz');
+      }
       if (action == 'pass') _selected.clear();
       _update(response);
     } on DoudizhuRoomError catch (error) {
@@ -869,6 +934,15 @@ class _TablePageState extends State<_TablePage> {
                 : _state.pauseSeconds != null
                     ? S.trArgs('等待好友重连 · {n} 秒', {'n': _state.pauseSeconds!})
                     : null,
+        onHistory: _showPlays,
+        onSettings: () {
+          if (!mounted) return;
+          setState(() {
+            _reduceMotion = MediaQuery.disableAnimationsOf(context) ||
+                !GameFeedback.motion('ddz');
+            if (_reduceMotion) _dealTimer?.cancel();
+          });
+        },
         onLeave: _leave,
         onRules: () => _showRules(context, solo: _solo),
         clearSelection: () => setState(_selected.clear),
