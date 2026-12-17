@@ -42,8 +42,38 @@ class MainActivity : FlutterActivity() {
     /// 与 Dart 侧约定的通道名（新增，不与既有 4 个通道冲突）。
     private var launchChannel: MethodChannel? = null
 
+    private var exports: ResourceExports? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (exports?.handle(requestCode, resultCode, data) != true) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    private val gameSounds = GameSounds()
+
+    override fun onDestroy() {
+        exports?.dispose()
+        gameSounds.release()
+        super.onDestroy()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        exports = ResourceExports(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wxxy/game_sound")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "play") {
+                    result.success(gameSounds.play(call.arguments as? String))
+                } else if (call.method == "clip") {
+                    result.success(gameSounds.clip(call.argument<String>("id"),
+                        call.argument<ByteArray>("pcm"), call.argument<Double>("volume"),
+                        call.argument<Boolean>("loop") == true))
+                } else if (call.method == "stopMusic") {
+                    gameSounds.stopMusic()
+                    result.success(null)
+                } else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wxxy/sync")
             .setMethodCallHandler { call, result ->
                 if (call.method == "wifi") {
@@ -158,6 +188,10 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "installed" -> result.success(installedWidgetKinds())
+                     "renderWeather" -> {
+                         icu.wxxydouge.wxxy_pocket.widget.WeatherWidgetProvider().render(this)
+                         result.success(true)
+                     }
                     // 2026-11-05（用户 m24495 #3「两者都要」）：从 App 里直接把
                     // 倒数日组件 pin 到桌面，并把选中的条目绑到这个新实例上。
                     //
@@ -658,7 +692,9 @@ class MainActivity : FlutterActivity() {
                 has(LargeWidgetProvider::class.java)
             out["exam"] = has(ExamWidgetProvider::class.java)
             out["card"] = has(CardWidgetProvider::class.java)
-            out["countdown"] = has(CountdownWidgetProvider::class.java)
+            out["weather"] = has(icu.wxxydouge.wxxy_pocket.widget.WeatherWidgetProvider::class.java)
+             out["countdown"] = has(CountdownWidgetProvider::class.java) ||
+                 has(icu.wxxydouge.wxxy_pocket.widget.CountdownWidget2Provider::class.java)
         } catch (_: Throwable) {
             // 查不到就当作「没添加」，绝不因为一次查询失败把 App 带崩。
         }

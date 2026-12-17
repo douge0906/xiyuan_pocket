@@ -1,3 +1,4 @@
+import '../../services/resource_export.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -87,17 +88,13 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
       return;
     }
     try {
-      await ResourceDownloadService.saveToDocuments(
+      final path=await ResourceDownloadService.saveToDocuments(
         item.entry,
         item.courseName,
         force: true,
       );
       await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(S.tr('已重新下载'))),
-        );
-      }
+      if (mounted) await ResourceExport.save(context,path);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -126,8 +123,7 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
             ),
           ],
         ),
-        content: Text(item.name,
-            maxLines: 2, overflow: TextOverflow.ellipsis),
+        content: Text('${item.name}\n只删除应用内的副本，已另存到手机的文件将保留。'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -169,6 +165,9 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
         backgroundColor: context.styledBarColor,
         elevation: 0,
         actions: [
+          if(ResourceExport.available)
+            IconButton(tooltip:'打开系统下载',icon:const Icon(Icons.folder_open_rounded),
+              onPressed:()=>ResourceExport.showDownloads(context)),
           IconButton(
             tooltip: S.tr('刷新'),
             onPressed: _load,
@@ -243,6 +242,9 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
                                     ],
                                   ),
                                 ),
+                                if(ResourceExport.available)
+                                  IconButton(tooltip:'另存到手机',icon:const Icon(Icons.save_alt_rounded),
+                                    onPressed:()=>ResourceExport.save(context,item.path,choose:true)),
                                 PopupMenuButton<String>(
                                   onSelected: (value) {
                                     if (value == 'share') _share(item);
@@ -259,7 +261,7 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
                                         child: Text(S.tr('重新下载'))),
                                     PopupMenuItem(
                                         value: 'delete',
-                                        child: Text(S.tr('删除本地文件'))),
+                                        child: Text(S.tr('删除应用内副本'))),
                                   ],
                                 ),
                               ],
