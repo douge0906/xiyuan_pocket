@@ -1,3 +1,4 @@
+import '../widgets/liquid_chrome.dart';
 import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
@@ -56,6 +57,52 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
         builder: (context, layout, __) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           children: [
+            ValueListenableBuilder<NavBarMode>(
+              valueListenable: NavPrefs.modeNotifier,
+              builder: (context, mode, _) => userCard(
+                context,
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      S.tr('导航栏形态'),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        fontWeight: FontWeight.w600,
+                        color: context.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (var i = 0; i < NavBarMode.values.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Expanded(
+                            child: _modePill(
+                              context,
+                              item: NavBarMode.values[i],
+                              selected: mode == NavBarMode.values[i],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      mode == NavBarMode.edgeMagneticIsland
+                          ? S.tr('右边缘按住上下滑动可磁吸切页，向左拉出可展开完整快捷列表，轻点右缘也可保持展开。')
+                          : S.tr('使用当前 UI 风格专属底部导航栏。'),
+                      style: TextStyle(
+                        fontSize: AppTheme.fontCaption,
+                        color: context.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             userCard(
               context,
               child: Column(
@@ -125,6 +172,94 @@ class _NavBarSettingsPageState extends State<NavBarSettingsPage> {
               context,
               padding: EdgeInsets.zero,
               child: _pinnedRow(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _modePill(
+    BuildContext context, {
+    required NavBarMode item,
+    required bool selected,
+  }) {
+    final t = context.tokens;
+    final activeBg = t.style.isClassic ? AppTheme.primaryColor : t.ctaFill;
+    final activeFg = t.style.isClassic ? Colors.white : t.ctaForeground;
+    final icon = item == NavBarMode.edgeMagneticIsland
+        ? Icons.swipe_vertical_rounded
+        : Icons.dock_rounded;
+    if (t.isNativeChrome) {
+      return LiquidChromeMetalButton(
+        onTap: () => NavPrefs.setMode(item),
+        tone: selected
+            ? LiquidChromeMetalTone.solid
+            : LiquidChromeMetalTone.silver,
+        borderRadius: 999,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        elevated: selected,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? LiquidChromePalette.rimBright : t.ink,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                S.tr(item.label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontCaption,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? LiquidChromePalette.rimBright : t.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return GestureDetector(
+      onTap: () => NavPrefs.setMode(item),
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? activeBg : context.subtleFill,
+          borderRadius: BorderRadius.circular(
+            t.style == AppDesignStyle.stompboxGig ? 0 : AppTheme.radiusMd,
+          ),
+          border: Border.all(
+            color: selected ? activeBg : context.borderColor,
+            width: t.hasCardBorder ? t.smallBorderWidth : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? activeFg : context.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                S.tr(item.label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontCaption,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? activeFg : context.textPrimary,
+                ),
+              ),
             ),
           ],
         ),

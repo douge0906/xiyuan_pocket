@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/app_locale.dart';
 import 'app_card.dart';
+import 'liquid_chrome.dart';
 
 extension SettingsInk on BuildContext {
   Color get settingsAccent => actionColor;
@@ -294,7 +295,24 @@ class SettingsStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     Widget btn(IconData icon, bool enabled, VoidCallback onTap) {
+      if (t.isNativeChrome) {
+        return LiquidChromeMetalButton(
+          onTap: enabled ? onTap : null,
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          width: 30,
+          height: 30,
+          padding: EdgeInsets.zero,
+          elevated: false,
+          child: Icon(
+            icon,
+            size: 18,
+            color: enabled ? t.ink : t.inkTertiary,
+          ),
+        );
+      }
       return InkWell(
         onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -369,3 +387,56 @@ Future<bool> confirmSetting(
       ),
     ) ==
     true;
+
+/// 折叠组与设置页使用同一套卡片、图标和主题色。
+class SettingsGroupCard extends StatelessWidget {
+  const SettingsGroupCard(
+      {super.key,
+      required this.title,
+      required this.icon,
+      required this.children,
+      this.initiallyExpanded = false,
+      this.subtitle,
+      this.warning = false});
+  final Widget title;
+  final IconData icon;
+  final List<Widget> children;
+  final bool initiallyExpanded, warning;
+  final Widget? subtitle;
+  @override
+  Widget build(BuildContext context) {
+    final ink = warning ? context.dangerColor : context.actionColor;
+    return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: SettingsCard(children: [
+          ExpansionTile(
+              initiallyExpanded: initiallyExpanded,
+              tilePadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              textColor: context.textPrimary,
+              collapsedTextColor: context.textPrimary,
+              iconColor: ink,
+              collapsedIconColor: context.textSecondary,
+              leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                      color: ink.withValues(alpha: .09),
+                      borderRadius:
+                          BorderRadius.circular(context.tokens.radiusMd)),
+                  child: Icon(icon, color: ink, size: 21)),
+              title: DefaultTextStyle.merge(
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, fontSize: 16),
+                  child: title),
+              subtitle: subtitle,
+              children: [
+                Divider(height: 1, color: context.borderColor),
+                ...children,
+                const SizedBox(height: 6)
+              ])
+        ]));
+  }
+}

@@ -2,15 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/ui_prefs.dart';
+import '../widgets/liquid_chrome.dart';
 import 'design_tokens.dart';
 import 'page_tint.dart';
 
 export 'design_tokens.dart';
 
 class AppTheme {
-  /// 全局 UI 设计风格（默认经典 / Native / Stompbox Gig / Even Keel）。
+  /// 全局界面风格和单独保存的 Native 材质。
   static final ValueNotifier<AppDesignStyle> styleNotifier =
       ValueNotifier<AppDesignStyle>(AppDesignStyle.classic);
+
+  static final nativeFinishNotifier = ValueNotifier(NativeFinish.chrome);
+  static final appearance = Listenable.merge([styleNotifier, nativeFinishNotifier]);
+  static NativeFinish get nativeFinish => nativeFinishNotifier.value;
+
+  static void setNativeFinish(NativeFinish finish) {
+    if (nativeFinish == finish) return;
+    _lightCache = null;
+    _darkCache = null;
+    nativeFinishNotifier.value = finish;
+    refreshSystemOverlay();
+  }
 
   static AppDesignStyle get designStyle => styleNotifier.value;
 
@@ -24,7 +37,7 @@ class AppTheme {
 
   /// 当前设计风格在指定亮度下的完整令牌。
   static DesignTokens tokensFor(bool isDark) =>
-      DesignTokens.of(designStyle, isDark: isDark);
+      DesignTokens.of(designStyle, isDark: isDark, nativeFinish: nativeFinish);
 
   static bool get _effectiveIsDark {
     switch (modeNotifier.value) {
@@ -414,25 +427,58 @@ class AppTheme {
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
     final style = designStyle;
-    final t = DesignTokens.of(style, isDark: isDark);
+    final t = tokensFor(isDark);
     final activePrimary = style.isClassic ? primaryNotifier.value : t.accent;
     final onPrimary = style == AppDesignStyle.stompboxGig
         ? t.ctaForeground
         : foregroundOn(activePrimary);
     final action = style.isClassic ? (isDark ? t.ink : activePrimary) : t.actionInk;
     final ctaBg = style.isClassic ? activePrimary : t.ctaFill;
-    final ctaFg = style.isClassic ? Colors.white : t.ctaForeground;
+    final ctaFg = style.isClassic ? Colors.white : t.buttonInk;
     final buttonRadius = switch (style) {
       AppDesignStyle.classic => radiusMd,
       AppDesignStyle.native => t.radiusPill,
       AppDesignStyle.stompboxGig => 0.0,
       AppDesignStyle.evenKeel => t.radiusPill,
+      AppDesignStyle.bisqueDrip => t.radiusPill,
+      AppDesignStyle.stubClub => 18.0,
+      AppDesignStyle.lilacBento => t.radiusPill,
     };
-    final dialogBg = style == AppDesignStyle.native
+    final isNativeChrome = t.isNativeChrome;
+    final dialogBg = t.isNativeGlass
         ? (isDark ? const Color(0xFF1F1F23) : const Color(0xFFFBFBFA))
+        : isNativeChrome
+        ? (isDark ? const Color(0xE8171C2A) : const Color(0xE8F8F5F2))
         : (style.isClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
             : t.surface);
+    final hasHardBorder = style == AppDesignStyle.stompboxGig ||
+        style == AppDesignStyle.stubClub ||
+        style == AppDesignStyle.lilacBento;
+    final dialogRadius = switch (style) {
+      AppDesignStyle.stompboxGig => 0.0,
+      AppDesignStyle.stubClub => 14.0,
+      AppDesignStyle.lilacBento => 26.0,
+      AppDesignStyle.bisqueDrip => 24.0,
+      AppDesignStyle.native => t.isNativeGlass ? radiusLg : 26.0,
+      _ => radiusLg,
+    };
+    final snackBg = switch (style) {
+      AppDesignStyle.stompboxGig => DesignTokens.stompboxInk,
+      AppDesignStyle.bisqueDrip => DesignTokens.bisqueInk,
+      AppDesignStyle.stubClub => DesignTokens.stubInk,
+      AppDesignStyle.lilacBento => DesignTokens.lilacInk,
+      AppDesignStyle.native when isNativeChrome => const Color(0xEA121723),
+      _ => isDark ? const Color(0xFF2C2C2C) : t.ink,
+    };
+    final snackFg = switch (style) {
+      AppDesignStyle.stompboxGig => DesignTokens.stompboxYellow,
+      AppDesignStyle.bisqueDrip => DesignTokens.bisqueCream,
+      AppDesignStyle.stubClub => DesignTokens.stubCanvas,
+      AppDesignStyle.lilacBento => DesignTokens.lilacLime,
+      AppDesignStyle.native when isNativeChrome => LiquidChromePalette.rimBright,
+      _ => Colors.white,
+    };
     final scaffoldBg = style.isClassic ? classicCanvas(isDark) : t.canvas;
     // 2026-11-03：全局字体族。空串 = 跟随系统默认中文字体。
     final family = UiPrefs.fontFamily;
@@ -471,7 +517,6 @@ class AppTheme {
         trackOutlineColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected) ? Colors.transparent : t.hairline),
       ),
-      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: action)),
       dividerTheme: DividerThemeData(
         color: t.hairline,
         thickness: t.dividerThickness,
@@ -484,42 +529,79 @@ class AppTheme {
         elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(
-            style == AppDesignStyle.stompboxGig ? 0 : radiusLg,
-          ),
-          side: style == AppDesignStyle.stompboxGig
+          borderRadius: BorderRadius.circular(dialogRadius),
+          side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
-              : BorderSide(color: cardStrokeColor(isDark)),
+              : (style == AppDesignStyle.bisqueDrip
+                  ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
+                  : (isNativeChrome
+                      ? BorderSide(
+                          color: isDark
+                              ? LiquidChromePalette.rimBright
+                                  .withValues(alpha: 0.24)
+                              : Colors.white.withValues(alpha: 0.90),
+                          width: 1.1,
+                        )
+                      : BorderSide.none)),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: dialogBg,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(
+              style == AppDesignStyle.stompboxGig ? 0 : (isNativeChrome ? 28 : radiusLg),
+            ),
+          ),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: dialogBg,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            style == AppDesignStyle.stompboxGig ? 0 : (isNativeChrome ? 18 : radiusMd),
+          ),
+          side: isNativeChrome
+              ? BorderSide(
+                  color: isDark
+                      ? LiquidChromePalette.rimBright.withValues(alpha: 0.22)
+                      : Colors.white.withValues(alpha: 0.88),
+                  width: 1.0,
+                )
+              : BorderSide.none,
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: style == AppDesignStyle.stompboxGig
-            ? DesignTokens.stompboxInk
-            : (isDark ? const Color(0xFF2C2C2C) : t.ink),
+        backgroundColor: snackBg,
         contentTextStyle: TextStyle(
           fontSize: fontBody,
           height: lineBody,
-          fontWeight: style == AppDesignStyle.stompboxGig
-              ? FontWeight.w800
-              : FontWeight.w400,
-          color: style == AppDesignStyle.stompboxGig
-              ? DesignTokens.stompboxYellow
-              : Colors.white,
+          fontWeight: hasHardBorder ? FontWeight.w800 : FontWeight.w400,
+          color: snackFg,
         ),
-        actionTextColor: style == AppDesignStyle.stompboxGig
-            ? DesignTokens.stompboxYellow
-            : Colors.white,
+        actionTextColor: snackFg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
-            style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
+            style == AppDesignStyle.stompboxGig
+                ? 0
+                : (isNativeChrome ? 18 : radiusMd),
           ),
           side: style == AppDesignStyle.stompboxGig
               ? const BorderSide(color: DesignTokens.stompboxYellow, width: 2)
-              : BorderSide.none,
+              : (style == AppDesignStyle.lilacBento
+                  ? const BorderSide(color: DesignTokens.lilacLime, width: 2)
+                  : (isNativeChrome
+                      ? BorderSide(
+                          color: LiquidChromePalette.steel.withValues(alpha: 0.55),
+                          width: 1.0,
+                        )
+                      : BorderSide.none)),
         ),
         insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        elevation: style == AppDesignStyle.stompboxGig ? 0 : 4,
+        elevation: hasHardBorder ? 0 : 4,
         showCloseIcon: false,
       ),
       appBarTheme: AppBarTheme(
@@ -539,10 +621,11 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: ctaBg,
-          foregroundColor: ctaFg,
+          backgroundColor: isNativeChrome ? Colors.transparent : ctaBg,
+          foregroundColor: isNativeChrome ? LiquidChromePalette.rimBright : ctaFg,
           elevation: 0,
-          side: style == AppDesignStyle.stompboxGig
+          shadowColor: Colors.transparent,
+          side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
               : BorderSide.none,
           shape: RoundedRectangleBorder(
@@ -550,13 +633,107 @@ class AppTheme {
           ),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           textStyle: TextStyle(
-            fontSize: style == AppDesignStyle.native ? 16 : 14,
-            fontWeight: style == AppDesignStyle.stompboxGig
-                ? FontWeight.w900
-                : FontWeight.w600,
+            fontSize: t.isNativeGlass ? 16 : (isNativeChrome ? 15 : 14),
+            fontWeight: hasHardBorder ? FontWeight.w900 : FontWeight.w600,
           ),
+        ).copyWith(
+          backgroundBuilder: isNativeChrome
+              ? (ctx, states, child) => liquidChromeButtonBackgroundBuilder(
+                    ctx,
+                    states,
+                    child,
+                    tone: LiquidChromeMetalTone.solid,
+                    borderRadius: buttonRadius,
+                  )
+              : null,
         ),
       ),
+      outlinedButtonTheme: isNativeChrome
+          ? OutlinedButtonThemeData(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: t.ink,
+                side: BorderSide.none,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(buttonRadius),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                textStyle: const TextStyle(
+                  inherit: false,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ).copyWith(
+                backgroundBuilder: (ctx, states, child) =>
+                    liquidChromeButtonBackgroundBuilder(
+                  ctx,
+                  states,
+                  child,
+                  tone: LiquidChromeMetalTone.silver,
+                  borderRadius: buttonRadius,
+                ),
+              ),
+            )
+          : null,
+      textButtonTheme: isNativeChrome
+          ? TextButtonThemeData(
+              style: TextButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: t.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(buttonRadius),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 9, horizontal: 14),
+                textStyle: const TextStyle(
+                  inherit: false,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ).copyWith(
+                backgroundBuilder: (ctx, states, child) =>
+                    liquidChromeButtonBackgroundBuilder(
+                  ctx,
+                  states,
+                  child,
+                  tone: LiquidChromeMetalTone.silver,
+                  borderRadius: buttonRadius,
+                ),
+              ),
+            )
+          : TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: action)),
+      iconButtonTheme: isNativeChrome
+          ? IconButtonThemeData(
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: t.ink,
+                shape: const CircleBorder(),
+              ).copyWith(
+                backgroundBuilder: (ctx, states, child) =>
+                    liquidChromeButtonBackgroundBuilder(
+                  ctx,
+                  states,
+                  child,
+                  tone: LiquidChromeMetalTone.silver,
+                  borderRadius: 999,
+                ),
+              ),
+            )
+          : null,
+      floatingActionButtonTheme: isNativeChrome
+          ? FloatingActionButtonThemeData(
+              backgroundColor: const Color(0xFF1A2232),
+              foregroundColor: LiquidChromePalette.rimBright,
+              elevation: 4,
+              shape: CircleBorder(
+                side: BorderSide(
+                  color: LiquidChromePalette.rimBright.withValues(alpha: 0.72),
+                  width: 1.2,
+                ),
+              ),
+            )
+          : null,
       chipTheme: ChipThemeData(
         backgroundColor: style.isClassic
             ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
@@ -584,7 +761,7 @@ class AppTheme {
         side: style == AppDesignStyle.evenKeel
             ? BorderSide.none
             : BorderSide(
-                color: t.hairline,
+                color: isNativeChrome ? t.rimTop : t.hairline,
                 width: style == AppDesignStyle.stompboxGig
                     ? t.smallBorderWidth
                     : 1,
@@ -601,11 +778,14 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: ctaBg,
-          foregroundColor: ctaFg,
-          disabledBackgroundColor: ctaBg.withValues(alpha: 0.35),
-          disabledForegroundColor: ctaFg.withValues(alpha: 0.7),
-          side: style == AppDesignStyle.stompboxGig
+          backgroundColor: isNativeChrome ? Colors.transparent : ctaBg,
+          foregroundColor: isNativeChrome ? LiquidChromePalette.rimBright : ctaFg,
+          disabledBackgroundColor:
+              isNativeChrome ? Colors.transparent : ctaBg.withValues(alpha: 0.35),
+          disabledForegroundColor:
+              (isNativeChrome ? LiquidChromePalette.rimBright : ctaFg)
+                  .withValues(alpha: 0.7),
+          side: hasHardBorder
               ? BorderSide(color: t.cardStrokeColor, width: t.borderWidth)
               : BorderSide.none,
           shape: RoundedRectangleBorder(
@@ -613,25 +793,37 @@ class AppTheme {
           ),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
           textStyle: TextStyle(
-            fontSize: style == AppDesignStyle.native ? 16 : 14,
-            fontWeight: style == AppDesignStyle.stompboxGig
-                ? FontWeight.w900
-                : FontWeight.w600,
+            fontSize: t.isNativeGlass ? 16 : (isNativeChrome ? 15 : 14),
+            fontWeight: hasHardBorder ? FontWeight.w900 : FontWeight.w600,
           ),
+        ).copyWith(
+          backgroundBuilder: isNativeChrome
+              ? (ctx, states, child) => liquidChromeButtonBackgroundBuilder(
+                    ctx,
+                    states,
+                    child,
+                    tone: LiquidChromeMetalTone.solid,
+                    borderRadius: buttonRadius,
+                  )
+              : null,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: style.isClassic
             ? (isDark ? const Color(0xFF2C2C2C) : Colors.white)
-            : (style == AppDesignStyle.evenKeel ? t.well : t.solidSurface),
+            : (isNativeChrome
+                ? (isDark
+                    ? const Color(0x9E191F2E)
+                    : const Color(0xB8FFFFFF))
+                : (style == AppDesignStyle.evenKeel ? t.well : t.surface)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(
             style == AppDesignStyle.stompboxGig ? 0 : radiusMd,
           ),
           borderSide: BorderSide(
-            color: t.hairline,
+            color: isNativeChrome ? t.rimTop : t.hairline,
             width: style == AppDesignStyle.stompboxGig ? t.smallBorderWidth : 1,
           ),
         ),
@@ -642,7 +834,7 @@ class AppTheme {
           borderSide: BorderSide(
             color: style == AppDesignStyle.evenKeel
                 ? Colors.transparent
-                : t.hairline,
+                : (isNativeChrome ? t.rimTop : t.hairline),
             width: style == AppDesignStyle.stompboxGig ? t.smallBorderWidth : 1,
           ),
         ),
@@ -655,7 +847,7 @@ class AppTheme {
             width: style == AppDesignStyle.stompboxGig ? t.borderWidth : 1.5,
           ),
         ),
-        hintStyle: TextStyle(color: t.inkTertiary),
+        hintStyle: TextStyle(color: t.hintInk),
       ),
       cardColor: t.solidSurface,
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
@@ -663,7 +855,7 @@ class AppTheme {
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
             : t.surface,
         selectedItemColor: activePrimary,
-        unselectedItemColor: t.inkTertiary,
+        unselectedItemColor: t.hintInk,
       ),
     );
   }
@@ -749,7 +941,7 @@ extension AppThemeContext on BuildContext {
   /// 更弱的提示文字。
   Color get textTertiary => designStyle.isClassic
       ? (isDark ? Colors.grey.shade500 : AppTheme.textTertiaryLight)
-      : tokens.inkTertiary;
+      : tokens.hintInk;
 
   /// 描边 / 分隔线色。
   Color get borderColor => designStyle.isClassic

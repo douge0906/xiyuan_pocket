@@ -1,3 +1,4 @@
+import '../widgets/ink_drop_theme_flip.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_locale.dart';
@@ -45,8 +46,10 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   }
 
   Future<void> _applyDesignStyle(AppDesignStyle style) async {
-    setState(() => _designStyle = style);
-    AppTheme.setDesignStyle(style);
+    await InkDropThemeFlip.flip(() {
+      if (mounted) setState(() => _designStyle = style);
+      AppTheme.setDesignStyle(style);
+    });
     await StorageService.saveDesignStyle(style.id);
   }
 
@@ -56,23 +59,31 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   }
 
   Future<void> _applyPrimary(Color c) async {
-    AppTheme.setPrimary(c);
+    await InkDropThemeFlip.flip(() {
+      AppTheme.setPrimary(c);
+    });
     await StorageService.saveThemePreferences(primaryColor: c.toARGB32());
   }
 
   Future<void> _applyMode(ThemeMode m) async {
-    setState(() => _mode = m);
-    AppTheme.setMode(m);
+    await InkDropThemeFlip.flip(() {
+      if (mounted) setState(() => _mode = m);
+      AppTheme.setMode(m);
+    });
     await StorageService.saveThemePreferences(mode: m);
   }
 
   Future<void> _applyBackground(Color? c, {required bool dark}) async {
     setState(() => _preview = null);
     if (dark) {
-      AppTheme.setBackgroundDark(c);
+      await InkDropThemeFlip.flip(() {
+        AppTheme.setBackgroundDark(c);
+      });
       await StorageService.saveUiBackgroundColorDark(c);
     } else {
-      AppTheme.setBackground(c);
+      await InkDropThemeFlip.flip(() {
+        AppTheme.setBackground(c);
+      });
       await StorageService.saveUiBackgroundColor(c);
     }
   }
@@ -283,6 +294,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
       _preview = null;
       _radiusScale = AppTheme.defaultRadiusScale;
     });
+    AppTheme.setNativeFinish(NativeFinish.chrome);
     AppTheme.setDesignStyle(AppDesignStyle.classic);
     AppTheme.setMode(ThemeMode.light);
     AppTheme.setPrimary(AppTheme.defaultPrimary);
@@ -294,6 +306,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     // 不补的话「手绘背景」这一行右侧的文字还停在旧的风格名上。
     await changeHandDrawnBackground(HandDrawnBackground.none);
     await StorageService.saveDesignStyle(AppDesignStyle.classic.id);
+    await StorageService.saveNativeFinish(NativeFinish.chrome.id);
     if (mounted) setState(() {});
 
     await StorageService.saveThemePreferences(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'bisque_drip_chrome.dart';
+import 'liquid_chrome.dart';
 import 'liquid_glass.dart';
 import 'tie_dye_patchwork.dart';
 
@@ -95,7 +97,7 @@ class AppCard extends StatelessWidget {
             textStyle: DefaultTextStyle.of(context).style,
             child: child,
           );
-    if (t.style == AppDesignStyle.native) {
+    if (t.isNativeGlass) {
       final effectiveRadius = isHero ? t.radiusHero : radius;
       final Color? effectiveTint =
           color?.withValues(alpha: t.isDark ? 0.56 : 0.62);
@@ -103,6 +105,19 @@ class AppCard extends StatelessWidget {
         variant: isHero ? LiquidGlassVariant.clear : LiquidGlassVariant.regular,
         borderRadius: effectiveRadius,
         tint: effectiveTint,
+        padding: padding,
+        margin: margin,
+        clipBehavior: clipBehavior == Clip.none ? Clip.antiAlias : clipBehavior,
+        child: content,
+      );
+    }
+
+    if (t.isNativeChrome) {
+      final effectiveRadius = isHero ? t.radiusHero : radius;
+      return LiquidChromeSurface(
+        borderRadius: effectiveRadius,
+        tint: color,
+        elevated: isHero,
         padding: padding,
         margin: margin,
         clipBehavior: clipBehavior == Clip.none ? Clip.antiAlias : clipBehavior,
@@ -124,17 +139,45 @@ class AppCard extends StatelessWidget {
       );
     }
 
-    // Stompbox Gig 规范：带硬投影的盒子右侧与底部需预留偏移空间，避免投影超出页边距被裁切。
+    if (t.style == AppDesignStyle.bisqueDrip) {
+      final effectiveRadius = isHero ? t.radiusHero : t.radiusLg;
+      final glaze = BisqueGlaze.ofIndex(patchIndex);
+      return BisqueDripCard(
+        radius: effectiveRadius,
+        color: color,
+        glaze: isHero ? glaze : null,
+        glazeBandHeight: isHero ? 26 : 0,
+        drips: isHero
+            ? const [
+                BisqueDripSpec(xFraction: 0.14, width: 12, length: 14),
+                BisqueDripSpec(xFraction: 0.36, width: 10, length: 12),
+                BisqueDripSpec(xFraction: 0.68, width: 13, length: 15),
+                BisqueDripSpec(xFraction: 0.88, width: 15, length: 28),
+              ]
+            : const [],
+        padding: padding,
+        margin: margin,
+        clipBehavior: clipBehavior == Clip.none ? Clip.antiAlias : clipBehavior,
+        child: child,
+      );
+    }
+
+    // Stompbox Gig / Lilac Bento 规范：带硬投影的盒子右侧与底部需预留偏移空间，避免投影超出页边距被裁切。
     EdgeInsetsGeometry? effectiveMargin = margin;
     if (t.useHardShadow) {
-      final off = isHero ? t.posterShadowOffset : t.hardShadowOffset;
+      final offX = t.style == AppDesignStyle.lilacBento
+          ? 4.0
+          : (isHero ? t.posterShadowOffset : t.hardShadowOffset);
+      final offY = t.style == AppDesignStyle.lilacBento
+          ? 5.0
+          : (isHero ? t.posterShadowOffset : t.hardShadowOffset);
       final base =
           margin?.resolve(Directionality.of(context)) ?? EdgeInsets.zero;
       effectiveMargin = EdgeInsets.fromLTRB(
         base.left,
         base.top,
-        base.right + off,
-        base.bottom + off,
+        base.right + offX,
+        base.bottom + offY,
       );
     }
 

@@ -88,6 +88,7 @@ flutter:
   uses-material-design: true
   shaders:
     - shaders/liquid_glass.frag
+    - shaders/liquid_chrome.frag
 
   # 内置内容快照（首次启动写入本地缓存，消息页秒出内容；
   # 数据来自服务器此前爬好的教务处公告 + 校园资讯，见 services/seed_data.dart）
