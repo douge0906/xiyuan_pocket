@@ -1,6 +1,17 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent">
+     <ImageView
+         android:id="@+id/pocket_backdrop"
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
+         android:importantForAccessibility="no"
+         android:scaleType="fitXY"
+         android:src="@drawable/weather_surface" />
+
+ <LinearLayout
     android:id="@+id/wx_surface" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/weather_surface" android:orientation="vertical"
+     android:orientation="vertical"
     android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="4dp" android:paddingBottom="4dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_vertical">
@@ -27,3 +38,4 @@
     <TextView android:id="@+id/wx_source" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:maxLines="1" android:ellipsize="end" android:textSize="10sp" android:textColor="@color/wx_muted" android:text="校园天气" />
 </LinearLayout>
+</FrameLayout>

@@ -21,7 +21,7 @@ import 'widget_sync_status.dart';
 ///   Dart: HomeWidget.updateWidget(qualifiedAndroidName: ...) → 广播 APPWIDGET_UPDATE
 ///   原生: WidgetDataStore.read() 读同一份存储 → TodayWidgetRenderer 渲染
 /// 小组件组件类型（用户页入口状态用）。
-enum WidgetComponent { schedule, exam, card, countdown }
+enum WidgetComponent { schedule, exam, card, countdown, weather }
 
 class WidgetSyncService {
   /// 共享存储 key（与原生 `WidgetDataStore.KEY` 必须一致）。
@@ -461,6 +461,7 @@ class WidgetSyncService {
       if (raw['schedule'] == true) result.add(WidgetComponent.schedule);
       if (raw['exam'] == true) result.add(WidgetComponent.exam);
       if (raw['card'] == true) result.add(WidgetComponent.card);
+      if (raw['weather'] == true) result.add(WidgetComponent.weather);
       if (raw['countdown'] == true) result.add(WidgetComponent.countdown);
       return result;
     } catch (_) {

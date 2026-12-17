@@ -1,3 +1,4 @@
+import 'widget_opacity.dart';
 import 'package:flutter/material.dart';
 
 import '../services/widget_prefs.dart';
@@ -21,10 +22,14 @@ class WidgetAppearanceEditor extends StatefulWidget {
     required this.kind,
     required this.title,
     required this.onSync,
+    this.opacityKind,
+    this.onOpacityPreview,
   });
 
   /// `schedule` / `exam` / `card` / `countdown`（见 [WidgetPrefs.appearanceKinds]）。
   final String kind;
+  final String? opacityKind;
+  final ValueChanged<int>? onOpacityPreview;
 
   /// 分组标题，例如「课表组件外观」。
   final String title;
@@ -144,6 +149,9 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
               ],
             ),
           ),
+          WidgetOpacityControl(widget.opacityKind ?? widget.kind,
+              key: ValueKey(widget.opacityKind ?? widget.kind),
+              onPreview: widget.onOpacityPreview),
           // 跟随全局复位（只在自定义过才显示，避免第一屏多一行没用的东西）
           if (_custom)
             Align(
@@ -169,7 +177,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           child: Text(
             _custom
                 ? '当前：$_themeLabel · $_scaleLabel · 仅作用于这个组件'
-                : '跟随全局外观（改任意一项即单独生效）',
+                : '配色和字号跟随全局，背景不透明度单独保存',
             style: TextStyle(
                 fontSize: AppTheme.fontCaption, color: context.textTertiary),
           ),
@@ -205,7 +213,8 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
             child: Icon(Icons.remove_rounded,
-                size: 16, color: pct <= 80 ? context.textTertiary : context.textPrimary),
+                size: 16,
+                color: pct <= 80 ? context.textTertiary : context.textPrimary),
           ),
         ),
         const SizedBox(width: 6),
@@ -225,7 +234,8 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
             child: Icon(Icons.add_rounded,
-                size: 16, color: pct >= 120 ? context.textTertiary : context.textPrimary),
+                size: 16,
+                color: pct >= 120 ? context.textTertiary : context.textPrimary),
           ),
         ),
       ],

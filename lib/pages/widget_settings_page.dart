@@ -1,3 +1,4 @@
+import '../widgets/widget_opacity.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -55,6 +56,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
   String _previewTheme = 'system';
   Color _previewAccent = AppTheme.primaryColor;
   double _previewFontScale = 1.0;
+  final _opacity = <String,int>{};
 
   /// 精确闹钟权限被拒（Android 12+ 且未授予）→ 显示「去开启」入口。
   bool _exactDenied = false;
@@ -194,7 +196,15 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
       _headline = today.$1;
       _detail = today.$2;
       _loading = false;
-    });
+     });
+     // 桌面插件尚未就绪时，先显示课表和设置，随后补齐预览背景。
+     for (final size in tomorrowOptions.keys) {
+       WidgetOpacity.read('schedule_$size').then((value) {
+         if (mounted && generation == _generation && !_opacity.containsKey(size)) {
+           setState(() => _opacity[size] = value);
+         }
+       });
+     }
   }
 
   static Color _hexColor(String hex) {
@@ -382,6 +392,8 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
                   else if (_section == 'style')
                     WidgetAppearanceEditor(
                         kind: 'schedule',
+                        opacityKind: 'schedule_$_selectedSize',
+                        onOpacityPreview: (v) => setState(() => _opacity[_selectedSize] = v),
                         title: '组件外观',
                         onSync: _syncAppearance)
                   else
@@ -578,7 +590,7 @@ class _WidgetSettingsPageState extends State<WidgetSettingsPage>
             ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
             : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: bg,
+          color: bg.withValues(alpha: (_opacity[_selectedSize] ?? 100) / 100),
           borderRadius:
               BorderRadius.circular(_selectedSize == 'small' ? 18 : 20),
           border: Border.all(

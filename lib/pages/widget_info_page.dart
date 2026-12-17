@@ -1,3 +1,4 @@
+import '../widgets/widget_opacity.dart';
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
@@ -34,6 +35,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
   String _detail = '';
   String _theme = 'system';
   double _scale = 1;
+  int? _opacity;
   Color _accent = AppTheme.primaryColor;
   int _generation = 0;
 
@@ -103,7 +105,13 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
       _headline = headline;
       _detail = detail;
       _loading = false;
-    });
+     });
+     if (_opacity == null) {
+       final value = await WidgetOpacity.read(_widgetKindName);
+       if (mounted && request == _generation && _opacity == null) {
+         setState(() => _opacity = value);
+       }
+     }
   }
 
   bool _refreshing = false;
@@ -190,7 +198,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
                         minHeight: _isExam ? 150 : 90),
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: dark ? const Color(0xff1e1e1e) : Colors.white,
+                      color: (dark ? const Color(0xff1e1e1e) : Colors.white).withValues(alpha: (_opacity ?? 100) / 100),
                       borderRadius: AppTheme.radiusLgAll,
                       border:
                           Border.all(color: foreground.withValues(alpha: .1)),
@@ -250,6 +258,7 @@ class _WidgetInfoPageState extends State<WidgetInfoPage> {
                 const SizedBox(height: 12),
                 WidgetAppearanceEditor(
                   kind: _widgetKindName,
+                  onOpacityPreview: (v) => setState(() => _opacity = v),
                   title: '组件外观',
                   onSync: () async {
                     await _load();

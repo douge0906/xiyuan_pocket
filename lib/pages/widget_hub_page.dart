@@ -1,4 +1,6 @@
-import 'widget_options.dart';
+import 'package:home_widget/home_widget.dart';
+import '../widgets/settings_rows.dart';
+import 'weather_settings_page.dart';
 import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
@@ -19,6 +21,34 @@ class WidgetHubPage extends StatefulWidget {
 class _WidgetHubPageState extends State<WidgetHubPage>
     with WidgetsBindingObserver {
   bool _checked = false;
+  static const _targets = {
+    'default': '各自详情',
+    'course': '课表',
+    'exam': '考试',
+    'weather': '天气',
+    'card': '一卡通',
+  };
+  String _target = 'default';
+  Future<void> _pickTarget() async {
+    final next = await chooseSetting<String>(context,
+        title: '点击组件时打开',
+        current: _target,
+        options: [for (final e in _targets.entries) (e.key, e.value)]);
+    if (next == null || next == _target || !mounted) return;
+    try {
+      if (await HomeWidget.saveWidgetData<String>('pocket_target', next) !=
+          true) {
+        throw StateError('无法保存点击设置');
+      }
+      if (mounted) setState(() => _target = next);
+      await WidgetSyncService.renderNow();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('未能更新桌面组件，请重试')));
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -42,9 +72,12 @@ class _WidgetHubPageState extends State<WidgetHubPage>
 
   Future<void> _refresh() async {
     final kinds = await WidgetSyncService.installedComponents();
+    final target = await HomeWidget.getWidgetData<String>('pocket_target')
+        .catchError((_) => null);
     if (mounted) {
       setState(() {
         _installed = kinds;
+        _target = target ?? "default";
         _checked = true;
       });
     }
@@ -114,14 +147,7 @@ class _WidgetHubPageState extends State<WidgetHubPage>
       appBar: AppBar(
         title: Text(S.tr('桌面与小组件'),
             style: const TextStyle(fontWeight: FontWeight.w600)),
-        actions: [
-          IconButton(
-              tooltip: '组件隐私与背景',
-              onPressed: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const WidgetOptions())),
-              icon: const Icon(Icons.tune)),
-          TextButton(onPressed: _guide, child: Text(S.tr('如何添加')))
-        ],
+        actions: [TextButton(onPressed: _guide, child: Text(S.tr('如何添加')))],
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
@@ -189,6 +215,13 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                   Icons.hourglass_bottom_rounded,
                   const WidgetInfoPage(kind: WidgetInfoKind.countdown)
                 ),
+                (
+                  WidgetComponent.weather,
+                  '校园天气',
+                  '4×2',
+                  Icons.wb_sunny_outlined,
+                  const WeatherSettingsPage()
+                ),
               ];
               return Wrap(spacing: 12, runSpacing: 12, children: [
                 for (final (kind, title, size, icon, page) in cards)
@@ -239,6 +272,17 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                       )),
               ]);
             }),
+            const SizedBox(height: 16),
+            SettingsCard(children: [
+              SettingsEntryRow(
+                  icon: Icons.touch_app_outlined,
+                  title: '点击组件时打开',
+                  value: _targets[_target] ?? '各自详情',
+                  onTap: _pickTarget),
+            ]),
+            const Padding(
+                padding: EdgeInsets.fromLTRB(6, 6, 6, 0),
+                child: Text('天气组件始终打开天气详情。')),
           ],
         ),
       ),

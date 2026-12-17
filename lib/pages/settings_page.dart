@@ -1,10 +1,16 @@
+import 'course/move_mode.dart';
+import '../widgets/feature_tip.dart';
+import 'local_data_page.dart';
+import '../services/settings_index.dart';
+import '../widgets/game_feedback.dart';
+import 'message/inbox_settings.dart';
+import 'layout_management_page.dart';
 import 'weather_settings_page.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'brief_settings_page.dart';
 import 'tools/course_table_settings_page.dart';
 import 'message_settings_page.dart';
 import 'home_layout_settings_page.dart';
-import 'widget_options.dart';
 import 'todo_manager_page.dart';
 import 'sync_settings_page.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +32,7 @@ import 'widget_hub_page.dart';
 import '../widgets/style_chrome.dart';
 import '../services/app_locale.dart';
 import '../services/app_update_service.dart';
+import '../widgets/app_update_notice.dart';
 import '../services/legal_consent.dart';
 import '../theme/app_theme.dart';
 import '../widgets/settings_rows.dart';
@@ -75,7 +82,7 @@ class _SettingsPageState extends State<SettingsPage> {
       '界面风格 · 外观与深色模式': const DisplaySettingsPage(),
       '课表背景 · 课程样式': const CourseTableSettingsPage.appearance(),
       '首页 · 布局管理': const HomeLayoutSettingsPage(),
-      if (!kIsWeb) '小组件背景 · 透明度与隐私': const WidgetOptions(),
+      if (!kIsWeb) '桌面与小组件': const WidgetHubPage(),
       if (!kIsWeb) '上课提醒 · 课程通知': const NotificationReminderPage(),
       '待办提醒 · 默认时间': const TodoPreferencesPage(),
       '成绩更新提醒': const BriefSettingsPage(),
@@ -86,21 +93,106 @@ class _SettingsPageState extends State<SettingsPage> {
       '天气提醒': const WeatherSettingsPage(),
       '消息设置 · 订阅与关键词': const MessageSettingsPage(),
       '数据同步 · 自动更新与重试': const SyncSettingsPage(),
+      '使用技巧': const UsageTipsPage(),
+      '本机数据与备份': const LocalDataPage(),
     };
-    final results = <Widget>[
-      for (final e in links.entries)
-        if (e.key.toLowerCase().contains(_query))
-          ListTile(
-              title: Text(e.key),
-              trailing: const Icon(Icons.chevron_right),
+    final actions = <String, VoidCallback>{
+      for (final e in links.entries) e.key: () => _push(e.value),
+      S.t('set_language'): () => GeneralSettingsPage.selectLanguage(context),
+      S.t('set_font'): () => GeneralSettingsPage.selectFont(context),
+      '五子棋 · 游戏反馈': () => GameFeedback.open(context, 'gomoku'),
+      '斗地主 · 游戏反馈': () => GameFeedback.open(context, 'ddz'),
+      '调课方式': () => chooseMoveMode(context,settings:true),
+      '通用设置': _openGeneral,
+      '字号与文字大小': _openGeneral,
+      '触感与动效': _openGeneral,
+      '清理缓存与本机数据': _openGeneral,
+      '导航栏与布局管理': () => _push(const LayoutManagementPage()),
+      '模式选择': _selectMode,
+      '阅读与栏目': () => _push(const InboxSettings()),
+      '隐私政策': () =>
+          _openLegal(S.t('item_privacy'), 'assets/legal/privacy_policy.md'),
+      '个人信息收集清单': () =>
+          _openLegal(S.tr('个人信息收集清单'), 'assets/legal/data_and_permissions.md'),
+      '用户协议': () =>
+          _openLegal(S.t('item_terms'), 'assets/legal/user_agreement.md'),
+      '意见反馈': () => showFeedbackDialog(context),
+      if (kLegalContactEmail.isNotEmpty) '联系我们': _contactEmail,
+      '贡献者': () => _push(const ContributorsPage()),
+      '更新公告': () => AppUpdateNotice.show(context),
+      '检查更新': _checkUpdate,
+      if (widget.signedIn) '退出登录': _confirmLogout,
+    };
+    final aliases = <String, String>{
+      S.t('set_language'): '语言 语种 中文 英语 英文 language english',
+      S.t('set_font'): '字体 字型 系统默认 楷体 宋体 font',
+      for (final name in ['五子棋 · 游戏反馈', '斗地主 · 游戏反馈'])
+        name: '游戏音效 声音 试听 音量 振动 震动 动画 小游戏 背景音乐 BGM 关闭音乐',
+      '使用技巧': '新手教程 引导 帮助 操作指南 长按提示 使用提示卡',
+      '本机数据与备份': '回收站 草稿箱 记事本 笔记迁移 笔记备份 课表备份 导入 导出 恢复 手动待办',
+      '字号与文字大小': '字体大小 放大 缩放 字号大小 text size',
+      '触感与动效': '振动强度 震动 动效强度 动画 触觉 反馈 减少动态效果',
+      '清理缓存与本机数据': '存储 清空 清除数据 清除缓存 重置 空间',
+      '导航栏与布局管理': '底部导航 tab 标签栏 排序 侧边磁吸 灵动条 导航岛',
+      '模式选择': '极简模式 普通模式 精简',
+      '界面风格 · 外观与深色模式': '界面与显示 暗色 黑夜 主题 经典 Native 原生 stompbox gig even keel bisque drip stub club lilac bento 液态铬 液态玻璃 材质 chrome glass 粗陶 票根 丁香便当 UI',
+      '应用背景 · 主题色与手绘背景': '壁纸 背景图 渐变 颜色 自定义',
+      '课表背景 · 课程样式': '课程表 课程背景 透明度 行高 配色 wakeup 周次 调课方式 可视化调课 表单调课',
+      '首页 · 布局管理': '首页个性化 首页设置 首页卡片 首页排序',
+      '桌面与小组件': '小组件背景 背景不透明度 透明度 组件外观 点击组件',
+      '上课提醒 · 课程通知': '消息通知 通知权限 闹钟',
+      '阅读与栏目': '消息通知 正文字号 收藏 置顶 未读 关键词关注 屏蔽 每日汇总 排序',
+      '消息设置 · 订阅与关键词': '消息中心 每日消息 同步条数 自动刷新 列表样式',
+      '锡小鹿提醒 · 消息免打扰': '勿扰 静音 隐藏 个人简报 稍后提醒 延后 今日提醒',
+      '成绩更新提醒': '分数 成绩变化 查分',
+      '电费提醒 · 一卡通余额': '低余额 电量 余额不足 校园卡 宿舍',
+      '数据同步 · 自动更新与重试': '登录同步 启动同步 wifi wi-fi 网络 间隔 同步失败',
+      '更新公告': '更新内容 新功能 更新说明 版本',
+      '检查更新': '版本 升级 关于',
+      '意见反馈': '建议 bug 问题',
+      '退出登录': '注销 登出 账号',
+    };
+    final results = SettingsIndex.find(_query, actions.keys, aliases);
+    if (results.isEmpty) {
+      return [
+        Padding(
+            padding: const EdgeInsets.symmetric(vertical: 36),
+            child: Column(children: [
+              Icon(Icons.search_off_rounded,
+                  size: 36, color: context.textTertiary),
+              const SizedBox(height: 12),
+              const Text('未找到相关设置'),
+              TextButton(
+                  onPressed: () {
+                    _search.clear();
+                    setState(() => _query = '');
+                  },
+                  child: const Text('查看全部设置'))
+            ]))
+      ];
+    }
+    return [
+      SettingsSectionLabel('找到 ${results.length} 项'),
+      SettingsCard(
+          children: settingsWithDividers(context, [
+        for (final name in results)
+          SettingsEntryRow(
+              icon: name == S.t('set_language')
+                  ? Icons.translate_rounded
+                  : name == S.t('set_font')
+                      ? Icons.font_download_outlined
+                      : name.contains('提醒')
+                          ? Icons.notifications_none_rounded
+                          : name.contains('背景')
+                              ? Icons.wallpaper_outlined
+                              : Icons.tune_rounded,
+              title: name,
               onTap: () {
                 FocusScope.of(context).unfocus();
-                _push(e.value);
+                actions[name]!();
               }),
-      if ('通用设置'.contains(_query))
-        ListTile(title: const Text('通用设置'), onTap: _openGeneral)
+      ]))
     ];
-    return results.isEmpty ? [const ListTile(title: Text('未找到相关设置'))] : results;
   }
 
   /// 版本号。
@@ -179,6 +271,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           setState(() => _query = v.trim().toLowerCase()),
                       decoration: InputDecoration(
                           hintText: '搜索设置',
+                          filled: true,
+                          fillColor: context.cardColor,
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: _query.isEmpty
                               ? null
@@ -288,6 +382,12 @@ class _SettingsPageState extends State<SettingsPage> {
                           title: S.tr('贡献者'),
                           onTap: () => _push(const ContributorsPage()),
                         ),
+                        SettingsEntryRow(
+                            icon: Icons.campaign_outlined,
+                            title: S.tr('更新公告'),
+                            value: AppUpdateNotice.date,
+                            onTap: () => AppUpdateNotice.show(context),
+                          ),
                         SettingsEntryRow(
                           icon: Icons.system_update_outlined,
                           title: S.t('item_check_update'),

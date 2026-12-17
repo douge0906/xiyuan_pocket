@@ -1,3 +1,4 @@
+import '../widgets/widget_opacity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -171,6 +172,7 @@ class _WeatherSettingsPageState extends State<WeatherSettingsPage>
                   _toggle('clothing', '穿衣与温差'),
                   _toggle('wind', '大风步行提醒'),
                 ]),
+                _section('天气组件外观', [const WidgetOpacityControl('weather')]),
                 _section('手机通知', [
                   _toggle('brief', '每日天气简报', why: '在所选时间起两小时内发送一次，错过不补发'),
                   if (on('brief')) _choice('hour', [7, 8, 9, 10]),

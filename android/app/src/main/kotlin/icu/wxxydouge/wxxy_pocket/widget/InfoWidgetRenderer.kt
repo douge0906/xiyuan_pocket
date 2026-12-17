@@ -120,9 +120,8 @@ object InfoWidgetRenderer {
         // 原来这行排在所有 setTextViewText 之前，一抛整份 RemoteViews 就被
         // updateAppWidget 的 try 丢掉 → 桌面停在 XML 默认文字、点击也没了。
         try {
-            views.setInt(
-                R.id.info_root,
-                "setBackgroundResource",
+            views.setImageViewResource(
+                R.id.pocket_backdrop,
                 if (dark) R.drawable.widget_card_bg_dark else R.drawable.widget_card_bg_light
             )
         } catch (t: Throwable) {

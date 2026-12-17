@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent">
+     <ImageView
+         android:id="@+id/pocket_backdrop"
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
+         android:importantForAccessibility="no"
+         android:scaleType="fitXY"
+         android:src="@drawable/widget_card_bg_light" />
+
+ <LinearLayout
     android:id="@+id/info_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -7,8 +18,7 @@
     android:paddingStart="12dp"
     android:paddingEnd="12dp"
     android:paddingTop="10dp"
-    android:paddingBottom="10dp"
-    android:background="@drawable/widget_card_bg_light">
+    android:paddingBottom="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -75,3 +85,4 @@
         android:ellipsize="end"
         android:textColor="#667085" />
 </LinearLayout>
+</FrameLayout>

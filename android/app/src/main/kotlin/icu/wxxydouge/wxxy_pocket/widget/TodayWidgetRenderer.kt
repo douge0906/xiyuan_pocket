@@ -106,7 +106,7 @@ object TodayWidgetRenderer {
             // 一个组件渲染失败不能连带其它组件一起不刷新，
             // 更不能把异常抛给 Provider 让 App 闪退。
             try {
-                manager.updateAppWidget(id, WidgetPresentation.apply(context, build(context, data, size, heightDp), R.id.widget_root, "course"))
+                manager.updateAppWidget(id, WidgetPresentation.apply(context, build(context, data, size, heightDp), R.id.widget_root, "schedule_${size.name.lowercase()}"))
                 applied++
             } catch (t: Throwable) {
                 WidgetDiagnostics.recordError(context, "updateAppWidget($size, id=$id)", t)
@@ -117,7 +117,7 @@ object TodayWidgetRenderer {
                 // 全是 RemoteViews 最基础的 setTextViewText，几乎不可能再失败。
                 // 这样桌面本身会把错误原话打出来，不用打开 App 也能定位。
                 try {
-                    manager.updateAppWidget(id, WidgetPresentation.apply(context, buildFallback(context, size, t), R.id.widget_root, "course"))
+                    manager.updateAppWidget(id, WidgetPresentation.apply(context, buildFallback(context, size, t), R.id.widget_root, "schedule_${size.name.lowercase()}"))
                 } catch (_: Throwable) {
                     // 连兜底都失败就只能靠日志了
                 }
@@ -216,7 +216,7 @@ object TodayWidgetRenderer {
 
     /// 卡片底 + 标题/正文颜色 + 主题色图标，一次性套上。
     private fun applySkin(views: RemoteViews, dark: Boolean) {
-        views.setInt(R.id.widget_root, "setBackgroundResource", cardBg(dark))
+        views.setImageViewResource(R.id.pocket_backdrop, cardBg(dark))
     }
 
     private fun scaled(prefs: WidgetPrefs, base: Float): Float = base * prefs.fontScale

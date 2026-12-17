@@ -54,7 +54,7 @@ object CountdownWidgetRenderer {
             // 动作再播一遍。
             val views = build(context, selectForInstance(context, json, id, slot), slot)
             try {
-                manager.updateAppWidget(id, WidgetPresentation.apply(context, views, R.id.cd_root, "countdown", slot))
+                manager.updateAppWidget(id, WidgetPresentation.apply(context, views, R.id.cd_root, "countdown"))
                 applied++
             } catch (t: Throwable) {
                 // RemoteViews 在某些 Launcher 上会抛（组件被移除的瞬间等），
@@ -179,7 +179,7 @@ object CountdownWidgetRenderer {
 
         // 皮肤/背景
         try {
-            views.setInt(R.id.cd_root, "setBackgroundResource", cardBg(dark))
+            views.setImageViewResource(R.id.pocket_backdrop, cardBg(dark))
         } catch (t: Throwable) {
             WidgetDiagnostics.recordError(context, "countdown.build.skin", t)
         }

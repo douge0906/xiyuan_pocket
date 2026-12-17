@@ -228,7 +228,7 @@ class WeatherWidgetProvider : AppWidgetProvider() {
                 if (w?.linked == true) CampusWeather.attributionIntent(c) else LaunchIntents.weather(c))
             rv.setViewVisibility(R.id.wx_trend, if (compact || w == null) View.GONE else View.VISIBLE)
             rv.setTextViewText(R.id.wx_trend, "⇄  " + if (days) w?.daily.orEmpty() else w?.hourly.orEmpty())
-            manager.updateAppWidget(id, rv)
+            manager.updateAppWidget(id, WidgetPresentation.apply(c, rv, R.id.wx_surface, "weather"))
         }
     }
 }
