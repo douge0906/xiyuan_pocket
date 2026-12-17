@@ -143,8 +143,11 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: CprintUploadTab())),
       );
+      expect(find.text('建议优先使用 PDF，上传成功率通常更高。'), findsOneWidget);
       await tester.tap(find.text('选择文件'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('转成图片'), findsNothing);
+      expect(find.textContaining('经常传不上去'), findsNothing);
       expect(find.text('黑白 · 不指定 · 单面 · 1 份'), findsOneWidget);
       for (final label in ['双面长边', '双面短边', '单面']) {
         final choice = find.widgetWithText(ChoiceChip, label);

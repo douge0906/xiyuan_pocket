@@ -253,6 +253,15 @@ class _CprintPageState extends State<CprintPage>
                   color: context.textSecondary,
                 ),
               ),
+              const SizedBox(height: 6),
+              Text(
+                S.tr('建议优先使用 PDF，上传成功率通常更高。'),
+                style: TextStyle(
+                  fontSize: AppTheme.fontSmall,
+                  fontWeight: FontWeight.w600,
+                  color: context.textPrimary,
+                ),
+              ),
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,

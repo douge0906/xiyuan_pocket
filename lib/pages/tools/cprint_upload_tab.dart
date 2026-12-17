@@ -416,6 +416,16 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
               color: context.textSecondary,
             ),
           ),
+          const SizedBox(height: 6),
+          Text(
+            S.tr('建议优先使用 PDF，上传成功率通常更高。'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: FontWeight.w600,
+              color: context.textPrimary,
+            ),
+          ),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
@@ -617,32 +627,6 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
               ],
             ),
           ),
-          if ((_file?.name ?? '').toLowerCase().endsWith('.pdf')) ...[
-            Divider(height: 1, color: context.borderColor),
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_outline_rounded,
-                      size: 16, color: context.warningColor),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      // 实测：这台服务器转 PDF 的链路是坏的，传 PDF 会一直转圈
-                      // 直到超时，任务也不会进队列。图片是好的。
-                      S.tr('PDF 在图书馆这台服务器上经常传不上去，建议先在手机里转成图片。'),
-                      style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        height: 1.4,
-                        color: context.warningColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
