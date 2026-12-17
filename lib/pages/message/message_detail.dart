@@ -1,3 +1,4 @@
+import '../../widgets/action_panel.dart';
 import '../study_links.dart';
 import '../../services/inbox_prefs.dart';
 import 'dart:convert';
@@ -108,7 +109,15 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
       return;
     }
     await options?.toggle(key, m);
-    if (mounted) setState(() {});
+    if (mounted && options?.current == true) {
+      setState(() {});
+      final saved = options!.saved(key).contains(m);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+            content:
+                Text('${saved ? '已' : '已取消'}${key == 'fav' ? '收藏' : '置顶'}')));
+    }
   }
 
   @override
@@ -182,21 +191,33 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                 fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
         actions: [
           if (options != null)
-            PopupMenuButton<String>(
+            IconButton(
                 tooltip: '消息操作',
-                onSelected: action,
-                itemBuilder: (_) => [
-                      for (final (id, label) in [('fav', '收藏'), ('pin', '置顶')])
-                        PopupMenuItem(
-                            value: id,
-                            child: Text(options!
-                                    .saved(id)
-                                    .any((m) => m.key == widget.message.key)
-                                ? '取消$label'
-                                : label)),
-                      const PopupMenuItem(value: 'todo', child: Text('添加待办')),
-                      const PopupMenuItem(value: 'date', child: Text('添加到日历'))
-                    ]),
+                icon: Icon(options!.saved('fav').contains(widget.message)
+                    ? Icons.star_rounded
+                    : Icons.more_horiz_rounded),
+                onPressed: () async {
+                  final value = await pickAction(
+                      context,
+                      '消息操作',
+                      [
+                        for (final (key, label, icon) in [
+                          ('fav', '收藏', Icons.star_outline_rounded),
+                          ('pin', '置顶', Icons.push_pin_outlined)
+                        ])
+                          panelItem(
+                              options!.saved(key).contains(widget.message)
+                                  ? '取消$label'
+                                  : label,
+                              icon,
+                              id: key),
+                        panelItem('添加待办', Icons.add_task, id: 'todo'),
+                        panelItem('添加到日历', Icons.calendar_month_outlined,
+                            id: 'date')
+                      ],
+                      groupAt: 2);
+                  if (value != null && mounted) await action(value);
+                }),
           IconButton(
             tooltip: S.tr('复制全文'),
             onPressed: () {
@@ -255,6 +276,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                   // 正文
                   if (content.isNotEmpty)
                     MarkdownBody(
+                      fontSize: options?.number('size', 16).toDouble() ?? 16,
                       data: content,
                       textColor: context.textPrimary,
                       linkColor: context.actionColor,
@@ -268,8 +290,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                               ? S.tr('正文获取失败，请稍后重试或查看原文。')
                               : S.tr('正文未获取到。\n可点下方「查看原文」在浏览器中打开。'),
                           style: TextStyle(
-                            fontSize: options?.number('size', 16).toDouble() ??
-                                AppTheme.fontBody,
+                            fontSize: AppTheme.fontBody,
                             height: 1.7,
                             color: context.textSecondary,
                           ),
@@ -290,8 +311,7 @@ class _MessageDetailPageState extends State<MessageDetailPage> {
                     const SizedBox(height: 24),
                     Text(S.tr('附件'),
                         style: TextStyle(
-                            fontSize: options?.number('size', 16).toDouble() ??
-                                AppTheme.fontBody,
+                            fontSize: AppTheme.fontBody,
                             fontWeight: FontWeight.w600,
                             color: mainText)),
                     const SizedBox(height: 10),

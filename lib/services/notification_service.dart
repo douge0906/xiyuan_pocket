@@ -146,7 +146,7 @@ class NotificationService {
   /// 是否已经问过用户通知权限（`POST_NOTIFICATIONS` 是否已「问过」）。
   ///
   /// Android 13+ 的 `POST_NOTIFICATIONS` 有「未询问 / 已拒绝 / 已允许」三态。
-  /// 首次启动时「未询问」就该问一次；用户明确拒绝后不该反复骚扰。
+  /// 仅在用户主动设置提醒时询问，启动或恢复应用不主动申请。
   static Future<bool> hasAskedPermission() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -199,21 +199,7 @@ class NotificationService {
     return true;
   }
 
-  /// 首启（或首次需要提醒时）问一次通知权限。
-  ///
-  /// ## 🔴 为什么必须补这个（2026-11-02 修「通知不到位」）
-  ///
-  /// 全仓 grep 的结果是：`requestPermission()` 只有**三个**调用点 ——
-  /// 「提醒设置」页、「通知设置」页、「课程提醒测一次」按钮。
-  /// **启动路径、创建待办路径一次都没有。**
-  ///
-  /// 于是 Android 13+ 用户的真实经历是：
-  ///   装 App → 建一条带提醒的待办 → 到点 → **什么也没有发生**。
-  ///   因为 `POST_NOTIFICATIONS` 从未被申请，系统直接静默丢弃通知。
-  ///   用户不会想到「我要去设置页里找权限」，只会说「这 App 提醒不响」。
-  ///
-  /// 这里只在**用户真的要用提醒**时（创建带提醒的待办 / 首次进首页）
-  /// 问一次，被拒绝过就不再纠缠。
+  /// 由用户主动创建带提醒的待办时调用。已拒绝过就不再自动询问。
   static Future<bool> ensureFirstRunPermission() async {
     if (!await _ensureReady()) return false;
     if (!Platform.isAndroid) return true;

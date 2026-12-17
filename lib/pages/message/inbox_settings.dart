@@ -1,3 +1,7 @@
+import '../../widgets/entry_dialog.dart';
+import '../../widgets/settings_rows.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 import '../../services/inbox_prefs.dart';
 import '../../services/message_channel_service.dart';
@@ -11,12 +15,22 @@ class InboxSettings extends StatefulWidget {
 
 class _Inbox extends State<InboxSettings> {
   InboxPrefs? p;
+  Set<String> subscribed = {};
+  Future<void> load() async {
+    final next = await InboxPrefs.load();
+    final ids = await MessageChannelService.loadSubscribed();
+    if (mounted && next.current) {
+      setState(() {
+        p = next;
+        subscribed = ids;
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    InboxPrefs.load().then((v) {
-      if (mounted) setState(() => p = v);
-    });
+    load();
   }
 
   Future<void> save(String k, Object v) async {
@@ -28,20 +42,16 @@ class _Inbox extends State<InboxSettings> {
     var text = p!.list(k).join('，');
     final v = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-                title: Row(children: [
-                  Expanded(child: Text(label)),
-                  const CloseButton()
-                ]),
-                content: TextFormField(
-                    initialValue: text,
-                    decoration: const InputDecoration(hintText: '多个词用逗号隔开'),
-                    onChanged: (v) => text = v,
-                    maxLines: 3),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx, text),
-                      child: const Text('保存'))
+        builder: (ctx) => EntryDialog(
+                title: label,
+                action: '保存',
+                onSave: () => Navigator.pop(ctx, text),
+                children: [
+                  TextFormField(
+                      initialValue: text,
+                      decoration: EntryDialog.field(ctx, '多个词用逗号或换行隔开'),
+                      onChanged: (v) => text = v,
+                      maxLines: 3)
                 ]));
     if (v != null && mounted) {
       await save(
@@ -58,86 +68,143 @@ class _Inbox extends State<InboxSettings> {
   @override
   Widget build(BuildContext context) {
     final options = p;
-    final channels = MessageChannelService.allChannels.toList();
+    final channels = MessageChannelService.allChannels
+        .where((e) => subscribed.contains(e.id))
+        .toList();
     final map = {for (final c in channels) c.id: c.name};
-    final order = {
-      ...?options?.list('order').where(map.containsKey),
-      ...map.keys
-    }.toList();
-    return Scaffold(
-        appBar: AppBar(title: const Text('阅读与栏目')),
+    final order = MessageChannelService.orderedIds(
+        map.keys, options?.list('order') ?? []);
+    void move(int from, int to) {
+      final next = List<String>.of(order);
+      next.insert(to, next.removeAt(from));
+      save('order', next);
+    }
+
+    return StyledPageScaffold(
+        appBar: AppBar(
+            backgroundColor: context.styledBarColor,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            title: const Text('阅读与栏目')),
         body: SafeArea(
             child: options == null
                 ? const Center(child: CircularProgressIndicator())
                 : ListView(padding: const EdgeInsets.all(12), children: [
-                    for (final (k, name) in [
-                      ('follow', '关注关键词'),
-                      ('block', '屏蔽关键词')
-                    ])
+                    const SettingsSectionLabel('标题关键词'),
+                    SettingsCard(
+                        children: settingsWithDividers(context, [
+                      for (final (k, name) in [
+                        ('follow', '关注关键词'),
+                        ('block', '屏蔽关键词')
+                      ])
+                        ListTile(
+                            leading: Icon(
+                                k == 'follow'
+                                    ? Icons.bookmark_outline_rounded
+                                    : Icons.visibility_off_outlined,
+                                color: context.actionColor),
+                            title: Text(name),
+                            subtitle: Text(options.list(k).isEmpty
+                                ? (k == 'follow' ? '匹配的消息会优先显示' : '隐藏匹配的消息')
+                                : options.list(k).join('、')),
+                            trailing: const Icon(Icons.edit_outlined),
+                            onTap: () => edit(k, name)),
+                    ])),
+                    const SettingsSectionLabel('阅读偏好'),
+                    SettingsCard(
+                        children: settingsWithDividers(context, [
+                      for (final (k, title, values, d) in [
+                        ('size', '正文字号', [14, 16, 18, 20, 22], 16),
+                        ('range', '每日汇总天数', [1, 2, 3, 7, 14], 2)
+                      ])
+                        SettingsEntryRow(
+                            icon: k == 'size'
+                                ? Icons.format_size
+                                : Icons.date_range_outlined,
+                            title: title,
+                            value: k == 'range'
+                                ? '${options.number(k, d)} 天'
+                                : '${options.number(k, d)}',
+                            onTap: () async {
+                              final n = await chooseSetting<int>(context,
+                                  title: title,
+                                  current: options.number(k, d),
+                                  options: [
+                                    for (final v in values)
+                                      (v, k == 'range' ? '$v 天' : '$v')
+                                  ]);
+                              if (n != null && mounted) await save(k, n);
+                            }),
                       ListTile(
-                          title: Text(name),
-                          subtitle: Text(options.list(k).isEmpty
-                              ? '不限'
-                              : options.list(k).join('、')),
-                          trailing: const Icon(Icons.edit_outlined),
-                          onTap: () => edit(k, name)),
-                    for (final (k, title, values, d) in [
-                      ('size', '正文字号', [14, 16, 18, 20, 22], 16),
-                      ('range', '每日汇总天数', [1, 2, 3, 7, 14], 2)
-                    ])
-                      ListTile(
-                          title: Text(title),
-                          trailing: DropdownButton<int>(
-                              value: options.number(k, d),
-                              items: [
-                                for (final n in values)
-                                  DropdownMenuItem(value: n, child: Text('$n'))
-                              ],
-                              onChanged: (v) => save(k, v!))),
-                    ListTile(
-                        title: const Text('消息免打扰'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) =>
-                                    const BriefSettingsPage(group: '显示')))),
-                    const Divider(),
-                    const Text('栏目顺序与未读提醒 · 仅影响已订阅栏目'),
-                    for (final (i, id) in order.indexed)
-                      ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(map[id]!),
-                          trailing:
-                              Row(mainAxisSize: MainAxisSize.min, children: [
-                            IconButton(
-                                tooltip: '上移',
-                                onPressed: i == 0
-                                    ? null
-                                    : () {
-                                        order.insert(i - 1, order.removeAt(i));
-                                        save('order', order);
+                          leading: const Icon(Icons.bedtime_outlined),
+                          title: const Text('消息免打扰'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      const BriefSettingsPage(group: '显示')))),
+                    ])),
+                    const SettingsSectionLabel('拖动排序 · 点铃铛开关未读提醒'),
+                    SettingsCard(children: [
+                      if (order.isEmpty)
+                        const ListTile(title: Text('暂未订阅栏目'))
+                      else
+                        ReorderableListView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          buildDefaultDragHandles: false,
+                          itemCount: order.length,
+                          onReorder: (from, to) =>
+                              move(from, from < to ? to - 1 : to),
+                          itemBuilder: (context, i) {
+                            final id = order[i];
+                            final muted = options.has('mute', id);
+                            return Material(
+                                key: ValueKey(id),
+                                color: Colors.transparent,
+                                child: Row(children: [
+                                  Semantics(
+                                      label: '调整${map[id]}的位置',
+                                      onIncrease:
+                                          i == 0 ? null : () => move(i, i - 1),
+                                      onDecrease: i == order.length - 1
+                                          ? null
+                                          : () => move(i, i + 1),
+                                      child: ReorderableDragStartListener(
+                                          index: i,
+                                          child: SizedBox.square(
+                                              dimension: 48,
+                                              child: Icon(
+                                                  Icons.drag_indicator_rounded,
+                                                  size: 21,
+                                                  color:
+                                                      context.textSecondary)))),
+                                  Expanded(
+                                      child: Text(map[id]!,
+                                          style: TextStyle(
+                                              fontSize: AppTheme.fontBody,
+                                              color: context.textPrimary))),
+                                  IconButton(
+                                      tooltip: muted ? '开启未读提醒' : '关闭未读提醒',
+                                      onPressed: () async {
+                                        await options.flip('mute', id);
+                                        if (mounted) setState(() {});
                                       },
-                                icon: const Icon(Icons.arrow_upward)),
-                            IconButton(
-                                tooltip: '下移',
-                                onPressed: i == order.length - 1
-                                    ? null
-                                    : () {
-                                        order.insert(i + 1, order.removeAt(i));
-                                        save('order', order);
-                                      },
-                                icon: const Icon(Icons.arrow_downward)),
-                            IconButton(
-                                tooltip: '未读提醒',
-                                onPressed: () async {
-                                  await options.flip('mute', id);
-                                  if (mounted) setState(() {});
-                                },
-                                icon: Icon(options.has('mute', id)
-                                    ? Icons.notifications_off_outlined
-                                    : Icons.notifications_active_outlined))
-                          ]))
+                                      icon: Icon(
+                                          muted
+                                              ? Icons.notifications_off_outlined
+                                              : Icons
+                                                  .notifications_active_outlined,
+                                          size: 20,
+                                          color: muted
+                                              ? context.textTertiary
+                                              : context.actionColor)),
+                                  const SizedBox(width: 4),
+                                ]));
+                          },
+                        ),
+                    ])
                   ])));
   }
 }

@@ -31,11 +31,17 @@ class MessageCard extends StatelessWidget {
   final bool showBadge;
 
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool pinned, starred, followed;
 
   const MessageCard({
     super.key,
     required this.message,
     required this.onTap,
+    this.onLongPress,
+    this.pinned = false,
+    this.starred = false,
+    this.followed = false,
     this.isUnread = false,
     this.showBadge = false,
   });
@@ -66,6 +72,7 @@ class MessageCard extends StatelessWidget {
       clipBehavior: MsgStyle.card ? Clip.antiAlias : Clip.none,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: MsgStyle.card ? cardRadius : null,
         splashColor: AppTheme.primaryColor.withValues(alpha: 0.12),
         highlightColor: AppTheme.primaryColor.withValues(alpha: 0.08),
@@ -101,6 +108,26 @@ class MessageCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (pinned || starred || followed)
+                      Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Wrap(spacing: 10, runSpacing: 3, children: [
+                            for (final (label, icon) in [
+                              if (pinned) ('置顶', Icons.push_pin_rounded),
+                              if (starred) ('已收藏', Icons.star_rounded),
+                              if (followed) ('关注', Icons.bookmark_rounded),
+                            ])
+                              Row(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(icon,
+                                    size: 14, color: context.actionColor),
+                                const SizedBox(width: 3),
+                                Text(label,
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: context.actionColor,
+                                        fontWeight: FontWeight.w600))
+                              ])
+                          ])),
                     Text(
                       message.title,
                       maxLines: 2,
@@ -108,13 +135,16 @@ class MessageCard extends StatelessWidget {
                       style: TextStyle(
                         // 标题：fontTitle / 主文字色；未读加粗一档，区分更清晰。
                         fontSize: AppTheme.fontTitle,
-                        fontWeight: isUnread ? FontWeight.w700 : FontWeight.w600,
+                        fontWeight:
+                            isUnread ? FontWeight.w700 : FontWeight.w600,
                         height: 1.4,
                         color: context.textPrimary,
                       ),
                     ),
                     const SizedBox(height: AppTheme.gapSm),
-                    Row(
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      runSpacing: 3,
                       children: [
                         if (showBadge && (message.badge ?? '').isNotEmpty) ...[
                           _badge(context, message.badge!),

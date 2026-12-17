@@ -63,10 +63,8 @@ class MessageChannelService {
   };
 
   /// 校园资讯栏目（顺序即展示顺序）。
-  static List<MessageChannel> get campusChannels => _campusDescs.entries
-      .map(_toChannel)
-      .whereType<MessageChannel>()
-      .toList();
+  static List<MessageChannel> get campusChannels =>
+      _campusDescs.entries.map(_toChannel).whereType<MessageChannel>().toList();
 
   /// 把「说明文案」条目补全成完整栏目（名称与可用性取自抓取器）。
   ///
@@ -83,6 +81,21 @@ class MessageChannelService {
       badge: col.name,
       defaultSubscribed: const {'xgc', 'library', 'nic'}.contains(col.id),
     );
+  }
+
+  /// 仅在用户未指定顺序时前置公告，已取消订阅的栏目不会被自动加回。
+  static List<String> orderedIds(Iterable<String> ids, List<String> custom) {
+    final available = ids.toSet();
+    final saved = custom.where(available.contains).toList();
+    return <String>{
+      if (available.contains(kDailyChannelId)) kDailyChannelId,
+      ...saved,
+      if (available.contains(kControlAnnouncementChannelId))
+        kControlAnnouncementChannelId,
+      for (final channel in allChannels)
+        if (available.contains(channel.id)) channel.id,
+      ...available,
+    }.toList();
   }
 
   /// 全部可订阅栏目：教务处 + 控制台公告 + 校园资讯栏目。

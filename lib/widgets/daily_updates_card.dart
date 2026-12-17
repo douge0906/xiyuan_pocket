@@ -1,3 +1,8 @@
+import '../pages/study_links.dart';
+import 'action_panel.dart';
+import 'style_chrome.dart';
+import '../services/study_agenda.dart';
+import '../pages/tools/xyl_calendar_page.dart';
 import '../pages/brief_settings_page.dart';
 import '../services/brief_prefs.dart';
 import '../services/chaoxing/chaoxing_sync_service.dart';
@@ -22,7 +27,7 @@ class DeerShortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton.icon(
         onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
+          builder: (_) => StyledPageScaffold(
             appBar: AppBar(title: const Text('今日提醒'), actions: [
               Builder(
                   builder: (c) => IconButton(
@@ -62,6 +67,7 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
   final _sources = Listenable.merge([
     StorageService.accountRevision,
     StorageService.gradeRevision,
+    todoChanges,
     BriefPrefs.revision,
     ChaoxingSyncService.revision,
     ExamStorage.revision,
@@ -79,6 +85,7 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
   DormInfo? _dorm;
   ElectricityEstimate? _estimate;
   Timer? _timer;
+  StudyAgenda? _agenda;
   bool _opening = false;
   bool _loaded = false;
 
@@ -113,6 +120,7 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
     if (_loaded && _account != account) setState(() => _loaded = false);
     final owner = await StorageService.accountOwner();
     final options = await BriefPrefs.load();
+    final agenda = widget.expanded ? await StudyAgenda.load() : null;
     final balance = owner == null ? null : await DormService.loadCardCache();
     final assignments = owner != null &&
             options['work'] > 0 &&
@@ -135,6 +143,7 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
     final now = DateTime.now();
     final estimate = ElectricityEstimate.from(points, now);
     setState(() {
+      _agenda = agenda;
       _loaded = true;
       _account = account;
       prefs = options;
@@ -169,6 +178,8 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
     // 跨日、考试结束及缓存过期时重读，不轮询校园网。
     final times = [
       DateTime(now.year, now.month, now.day + 1),
+      for (final target in BriefPrefs.targets)
+        if (prefs.postponed(target) case final t?) t,
       if (prefs.boundary(now) case final t?) t,
       if (prefs.balanceAt case final t?) t.add(const Duration(hours: 48)),
       for (final a in assignments)
@@ -186,17 +197,18 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
     _timer = Timer(times.first.difference(now), _reload);
   }
 
-  Future<void> _open(String target) async {
+  Future<void> _open(String target, {VoidCallback? onViewed}) async {
     if (_opening || _account != StorageService.accountRevision.value) return;
     _opening = true;
     try {
       if (target == 'card') {
         await Navigator.push(context,
             MaterialPageRoute(builder: (_) => CardBalancePage(balance: card!)));
+        onViewed?.call();
         return;
       }
       if (target != 'electricity') {
-        await ToolNavigator.open(context, target);
+        await ToolNavigator.open(context, target, onViewed: onViewed);
         return;
       }
       final dorm = _dorm;
@@ -211,6 +223,7 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => ElectricityPage(info: info, dorm: dorm),
       ));
+      onViewed?.call();
     } finally {
       _opening = false;
     }
@@ -218,16 +231,35 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
 
   Widget _row(IconData icon, String title, String detail, String target) {
     final options = prefs;
-    final stamp = BriefPrefs.signature([title, detail]);
-    if (options.dismissed(target, stamp)) return const SizedBox.shrink();
+    final epoch = _account;
+    final now = DateTime.now();
+    final stamp = BriefPrefs.signature(switch (target) {
+      'card' => [card],
+      'grade_push' => [_grade?.at, _grade?.count],
+      'electricity' => [
+          _dorm?.campus,
+          _dorm?.buildingValue,
+          _dorm?.room,
+          _estimate?.point.balance,
+          title
+        ],
+      'exam_query' => [
+          DateUtils.dateOnly(now),
+          for (final e in _exams) ...[e.date, e.name, e.classroom, e.startTime]
+        ],
+      _ => [
+          for (final w in works) ...[w.title, w.deadline]
+        ]
+    });
+    if (options.hidden(target, stamp, now)) return const SizedBox.shrink();
     return InkWell(
-        onTap: () async {
-          await _open(target);
-          if (options['auto'] == 1 &&
-              _account == StorageService.accountRevision.value) {
-            await options.dismiss(target, stamp);
-          }
-        },
+        onTap: () => _open(target, onViewed: () {
+              if (mounted &&
+                  options['auto'] == 1 &&
+                  epoch == StorageService.accountRevision.value) {
+                unawaited(options.dismiss(target, stamp));
+              }
+            }),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(children: [
@@ -248,9 +280,39 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
                 ])),
             if (widget.expanded)
               IconButton(
-                  tooltip: '标记已处理',
-                  onPressed: () => options.dismiss(target, stamp),
-                  icon: const Icon(Icons.done_rounded))
+                  tooltip: '稍后提醒或标记已处理',
+                  onPressed: () async {
+                    final v = await pickAction(
+                        context,
+                        title,
+                        [
+                          panelItem('1 小时后再显示', Icons.snooze, id: 'hour'),
+                          panelItem('明早 8 点再显示', Icons.wb_sunny_outlined,
+                              id: 'morning'),
+                          panelItem('标记已处理', Icons.done_rounded, id: 'done')
+                        ],
+                        caption: '只调整应用内提醒，过期事项自动移除');
+                    if (!mounted ||
+                        v == null ||
+                        epoch != StorageService.accountRevision.value) {
+                      return;
+                    }
+                    if (v == 'done') {
+                      await options.dismiss(target, stamp);
+                      return;
+                    }
+                    final time = DateTime.now();
+                    final until = v == 'hour'
+                        ? time.add(const Duration(hours: 1))
+                        : DateTime(time.year, time.month, time.day + 1, 8);
+                    await options.snooze(target, stamp, until);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content:
+                              Text(v == 'hour' ? '已推迟 1 小时' : '已推迟到明早 8 点')));
+                    }
+                  },
+                  icon: const Icon(Icons.more_horiz_rounded))
             else
               Icon(Icons.chevron_right, size: 18, color: context.textSecondary),
           ]),
@@ -315,7 +377,7 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
     ]..removeWhere((w) => w is SizedBox);
     if (rows.isEmpty && !widget.expanded) return const SizedBox.shrink();
     return AppCard(
-      margin: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+      margin: widget.expanded ? const EdgeInsets.fromLTRB(14, 8, 14, 6) : const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.all(14),
       radius: AppTheme.radiusMd,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -328,6 +390,38 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
                       fontWeight: FontWeight.bold,
                       color: context.textPrimary))),
         ]),
+        if (widget.expanded && _agenda != null)
+          Builder(builder: (ctx) {
+            final lines = _agenda!
+                .day(DateTime.now())
+                .where((v) => !v.startsWith('考试 · '))
+                .toList();
+            if (lines.isEmpty) return const SizedBox.shrink();
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 8),
+                  Text('今天的课与待办 · ${lines.length}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  for (final line in lines.take(3))
+                    Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(line)),
+                  Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                          onPressed: () async {
+                            await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) =>
+                                        const XylCalendarPage(monthly: true)));
+                            if (mounted) _reload();
+                          },
+                          child: Text(lines.length > 3 ? '查看全部日程' : '查看月历'))),
+                  Divider(color: context.borderColor)
+                ]);
+          }),
         ...rows,
         if (widget.expanded) ...[
           if (rows.isEmpty)

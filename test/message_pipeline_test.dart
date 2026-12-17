@@ -491,6 +491,13 @@ void main() {
   group('搜索', () {
     const id = 'src';
 
+    test('空档案搜索也不发起全量抓取', () async {
+      final source = FakeSource(const MessageChannel(id: id, name: '测试源'));
+      final result = await source.fetch(mode: FetchMode.archive, q: '考试');
+      expect(result.items, isEmpty);
+      expect(source.fullCalls, 0);
+    });
+
     test('搜索只在本地档案过滤，绝不联网', () async {
       // ⚠️ 目标必须 ≥ 快照条数：档案只保留**最新** N 条，若目标是默认的 40，
       // 60 条快照会被截成 41~60，`标题12` 根本不在档案里 —— 断言会假红。
