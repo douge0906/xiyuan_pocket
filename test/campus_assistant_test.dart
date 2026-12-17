@@ -176,7 +176,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('游戏反馈'));
     await tester.pumpAndSettle();
-    for (final v in ['动画', '系统音效', '振动']) {
+    for (final v in ['动画', '游戏音效', '振动']) {
       await tester.tap(find.text(v));
       await tester.pumpAndSettle();
     }

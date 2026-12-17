@@ -77,7 +77,8 @@ abstract class CachedMessageSource implements MessageSource {
   /// 空的档案读出来也是空的，白占一个异步往返；而 [fetch] 在档案为空时
   /// 会兜底去抓 —— 批量更新里那一步由「联网更新」那趟统一做，
   /// 不必在这里多做一次。
-  Future<bool> hasArchive() async => (await MessageArchive.load(sourceId)).isNotEmpty;
+  Future<bool> hasArchive() async =>
+      (await MessageArchive.load(sourceId)).isNotEmpty;
 
   /// 后台增量真的写进档案后回调一次 —— 仓库据此刷新界面。
   ///
@@ -99,7 +100,6 @@ abstract class CachedMessageSource implements MessageSource {
     // 也没必要；进入页面时已经跑过一次增量，档案就是当前能有的最新。
     if (searching) {
       final archive = await MessageArchive.load(sourceId);
-      if (archive.isEmpty) return _fullFetch(target, q);
       return _pageOf(_filter(archive, q), target, fromCache: true);
     }
 
@@ -142,7 +142,8 @@ abstract class CachedMessageSource implements MessageSource {
     final fresh = await _tryFull(target); // 网络：锁外
     if (fresh == null) {
       if (archive.isEmpty) {
-        return MessagePage(items: const [], total: 0, error: '$displayName 加载失败');
+        return MessagePage(
+            items: const [], total: 0, error: '$displayName 加载失败');
       }
       return _pageOf(_filter(archive, q), target,
           fromCache: true, error: '$displayName 加载失败，显示的是上次结果');

@@ -31,7 +31,7 @@ class _DailyWeatherBriefState extends State<DailyWeatherBrief>
   Widget build(BuildContext context) {
     final w = weather;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
       child: w == null
           ? _placeholder(context)
           : DailyWeatherBriefView(weather: w, onTap: _open),

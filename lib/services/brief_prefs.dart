@@ -6,15 +6,15 @@ import 'storage_service.dart';
 class BriefPrefs {
   static final revision = ValueNotifier(0);
   static const defaults = {
-    'grade': 0,
+    'grade': 1,
     'exam': 7,
     'elec': 10,
-    'days': 0,
-    'card': 0,
-    'work': 0,
+    'days': 3,
+    'card': 10,
+    'work': 2,
     'start': -1,
     'end': 420,
-    'auto': 0
+    'auto': 1
   };
   final SharedPreferences prefs;
   final String key;
@@ -45,6 +45,39 @@ class BriefPrefs {
     return times.firstWhere((t) => t.isAfter(now));
   }
 
+  static const targets = [
+    'card',
+    'electricity',
+    'grade_push',
+    'exam_query',
+    'chaoxing_sync'
+  ];
+  Future<void> snooze(String id, String stamp, DateTime until) async {
+    await prefs.setString(
+        '${key}_later_$id', jsonEncode([stamp, until.millisecondsSinceEpoch]));
+    revision.value++;
+  }
+
+  DateTime? postponed(String id, {String? stamp}) {
+    final raw = prefs.getString('${key}_later_$id');
+    if (raw == null) return null;
+    try {
+      final entry = jsonDecode(raw);
+      if (entry is List &&
+          entry.length == 2 &&
+          entry.last is int &&
+          (stamp == null || entry.first == stamp)) {
+        return DateTime.fromMillisecondsSinceEpoch(entry.last as int);
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
+  bool hidden(String id, String stamp, DateTime now) =>
+      dismissed(id, stamp) ||
+      (postponed(id, stamp: stamp)?.isAfter(now) ?? false);
   bool dismissed(String id, String stamp) =>
       prefs.getString('${key}_done_$id') == stamp;
   Future<void> dismiss(String id, String stamp) async {
@@ -53,8 +86,8 @@ class BriefPrefs {
   }
 
   Future<void> restore() async {
-    for (final k
-        in prefs.getKeys().where((k) => k.startsWith('${key}_done_'))) {
+    for (final k in prefs.getKeys().where(
+        (k) => k.startsWith('${key}_done_') || k.startsWith('${key}_later_'))) {
       await prefs.remove(k);
     }
     revision.value++;

@@ -66,31 +66,45 @@ class InboxPrefs {
 
   bool alerts(Message m) =>
       !brief.quiet(DateTime.now()) && !has('mute', m.sourceId);
+  bool matches(Message m, String kind) {
+    final title = m.title.toLowerCase();
+    return list(kind).any((word) =>
+        word.trim().isNotEmpty && title.contains(word.toLowerCase().trim()));
+  }
+
   List<Message> filter(
       List<Message> items, String mode, bool Function(Message) unread,
       {String? channel, String search = ''}) {
-    final pin = saved('pin'), fav = saved('fav');
+    final pins = saved('pin'), stars = saved('fav');
+    final pinIds = pins.map((v) => v.key).toSet(),
+        starIds = stars.map((v) => v.key).toSet();
+    final query = search.toLowerCase().trim();
     final all = <String, Message>{
-      for (final m in [...pin, ...fav])
-        if ((mode == '收藏' || pin.any((p) => m.key == p.key)) &&
-            (channel == m.sourceId || channel == 'daily' && mode == '收藏') &&
-            m.title.toLowerCase().contains(search.trim().toLowerCase()))
+      for (final m in [...pins, if (mode == '收藏') ...stars])
+        if (channel == m.sourceId ||
+            channel == 'daily' && (mode == '收藏' || mode == '置顶'))
           m.key: m,
-      for (final m in items) m.key: m
+      for (final m in items) m.key: m,
     };
-    bool matches(Message m, String k) =>
-        list(k).any((v) => m.title.toLowerCase().contains(v.toLowerCase()));
     final buckets = [<Message>[], <Message>[], <Message>[]];
     for (final m in all.values) {
+      if (query.isNotEmpty && !m.title.toLowerCase().contains(query)) continue;
+      final pin = pinIds.contains(m.key),
+          star = starIds.contains(m.key),
+          follow = matches(m, 'follow');
       if (matches(m, 'block') ||
-          mode == '未读' && !unread(m) ||
-          mode == '收藏' && !fav.any((v) => v.key == m.key) ||
-          mode == '关注' && !matches(m, 'follow')) {
+          switch (mode) {
+            '未读' => !unread(m),
+            '收藏' => !star,
+            '关注' => !follow,
+            '置顶' => !pin,
+            _ => false,
+          }) {
         continue;
       }
-      buckets[pin.any((p) => p.key == m.key)
+      buckets[pin
               ? 0
-              : matches(m, 'follow')
+              : follow
                   ? 1
                   : 2]
           .add(m);

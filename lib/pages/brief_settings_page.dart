@@ -1,3 +1,6 @@
+import '../widgets/entry_dialog.dart';
+import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 import '../services/brief_prefs.dart';
 import '../services/storage_service.dart';
@@ -48,34 +51,31 @@ class _BriefSettings extends State<BriefSettingsPage> {
           });
   Widget amount(String id, String label) => ListTile(
       title: Text(label),
+      trailing: const Icon(Icons.chevron_right),
       subtitle: Text(p![id] == 0 ? '关闭' : '不高于 ${p![id]} 元'),
       onTap: () async {
         int? result = p![id];
         final value = await showDialog<int>(
             context: context,
-            builder: (ctx) => StatefulBuilder(
-                builder: (context, update) => AlertDialog(
-                        title: Row(children: [
-                          Expanded(child: Text(label)),
-                          const CloseButton()
-                        ]),
-                        content: TextFormField(
+            builder: (ctx) => StatefulBuilder(builder: (context, update) {
+                  final ok = result != null && result! >= 0 && result! <= 9999;
+                  return EntryDialog(
+                      title: label,
+                      action: '确定',
+                      error: ok ? null : '请输入 0 至 9999 的整数',
+                      onSave: () {
+                        if (ok) Navigator.pop(ctx, result);
+                      },
+                      children: [
+                        TextFormField(
                             initialValue: result.toString(),
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                                labelText: '金额（元）',
-                                helperText: '0 关闭提醒，最高 9999 元'),
+                            decoration: EntryDialog.field(context, '金额（元）')
+                                .copyWith(helperText: '设为 0 关闭提醒'),
                             onChanged: (v) =>
                                 update(() => result = int.tryParse(v))),
-                        actions: [
-                          TextButton(
-                              onPressed: result == null ||
-                                      result! < 0 ||
-                                      result! > 9999
-                                  ? null
-                                  : () => Navigator.pop(ctx, result),
-                              child: const Text('确定'))
-                        ])));
+                      ]);
+                }));
         if (mounted && value != null) await set(id, value);
       });
   Widget time(String id, String title) {
@@ -92,14 +92,24 @@ class _BriefSettings extends State<BriefSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final prefs = p;
-    return Scaffold(
-        appBar: AppBar(title: const Text('锡小鹿提醒')),
+    return StyledPageScaffold(
+        appBar: AppBar(
+            backgroundColor: context.styledBarColor,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            title: const Text('锡小鹿提醒')),
         body: SafeArea(
             child: prefs == null
                 ? const Center(child: CircularProgressIndicator())
                 : ListView(padding: const EdgeInsets.all(12), children: [
-                    const Text('提醒来自本机同步记录。关闭某项后仍可在原页面查询。'),
-                    ExpansionTile(
+                    Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 4),
+                        child: Text('在首页和每日消息查看，内容随本机同步更新。',
+                            style: TextStyle(
+                                fontSize: 13, color: context.textSecondary))),
+                    SettingsGroupCard(
+                        icon: Icons.school_outlined,
                         title: const Text('学业'),
                         initiallyExpanded: widget.group == '学业',
                         children: [
@@ -116,7 +126,8 @@ class _BriefSettings extends State<BriefSettingsPage> {
                           option('work', '学习通作业',
                               const [(0, '关闭'), (1, '今天截止'), (2, '未来 24 小时')])
                         ]),
-                    ExpansionTile(
+                    SettingsGroupCard(
+                        icon: Icons.account_balance_wallet_outlined,
                         title: const Text('校园生活'),
                         initiallyExpanded: widget.group == '校园生活',
                         children: [
@@ -134,7 +145,8 @@ class _BriefSettings extends State<BriefSettingsPage> {
                                   MaterialPageRoute(
                                       builder: (_) => const WeatherPage())))
                         ]),
-                    ExpansionTile(
+                    SettingsGroupCard(
+                        icon: Icons.bedtime_outlined,
                         title: const Text('显示与免打扰'),
                         initiallyExpanded: widget.group == '显示',
                         children: [
