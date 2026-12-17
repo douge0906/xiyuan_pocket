@@ -1,3 +1,4 @@
+import '../widgets/ink_drop_theme_flip.dart';
 import '../services/sync_policy.dart';
 import 'onboarding_page.dart';
 import 'dart:async';
@@ -828,14 +829,14 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleTheme(ThemeMode mode) async {
-    AppTheme.setMode(mode);
+    await InkDropThemeFlip.flip(() => AppTheme.setMode(mode));
     final config = _config.copyWith(themeMode: mode);
     await StorageService.saveUserConfig(config);
     if (mounted) setState(() => _config = config);
   }
 
   Future<void> _setPrimaryColor(Color c) async {
-    AppTheme.setPrimary(c);
+    await InkDropThemeFlip.flip(() => AppTheme.setPrimary(c));
     final config = _config.copyWith(primaryColor: c.toARGB32());
     await StorageService.saveUserConfig(config);
     if (mounted) setState(() => _config = config);

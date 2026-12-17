@@ -5,7 +5,12 @@ import '../../services/app_locale.dart';
 import '../../services/campus_net_service.dart';
 import '../../services/exam_storage.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/home_scale.dart';
+import '../../widgets/bisque_drip_chrome.dart';
+import '../../widgets/lilac_bento_chrome.dart';
+import '../../widgets/liquid_chrome.dart';
 import '../../widgets/liquid_glass.dart';
+import '../../widgets/stub_club_chrome.dart';
 import '../../widgets/style_chrome.dart';
 import '../../widgets/tie_dye_patchwork.dart';
 
@@ -26,6 +31,9 @@ class HomeTodayOverview extends StatelessWidget {
     required this.todoTotal,
     required this.nextExam,
     this.courseLabel,
+    this.onCourses,
+    this.onTodos,
+    this.onExam,
   });
 
   final bool isDark;
@@ -37,6 +45,7 @@ class HomeTodayOverview extends StatelessWidget {
   /// 最近一场考试（无则显示「暂无考试」）。
   final ExamCountdown? nextExam;
   final String? courseLabel;
+  final VoidCallback? onCourses, onTodos, onExam;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +64,9 @@ class HomeTodayOverview extends StatelessWidget {
       final now = DateTime.now();
       examMain = !DateUtils.isSameDay(exam.date, now)
           ? S.tr('当天')
-          : exam.rank(now) == 0 ? S.tr('进行中') : S.tr('今天');
+          : exam.rank(now) == 0
+              ? S.tr('进行中')
+              : S.tr('今天');
       examSub = nextExam!.name;
     } else {
       examMain = S.trArgs('{n} 天', {'n': nextExam!.daysLeft});
@@ -82,7 +93,11 @@ class HomeTodayOverview extends StatelessWidget {
       );
     }
 
-    if (t.style == AppDesignStyle.native) {
+    if (t.isNativeGlass) {
+      return _buildGlassOverview(context, t: t, examMain: examMain, examSub: examSub);
+    }
+
+    if (t.isNativeChrome) {
       return _buildNativeOverview(
         context,
         t: t,
@@ -91,10 +106,38 @@ class HomeTodayOverview extends StatelessWidget {
       );
     }
 
+    if (t.style == AppDesignStyle.bisqueDrip) {
+      return _buildBisqueDripOverview(
+        context,
+        t: t,
+        examMain: examMain,
+        examSub: examSub,
+      );
+    }
+
+    if (t.style == AppDesignStyle.stubClub) {
+      return _buildStubClubOverview(
+        context,
+        t: t,
+        examMain: examMain,
+        examSub: examSub,
+      );
+    }
+
+    if (t.style == AppDesignStyle.lilacBento) {
+      return _buildLilacBentoOverview(
+        context,
+        t: t,
+        examMain: examMain,
+        examSub: examSub,
+      );
+    }
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12), // v1.5.1 压缩：原 bottom 16
+      padding: HomeScale.block, // v1.5.1 压缩：原 bottom 16
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 8), // v1.5.1 压缩：原 18
+        padding: const EdgeInsets.symmetric(
+            vertical: 13, horizontal: 8), // v1.5.1 压缩：原 18
         decoration: BoxDecoration(
           color: surface,
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
@@ -110,6 +153,8 @@ class HomeTodayOverview extends StatelessWidget {
               child: _OverviewItem(
                 icon: Icons.menu_book_rounded,
                 iconColor: const Color(0xFF3B82F6),
+                onTap: onCourses,
+                tooltip: S.tr('查看该周课表'),
                 main: '$todayCourseCount',
                 sub: courseLabel ?? S.tr('今天课程'),
                 titleColor: titleColor,
@@ -121,6 +166,7 @@ class HomeTodayOverview extends StatelessWidget {
               child: _OverviewItem(
                 icon: Icons.checklist_rounded,
                 iconColor: const Color(0xFF10B981),
+                onTap: onTodos, tooltip: S.tr('查看当天待办'),
                 main: '$todoDone/$todoTotal',
                 sub: S.tr('待办完成'),
                 titleColor: titleColor,
@@ -134,6 +180,8 @@ class HomeTodayOverview extends StatelessWidget {
               child: _OverviewItem(
                 icon: Icons.event_available_rounded,
                 iconColor: const Color(0xFFF59E0B),
+                onTap: onExam,
+                tooltip: S.tr('查看考试安排'),
                 main: examMain,
                 sub: examSub,
                 titleColor: titleColor,
@@ -146,15 +194,15 @@ class HomeTodayOverview extends StatelessWidget {
     );
   }
 
-  /// Native 风格首页概览：iOS 26 清透折射液态玻璃主卡（支持按压高光与轻微弹簧膨胀）。
-  Widget _buildNativeOverview(
+  /// 原版折射玻璃与按压高光，保留三个独立入口。
+  Widget _buildGlassOverview(
     BuildContext context, {
     required DesignTokens t,
     required String examMain,
     required String examSub,
   }) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      padding: HomeScale.block,
       child: LiquidGlassInteractive(
         growPx: 5.0,
         enableStretch: false,
@@ -170,6 +218,8 @@ class HomeTodayOverview extends StatelessWidget {
                 child: _OverviewItem(
                   icon: Icons.menu_book_outlined,
                   iconColor: t.accent,
+                  onTap: onCourses,
+                  tooltip: S.tr('查看该周课表'),
                   main: '$todayCourseCount',
                   sub: courseLabel ?? S.tr('今天课程'),
                   titleColor: t.ink,
@@ -182,6 +232,8 @@ class HomeTodayOverview extends StatelessWidget {
                 child: _OverviewItem(
                   icon: Icons.check_circle_outline_rounded,
                   iconColor: t.success,
+                  onTap: onTodos,
+                  tooltip: S.tr('查看当天待办'),
                   main: '$todoDone/$todoTotal',
                   sub: S.tr('待办完成'),
                   titleColor: t.ink,
@@ -196,6 +248,8 @@ class HomeTodayOverview extends StatelessWidget {
                 child: _OverviewItem(
                   icon: Icons.event_outlined,
                   iconColor: t.warning,
+                  onTap: onExam,
+                  tooltip: S.tr('查看考试安排'),
                   main: examMain,
                   sub: examSub,
                   titleColor: t.ink,
@@ -210,6 +264,77 @@ class HomeTodayOverview extends StatelessWidget {
     );
   }
 
+  /// Native 风格首页概览：交互式「液态铬金属胶囊相位仪」（横向拖动惯性调相，点击落液态铬涟漪）。
+  Widget _buildNativeOverview(
+    BuildContext context, {
+    required DesignTokens t,
+    required String examMain,
+    required String examSub,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      child: LiquidChromePhasePill(
+        borderRadius: t.radiusHero,
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 15),
+        child: Row(
+          children: [
+            Expanded(
+              child: _OverviewItem(
+                icon: Icons.menu_book_outlined,
+                iconColor: LiquidChromePalette.rimBright,
+                onTap: onCourses,
+                tooltip: S.tr('查看该周课表'),
+                main: '$todayCourseCount',
+                sub: courseLabel ?? S.tr('今天课程'),
+                titleColor: Colors.white,
+                subColor: Colors.white.withValues(alpha: 0.82),
+                figureWeight: FontWeight.w700,
+              ),
+            ),
+            Container(
+              width: 0.8,
+              height: 40,
+              color: Colors.white.withValues(alpha: 0.28),
+            ),
+            Expanded(
+              child: _OverviewItem(
+                icon: Icons.check_circle_outline_rounded,
+                iconColor: LiquidChromePalette.peach,
+                onTap: onTodos,
+                tooltip: S.tr('查看当天待办'),
+                main: '$todoDone/$todoTotal',
+                sub: S.tr('待办完成'),
+                titleColor: Colors.white,
+                subColor: Colors.white.withValues(alpha: 0.82),
+                figureWeight: FontWeight.w700,
+                progress: todoTotal <= 0 ? null : todoDone / todoTotal,
+                progressColor: LiquidChromePalette.rimBright,
+              ),
+            ),
+            Container(
+              width: 0.8,
+              height: 40,
+              color: Colors.white.withValues(alpha: 0.28),
+            ),
+            Expanded(
+              child: _OverviewItem(
+                icon: Icons.event_outlined,
+                iconColor: LiquidChromePalette.steel,
+                onTap: onExam,
+                tooltip: S.tr('查看考试安排'),
+                main: examMain,
+                sub: examSub,
+                titleColor: Colors.white,
+                subColor: Colors.white.withValues(alpha: 0.82),
+                figureWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Stompbox Gig 风格首页海报主卡：钴蓝平涂 + 3pt 粗黑边 + 6pt 实黑硬投影 + 倾斜贴纸。
   Widget _buildStompboxOverview(
     BuildContext context, {
@@ -218,7 +343,7 @@ class HomeTodayOverview extends StatelessWidget {
     required String examSub,
   }) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 4, 24, 18),
+      padding: HomeScale.block,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
         decoration: t.cardDecoration(
@@ -233,29 +358,34 @@ class HomeTodayOverview extends StatelessWidget {
               children: [
                 Expanded(
                   flex: 3,
-                  child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
-                  'TODAY\'S SETLIST · 概览',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.0,
-                    color: Colors.white.withValues(alpha: 0.85),
-                  ),
-                )),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'TODAY\'S SETLIST · 概览',
+                        style: TextStyle(
+                          fontSize: HomeScale.meta,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.0,
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
+                      )),
                 ),
                 const SizedBox(width: 8),
                 Flexible(
                   flex: 2,
-                  child: FittedBox(fit: BoxFit.scaleDown, child: StompboxSticker(
-                  text: todoTotal > 0 && todoDone == todoTotal
-                      ? 'ALL CLEAR'
-                      : 'ON AIR',
-                  color: todoTotal > 0 && todoDone == todoTotal
-                      ? DesignTokens.stompboxGreen
-                      : DesignTokens.stompboxYellow,
-                  angleDegrees: 3.5,
-                  fontSize: 9.5,
-                )),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: StompboxSticker(
+                        text: todoTotal > 0 && todoDone == todoTotal
+                            ? 'ALL CLEAR'
+                            : 'ON AIR',
+                        color: todoTotal > 0 && todoDone == todoTotal
+                            ? DesignTokens.stompboxGreen
+                            : DesignTokens.stompboxYellow,
+                        angleDegrees: 3.5,
+                        fontSize: HomeScale.meta,
+                      )),
                 ),
               ],
             ),
@@ -266,6 +396,8 @@ class HomeTodayOverview extends StatelessWidget {
                   child: _OverviewItem(
                     icon: Icons.menu_book_rounded,
                     iconColor: DesignTokens.stompboxYellow,
+                    onTap: onCourses,
+                    tooltip: S.tr('查看该周课表'),
                     main: '$todayCourseCount',
                     sub: courseLabel ?? S.tr('今天课程'),
                     titleColor: Colors.white,
@@ -273,11 +405,14 @@ class HomeTodayOverview extends StatelessWidget {
                     figureWeight: FontWeight.w900,
                   ),
                 ),
-                Container(width: 2, height: 42, color: DesignTokens.stompboxInk),
+                Container(
+                    width: 2, height: 42, color: DesignTokens.stompboxInk),
                 Expanded(
                   child: _OverviewItem(
                     icon: Icons.checklist_rounded,
                     iconColor: DesignTokens.stompboxGreen,
+                    onTap: onTodos,
+                    tooltip: S.tr('查看当天待办'),
                     main: '$todoDone/$todoTotal',
                     sub: S.tr('待办完成'),
                     titleColor: DesignTokens.stompboxYellow,
@@ -285,11 +420,14 @@ class HomeTodayOverview extends StatelessWidget {
                     figureWeight: FontWeight.w900,
                   ),
                 ),
-                Container(width: 2, height: 42, color: DesignTokens.stompboxInk),
+                Container(
+                    width: 2, height: 42, color: DesignTokens.stompboxInk),
                 Expanded(
                   child: _OverviewItem(
                     icon: Icons.bolt_rounded,
                     iconColor: DesignTokens.stompboxPink,
+                    onTap: onExam,
+                    tooltip: S.tr('查看考试安排'),
                     main: examMain,
                     sub: examSub,
                     titleColor: Colors.white,
@@ -313,7 +451,7 @@ class HomeTodayOverview extends StatelessWidget {
     required String examSub,
   }) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      padding: HomeScale.block,
       child: TieDyePatchworkCard(
         radius: t.radiusHero,
         boldContrast: true,
@@ -326,6 +464,8 @@ class HomeTodayOverview extends StatelessWidget {
                   child: _OverviewItem(
                     icon: Icons.menu_book_rounded,
                     iconColor: TieDyePalette.marigold,
+                    onTap: onCourses,
+                    tooltip: S.tr('查看该周课表'),
                     main: '$todayCourseCount',
                     sub: courseLabel ?? S.tr('今天课程'),
                     titleColor: t.heroInk,
@@ -342,6 +482,8 @@ class HomeTodayOverview extends StatelessWidget {
                   child: _OverviewItem(
                     icon: Icons.checklist_rounded,
                     iconColor: TieDyePalette.mint,
+                    onTap: onTodos,
+                    tooltip: S.tr('查看当天待办'),
                     main: '$todoDone/$todoTotal',
                     sub: S.tr('待办完成'),
                     titleColor: t.heroInk,
@@ -358,6 +500,8 @@ class HomeTodayOverview extends StatelessWidget {
                   child: _OverviewItem(
                     icon: Icons.event_available_rounded,
                     iconColor: TieDyePalette.cerulean,
+                    onTap: onExam,
+                    tooltip: S.tr('查看考试安排'),
                     main: examMain,
                     sub: examSub,
                     titleColor: t.heroInk,
@@ -375,6 +519,381 @@ class HomeTodayOverview extends StatelessWidget {
     );
   }
 
+  /// Bisque Drip 粗陶釉滴首页主卡：钴蓝顶沿浇釉 + 错落圆头垂滴 + 凹印素陶课数圆章。
+  Widget _buildBisqueDripOverview(
+    BuildContext context, {
+    required DesignTokens t,
+    required String examMain,
+    required String examSub,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      child: BisqueDripCard(
+        radius: 24,
+        glaze: BisqueGlaze.cobalt,
+        glazeBandHeight: 32,
+        drips: const [
+          BisqueDripSpec(xFraction: 0.14, width: 12, length: 14),
+          BisqueDripSpec(xFraction: 0.36, width: 10, length: 12),
+          BisqueDripSpec(xFraction: 0.58, width: 13, length: 16),
+          BisqueDripSpec(xFraction: 0.80, width: 14, length: 24),
+        ],
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 顶部釉带上的奶油白眉标与序号
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                      child: FittedBox(
+                          alignment: Alignment.centerLeft,
+                          fit: BoxFit.scaleDown,
+                          child: const Text(
+                            'TODAY · 窑志概览',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.5,
+                              color: DesignTokens.bisqueCream,
+                            ),
+                          ))),
+                  const SizedBox(width: 4),
+                  Text(
+                    'No. ${todayCourseCount.toString().padLeft(2, '0')}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontStyle: FontStyle.italic,
+                      fontWeight: FontWeight.w500,
+                      color: DesignTokens.bisqueCream,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // 釉滴下方的素陶指标区 + 凹印圆章
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _OverviewItem(
+                                icon: Icons.checklist_rounded,
+                                iconColor: DesignTokens.bisquePersimmon,
+                                onTap: onTodos,
+                                tooltip: S.tr('查看当天待办'),
+                                main: '$todoDone/$todoTotal',
+                                sub: S.tr('待办完成'),
+                                titleColor: t.ink,
+                                subColor: t.inkSecondary,
+                                figureWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Container(
+                              width: 0.75,
+                              height: 36,
+                              color: t.hairline,
+                            ),
+                            Expanded(
+                              child: _OverviewItem(
+                                icon: Icons.event_available_rounded,
+                                iconColor: DesignTokens.bisqueCobalt,
+                                onTap: onExam,
+                                tooltip: S.tr('查看考试安排'),
+                                main: examMain,
+                                sub: examSub,
+                                titleColor: t.ink,
+                                subColor: t.inkSecondary,
+                                figureWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _shortcut(
+                      onCourses,
+                      S.tr('查看该周课表'),
+                      BisqueStampBadge(
+                        value: '$todayCourseCount',
+                        caption:
+                            (courseLabel ?? S.tr('今天课程')).replaceAll('今天', ''),
+                        size: 56,
+                      )),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Stub Club 纸拼票根首页主卡：番茄红打孔入场票根 + 虚线撕票线 + 右侧存根计数与条形码。
+  Widget _buildStubClubOverview(
+    BuildContext context, {
+    required DesignTokens t,
+    required String examMain,
+    required String examSub,
+  }) {
+    final paddedCourse = todayCourseCount.toString().padLeft(2, '0');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      child: _shortcut(
+          onCourses,
+          S.tr('查看该周课表'),
+          StubTicketCard(
+            fillColor: StubClubPalette.tomato,
+            foregroundColor: StubClubPalette.canvas,
+            stubTopLabel: 'ADMIT',
+            stubValue: paddedCourse,
+            stubBottomLabel: 'CLASS',
+            angleDegrees: -0.7,
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.confirmation_num_outlined,
+                      size: 13,
+                      color: StubClubPalette.canvas.withValues(alpha: 0.8),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'DAILY PASS · CAMPUS',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.4,
+                                color: StubClubPalette.canvas
+                                    .withValues(alpha: 0.82),
+                              ),
+                            ))),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${courseLabel ?? S.tr('今天课程')} $todayCourseCount 门.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    height: 1.1,
+                    color: StubClubPalette.canvas,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Flexible(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: _shortcut(
+                                onTodos,
+                                S.tr('查看当天待办'),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: StubClubPalette.mustard,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                        color: StubClubPalette.ink, width: 1.3),
+                                  ),
+                                  child: Text(
+                                    '待办 $todoDone/$todoTotal',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: StubClubPalette.ink,
+                                    ),
+                                  ),
+                                )))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _shortcut(
+                          onExam,
+                          S.tr('查看考试安排'),
+                          Text(
+                            '$examSub · $examMain',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontStyle: FontStyle.italic,
+                              fontWeight: FontWeight.w500,
+                              color: StubClubPalette.canvas
+                                  .withValues(alpha: 0.88),
+                            ),
+                          )),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )),
+    );
+  }
+
+  /// Lilac Bento 丁香便当首页双砖主区：左番茄红课程考试砖 + 右柠檬绿粗墨进度环砖，2.5pt 墨框 + (4,5) 实黑硬影。
+  Widget _buildLilacBentoOverview(
+    BuildContext context, {
+    required DesignTokens t,
+    required String examMain,
+    required String examSub,
+  }) {
+    final progress =
+        todoTotal <= 0 ? 0.0 : (todoDone / todoTotal).clamp(0.0, 1.0);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 5,
+              child: _shortcut(
+                  onCourses,
+                  S.tr('查看该周课表'),
+                  LilacBentoBrick(
+                    color: LilacBentoPalette.tomato,
+                    radius: 26,
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: const Text(
+                              'TODAY SCHEDULE',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.0,
+                                color: LilacBentoPalette.ink,
+                              ),
+                            )),
+                        const SizedBox(height: 6),
+                        FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(
+                                  '$todayCourseCount',
+                                  style: const TextStyle(
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w900,
+                                    height: 1.0,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                    color: LilacBentoPalette.cream,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  courseLabel ?? S.tr('今天课程'),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: LilacBentoPalette.cream,
+                                  ),
+                                ),
+                              ],
+                            )),
+                        const SizedBox(height: 8),
+                        _shortcut(
+                            onExam,
+                            S.tr('查看考试安排'),
+                            LilacBentoPill(
+                              label: '$examSub · $examMain',
+                              icon: Icons.event_available_rounded,
+                              fillColor: LilacBentoPalette.cream,
+                              height: 26,
+                            )),
+                      ],
+                    ),
+                  )),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 3,
+              child: _shortcut(
+                  onTodos,
+                  S.tr('查看当天待办'),
+                  LilacBentoBrick(
+                    color: LilacBentoPalette.lime,
+                    radius: 26,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 12),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: LilacBentoRing(
+                              progress: progress,
+                              label: '$todoDone/$todoTotal',
+                              size: 62,
+                              strokeWidth: 7,
+                            )),
+                        const SizedBox(height: 6),
+                        FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: const Text(
+                              'TODO RING',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.8,
+                                color: LilacBentoPalette.ink,
+                              ),
+                            )),
+                      ],
+                    ),
+                  )),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _shortcut(VoidCallback? callback, String label, Widget child) {
+    if (callback == null) return child;
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: callback,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   static Widget _overviewDivider(bool isDark) => Container(
         width: 1,
         height: 40,
@@ -386,6 +905,8 @@ class _OverviewItem extends StatelessWidget {
   const _OverviewItem({
     required this.icon,
     required this.iconColor,
+    required this.onTap,
+    required this.tooltip,
     required this.main,
     required this.sub,
     required this.titleColor,
@@ -397,6 +918,8 @@ class _OverviewItem extends StatelessWidget {
 
   final IconData icon;
   final Color iconColor;
+  final VoidCallback? onTap;
+  final String tooltip;
   final String main;
   final String sub;
   final Color titleColor;
@@ -409,7 +932,7 @@ class _OverviewItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 20, color: iconColor),
@@ -442,14 +965,22 @@ class _OverviewItem extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: subColor),
+            style: TextStyle(fontSize: HomeScale.meta, color: subColor),
           ),
         ),
       ],
     );
+    if (onTap == null) return content;
+    return Tooltip(
+        message: tooltip,
+        child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(context.tokens.radiusMd),
+                child: content)));
   }
 }
-
 
 /// 数字变化时上下滚一下：只动数字本身，卡片不重绘、不闪。
 ///
@@ -490,7 +1021,7 @@ class _RollingText extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: AppTheme.fontHeading,
+          fontSize: HomeScale.body,
           fontWeight: weight,
           fontFeatures: const [FontFeature.tabularFigures()],
           color: color,
@@ -604,11 +1135,15 @@ class HomeCampusNetStatus extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+          Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
           const SizedBox(width: 5),
           Text(
             label,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: context.textTertiary),
+            style: TextStyle(
+                fontSize: HomeScale.meta, color: context.textTertiary),
           ),
         ],
       ),

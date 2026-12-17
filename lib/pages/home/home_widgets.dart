@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../models/todo.dart';
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/home_scale.dart';
 import '../../widgets/pressable.dart';
+import '../../widgets/liquid_chrome.dart';
 import '../../widgets/liquid_glass.dart';
 
 // 首页的两个独立展示组件（v1.0.0 从 home_page.dart 剥离）。
@@ -59,7 +61,7 @@ class TodoTimelineItem extends StatelessWidget {
         ),
         Text(time,
             style: TextStyle(
-                fontSize: AppTheme.fontSmall,
+                fontSize: HomeScale.meta,
                 color: context.textTertiary,
                 fontWeight: FontWeight.w600)),
         const SizedBox(width: 10),
@@ -69,7 +71,7 @@ class TodoTimelineItem extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: AppTheme.fontBody,
+              fontSize: HomeScale.body,
               color: context.textPrimary,
             ),
           ),
@@ -82,8 +84,15 @@ class TodoTimelineItem extends StatelessWidget {
     return Pressable(
       onTap: onToggle,
       onLongPress: onEdit,
-      child: t.usesGlassPanels
+      child: t.isNativeGlass
           ? LiquidGlassSurface(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: padding,
+              borderRadius: t.radiusLg,
+              child: content,
+            )
+          : t.isNativeChrome
+          ? LiquidChromeSurface(
               margin: const EdgeInsets.only(bottom: 10),
               padding: padding,
               borderRadius: t.radiusLg,
@@ -146,7 +155,7 @@ class TodoTimelineItem extends StatelessWidget {
               Text(
                 time,
                 style: TextStyle(
-                  fontSize: AppTheme.fontSmall,
+                  fontSize: HomeScale.meta,
                   fontWeight: FontWeight.w600,
                   // 等宽数字：09:00 → 10:00 宽度不变，列表不会左右抖。
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -159,7 +168,7 @@ class TodoTimelineItem extends StatelessWidget {
               AnimatedDefaultTextStyle(
                 duration: const Duration(milliseconds: 300),
                 style: TextStyle(
-                  fontSize: AppTheme.fontTitle,
+                  fontSize: HomeScale.body,
                   fontWeight: FontWeight.bold,
                   color: context.textPrimary,
                   decoration: TextDecoration.none,
@@ -179,7 +188,7 @@ class TodoTimelineItem extends StatelessWidget {
                   child: AnimatedDefaultTextStyle(
                     duration: const Duration(milliseconds: 300),
                     style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
+                      fontSize: HomeScale.meta,
                       color: context.textSecondary,
                       decoration: TextDecoration.none,
                     ),
@@ -225,8 +234,18 @@ class TodoTimelineItem extends StatelessWidget {
         : Pressable(
             onTap: onToggle,
             onLongPress: onEdit,
-            child: t.usesGlassPanels
+            child: t.isNativeGlass
                 ? LiquidGlassSurface(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    borderRadius: t.radiusLg,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 50),
+                      child: content,
+                    ),
+                  )
+                : t.isNativeChrome
+                ? LiquidChromeSurface(
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(12),
                     borderRadius: t.radiusLg,
@@ -336,7 +355,7 @@ class TodoTimelineItem extends StatelessWidget {
               Text(S.tr('完成'),
                   style: const TextStyle(
                       color: Colors.white,
-                      fontSize: AppTheme.fontBody,
+                      fontSize: HomeScale.body,
                       fontWeight: FontWeight.w600)),
             ],
           ),
@@ -360,7 +379,7 @@ class TodoTimelineItem extends StatelessWidget {
               Text(S.tr('删除'),
                   style: const TextStyle(
                       color: Colors.white,
-                      fontSize: AppTheme.fontBody,
+                      fontSize: HomeScale.body,
                       fontWeight: FontWeight.w600)),
             ],
           ),

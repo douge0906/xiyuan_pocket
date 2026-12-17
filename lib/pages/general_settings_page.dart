@@ -1,3 +1,5 @@
+import '../widgets/feature_tip.dart';
+import 'local_data_page.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
@@ -14,6 +16,35 @@ import 'layout_management_page.dart';
 /// 通用偏好与本机数据。
 class GeneralSettingsPage extends StatefulWidget {
   const GeneralSettingsPage({super.key, this.onClearData});
+
+  static Future<void> selectLanguage(BuildContext context) async {
+    final language = await chooseSetting<AppLanguage>(
+      context,
+      title: S.t('set_language'),
+      current: AppLocale.current,
+      options: [for (final lang in AppLanguage.values) (lang, lang.label)],
+    );
+    if (language == null || language == AppLocale.current || !context.mounted) {
+      return;
+    }
+    await AppLocale.setLanguage(language);
+  }
+
+  static Future<void> selectFont(BuildContext context) async {
+    final family = await chooseSetting<String>(
+      context,
+      title: S.t('set_font'),
+      current: UiPrefs.fontFamily,
+      options: [
+        for (final (name, label) in UiPrefs.fontChoices) (name, S.tr(label))
+      ],
+    );
+    if (family == null || family == UiPrefs.fontFamily || !context.mounted) {
+      return;
+    }
+    UiPrefs.setFontFamily(family);
+    await StorageService.saveUiFontFamily(family);
+  }
 
   final Future<void> Function()? onClearData;
 
@@ -45,14 +76,7 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   }
 
   Future<void> _selectLanguage() async {
-    final language = await chooseSetting<AppLanguage>(
-      context,
-      title: S.t('set_language'),
-      current: AppLocale.current,
-      options: [for (final lang in AppLanguage.values) (lang, lang.label)],
-    );
-    if (language == null || language == AppLocale.current || !mounted) return;
-    await AppLocale.setLanguage(language);
+    await GeneralSettingsPage.selectLanguage(context);
     if (mounted) setState(() {});
   }
 
@@ -64,17 +88,8 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
   }
 
   Future<void> _selectFont() async {
-    final family = await chooseSetting<String>(
-      context,
-      title: S.t('set_font'),
-      current: UiPrefs.fontFamily,
-      options: [
-        for (final (name, label) in UiPrefs.fontChoices) (name, S.tr(label))
-      ],
-    );
-    if (family == null || family == UiPrefs.fontFamily || !mounted) return;
-    setState(() => UiPrefs.setFontFamily(family));
-    await StorageService.saveUiFontFamily(family);
+    await GeneralSettingsPage.selectFont(context);
+    if (mounted) setState(() {});
   }
 
   /// 滑动时整页文字跟随调整，松手后保存。
@@ -202,11 +217,23 @@ class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
                       children: settingsWithDividers(context, [
                         _hapticRow(),
                         _motionRow(),
+                        SettingsEntryRow(
+                          icon: Icons.tips_and_updates_outlined,
+                          title: '使用技巧',
+                          onTap: () => Navigator.push(context,
+                              MaterialPageRoute(builder: (_) => const UsageTipsPage())),
+                        ),
                       ]),
                     ),
                     SettingsSectionLabel(S.tr('本机数据')),
                     SettingsCard(
                       children: settingsWithDividers(context, [
+                        SettingsEntryRow(
+                          icon: Icons.folder_zip_outlined,
+                          title: '本机数据与备份',
+                          onTap: _working ? null : () => Navigator.push(context,
+                              MaterialPageRoute(builder: (_) => const LocalDataPage())),
+                        ),
                         SettingsEntryRow(
                           icon: Icons.cleaning_services_outlined,
                           title: S.t('item_clear_cache'),

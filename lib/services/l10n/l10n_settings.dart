@@ -204,6 +204,36 @@ const Map<String, String> enSettings = {
   '新功能': 'New',
   '向左滑动启用 · 向右滑动不启用':
       'Swipe left to enable · swipe right to skip',
+  '按学期查成绩，查看每门课的学分和绩点。':
+      'Check grades, credits and GPA by term.',
+  '查看考试时间、考场和倒计时，也能自己添加或修改考试安排。':
+      'Check exam dates and rooms. Add or edit exams.',
+  '选好时间和教学楼，看看哪些教室可以自习。':
+      'Find a free room by time and building.',
+  '对照培养方案，看看已修多少学分、还缺哪些课。':
+      'Track credits and courses you still need.',
+  '给课程排序，生成评价，核对后再提交。':
+      'Rank courses and review ratings before submitting.',
+  '按课程查找资料，下载到手机，或分享自己的文件。':
+      'Find, download and share course files.',
+  '查看教学周和假期，点日期就能添加当天的待办。':
+      'Check term dates or tap a day to add a task.',
+  '按学期查看每门课用哪本教材。':
+      'See which books you need each term.',
+  '搜索教学楼和校园设施，在地图上找到位置。':
+      'Find buildings and facilities on the map.',
+  '查阅校规和办事指南，用关键词找到相关条款。':
+      'Search campus rules and student guides.',
+  '记下课堂要点，插入图片，再按课程整理笔记。':
+      'Take notes, add photos and link courses.',
+  '把学习通作业同步到待办，考试同步到考试安排。':
+      'Sync assignments and exams from Chaoxing.',
+  '上传要打印的文件，查看图书馆的打印记录和扫描件。':
+      'Upload files and check prints and scans.',
+  '和电脑或同学下棋，结束后可以逐手复盘。':
+      'Play a bot or a friend and review each move.',
+  '和电脑练习出牌，或邀请同学一起玩。':
+      'Play against bots or join friends.',
   '图书馆那台打印机，手机上就能传文件、看扫描件。':
       'The printer in the library: send files and view scans right from your phone.',
   '把学习通的作业和考试拉进来，别漏交。':

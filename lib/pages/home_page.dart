@@ -1,3 +1,5 @@
+import '../widgets/lilac_bento_chrome.dart';
+import '../widgets/stub_club_chrome.dart';
 import 'study_links.dart';
 import '../services/sync_policy.dart';
 import 'dart:async';
@@ -9,6 +11,7 @@ import '../widgets/home_week_strip.dart';
 import '../widgets/daily_updates_card.dart';
 import '../widgets/home_todo_list.dart';
 import '../widgets/home_weather_card.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/tie_dye_patchwork.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,16 +25,18 @@ import '../services/storage_service.dart';
 import '../services/app_locale.dart';
 import '../services/course_storage.dart';
 import '../services/exam_storage.dart';
-import 'tools/exam_query_page.dart' show ExamSync;
+import 'tools/exam_query_page.dart' show ExamSync, ExamQueryPage;
 import '../services/notification_health.dart';
 import '../services/notification_service.dart';
 import '../services/campus_net_service.dart';
 import '../services/home_prefs.dart';
 import '../theme/app_theme.dart';
+import '../theme/home_scale.dart';
 import '../widgets/style_chrome.dart';
 
 import 'add_todo_dialog.dart';
 import 'home_layout_settings_page.dart';
+import '../widgets/feature_tip.dart';
 import 'todo_calendar_page.dart';
 
 class _DaySnapshot {
@@ -40,7 +45,8 @@ class _DaySnapshot {
 }
 
 class HomePage extends ConsumerStatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.guidesReady = false});
+  final bool guidesReady;
 
   @override
   HomePageState createState() => HomePageState();
@@ -705,16 +711,16 @@ class HomePageState extends ConsumerState<HomePage>
         _overlayAction(
           icon: Icons.calendar_month_outlined,
           tooltip: S.tr('待办日历'),
-          onTap: () => TodoCalendarPage.open(context),
+          onTap: () => TodoCalendarPage.open(context,date:_selectedDate),
         ),
         const SizedBox(width: 2),
-        _overlayAction(
+        FeatureTip(FeatureHelp.home, enabled: widget.guidesReady, child: _overlayAction(
           icon: Icons.settings_outlined,
           tooltip: S.tr('首页个性化'),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (_) => const HomeLayoutSettingsPage(),
           )),
-        ),
+        )),
         const SizedBox(width: 4),
       ],
     );
@@ -754,7 +760,7 @@ class HomePageState extends ConsumerState<HomePage>
             ),
           ));
     }
-    if (t.style == AppDesignStyle.native) {
+    if (t.isNativeGlass) {
       return Tooltip(
           message: tooltip,
           child: Padding(
@@ -774,6 +780,21 @@ class HomePageState extends ConsumerState<HomePage>
               ),
             ),
           ));
+    }
+    if (t.isNativeChrome) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: LiquidChromeMetalButton(
+          onTap: onTap,
+          tooltip: tooltip,
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          width: 38,
+          height: 38,
+          padding: EdgeInsets.zero,
+          child: Icon(icon, size: 19, color: t.ink),
+        ),
+      );
     }
     if (t.style == AppDesignStyle.evenKeel) {
       final isSettings =
@@ -846,7 +867,7 @@ class HomePageState extends ConsumerState<HomePage>
                       if (block == HomePrefs.idHeader)
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                            padding: HomeScale.header,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -864,7 +885,7 @@ class HomePageState extends ConsumerState<HomePage>
                                         child: Text(
                                           S.tr('掌上锡院'),
                                           style: TextStyle(
-                                            fontSize: AppTheme.fontHero,
+                                            fontSize: HomeScale.headline,
                                             fontWeight: t.style ==
                                                     AppDesignStyle.stompboxGig
                                                 ? FontWeight.w900
@@ -883,14 +904,30 @@ class HomePageState extends ConsumerState<HomePage>
                                           text: 'W$_selectedWeek',
                                           color: DesignTokens.stompboxGreen,
                                           angleDegrees: -4,
-                                          fontSize: 11,
+                                          fontSize: HomeScale.meta,
                                         )
-                                      else
+                                      else if (t.style == AppDesignStyle.lilacBento)
+                        LilacBentoPill(
+                          label: 'W$_selectedWeek',
+                          fillColor: LilacBentoPalette.lime,
+                          height: 24,
+                        )
+                      else if (t.style == AppDesignStyle.stubClub)
+                        Text(
+                          '第 $_selectedWeek 周.',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            fontStyle: FontStyle.italic,
+                            color: StubClubPalette.tomato,
+                          ),
+                        )
+else
                                         Text(
                                           S.trArgs('{greeting}，同学',
                                               {'greeting': _greeting}),
                                           style: TextStyle(
-                                            fontSize: AppTheme.fontSmall,
+                                            fontSize: HomeScale.meta,
                                             height: AppTheme.lineTitle,
                                             color: context.textSecondary,
                                           ),
@@ -907,12 +944,12 @@ class HomePageState extends ConsumerState<HomePage>
                                     'w': _selectedWeek,
                                   }),
                                   style: TextStyle(
-                                    fontSize: AppTheme.fontSmall,
+                                    fontSize: HomeScale.meta,
                                     height: AppTheme.lineTitle,
                                     color: context.textSecondary,
                                   ),
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 4),
                                 // 2026-12-08：交流群号搬去「我的 → 关于」。
                                 // 首页头部是「今天要做什么」，群号和它无关，还占着首屏。
                                 Wrap(
@@ -938,7 +975,7 @@ class HomePageState extends ConsumerState<HomePage>
                       if (block == HomePrefs.idWeekStrip)
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                            padding: HomeScale.block,
                             child: HomeWeekStrip(
                               selected: _selectedDate,
                               onSelected: _selectDate,
@@ -966,6 +1003,11 @@ class HomePageState extends ConsumerState<HomePage>
                                 todoDone: _todayTodoDone,
                                 todoTotal: _todayTodoTotal,
                                 nextExam: _nextExam,
+                                onCourses: () => openCourseWeek(context, _selectedDate),
+                                onTodos: () => TodoCalendarPage.open(context, date: _selectedDate),
+                                onExam: () => Navigator.push(context, MaterialPageRoute<void>(
+                                  builder: (_) => const ExamQueryPage(),
+                                )),
                                 courseLabel:
                                     _sameDay(_selectedDate, DateTime.now())
                                         ? S.tr('今天课程')
@@ -983,21 +1025,60 @@ class HomePageState extends ConsumerState<HomePage>
                       if (block == HomePrefs.idTodos) ...[
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                            padding: HomeScale.block,
                             child: Row(
                               children: [
                                 Expanded(
                                   child: Text(
                                     S.tr('待办事项'),
                                     style: TextStyle(
-                                        fontSize: AppTheme.fontHeading,
+                                        fontSize: HomeScale.body,
                                         fontWeight: FontWeight.bold,
                                         color: context.textPrimary),
                                   ),
                                 ),
                                 // 排序切换（2026-11-03）：时间 ⇄ 优先级。
                                 // 列表里 priority 只能靠左侧色条看，排不到前面就等于白设。
-                                Material(
+                                if (t.isNativeChrome) ...[
+                    LiquidChromeMetalButton(
+                      onTap: () => _setSortMode(
+                          _sortMode == 'time' ? 'priority' : 'time'),
+                      tooltip: _sortMode == 'time' ? '按优先级排序' : '按时间排序',
+                      tone: _sortMode == 'time'
+                          ? LiquidChromeMetalTone.silver
+                          : LiquidChromeMetalTone.solid,
+                      borderRadius: 999,
+                      width: 34,
+                      height: 34,
+                      padding: EdgeInsets.zero,
+                      child: Icon(
+                        _sortMode == 'time'
+                            ? Icons.schedule_rounded
+                            : Icons.sort_rounded,
+                        size: 18,
+                        color: _sortMode == 'time'
+                            ? t.ink
+                            : LiquidChromePalette.rimBright,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    LiquidChromeMetalButton(
+                      key: _kAddTodo, // v2.4.0 教程锚点
+                      onTap: () => showAddTodoSheet(),
+                      tooltip: '添加待办',
+                      tone: LiquidChromeMetalTone.solid,
+                      borderRadius: 999,
+                      width: 34,
+                      height: 34,
+                      padding: EdgeInsets.zero,
+                      child: const Icon(
+                        Icons.add_rounded,
+                        size: 20,
+                        color: LiquidChromePalette.rimBright,
+                      ),
+                    ),
+                  ] else ...[
+Material(
                                   color: Colors.transparent,
                                   shape: const CircleBorder(),
                                   child: InkWell(
@@ -1038,13 +1119,14 @@ class HomePageState extends ConsumerState<HomePage>
                                     ),
                                   ),
                                 ),
+],
                               ],
                             ),
                           ),
                         ),
                         // ---------------- 待办事项：列表本体（首页个性化：可隐藏）----------------
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                          padding: HomeScale.block,
                           sliver: SliverToBoxAdapter(
                             child: _loadingTodos
                                 // 加载中：显示骨架占位，**绝不显示上一天的旧数据**
@@ -1186,7 +1268,7 @@ class _WebVersionTag extends StatelessWidget {
         Text(
           '网页版',
           style: TextStyle(
-            fontSize: AppTheme.fontCaption,
+            fontSize: HomeScale.meta,
             color: context.textTertiary,
           ),
         ),

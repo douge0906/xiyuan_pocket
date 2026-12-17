@@ -24,9 +24,14 @@ import 'services/legal_consent.dart';
 import 'services/storage_service.dart';
 import 'services/ui_prefs.dart';
 import 'theme/app_theme.dart';
+import 'widgets/bisque_drip_chrome.dart';
+import 'widgets/edge_magnetic_nav_island.dart';
+import 'widgets/lilac_bento_chrome.dart';
+import 'widgets/liquid_chrome.dart';
 import 'widgets/liquid_glass_tab_bar.dart';
 import 'widgets/pressable.dart';
 import 'widgets/web_update_notice.dart';
+import 'widgets/stub_club_chrome.dart';
 import 'widgets/tie_dye_patchwork.dart';
 
 /// 小组件点击 → 切 Tab 的全局桥（2026-10-12，v1.7.0 改为按页面身份寻址）。
@@ -185,8 +190,9 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       CurrentTab.notifyEntered(_navRef(_current));
     });
-    // 用户在设置页改了导航（隐藏 / 排序）→ 立即重排底部导航
+    // 用户在设置页改了导航（隐藏 / 排序 / 侧边磁吸切换）→ 立即重排导航
     NavPrefs.notifier.addListener(_onNavLayoutChanged);
+    NavPrefs.modeNotifier.addListener(_onNavModeChanged);
     // 2026-10-18 用户要求：**删除免责声明弹窗**（不再在启动时弹）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _autoUpdateCourseTable());
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -237,7 +243,13 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     if (!mounted) return;
     final accepted = await _ensurePrivacyConsent();
     if (kIsWeb && accepted && mounted) {
-      await WebUpdateNotice.onStartup(context, returning: done);
+      await WebUpdateNotice.onStartup(context);
+      // 首页可能并非默认页，保留启用状态供首次切回首页时使用。
+       if (mounted) {
+         setState(() {
+           _pages[NavPage.home] = HomePage(key: _homeKey, guidesReady: true);
+         });
+       }
     }
   }
 
@@ -421,6 +433,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     _pageFadeCtrl.dispose();
     CourseStorage.bgRevision.removeListener(_onBgChanged);
     NavPrefs.notifier.removeListener(_onNavLayoutChanged);
+    NavPrefs.modeNotifier.removeListener(_onNavModeChanged);
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -524,6 +537,10 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     };
   }
 
+  void _onNavModeChanged() {
+    if (mounted) setState(() {});
+  }
+
   /// 导航栏底色：课表页有自定义背景色时跟着染，其余页面用默认底色。
   void _onBgChanged() {
     if (mounted) setState(() {});
@@ -549,7 +566,14 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     final t = context.tokens;
     switch (t.navStyle) {
       case DesignNavStyle.nativeFloatingGlass:
-        return LiquidGlassTabBar(
+        if (t.isNativeGlass) {
+          return LiquidGlassTabBar(
+            visible: visible,
+            current: current,
+            onSelect: _onTap,
+          );
+        }
+        return LiquidChromeDock(
           visible: visible,
           current: current,
           onSelect: _onTap,
@@ -559,6 +583,24 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
           visible: visible,
           current: current,
           controllers: _controllers,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.bisqueDripFloatingPill:
+        return BisqueDripDock(
+          visible: visible,
+          current: current,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.stubClubInkSlab:
+        return StubClubDock(
+          visible: visible,
+          current: current,
+          onSelect: _onTap,
+        );
+      case DesignNavStyle.lilacBentoInkCapsule:
+        return LilacBentoDock(
+          visible: visible,
+          current: current,
           onSelect: _onTap,
         );
       case DesignNavStyle.stompboxBrutalistSlab:
@@ -785,32 +827,8 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     final hasColorBg = CourseStorage.backgroundColorCache != null;
     final navClear = current == NavPage.course &&
         (CourseStorage.backgroundImageCache.isNotEmpty || hasColorBg);
-    return Scaffold(
-      // 切换课表背景或导航样式时保持 Scaffold 的布局树不变。
-      // 否则 Flutter 会在布局阶段重新挂载页面和仍在显示的提示浮层。
-      // 各页通过 SafeArea 或列表末尾的 padding 为实际底栏高度留空。
-      extendBody: true,
-      // v2.4.0：改用 IndexedStack 保活各 Tab —— 此前 AnimatedSwitcher 会在切换时
-      // 销毁旧页 State，导致切回首页/消息页时全部重建（重复请求、滚动位置丢失、
-      // 列表闪一下）。IndexedStack 保留每个页面的 State，仅切换可见性。
-      // 注意：切页不加任何位移 / 缩放 / 淡入过渡，直接硬切 —— 整页位移会让人
-      // 产生「页面在滑动漂移」的错觉，v2.4.0 已移除该过渡。
-      //
-      // 🔴 v1.7.0：导航项可排序后 children 的**位置会变**，IndexedStack 是按位置
-      // 匹配 child 的 —— 不加 key 的话重排会让 State 挂到错误的页面上（页面错乱 /
-      // State 被重建）。所以每个 child 都套一层 KeyedSubtree(ValueKey(页面))，
-      // 让 State 跟着**页面**走，而不是跟着位置走。
-      // 🔴 整页不做**位移动画 / 缩放动画**（2026-10-30 七次自检）。
-      //
-      // 整页 scale / 位移会让文字在动画期间被重新栅格化
-      // （文字按新比例/新亚像素位置重画）→ 消息列表、课表课程块、
-      // 余额卡片这类重页面会肉眼看到「抖一下 / 闪一下」。
-      // 页面内容本身**硬切**，只在切页瞬间对当前页补一次极短 opacity 落定
-      // （见下面 AnimatedBuilder：0.55→1.0，下限 0.55 的缘由写在注释里）。
-      //
-      // 正式 App 的做法也是**硬切**：iOS / Material 的 Tab 切换都不动页面内容，
-      // 只让底部指示条和图标做动画 —— 观感干净，且完全不触发重绘。
-      body: IndexedStack(
+    final useEdgeIsland = NavPrefs.useEdgeMagneticIsland;
+    final bodyStack = IndexedStack(
         index: visible.indexOf(current),
         // 未访问过的页面用空占位（懒加载），访问过的一直保活（不重建 State）。
         //
@@ -854,13 +872,30 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
                   : const SizedBox.shrink(),
             ),
         ],
+      );
+    return Scaffold(
+      extendBody: true,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          bodyStack,
+          if (useEdgeIsland)
+            EdgeMagneticNavIsland(
+              enableIdleBreathing: !UiPrefs.motionOff && !MediaQuery.disableAnimationsOf(context),
+              visible: visible,
+              current: current,
+              onSelect: _onTap,
+            ),
+        ],
       ),
-      bottomNavigationBar: _buildBottomNav(
-        context,
-        visible: visible,
-        current: current,
-        navClear: navClear,
-      ),
+      bottomNavigationBar: useEdgeIsland
+          ? null
+          : _buildBottomNav(
+              context,
+              visible: visible,
+              current: current,
+              navClear: navClear,
+            ),
     );
   }
 }

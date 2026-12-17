@@ -24,24 +24,24 @@ void main() {
   }
 
   testWidgets('已有用户首次打开显示一次，关闭后仍可在设置中回看', (tester) async {
-    SharedPreferences.setMockInitialValues({'web_update_seen_2026-12-14-2': true});
+    SharedPreferences.setMockInitialValues({'web_update_seen_2026-12-17-1': true});
     final context = await mount(tester);
-    final first = WebUpdateNotice.onStartup(context, returning: true);
-    WebUpdateNotice.onStartup(context, returning: true);
+    final first = WebUpdateNotice.onStartup(context);
+    WebUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.text('网页版已更新'), findsOneWidget);
     expect(find.textContaining('无需安装'), findsOneWidget);
-    expect(find.textContaining('锡小鹿'), findsOneWidget);
-    expect(find.text('界面全面焕新'), findsOneWidget);
-    expect(find.textContaining('Stompbox Gig'), findsOneWidget);
-    expect(find.text('3D 校园地图优化'), findsOneWidget);
-    expect(find.text('新增「一键教评」入口'), findsOneWidget);
-    expect(find.textContaining('在学校网页填写并提交'), findsOneWidget);
-    expect(find.textContaining('自动续期'), findsOneWidget);
+    expect(find.textContaining('Native 可选两种材质'), findsOneWidget);
+    expect(find.textContaining('单次调课'), findsOneWidget);
+    expect(find.text('更多的功能'), findsOneWidget);
+    expect(find.text('新增一键教评入口、五子棋等服务。网页版教评在学校原站完成。'), findsOneWidget);
+    expect(find.textContaining('锡小鹿'), findsNothing);
+    expect(find.textContaining('每日消息'), findsNothing);
+    expect(find.textContaining('学分显示'), findsOneWidget);
     await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
     await first;
-    WebUpdateNotice.onStartup(context, returning: true);
+    WebUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
     WebUpdateNotice.show(context);
@@ -53,10 +53,15 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
   });
 
-  testWidgets('刚通过引导的用户不再弹出本期说明', (tester) async {
+  testWidgets('全新安装和覆盖安装均只显示一次', (tester) async {
     final context = await mount(tester);
-    await WebUpdateNotice.onStartup(context, returning: false);
-    WebUpdateNotice.onStartup(context, returning: true);
+    final first = WebUpdateNotice.onStartup(context);
+     await tester.pumpAndSettle();
+     expect(find.byType(Dialog), findsOneWidget);
+     await tester.tap(find.byIcon(Icons.close_rounded));
+     await tester.pumpAndSettle();
+     await first;
+    WebUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
   });
@@ -66,17 +71,17 @@ void main() {
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => const Scaffold(body: Text('next'))));
     await tester.pumpAndSettle();
-    WebUpdateNotice.onStartup(context, returning: true);
+    WebUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
     Navigator.of(context).pop();
     await tester.pumpAndSettle();
-    WebUpdateNotice.onStartup(context, returning: true);
+    WebUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    WebUpdateNotice.onStartup(context, returning: true);
+    WebUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
   });
@@ -94,6 +99,8 @@ void main() {
         final context = await mount(tester, dark: dark);
         WebUpdateNotice.show(context);
         await tester.pumpAndSettle();
+        expect(find.text(dark ? 'More features' : '更多的功能'), findsOneWidget);
+        expect(find.textContaining(dark ? 'Gomoku' : '五子棋'), findsOneWidget);
         final last = find.text(dark ? 'Fixes and improvements' : '修复多项问题');
         await tester.ensureVisible(last);
         await tester.pumpAndSettle();

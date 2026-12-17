@@ -54,6 +54,7 @@ class ToolNavigator {
     // 2026-11-05（用户 m24495 #3）：倒数日组件点某一格时把槽位序号带进来。
     // 其余工具用不到，保持可选、默认 null，老调用点一行不用改。
     Object? arguments,
+    VoidCallback? onViewed,
   }) async {
     // ① 需要登录的先过闸门：未登录 → 下方弹横条「请登录后才能使用」，
     //    横条上带「去登录」按钮，点它切到「我的」页（未登录时那一页就是登录页）。
@@ -71,12 +72,12 @@ class ToolNavigator {
 
     switch (toolId) {
       case 'grade_push':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const GradeQueryPage()));
+        final route=Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GradeQueryPage()));
+        if(onViewed!=null){await route;onViewed();}
         break;
       case 'exam_query':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ExamQueryPage()));
+        final route=Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExamQueryPage()));
+        if(onViewed!=null){await route;onViewed();}
         break;
       case 'empty_classroom':
         Navigator.of(context).push(
@@ -131,8 +132,8 @@ class ToolNavigator {
         break;
       // 学习通同步：独立的服务项页面（绑定 / 同步 / 解绑都在页内）。
       case 'chaoxing_sync':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ChaoxingSyncPage()));
+        final route=Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChaoxingSyncPage()));
+        if(onViewed!=null){await route;onViewed();}
         break;
       // 图书馆云打印：一个页面五个页签（上传 / 打印文档 / 扫描文档 /
       // 打印点 / 使用记录），与网页版的功能划分一致。

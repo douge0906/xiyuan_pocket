@@ -1,3 +1,4 @@
+import 'widgets/ink_drop_theme_flip.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -102,24 +103,7 @@ void main() async {
     // v2.2.21 上课提醒：启动时重排未来 7 天课程提醒（后台执行，不阻塞启动）
     CourseReminderService.rescheduleAll();
   }
-  // 🔴 2026-11-04 审查 P0：冷装用户的上课提醒一条都不会响。
-  //    `CourseReminderService.isEnabled()` 默认 `true`，UI 一路绿灯，
-  //    但启动路径**从未申请过** POST_NOTIFICATIONS（targetSdk 35 →
-  //    Android 13+ 新装默认拒绝）。全仓申请点只有 5 处，全在用户手动
-  //    触发路径（新建带提醒待办、进设置页点按钮）。
-  //    修法：首帧后一次性申请（`ensureFirstRunPermission` 内部有
-  //    `hasAskedPermission()` 去重，不会每次启动都弹）；申请到就立刻
-  //    重排，让第一批提醒真正落地。
-  if (!kIsWeb) {
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        final granted = await NotificationService.ensureFirstRunPermission();
-        if (granted) await CourseReminderService.rescheduleAll();
-      } catch (_) {
-        // 权限申请失败不能影响启动
-      }
-    });
-  }
+  // 启动只重排提醒。通知权限由用户在引导或开启提醒时主动申请。
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -189,7 +173,10 @@ Future<void> loadAppearance() async {
     // 2026-11-04（实验性）：手绘纸纹背景。只存一个稳定 id（默认 none），
     // 读失败 / 遇到未知 id 都回落 none —— 绝不能让一个坏字符串挡住启动。
     await restoreHandDrawnBackground();
-    // UI 设计风格（默认 classic / Native / Stompbox Gig / Even Keel）
+    // 界面风格和 Native 材质
+    AppTheme.setNativeFinish(
+      NativeFinish.fromId(await StorageService.loadNativeFinish()),
+    );
     AppTheme.setDesignStyle(
       AppDesignStyle.fromId(await StorageService.loadDesignStyle()),
     );
@@ -313,9 +300,10 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     // 主题色可在设置页改动，用 ValueListenableBuilder 驱动 MaterialApp 重建，
     // 使全局（按钮 / 选中态 / 强调色）立即跟随。
     // 圆角同理：设置页一改就整树重建，否则回到别的页面还是旧圆角。
-    return ValueListenableBuilder<AppDesignStyle>(
-      valueListenable: AppTheme.styleNotifier,
-      builder: (context, _, __) => ValueListenableBuilder<double>(
+    return InkDropThemeFlipHost(
+      child: ListenableBuilder(
+      listenable: AppTheme.appearance,
+      builder: (context, _) => ValueListenableBuilder<double>(
       valueListenable: AppTheme.radiusNotifier,
       builder: (context, _, __) => ValueListenableBuilder<int>(
         valueListenable: UiPrefs.notifier,
@@ -364,6 +352,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
         ),
         ),
       ),
+    ),
     );
   }
 }

@@ -10,46 +10,23 @@ import 'entry_dialog.dart';
 class WebUpdateNotice {
   WebUpdateNotice._();
 
-  static const date = '2026-12-15';
-  static const _key = 'web_update_seen_$date-1';
+  static const date = '2026-12-17';
+  static const _key = 'web_update_seen_$date-2';
   static bool _presenting = false;
 
   static const _items = [
     (
-      Icons.event_available_outlined,
-      '考试安排与提醒',
-      '标出时间冲突，刷新后提示新增或调整的考试。导出日历文件，可提前 1 天和 2 小时提醒。'
-    ),
-    (
-      Icons.auto_awesome_outlined,
-      '界面全面焕新',
-      '首页、课表和服务页换上新布局，应用图标也换成了「锡小鹿」。'
-    ),
-    (
       Icons.palette_outlined,
-      '新增三套界面风格',
-      '在「设置 → 界面与显示」试试 Native 原生、Stompbox Gig 和 Even Keel，也可随时切回经典风格。'
+      '换个喜欢的样子',
+      '七套界面风格随心选，Native 可选两种材质。点首页右上角的齿轮，挑选常用卡片。'
     ),
-    (
-      Icons.map_outlined,
-      '3D 校园地图优化',
-      '更新了校园建筑模型。查看地图时，静止的画面不再反复计算阴影，减少手机负担。'
-    ),
-    (
-      Icons.fact_check_outlined,
-      '新增「一键教评」入口',
-      '从「服务」打开奥蓝，在学校网页填写并提交辅导员或班主任测评。'
-    ),
-    (
-      Icons.build_outlined,
-      '修复多项问题',
-      '登录时检查令牌，失效时尝试自动续期。切换账号后成绩分开保存，流水未加载完会注明。'
-    ),
+    (Icons.event_available_outlined, '课程安排更灵活', '长按课程就能单次调课或停课，查考试、找空教室也更方便。'),
+    (Icons.auto_awesome_outlined, '更多的功能', '新增一键教评入口、五子棋等服务。网页版教评在学校原站完成。'),
+    (Icons.build_outlined, '修复多项问题', '优化了学分显示、页面布局和使用引导。'),
   ];
 
-  /// 新用户刚完成引导，直接进入登录页。已有用户仅在首次看到这版说明时自动弹出。
-  static Future<void> onStartup(BuildContext context,
-      {required bool returning}) async {
+  /// 完成隐私确认后，新装和覆盖安装共用同一条已读记录。
+  static Future<void> onStartup(BuildContext context) async {
     if (_presenting) return;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -59,10 +36,6 @@ class WebUpdateNotice {
       return;
     }
     if (!context.mounted) return;
-    if (!returning) {
-      await _markSeen();
-      return;
-    }
     if (ModalRoute.of(context)?.isCurrent != true) return;
     await show(context);
   }

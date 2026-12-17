@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
+import '../theme/home_scale.dart';
+import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
+import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
 /// 首页周次条：上面星期，下面日期；选中块用滑动指示器。
@@ -52,19 +56,30 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
       AppDesignStyle.stompboxGig =>
         t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk,
       AppDesignStyle.evenKeel => t.accent,
+      AppDesignStyle.bisqueDrip => t.ctaFill,
+      AppDesignStyle.stubClub => StubClubPalette.tomato,
+      AppDesignStyle.lilacBento => LilacBentoPalette.lime,
       AppDesignStyle.classic => ink,
     };
     final activeLabelColor = switch (t.style) {
-      AppDesignStyle.native => t.ctaForeground,
+      AppDesignStyle.native => t.isNativeGlass ? t.ctaForeground : LiquidChromePalette.rimBright,
       AppDesignStyle.stompboxGig =>
         t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow,
       AppDesignStyle.evenKeel => Colors.white,
+      AppDesignStyle.bisqueDrip => t.ctaForeground,
+      AppDesignStyle.stubClub => StubClubPalette.canvas,
+      AppDesignStyle.lilacBento => LilacBentoPalette.ink,
       AppDesignStyle.classic => isDark ? const Color(0xFF111827) : Colors.white,
     };
     final activeSubColor = switch (t.style) {
-      AppDesignStyle.native => t.ctaForeground.withValues(alpha: 0.80),
+      AppDesignStyle.native =>
+        activeLabelColor.withValues(alpha: 0.84),
       AppDesignStyle.stompboxGig => activeLabelColor.withValues(alpha: 0.85),
       AppDesignStyle.evenKeel => Colors.white70,
+      AppDesignStyle.bisqueDrip => t.ctaForeground.withValues(alpha: 0.78),
+      AppDesignStyle.stubClub => StubClubPalette.canvas.withValues(alpha: 0.82),
+      AppDesignStyle.lilacBento =>
+        LilacBentoPalette.ink.withValues(alpha: 0.78),
       AppDesignStyle.classic =>
         isDark ? const Color(0xFF111827) : Colors.white70,
     };
@@ -72,12 +87,15 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
       AppDesignStyle.stompboxGig => 0.0,
       AppDesignStyle.native => 18.0,
       AppDesignStyle.evenKeel => 18.0,
+      AppDesignStyle.bisqueDrip => 20.0,
+      AppDesignStyle.stubClub => 12.0,
+      AppDesignStyle.lilacBento => 18.0,
       AppDesignStyle.classic => AppTheme.radiusMd,
     };
     final todayDotColor =
         t.style.isClassic ? const Color(0xFF3B82F6) : t.accent;
 
-    return LayoutBuilder(
+    final strip = LayoutBuilder(
       builder: (_, box) {
         final cell = (box.maxWidth - _arrowW * 2) / 7;
         void pick(double dx, {bool fromDrag = false}) {
@@ -130,58 +148,86 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
                   top: 2,
                   width: cell - 6,
                   height: stripHeight - 4,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.style == AppDesignStyle.evenKeel
-                          ? null
-                          : activePillBg,
-                      gradient: t.style == AppDesignStyle.evenKeel
-                          ? const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                TieDyePalette.indigo,
-                                TieDyePalette.magenta,
-                              ],
-                            )
-                          : null,
-                      borderRadius: BorderRadius.circular(pillRadius),
-                      border: t.style == AppDesignStyle.stompboxGig
-                          ? Border.all(
-                              color: t.isDark
-                                  ? const Color(0xFFF4F0E4)
-                                  : DesignTokens.stompboxInk,
-                              width: 2,
-                            )
-                          : null,
-                      boxShadow: t.style == AppDesignStyle.stompboxGig
-                          ? [
-                              BoxShadow(
-                                color: t.isDark
-                                    ? const Color(0xFFF4F0E4)
-                                    : DesignTokens.stompboxInk,
-                                offset: const Offset(2.5, 2.5),
-                                blurRadius: 0,
-                              ),
-                            ]
-                          : [
-                              BoxShadow(
-                                color: (t.style == AppDesignStyle.evenKeel
-                                        ? TieDyePalette.magenta
-                                        : Colors.black)
-                                    .withValues(
-                                        alpha:
-                                            t.style == AppDesignStyle.evenKeel
+                  child: t.isNativeChrome
+                      ? LiquidChromeMetalBox(
+                          tone: LiquidChromeMetalTone.solid,
+                          borderRadius: pillRadius,
+                          elevated: true,
+                          child: const SizedBox.expand(),
+                        )
+                      : DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: t.style == AppDesignStyle.evenKeel
+                                ? null
+                                : activePillBg,
+                            gradient: t.style == AppDesignStyle.evenKeel
+                                ? const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      TieDyePalette.indigo,
+                                      TieDyePalette.magenta,
+                                    ],
+                                  )
+                                : null,
+                            borderRadius: BorderRadius.circular(pillRadius),
+                            border: switch (t.style) {
+                              AppDesignStyle.stompboxGig => Border.all(
+                                  color: t.isDark
+                                      ? const Color(0xFFF4F0E4)
+                                      : DesignTokens.stompboxInk,
+                                  width: 2,
+                                ),
+                              AppDesignStyle.stubClub => Border.all(
+                                  color: t.cardStrokeColor,
+                                  width: 1.5,
+                                ),
+                              AppDesignStyle.lilacBento => Border.all(
+                                  color: t.cardStrokeColor,
+                                  width: 2.0,
+                                ),
+                              _ => null,
+                            },
+                            boxShadow: switch (t.style) {
+                              AppDesignStyle.stompboxGig => [
+                                  BoxShadow(
+                                    color: t.isDark
+                                        ? const Color(0xFFF4F0E4)
+                                        : DesignTokens.stompboxInk,
+                                    offset: const Offset(2.5, 2.5),
+                                    blurRadius: 0,
+                                  ),
+                                ],
+                              AppDesignStyle.stubClub => const [],
+                              AppDesignStyle.lilacBento => [
+                                  BoxShadow(
+                                    color: t.isDark
+                                        ? const Color(0xFF07050E)
+                                        : LilacBentoPalette.ink,
+                                    offset: const Offset(2.5, 3),
+                                    blurRadius: 0,
+                                  ),
+                                ],
+                              _ => [
+                                  BoxShadow(
+                                    color: (t.style == AppDesignStyle.evenKeel
+                                            ? TieDyePalette.magenta
+                                            : Colors.black)
+                                        .withValues(
+                                            alpha: t.style ==
+                                                    AppDesignStyle.evenKeel
                                                 ? 0.32
                                                 : (isDark ? .18 : .10)),
-                                blurRadius: t.style == AppDesignStyle.evenKeel
-                                    ? 14
-                                    : 10,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                    ),
-                  ),
+                                    blurRadius:
+                                        t.style == AppDesignStyle.evenKeel
+                                            ? 14
+                                            : 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                            },
+                          ),
+                        ),
                 ),
                 Positioned(
                   left: _arrowW,
@@ -204,7 +250,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
                                 Text(
                                   S.tr(_weekLabels[i]),
                                   style: TextStyle(
-                                    fontSize: AppTheme.fontCaption,
+                                    fontSize: HomeScale.meta,
                                     fontWeight: FontWeight.w600,
                                     color: active ? activeSubColor : sub,
                                   ),
@@ -213,7 +259,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
                                 Text(
                                   '${day.day}',
                                   style: TextStyle(
-                                    fontSize: AppTheme.fontTitle,
+                                    fontSize: HomeScale.body,
                                     fontWeight: active
                                         ? FontWeight.w700
                                         : FontWeight.w500,
@@ -259,6 +305,15 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
         );
       },
     );
+
+    if (t.isNativeChrome) {
+      return LiquidChromeSurface(
+        borderRadius: 22,
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+        child: strip,
+      );
+    }
+    return strip;
   }
 
   Widget _arrow({

@@ -499,7 +499,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                     fontWeight: FontWeight.w700,
                     color: context.textPrimary)),
             const SizedBox(height: 8),
-            Text(S.tr('点选即可预览，之后可在「设置 → 界面与显示」中更改。'),
+            Text(S.tr('点选预览七套风格。Native 可选液态玻璃或液态铬，之后也能在「设置 → 界面与显示」切换。'),
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textSecondary)),
