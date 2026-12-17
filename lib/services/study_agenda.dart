@@ -1,0 +1,82 @@
+import 'package:flutter/material.dart';
+import '../models/course_model.dart';
+import '../models/todo.dart';
+import '../repositories/todo_repository.dart';
+import 'course_storage.dart';
+import 'exam_storage.dart';
+import 'storage_service.dart';
+
+/// 校历与今日提醒共享一个本机快照。缺失的来源不影响其他来源。
+class StudyAgenda {
+  StudyAgenda(
+      {required this.start,
+      this.courses = const [],
+      this.todos = const [],
+      this.exams = const [],
+      this.unavailable = const []});
+  final DateTime start;
+  final List<Course> courses;
+  final List<Todo> todos;
+  final List<Map<String, dynamic>> exams;
+  final List<String> unavailable;
+  static Future<StudyAgenda> load() async {
+    final epoch = StorageService.accountRevision.value;
+    var start = CourseStorage.defaultSemesterStart(DateTime.now());
+    List<Course> courses = [];
+    List<Todo> todos = [];
+    List<Map<String, dynamic>> exams = [];
+    final missing = <String>[];
+    try {
+      final snap = await CourseStorage.loadActiveSnapshot();
+      courses = snap.courses;
+      start = snap.semesterStart ?? start;
+    } catch (_) {
+      missing.add('课表');
+    }
+    try {
+      exams = await ExamStorage.loadExams();
+    } catch (_) {
+      missing.add('考试');
+    }
+    try {
+      todos = await TodoRepository.instance.getAll();
+    } catch (_) {
+      missing.add('待办');
+    }
+    if (epoch != StorageService.accountRevision.value) {
+      return StudyAgenda(start: start);
+    }
+    return StudyAgenda(
+        start: start,
+        courses: courses,
+        todos: todos,
+        exams: exams,
+        unavailable: missing);
+  }
+
+  List<String> day(DateTime date) {
+    final week = CourseStorage.scheduledWeek(date, start);
+    final lessons = courses
+        .where((c) => week > 0 && c.occursOn(date.weekday, week))
+        .toList()
+      ..sort((a, b) => a.startSlot.compareTo(b.startSlot));
+    return [
+      for (final e in exams)
+        if (DateUtils.isSameDay(
+            ExamStorage.parseDate(e['date']?.toString()), date))
+          ['考试', e['start_time'], e['name'], e['classroom']]
+              .whereType<String>()
+              .where((v) => v.isNotEmpty)
+              .join(' · '),
+      for (final c in lessons)
+        ['第 ${c.startSlot}–${c.endSlot} 节', c.name, c.classroom]
+            .where((v) => v.isNotEmpty)
+            .join(' · '),
+      for (final t in todos)
+        if ((!t.id.startsWith('course_') || t.courseEdited) &&
+            t.occursOn(date) &&
+            !t.isDoneOn(date))
+          '待办 · ${t.title}'
+    ];
+  }
+}

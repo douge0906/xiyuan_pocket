@@ -189,12 +189,21 @@ void main() {
     expect(top('新增上午的考试'), lessThan(top('同日下午的考试')));
     expect(top('同日下午的考试'), lessThan(top('较晚的考试')));
     expect(top('较晚的考试'), lessThan(top('已结束的考试')));
+    await tester.tap(find.byTooltip('修改考试信息').first);
+    await tester.pumpAndSettle();
+    final nameField=tester.widgetList<TextField>(find.byType(TextField)).singleWhere((f)=>f.decoration?.hintText=='科目名称');
+    expect(nameField.controller!.text,'新增上午的考试');
+    nameField.controller!.text='修改后的考试';
+    await tester.tap(find.text('保存修改'));
+    await tester.pumpAndSettle();
+    expect(find.text('新增上午的考试'),findsNothing);
+    expect(find.text('修改后的考试'),findsOneWidget);
     await tester.tap(find.byTooltip('删除此考试'));
     await tester.pumpAndSettle();
-    expect(find.text('新增上午的考试'), findsNothing);
+    expect(find.text('修改后的考试'), findsNothing);
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
-    expect(find.text('新增上午的考试'), findsOneWidget);
+    expect(find.text('修改后的考试'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

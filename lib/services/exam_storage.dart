@@ -38,8 +38,11 @@ class ExamStorage {
   }
 
   static Future<void> _store(List<Map<String, dynamic>> rows,
-      {String? semester, bool academic = false, String? expectedOwner}) async {
+      {String? semester, bool academic = false, String? expectedOwner, int? expectedRevision}) async {
     final prefs = await SharedPreferences.getInstance();
+    if (expectedRevision!=null && expectedRevision!=StorageService.accountRevision.value) {
+      throw StateError('账号已切换');
+    }
     if (expectedOwner != null &&
         expectedOwner != StorageService.accountKey(prefs)) {
       return;
@@ -57,6 +60,49 @@ class ExamStorage {
     revision.value++;
   }
 
+  static const _fields = ['name','date','end_date','start_time','end_time','classroom','teacher','raw_time'];
+
+  static Map<String,dynamic> _details(Map<String,dynamic> row) =>
+      {for (final k in _fields) if (row.containsKey(k)) k:row[k]};
+
+  static bool adjusted(Map<String,dynamic> row) => row['_localOriginal'] is Map;
+
+  // 学校更新了同一场考试的原始信息时，新安排优先，避免旧的本地修正误导提醒。
+  static void _keepEdits(List<Map<String,dynamic>> existing, Map<dynamic,Map<String,dynamic>> fresh) {
+    for (final entry in fresh.entries) {
+      final row=entry.value..remove('_localOriginal');
+      final old=existing.where((e)=>e['id']==entry.key && e['source']==row['source']).firstOrNull;
+      if(old==null || !adjusted(old))continue;
+      final original=Map<String,dynamic>.from(old['_localOriginal'] as Map);
+      if(!mapEquals(original,_details(row)))continue;
+      row..addAll(_details(old))..['_localOriginal']=original;
+    }
+  }
+
+  /// 空补丁表示恢复同步值。校验旧行和账号，避免覆盖编辑期间发生的同步。
+  static Future<List<Map<String,dynamic>>> editExam(Map<String,dynamic> before,
+      Map<String,String>? patch,{required int revisionAtOpen}) => _write(() async {
+    final list=await loadExams();
+    final i=list.indexWhere((e)=>e['id']==before['id'] && e['source']==before['source']);
+    if(i<0 || revisionAtOpen!=StorageService.accountRevision.value ||
+        jsonEncode(list[i])!=jsonEncode(before)) {
+      throw StateError('考试安排已变更，请刷新后再修改');
+    }
+    final row=list[i];
+    if(patch==null) {
+      if(!adjusted(row))return list;
+      final original=Map<String,dynamic>.from(row.remove('_localOriginal') as Map);
+      row.removeWhere((k,_)=>_fields.contains(k));
+      row.addAll(original);
+    } else {
+      if (row['source']!=sourceManual) row['_localOriginal']??=_details(row);
+      row.addAll(_details(patch));
+      row['raw_time']='';
+    }
+    await _store(list, expectedRevision:revisionAtOpen);
+    return list;
+  });
+
   static Future<void> mergeChaoxing(List<Map<String, dynamic>> fresh,
           {required Set<String> retired}) =>
       _write(() async {
@@ -65,6 +111,7 @@ class ExamStorage {
           for (final item in fresh) item['id'] as String: _normalize(item)
         };
         final rows = await loadExams();
+        _keepEdits(rows,byId);
         rows.removeWhere((entry) =>
             entry['source'] == sourceChaoxing &&
             (retired.contains(entry['id']) || byId.containsKey(entry['id'])));
@@ -122,6 +169,7 @@ class ExamStorage {
             .where((entry) => entry['source'] == sourceServer);
         final server = {for (final entry in incoming) entry['id']: entry};
         if (serverExams.isNotEmpty && server.isEmpty) return;
+        _keepEdits(existing, server);
         final other =
             existing.where((entry) => entry['source'] != sourceServer);
         await _store([...other, ...server.values],

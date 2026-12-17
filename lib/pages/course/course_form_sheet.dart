@@ -1,3 +1,4 @@
+import 'lesson_overview.dart';
 import 'package:flutter/material.dart';
 import '../../models/course_model.dart';
 import '../tools/campus_map_page.dart';
@@ -488,6 +489,7 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                         weeks: weeksText,
                         colorValue: colorValue,
                         exceptions: widget.course?.exceptions ?? const [],
+                        moved: widget.course?.moved ?? const [],
                         source: widget.course?.source ?? CourseSource.manual,
                         weekType: weekType,
                         pattern: pattern,
@@ -621,6 +623,7 @@ void showCourseDetailSheet(
                           S.tr('周次'),
                           course.weeks.isEmpty ? S.tr('全部') : course.weeks,
                           context),
+                      TextButton.icon(icon:const Icon(Icons.dashboard_outlined),label:const Text('课程概览 · 课次与笔记'),onPressed:()=>Navigator.push(ctx,MaterialPageRoute(builder:(_)=>LessonOverview(course)))),
                     ],
                   ),
                 ),

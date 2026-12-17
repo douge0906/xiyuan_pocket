@@ -7,7 +7,11 @@ import '../../theme/app_theme.dart';
 import '../services/course_storage.dart';
 import '../services/app_locale.dart';
 import '../../widgets/course_day_header.dart';
+import 'bisque_drip_chrome.dart';
+import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
 import 'liquid_glass.dart';
+import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
 /// 网格线颜色（v1.3.0：连续深浅，0 最淡 → 1 最深）。
@@ -402,6 +406,8 @@ class CourseWeekGrid extends StatelessWidget {
   final Color surfaceColor;
   final void Function(int weekday, int startSlot, int endSlot) onOpenAdd;
   final void Function(Course,int,int)? onCourseActions;
+  final void Function(List<Course>, int, int)? onSuspended;
+  final bool activeOnly;
   final void Function(Course course) onOpenDetail;
 
   /// 点击「冲突格」（同一时段多门课）→ 打开冲突解决弹窗（v1.6.0）。
@@ -429,6 +435,8 @@ class CourseWeekGrid extends StatelessWidget {
     required this.surfaceColor,
     required this.onOpenAdd,
     this.onCourseActions,
+    this.onSuspended,
+    this.activeOnly = false,
     required this.onOpenDetail,
     required this.onResolveConflict,
     this.onResolveForWeek,
@@ -461,6 +469,7 @@ class CourseWeekGrid extends StatelessWidget {
             gridLineColorFor(context, CourseStorage.gridLineDepthCache);
 
         final overlays = <Widget>[];
+        final suspended = <int, List<Course>>{};
         // v1.6.0：同一时段多门课不再直接叠放（后面的盖住前面的，看着像 App 出错）
         // —— 聚成「冲突组」：组内轮播显示 + 点击进解决弹窗。按星期收集后，
         // 组内按节次区间重叠合并（含完全重叠：同起止的两门）。
@@ -489,10 +498,15 @@ class CourseWeekGrid extends StatelessWidget {
                 week == selectedWeek) {
               continue;
             }
-            if(course.exceptions.contains(week*10+wd))continue;
+            if (course.exceptions.contains(week * 10 + wd)) {
+              if (onSuspended != null && week >= 1 && course.isSuspended(wd, week)) {
+                suspended.putIfAbsent(wd, () => []).add(course);
+              }
+              continue;
+            }
             final active = course.occursOn(wd, week);
             if (!active) {
-              if (!CourseStorage.showOtherWeeksCache ||
+              if (activeOnly || !CourseStorage.showOtherWeeksCache ||
                   examIds.contains(course.id)) {
                 continue;
               }
@@ -602,6 +616,47 @@ class CourseWeekGrid extends StatelessWidget {
                       animate: animateConflicts,
                     ),
             ));
+          }
+        }
+
+        // 停课只在网格显示，不参与冲突、提醒、课次或日程计算。
+        for (final entry in suspended.entries) {
+          final day = entry.key;
+          final week = CourseStorage.weekOfColumn(selectedWeek, day, todayWeekday);
+          final rows = entry.value..sort((a,b)=>a.startSlot.compareTo(b.startSlot));
+          for (var i=0; i<rows.length;) {
+            final row = rows[i++];
+            final group = [row];
+            var end = row.endSlot;
+            while (i<rows.length && rows[i].startSlot<=end) {
+              end=math.max(end,rows[i].endSlot);
+              group.add(rows[i++]);
+            }
+            final first=_indexForSlot(blocks,row.startSlot,isEnd:false);
+            final last=_indexForSlot(blocks,end,isEnd:true);
+            final covered=byWeekday[day]?.any((v)=>v.startIdx<=last && v.endIdx>=first)??false;
+            final left=timeColW+CourseStorage.columnOf(day,todayWeekday)*dayWidth;
+            final badge=covered?math.min(dayWidth,30.0):dayWidth;
+            overlays.add(Positioned(
+              top:first*(rowHeight+dividerHeight),
+              left:left+dayWidth-badge,width:badge,
+              height:covered?math.min(30,rowHeight):((last-first+1)*(rowHeight+dividerHeight)-dividerHeight),
+              child:Semantics(button:true,label:'${row.name} 已停课，点按恢复',
+                child:GestureDetector(key:ValueKey('suspended-$week-$day-${row.id}'),
+                  onTap:()=>onSuspended!(group,week,day),
+                  onLongPress:()=>onSuspended!(group,week,day),
+                  child:Container(margin:const EdgeInsets.all(1),
+                    decoration:BoxDecoration(
+                      color:covered?Theme.of(context).colorScheme.surface:context.textSecondary.withValues(alpha:.08),
+                      borderRadius:BorderRadius.circular(8),border:Border.all(color:context.textSecondary.withValues(alpha:.45))),
+                    child:covered?Icon(Icons.pause_circle_outline,size:18,color:context.textPrimary)
+                    : Stack(fit:StackFit.expand,children:[
+                        Opacity(opacity:.30,child:IgnorePointer(child:CourseCardWidget(course:row))),
+                        Center(child:Container(
+                          padding:const EdgeInsets.symmetric(vertical:2,horizontal:3),
+                          decoration:BoxDecoration(color:Theme.of(context).colorScheme.surface.withValues(alpha:.92),borderRadius:BorderRadius.circular(6)),
+                          child:FittedBox(fit:BoxFit.scaleDown,child:Text(group.length>1?'停课 · ${group.length}':'停课',style:TextStyle(color:context.textPrimary,fontSize:12,fontWeight:FontWeight.w700))))),
+                      ]))))));
           }
         }
 
@@ -820,6 +875,55 @@ class CourseCardWidget extends StatelessWidget {
           offset: const Offset(0, 4),
         ),
       ];
+    } else if (t.style == AppDesignStyle.bisqueDrip) {
+      radius = math.max(radius, 16.0);
+      dashed = false;
+      borderW = 0.75;
+      borderColor = t.cardStrokeColor;
+      final glaze = BisqueGlaze.ofIndex(paletteIdx);
+      surface = dimmed ? t.well : glaze.base;
+      fg = dimmed ? t.inkSecondary : glaze.onGlaze;
+      cardShadows = [
+        BoxShadow(
+          color: (dimmed ? const Color(0xFF5B4632) : glaze.deep)
+              .withValues(alpha: isDark ? 0.34 : 0.22),
+          blurRadius: 8,
+          offset: const Offset(0, 4),
+        ),
+      ];
+    } else if (t.style == AppDesignStyle.stubClub) {
+      radius = 12.0;
+      dashed = false;
+      borderW = 1.5;
+      borderColor = t.cardStrokeColor;
+      final swatch = StubClubPalette.swatchOf(paletteIdx);
+      surface = dimmed ? t.well : swatch.fill;
+      fg = dimmed ? t.inkSecondary : swatch.onFill;
+      cardShadows = const []; // Stub Club 规范：零阴影
+    } else if (t.style == AppDesignStyle.lilacBento) {
+      radius = 16.0;
+      dashed = false;
+      borderW = 2.0;
+      borderColor = t.cardStrokeColor;
+      final tileColors = [
+        LilacBentoPalette.tomato,
+        LilacBentoPalette.lime,
+        LilacBentoPalette.lilac,
+        LilacBentoPalette.sky,
+        LilacBentoPalette.peach,
+      ];
+      final fill = tileColors[paletteIdx % tileColors.length];
+      surface = dimmed ? t.well : fill;
+      fg = dimmed
+          ? t.inkSecondary
+          : LilacBentoPalette.onTile(fill, largeText: true);
+      cardShadows = [
+        BoxShadow(
+          color: t.isDark ? const Color(0xFF07050E) : LilacBentoPalette.ink,
+          offset: const Offset(2.5, 3),
+          blurRadius: 0,
+        ),
+      ];
     } else {
       surface = dimmed
           ? otherWeekGrayFor(rawBg, CourseStorage.otherWeeksDimCache, isDark)
@@ -1030,13 +1134,21 @@ class CourseCardWidget extends StatelessWidget {
       ),
     );
 
-    Widget card = !chalk && t.style == AppDesignStyle.native
+    Widget card = !chalk && t.isNativeGlass
         ? SizedBox.expand(
             child: LiquidGlassOpticalSheen(
               borderRadius: radius,
               tint: surface,
               isDark: isDark,
               shadows: cardShadows,
+              child: cardContent,
+            ),
+          )
+        : !chalk && t.isNativeChrome
+        ? SizedBox.expand(
+            child: LiquidChromeSurface(
+              borderRadius: radius,
+              tint: dimmed ? null : rawBg,
               child: cardContent,
             ),
           )
@@ -1101,8 +1213,10 @@ class CourseCardWidget extends StatelessWidget {
       );
     }
 
-    final stompCardOff =
-        !chalk && t.style == AppDesignStyle.stompboxGig ? 2.5 : 0.0;
+    final stompCardOff = !chalk && (t.style == AppDesignStyle.stompboxGig ||
+            t.style == AppDesignStyle.lilacBento)
+        ? 2.5
+        : 0.0;
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,

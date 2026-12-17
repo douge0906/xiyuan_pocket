@@ -1,3 +1,4 @@
+import '../course/move_mode.dart';
 import '../course/course_actions.dart';
 import '../../widgets/style_chrome.dart';
 import 'dart:async';
@@ -939,6 +940,13 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
       );
 
   List<Widget> _layoutItems() => [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: userCard(context, padding: EdgeInsets.zero, child: _actionTile(
+            icon: Icons.edit_calendar_outlined, title: '调课方式',
+            onTap: () => chooseMoveMode(context, settings: true),
+          )),
+        ),
         _collapsible(
           key: 'grid',
           icon: Icons.grid_on_rounded,

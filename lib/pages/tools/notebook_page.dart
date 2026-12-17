@@ -1,3 +1,7 @@
+import '../../services/course_link.dart';
+import 'notebook_archive.dart';
+import '../../widgets/action_panel.dart';
+import '../../widgets/entry_dialog.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:share_plus/share_plus.dart';
@@ -13,7 +17,9 @@ import '../../widgets/app_card.dart';
 import '../../widgets/coach_tip.dart';
 
 class NotebookPage extends StatefulWidget {
-  const NotebookPage({super.key});
+  const NotebookPage({super.key, this.course, this.courseRef = ''});
+  final String courseRef;
+  final String? course;
 
   @override
   State<NotebookPage> createState() => _NotebookPageState();
@@ -25,6 +31,8 @@ class _NotebookPageState extends State<NotebookPage> {
   bool _failed = false;
   String _query = '';
   bool _searching = false;
+  String? _category;
+  bool _alphabet = false;
 
   @override
   void initState() {
@@ -59,41 +67,44 @@ class _NotebookPageState extends State<NotebookPage> {
   }
 
   Future<void> _edit([PocketNote? note]) async {
-    await openNotebookEditor(context, note: note);
+    await openNotebookEditor(context,
+        note: note,
+        course: note == null ? widget.course : null,
+        courseRef: note == null ? widget.courseRef : note.courseRef);
     if (mounted) {
       _clearSearch();
       await _update(NotebookStore.read());
     }
   }
 
-  Future<void> _bin() async {
-    final rows = await NotebookStore.hidden();
-    if (!mounted) return;
-    final chosen = await showDialog<PocketNote>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-            title: const Row(
-                children: [Expanded(child: Text('草稿与回收站')), CloseButton()]),
-            content: SizedBox(
-                width: 380,
-                child: SingleChildScrollView(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  if (rows.isEmpty) const Text('暂无草稿或已删除的笔记'),
-                  for (final n in rows)
-                    ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(n.heading,
-                            maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle:
-                            Text(n.draft ? '草稿 · 继续编辑为新笔记' : '已删除 · 点按恢复'),
-                        onTap: () => Navigator.pop(ctx, n))
-                ])))));
-    if (!mounted || chosen == null) return;
-    if (chosen.draft) {
-      await _edit(chosen);
-    } else {
-      await _update(NotebookStore.restore(chosen));
+  Future<void> _organize() async {
+    final v = await pickAction(
+        context,
+        '整理笔记',
+        [
+          panelItem('草稿箱', Icons.drafts_outlined),
+          panelItem('回收站', Icons.delete_outline),
+          panelItem(_alphabet ? '按修改时间排序' : '按标题排序', Icons.sort_by_alpha,
+              id: 'sort'),
+          panelItem('备份与导入', Icons.folder_zip_outlined)
+        ],
+        groupAt: 2);
+    if (v == null || !mounted) return;
+    if (v == 'sort') {
+      setState(() => _alphabet = !_alphabet);
+      return;
     }
+    if (v == '备份与导入') {
+      await openNotebookData(context);
+    } else {
+      await Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => NotebookArchive(
+                  drafts: v == '草稿箱',
+                  edit: (c, n) => openNotebookEditor(c, note: n))));
+    }
+    if (mounted) _update(NotebookStore.read());
   }
 
   void _clearSearch() {
@@ -119,31 +130,52 @@ class _NotebookPageState extends State<NotebookPage> {
   @override
   Widget build(BuildContext context) {
     final notes = _notes;
-    final visible = notes
-            ?.where((note) =>
+    final scoped = notes?.where((n) =>
+        widget.course == null ||
+        CourseLink(widget.course!, widget.courseRef)
+            .matches(n.course, n.courseRef));
+    final categories = {
+      for (final n in scoped ?? <PocketNote>[])
+        if (n.category.isNotEmpty) n.category
+    };
+    final active = categories.contains(_category) ? _category : null;
+    final visible = scoped
+            ?.where((n) => active == null || n.category == active)
+            .where((note) =>
                 note.category.toLowerCase().contains(_query) ||
                 note.course.toLowerCase().contains(_query) ||
                 note.heading.toLowerCase().contains(_query) ||
                 note.body.toLowerCase().contains(_query))
             .toList() ??
         [];
+    if (_alphabet) {
+      visible.sort((a, b) => a.pinned == b.pinned
+          ? a.heading.compareTo(b.heading)
+          : a.pinned
+              ? -1
+              : 1);
+    }
     return Stack(children: [
       StyledPageScaffold(
         appBar: AppBar(
           centerTitle: true,
-          title: Text(S.tr('记事本')),
+          title: Text(widget.course ?? S.tr('记事本'),
+              maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
             IconButton(
-                onPressed: _bin,
-                tooltip: '草稿与回收站',
-                icon: const Icon(Icons.restore)),
+                onPressed: _organize,
+                tooltip: '整理笔记',
+                icon: const Icon(Icons.folder_open_rounded)),
             IconButton(
               tooltip: S.tr(_searching ? '关闭搜索' : '搜索记事'),
               icon:
                   Icon(_searching ? Icons.close_rounded : Icons.search_rounded),
               onPressed: () {
                 if (_searching) _clearSearch();
-                setState(() => _searching = !_searching);
+                setState(() {
+                  _searching = !_searching;
+                  _category = null;
+                });
               },
             ),
           ],
@@ -172,12 +204,27 @@ class _NotebookPageState extends State<NotebookPage> {
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                            S.trArgs('{n} 条记事 · 仅本机', {'n': notes.length}),
+                            S.trArgs('{n} 条记事 · 仅本机', {'n': visible.length}),
                             style: TextStyle(
                                 color: context.textSecondary,
                                 fontSize: AppTheme.fontSmall)),
                       ),
                     ),
+                    if (categories.isNotEmpty && !_searching)
+                      SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                          scrollDirection: Axis.horizontal,
+                          child: Row(children: [
+                            for (final name in <String?>[null, ...categories])
+                              Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                      showCheckmark: false,
+                                      label: Text(name ?? '全部'),
+                                      selected: active == name,
+                                      onSelected: (_) =>
+                                          setState(() => _category = name)))
+                          ])),
                     if (_searching)
                       Padding(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -248,7 +295,7 @@ class _NotebookPageState extends State<NotebookPage> {
         const FirstUseTip(
           id: 'notebook_page',
           title: '新建一页笔记',
-          message: '写好标题和正文后点完成，笔记会以卡片显示。常用的笔记可以置顶。',
+          message: '写好后点完成。点右上方的文件夹可打开草稿箱和回收站，或备份笔记。',
           bottom: true,
           inset: 60,
         ),
@@ -323,18 +370,15 @@ class _NotebookPageState extends State<NotebookPage> {
                     style: TextStyle(
                         fontSize: AppTheme.fontCaption,
                         color: context.textTertiary))),
-            PopupMenuButton<String>(
-              tooltip: S.tr('更多'),
-              icon:
-                  Icon(Icons.more_horiz_rounded, color: context.textSecondary),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                    value: 'delete',
-                    child: Text(S.tr('删除'),
-                        style: TextStyle(color: context.dangerColor))),
-              ],
-              onSelected: (_) => _remove(note),
-            ),
+            IconButton(
+                tooltip: S.tr('更多'),
+                icon: Icon(Icons.more_horiz_rounded,
+                    color: context.textSecondary),
+                onPressed: () async {
+                  final v = await pickAction(context, note.heading,
+                      [panelItem(S.tr('删除'), Icons.delete_outline_rounded)]);
+                  if (v != null && mounted) await _remove(note);
+                }),
           ]),
         ]),
       ),
@@ -343,59 +387,138 @@ class _NotebookPageState extends State<NotebookPage> {
 }
 
 Future<void> openNotebookEditor(BuildContext context,
-    {String? course, PocketNote? note}) async {
+    {String? course, String? courseRef, PocketNote? note}) async {
   await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-          builder: (_) => _NoteEditor(note: note, course: course)));
+          builder: (_) => _NoteEditor(
+              note: note,
+              course: course,
+              courseRef: courseRef ?? note?.courseRef ?? '')));
 }
 
 class _NoteEditor extends StatefulWidget {
-  const _NoteEditor({this.note, this.course});
+  const _NoteEditor({this.note, this.course, required this.courseRef});
+  final String courseRef;
   final PocketNote? note;
   final String? course;
   @override
   State<_NoteEditor> createState() => _NoteEditorState();
 }
 
-class _NoteEditorState extends State<_NoteEditor> {
+class _NoteEditorState extends State<_NoteEditor> with WidgetsBindingObserver {
+  final _undo = UndoHistoryController();
+  final _bodyFocus = FocusNode();
+  int _seq = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (!_saving && _dirty && !_empty) {
+        timer?.cancel();
+        unawaited(_flush(_seq));
+      }
+    }
+  }
+
+  void _checklist() {
+    final sel = _text.selection;
+    final pos = sel.isValid ? sel.start : _text.text.length;
+    final initial = pos == 0 ? 0 : _text.text.lastIndexOf('\n', pos - 1) + 1;
+    final row = _text.text.substring(initial);
+    final checked = row.startsWith('☑ '), blank = row.startsWith('☐ ');
+    final value = _text.text.replaceRange(
+        initial, initial + (checked || blank ? 2 : 0), blank ? '☑ ' : '☐ ');
+    _text.value = TextEditingValue(
+        text: value,
+        selection:
+            TextSelection.collapsed(offset: pos + (checked || blank ? 0 : 2)));
+    _bodyFocus.requestFocus();
+    _change();
+  }
+
   late final _title = TextEditingController(text: widget.note?.heading);
   late final _text = TextEditingController(text: widget.note?.body);
   late final draftId = widget.note?.draft == true
       ? widget.note!.id
-      : 'draft:${widget.note?.id ?? DateTime.now().microsecondsSinceEpoch}';
+      : 'draft:${DateTime.now().microsecondsSinceEpoch}';
   late String category = widget.note?.category ?? '',
       course = widget.course ?? widget.note?.course ?? '',
       image = widget.note?.image ?? '';
+  late String courseRef = widget.courseRef;
   Timer? timer;
   bool autosaved = false;
   void _change() {
     setState(() => autosaved = false);
     timer?.cancel();
-    timer = Timer(const Duration(milliseconds: 600), () async {
-      try {
-        if (_empty || !_dirty) {
-          await NotebookStore.purge(draftId);
-          return;
-        }
-        await NotebookStore.autosave(PocketNote(
-            id: draftId,
-            text: _text.text,
-            title: _title.text,
-            updated: DateTime.now(),
-            category: category,
-            course: course,
-            image: image,
-            draft: true));
-        if (mounted) setState(() => autosaved = true);
-      } catch (_) {
-        if (mounted) setState(() => _failed = true);
+    final seq = ++_seq;
+    timer = Timer(const Duration(milliseconds: 600), () => _flush(seq));
+  }
+
+  Future<bool> _flush(int seq) async {
+    try {
+      if (_empty || !_dirty) {
+        if (widget.note?.draft != true) await NotebookStore.purge(draftId);
+        return true;
       }
-    });
+      await NotebookStore.autosave(PocketNote(
+          id: draftId,
+          text: _text.text,
+          title: _title.text,
+          updated: DateTime.now(),
+          category: category,
+          course: course,
+          courseRef: courseRef,
+          image: image,
+          draft: true));
+      if (mounted && seq == _seq) {
+        setState(() {
+          autosaved = true;
+          _failed = false;
+        });
+      }
+      return true;
+    } catch (_) {
+      if (mounted && seq == _seq) setState(() => _failed = true);
+      return false;
+    }
   }
 
   Future<void> _action(String action) async {
     try {
+      if (action == '历史版本') {
+        final rows = widget.note!.history;
+        final pick = await showDialog<int>(
+            context: context,
+            builder: (ctx) => ActionPanel(
+                title: '历史版本',
+                caption: '最多保留 5 次短文本修改，选取后可编辑再保存',
+                child: Column(children: [
+                  for (final (i, v) in rows.indexed)
+                    ExpansionTile(
+                        title: Text(v.title.isEmpty ? '无标题' : v.title),
+                        subtitle:
+                            Text(v.at.replaceFirst('T', ' ').split('.').first),
+                        children: [
+                          SelectableText(v.body),
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx, i),
+                              child: const Text('载入到编辑器'))
+                        ])
+                ])));
+        if (pick != null && mounted) {
+          _title.text = rows[pick].title;
+          _text.text = rows[pick].body;
+          _change();
+        }
+        return;
+      }
       if (action == '导出') {
         final md =
             '# ${_title.text}\n\n$category $course\n\n${_text.text}\n\n${image.isEmpty ? '' : '![附件](data:image/jpeg;base64,$image)'}';
@@ -419,43 +542,53 @@ class _NoteEditorState extends State<_NoteEditor> {
       } else if (action == '移除图片') {
         image = '';
       } else {
-        final courses =
-            (await CourseStorage.loadCourses()).map((v) => v.name).toSet();
-        if (!mounted) return;
-        String value = category;
-        final pick = await showDialog<String>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-                    title: Row(children: [
-                      Expanded(child: Text(action)),
-                      const CloseButton()
-                    ]),
-                    content: action == '分类'
-                        ? TextFormField(
+        final String? pick;
+        if (action == '分类') {
+          String value = category;
+          pick = await showDialog<String>(
+              context: context,
+              builder: (ctx) => EntryDialog(
+                      title: action,
+                      action: '完成',
+                      onSave: () => Navigator.pop(ctx, value.trim()),
+                      children: [
+                        TextFormField(
                             initialValue: value,
+                            decoration: EntryDialog.field(ctx, '分类名称'),
                             onChanged: (v) => value = v,
                             maxLength: 24)
-                        : SingleChildScrollView(
-                            child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                for (final c in ['', ...courses])
-                                  ListTile(
-                                      title: Text(c.isEmpty ? '不关联' : c),
-                                      onTap: () => Navigator.pop(ctx, c))
-                              ])),
-                    actions: [
-                      if (action == '分类')
-                        TextButton(
-                            onPressed: () => Navigator.pop(ctx, value.trim()),
-                            child: const Text('完成'))
-                    ]));
-        if (pick == null) return;
-        if (action == '分类') {
-          category = pick;
+                      ]));
         } else {
-          course = pick;
+          final table = await CourseStorage.activeTable();
+          final options = {
+            for (final c in table.courses)
+              CourseLink.forLesson(table.id, c).key: c
+          };
+          if (!mounted) return;
+          final choice = await pickAction(
+              context,
+              action,
+              [
+                panelItem('不关联', Icons.link_off, id: ''),
+                for (final entry in options.entries)
+                  panelItem(
+                      [entry.value.name, entry.value.teacher]
+                          .where((s) => s.trim().isNotEmpty)
+                          .join(' · '),
+                      Icons.school_outlined,
+                      id: entry.key)
+              ],
+              selected:
+                  courseRef.isEmpty && course.isNotEmpty ? null : courseRef,
+              caption: table.name);
+          if (choice == null || !mounted) return;
+          courseRef = choice;
+          course = options[choice]?.name ?? '';
+          _change();
+          return;
         }
+        if (pick == null || !mounted) return;
+        category = pick;
       }
       if (mounted) _change();
     } catch (_) {
@@ -473,6 +606,7 @@ class _NoteEditorState extends State<_NoteEditor> {
   bool get _dirty =>
       widget.note?.draft == true ||
       category != (widget.note?.category ?? '') ||
+      courseRef != (widget.note?.courseRef ?? '') ||
       course != (widget.note?.course ?? '') ||
       image != (widget.note?.image ?? '') ||
       _text.text.trim() != (widget.note?.body ?? '') ||
@@ -482,6 +616,9 @@ class _NoteEditorState extends State<_NoteEditor> {
   @override
   void dispose() {
     timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _undo.dispose();
+    _bodyFocus.dispose();
     _title.dispose();
     _text.dispose();
     super.dispose();
@@ -491,36 +628,58 @@ class _NoteEditorState extends State<_NoteEditor> {
     if (_saving || _discard) return;
     if (_dirty) {
       _discard = true;
-      final leave = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: ctx.cardColor,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              side: BorderSide(color: ctx.borderColor)),
-          title: Row(children: [
-            Expanded(child: Text(S.tr('放弃更改？'))),
-            IconButton(
-                tooltip: S.tr('关闭'),
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => Navigator.pop(ctx, false)),
-          ]),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(S.tr('放弃更改'),
-                    style: TextStyle(color: ctx.dangerColor))),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(S.tr('继续编辑'))),
-          ],
-        ),
-      );
+      final leave = await showDialog<int>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+                  backgroundColor: ctx.cardColor,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                      side: BorderSide(color: ctx.borderColor)),
+                  title: Row(children: [
+                    const Expanded(child: Text('离开编辑器？')),
+                    IconButton(
+                        tooltip: '关闭',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.pop(ctx, 0))
+                  ]),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, 1),
+                        child: Text(S.tr('放弃更改'),
+                            style: TextStyle(color: ctx.dangerColor))),
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, 0),
+                        child: Text(S.tr('继续编辑'))),
+                    if (!_empty)
+                      FilledButton(
+                          onPressed: () => Navigator.pop(ctx, 2),
+                          child: const Text('保留草稿'))
+                  ]));
       _discard = false;
-      if (!mounted || leave != true) return;
+      if (!mounted || leave == null || leave == 0) return;
       timer?.cancel();
-      await NotebookStore.purge(draftId);
+      setState(() => _saving = true);
+      try {
+        if (leave == 2) {
+          if (!await _flush(++_seq)) {
+            if (mounted) setState(() => _saving = false);
+            return;
+          }
+        } else if (widget.note?.draft != true) {
+          await NotebookStore.purge(draftId);
+        } else {
+          await NotebookStore.autosave(widget.note!);
+        }
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _saving = false;
+            _failed = true;
+          });
+        }
+        return;
+      }
       if (!mounted) return;
     }
     Navigator.pop(context);
@@ -536,6 +695,7 @@ class _NoteEditorState extends State<_NoteEditor> {
           existing: widget.note?.draft == true ? null : widget.note,
           category: category,
           course: course,
+          courseRef: courseRef,
           image: image,
           draftId: draftId);
       if (mounted) Navigator.pop(context, true);
@@ -566,18 +726,21 @@ class _NoteEditorState extends State<_NoteEditor> {
                 icon: const Icon(Icons.close_rounded)),
             title: Text(S.tr(widget.note == null ? '新建笔记' : '编辑记事')),
             actions: [
-              PopupMenuButton<String>(
-                  tooltip: "笔记工具",
-                  onSelected: _action,
-                  itemBuilder: (_) => [
-                        for (final a in [
-                          "分类",
-                          "关联课程",
-                          image.isEmpty ? "插入图片" : "移除图片",
-                          "导出"
-                        ])
-                          PopupMenuItem(value: a, child: Text(a))
-                      ]),
+              IconButton(
+                  tooltip: '笔记工具',
+                  icon: const Icon(Icons.more_horiz_rounded),
+                  onPressed: () async {
+                    final v = await pickAction(context, '笔记工具', [
+                      if (widget.note?.history.isNotEmpty == true)
+                        panelItem('历史版本', Icons.history),
+                      panelItem('分类', Icons.sell_outlined),
+                      panelItem('关联课程', Icons.school_outlined),
+                      panelItem(image.isEmpty ? '插入图片' : '移除图片',
+                          Icons.image_outlined),
+                      panelItem('导出', Icons.ios_share_rounded)
+                    ]);
+                    if (v != null && mounted) await _action(v);
+                  }),
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: FilledButton(
@@ -619,11 +782,9 @@ class _NoteEditorState extends State<_NoteEditor> {
                                         const CloseButton(),
                                         Flexible(
                                             child: InteractiveViewer(
-                                                child: Image.memory(
-                                                    base64Decode(image))))
+                                                child: noteImage(image)))
                                       ]))),
-                          child: Image.memory(base64Decode(image),
-                              width: 40, height: 36)),
+                          child: noteImage(image, width: 40, height: 36)),
                     Expanded(
                         child: Text(
                             [category, course]
@@ -636,6 +797,8 @@ class _NoteEditorState extends State<_NoteEditor> {
                 Expanded(
                   child: TextField(
                     controller: _text,
+                    focusNode: _bodyFocus,
+                    undoController: _undo,
                     readOnly: _saving,
                     onChanged: (_) => _change(),
                     minLines: null,
@@ -654,15 +817,33 @@ class _NoteEditorState extends State<_NoteEditor> {
                     ),
                   ),
                 ),
-                Row(children: [
-                  Icon(Icons.phone_android_rounded,
-                      size: 14, color: context.textSecondary),
-                  const SizedBox(width: 6),
-                  Text(S.tr(autosaved ? '草稿已保存' : '仅保存在本机'),
-                      style: TextStyle(
-                          fontSize: AppTheme.fontCaption,
-                          color: context.textSecondary)),
-                ]),
+                ValueListenableBuilder<UndoHistoryValue>(
+                    valueListenable: _undo,
+                    builder: (_, state, child) => Row(children: [
+                          IconButton(
+                              tooltip: '清单项或切换完成',
+                              onPressed: _saving ? null : _checklist,
+                              icon: const Icon(Icons.checklist_rounded)),
+                          IconButton(
+                              tooltip: '撤销输入',
+                              onPressed:
+                                  !_saving && state.canUndo ? _undo.undo : null,
+                              icon: const Icon(Icons.undo_rounded)),
+                          IconButton(
+                              tooltip: '重做输入',
+                              onPressed:
+                                  !_saving && state.canRedo ? _undo.redo : null,
+                              icon: const Icon(Icons.redo_rounded)),
+                          Expanded(
+                              child: Text(
+                                  '${_text.text.characters.length} 字 · ${autosaved ? '草稿已保存' : '仅本机'}',
+                                  textAlign: TextAlign.end,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: AppTheme.fontSmall,
+                                      color: context.textSecondary)))
+                        ]))
               ]),
             ),
           ),

@@ -1,5 +1,5 @@
-import 'package:xiyuan_pocket/services/storage_service.dart';
 import 'dart:convert';
+import 'package:xiyuan_pocket/services/storage_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xiyuan_pocket/services/exam_plan.dart';
@@ -25,21 +25,16 @@ void main() {
     expect(plan.conflicts, {a, b});
     expect(plan.timed.keys, [a, b, c]);
   });
-  test('跨日考试保留至次日结束，日历时区、换行、折行和双提醒正确', () {
+  test('跨日考试保留至次日结束，结束后标记已完成', () {
     final overnight = {
       ...exam('23:00', '10:00', name: '中文考试' * 20),
       'date': '2026-12-14',
       'end_date': '2026-12-15'
     };
     final plan = ExamPlan([overnight], now);
-    final ics = plan.calendar(now);
-    expect(ics, contains('DTSTART:20261214T150000Z\r\nDTEND:20261215T020000Z'));
-    expect(ics, contains(r'LOCATION:A\,101\;楼\n二层'));
-    expect(ics, contains('TRIGGER:-P1D'));
-    expect(ics, contains('TRIGGER:-PT2H'));
-    expect(ics.split('\r\n').every((l) => utf8.encode(l).length <= 75), isTrue);
-    expect(ics.endsWith('END:VCALENDAR\r\n'), isTrue);
-  });
+    expect(plan.timed[overnight]?.endsAt, DateTime(2026, 12, 15, 10));
+     expect(ExamPlan([overnight], DateTime(2026, 12, 15, 11)).finished, contains(overnight));
+   });
   test('首次查询和手动项不误报调整，考场变动会标出', () {
     final a = exam('09:00', '10:00');
     final b = {...a, 'classroom': 'B102'};

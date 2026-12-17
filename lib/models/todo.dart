@@ -11,6 +11,7 @@ class Todo {
   final String tag;
   final String category;
   final String linkedCourse;
+  final String courseRef;
   final String noteId;
   final List<String> steps;
   final List<int> checked;
@@ -93,6 +94,7 @@ class Todo {
     this.tag = '',
     this.category = '',
     this.linkedCourse = '',
+    this.courseRef = '',
     this.noteId = '',
     this.steps = const [],
     this.checked = const [],
@@ -234,6 +236,7 @@ class Todo {
     String? tag,
     String? category,
     String? linkedCourse,
+    String? courseRef,
     String? noteId,
     List<String>? steps,
     List<int>? checked,
@@ -260,6 +263,10 @@ class Todo {
       tag: tag ?? this.tag,
       category: category ?? this.category,
       linkedCourse: linkedCourse ?? this.linkedCourse,
+      courseRef: courseRef ??
+          (linkedCourse != null && linkedCourse != this.linkedCourse
+              ? ''
+              : this.courseRef),
       noteId: noteId ?? this.noteId,
       steps: steps ?? this.steps,
       checked: checked ?? this.checked,
@@ -271,6 +278,7 @@ class Todo {
   Map<String, dynamic> toJson() => {
         if (tag.isNotEmpty) 'tag': tag,
         if (category.isNotEmpty) 'category': category,
+        if (courseRef.isNotEmpty) 'courseRef': courseRef,
         if (linkedCourse.isNotEmpty) 'linkedCourse': linkedCourse,
         if (noteId.isNotEmpty) 'noteId': noteId,
         if (steps.isNotEmpty) 'steps': steps,
@@ -358,6 +366,7 @@ class Todo {
       completedDay: completedDay,
       tag: json['tag']?.toString() ?? '',
       category: json['category']?.toString() ?? '',
+      courseRef: json['courseRef']?.toString() ?? '',
       linkedCourse: json['linkedCourse']?.toString() ?? '',
       noteId: json['noteId']?.toString() ?? '',
       steps: json['steps'] is List
