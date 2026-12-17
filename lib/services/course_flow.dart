@@ -5,7 +5,17 @@ import 'course_evaluation.dart';
 import 'course_portal.dart';
 
 String _str(dynamic x) => x?.toString().trim() ?? '';
-int _number(dynamic x) => int.parse(_str(x));
+int _number(dynamic x) {
+  final n = num.parse(_str(x));
+  if (!n.isFinite || n != n.truncate()) throw const FormatException('学校数值格式变化');
+  return n.toInt();
+}
+
+num _score(dynamic raw) {
+  final n = num.tryParse(_str(raw));
+  if (n == null || !n.isFinite || n < 0 || n > 100) throw '问卷分值无效，请刷新核对。';
+  return n;
+}
 
 class CourseTask {
   CourseTask(this.data);
@@ -129,38 +139,50 @@ class CourseFlow {
     return [...items.where((e) => e.active), ...items.where((e) => !e.active)];
   }
 
-  Future<CourseList> load(CourseTask task) async {
+  Future<CourseList> load(CourseTask task, {CourseList? verifiedRoster}) async {
     if (!task.supported || task.total <= 0) throw '仅支持按排名打分的课程任务。';
     final owner = client.owner.trim();
     if (!client.connected || owner.isEmpty || task.id.isEmpty) {
       throw '请重新连接学校并选择任务。';
     }
     final query = {'taskid': task.id};
+    // Every completed ranking has all courses in the first endpoint. Reuse
+    // quotas only within this validated submission and validate every row.
+    final fast = verifiedRoster != null &&
+        verifiedRoster.ranking.ready &&
+        verifiedRoster.snapshot['owner'] == owner &&
+        verifiedRoster.task.id == task.id;
     final data = await Future.wait([
       client.read('getAlreadyRankGradCourses', query),
-      client.read('getXspjRankGradCourses', query),
-      client.read('getXspjRankGrad', {'pjjsrc': task.total.toString()}),
-    ]);
-    final rules = data.last;
-    final caps = maps(rules['pjjsrc']);
-    final bands = <JsonMap>[];
-    for (final band in maps(rules['pageData'])) {
-      final cap = caps
-          .singleWhere((e) => _str(e['tpj_rank_grad_id']) == _str(band['id']));
-      final range = "${band['QSFS']}-${band['JSFS']}";
-      scoreBand(range);
-      bands.add({
-        'name': band['FSDMC'],
-        'range': range,
-        'max': _number(cap['quota'])
-      });
+      if (!fast) client.read('getXspjRankGradCourses', query),
+      if (!fast)
+        client.read('getXspjRankGrad', {'pjjsrc': task.total.toString()}),
+    ], eagerError: true);
+    final ranked = maps(data[0]['pageData']);
+    if (fast && ranked.length != task.total) {
+      throw '学校课程列表正在更新，请刷新核对。';
     }
-    bands.sort((a, b) =>
-        scoreBand(b['range']).lower.compareTo(scoreBand(a['range']).lower));
+    final pending = fast ? <JsonMap>[] : maps(data[1]['pageData']);
+    final bands = fast ? verifiedRoster.ranking.bands : <JsonMap>[];
+    if (!fast) {
+      final rules = data.last;
+      final caps = maps(rules['pjjsrc']);
+      for (final band in maps(rules['pageData'])) {
+        final cap = caps.singleWhere(
+            (e) => _str(e['tpj_rank_grad_id']) == _str(band['id']));
+        final range = "${_number(band['QSFS'])}-${_number(band['JSFS'])}";
+        scoreBand(range);
+        bands.add({
+          'name': band['FSDMC'],
+          'range': range,
+          'max': _number(cap['quota'])
+        });
+      }
+      bands.sort((a, b) =>
+          scoreBand(b['range']).lower.compareTo(scoreBand(a['range']).lower));
+    }
     final groups = List.generate(bands.length + 1, (_) => <JsonMap>[]);
     final keys = <String>{};
-    final ranked = maps(data[0]['pageData']);
-    final pending = maps(data[1]['pageData']);
     if (client.owner.trim() != owner || !client.connected) {
       throw '账号已切换，请重新连接。';
     }
@@ -179,12 +201,13 @@ class CourseFlow {
       if (isPending) {
         row.remove('id');
         row['taskid'] = task.data['taskid'];
-        if (_str(row['course_ranking_interval']).isEmpty &&
-            num.tryParse(_str(row['totalscore'])) == 0 &&
-            _str(row['commit_time']).isEmpty &&
-            _str(row['hassubmit']) != '1') {
-          row['totalscore'] = '';
-        }
+      }
+      // Never discard an actual zero with a submission marker or timestamp.
+      if ((isPending || _str(row['hassubmit']) == '0') &&
+          num.tryParse(_str(row['totalscore'])) == 0 &&
+          _str(row['commit_time']).isEmpty &&
+          _str(row['hassubmit']) != '1') {
+        row['totalscore'] = '';
       }
       final key = jsonEncode([
         for (final k in [
@@ -278,7 +301,7 @@ class CourseFlow {
             for (final o in maps(q['optionarr']))
               {
                 'label': o['title'],
-                'points': ((o['score'] as num) * 100).round()
+                'points': (_score(o['score']) * 100).round()
               }
           ]
       ]
@@ -317,21 +340,61 @@ class CourseFlow {
         ScorePlan(0, List.filled((form['options'] as List).length, -1)), '');
   }
 
-  Future<List<CourseDraft>> preview(CourseList list) async {
+  Future<List<CourseDraft>> preview(CourseList list,
+      {Map<String, CourseDraft> locked = const {}}) async {
     if (!list.task.active || !list.ranking.ready) throw '请先完成排名。';
     final pending = list.rows.where((r) => r['done'] != true).toList();
     if (pending.isEmpty) throw '没有待评课程。';
     final forms = await _forms(list.task, pending, _previewReader(list));
     final used = existing(list.rows);
-    final comments = CourseDraft.suggestions();
-    final result = <CourseDraft>[];
+    if (used.length != list.done) throw '学校存在同分记录，请先核对已评课程。';
+    final fixed = <String, CourseDraft>{};
     for (final row in pending) {
+      final d = locked[row['key']];
+      if (d == null) continue;
       final form = forms[row['raw']['pjcoursetype']]!;
-      final plan = ScorePlan.best(CourseDraft.points(form), row['band'], used);
-      if (plan == null) throw '分档内没有可用的不重复分数，请调整排名。';
-      used.add(plan.total);
-      result.add(CourseDraft(
-          row, form, plan, comments[result.length % comments.length]));
+      if (d.original != null ||
+          d.row['band'] != row['band'] ||
+          d.row['key'] != row['key'] ||
+          d.form['sig'] != form['sig']) {
+        throw '手动草稿与当前问卷不一致，请重新填写。';
+      }
+      final bound = CourseDraft(row, form, d.plan, d.comment);
+      commentPayload(bound);
+      if (!used.add(d.plan.total)) throw '手动评分与其他课程同分，请先调整。';
+      fixed[row['key']] = bound;
+    }
+    final comments = fixed.length == pending.length
+        ? <String>[]
+        : CourseDraft.suggestions(minLength: forms.values.first['min']);
+    final batch = await CourseScoreBatch.prepare([
+      for (final row in pending)
+        if (!fixed.containsKey(row['key']))
+          (forms[row['raw']['pjcoursetype']]!, row['band'] as String)
+    ]);
+    final result = <CourseDraft>[];
+    for (final group in list.ranking.groups.skip(1)) {
+      var ceiling = 10000;
+      for (final row in group) {
+        final d = fixed[row['key']];
+        if (row['done'] == true || d != null) {
+          final value = d?.plan.total ?? existing([row]).single;
+          if (value > ceiling) throw '手动或已评得分与当前排名冲突，请先调整排名或分数。';
+          if (d != null) result.add(d);
+          ceiling = value - 1;
+          continue;
+        }
+        final form = forms[row['raw']['pjcoursetype']]!;
+        final plan = batch
+            .options(form, row['band'])
+            .where((p) => p.total <= ceiling && !used.contains(p.total))
+            .firstOrNull;
+        if (plan == null) throw '当前排名与保留分数无法同时满足，请调整排名或手动评分。';
+        used.add(plan.total);
+        ceiling = plan.total - 1;
+        result.add(CourseDraft(
+            row, form, plan, comments[result.length % comments.length]));
+      }
     }
     return result;
   }
@@ -396,7 +459,8 @@ class CourseFlow {
     final read = _previewReader(list, active);
     final reserved = existing(list.rows);
     if (reserved.length != list.done) throw '原评价存在重复分数，请先在学校系统核对。';
-    final suggestions = CourseDraft.suggestions();
+    List<String> suggestions = const [];
+    final batch = CourseScoreBatch();
     final drafts = <CourseDraft>[];
     // Start templates and originals together. Allocate scores strictly in
     // ranking order, even when the last answer arrives first.
@@ -415,8 +479,12 @@ class CourseFlow {
         final form = templates[r['raw']['pjcoursetype']]!;
         final original = _original(r, form, data);
         final plan = only == null
-            ? ScorePlan.best(CourseDraft.points(form), r['band'],
-                {...reserved}..remove(original.plan.total))
+            ? batch
+                .options(form, r['band'])
+                .where((p) =>
+                    p.total == original.plan.total ||
+                    !reserved.contains(p.total))
+                .firstOrNull
             : null;
         reserved.add(plan?.total ?? original.plan.total);
         drafts.add(CourseDraft(
@@ -434,6 +502,10 @@ class CourseFlow {
     try {
       await Future.wait<void>([
         _forms(list.task, rows, read).then((v) {
+          if (only == null) {
+            suggestions =
+                CourseDraft.suggestions(minLength: v.values.first['min']);
+          }
           forms = v;
           drain();
         }),
@@ -479,27 +551,30 @@ class CourseFlow {
     }
     final rows = list.rows.where((r) => r['done'] == true).toList();
     final forms = await _forms(list.task, rows, _previewReader(list));
-    final reserved = existing(rows);
-    if (reserved.length != rows.length) throw '原评价存在重复分数，请先核对。';
-    // Changing bands resets these answers when the ranking is saved.
-    reserved.removeAll(existing(plan.affected));
-    final comments = CourseDraft.suggestions();
+    if (existing(rows).length != rows.length) throw '原评价存在重复分数，请先核对。';
+    final owners = _owners(plan);
+    final comments =
+        CourseDraft.suggestions(minLength: forms.values.first['min']);
     final result = <CourseDraft>[];
+    final batch = await CourseScoreBatch.prepare([
+      for (var i = 1; i < plan.groups.length; i++)
+        for (final row in plan.groups[i])
+          if (row['done'] == true)
+            (
+              forms[row['raw']['pjcoursetype']]!,
+              plan.bands[i - 1]['range'] as String
+            )
+    ]);
     for (var i = 1; i < plan.groups.length; i++) {
       final band = plan.bands[i - 1]['range'] as String;
-      var ceiling = scoreBand(band).upper;
+      final group = plan.groups[i].where((r) => r['done'] == true).toList();
+      final scores = batch.regrade(group, forms, band, owners);
+      var k = 0;
       for (final (j, row) in plan.groups[i].indexed) {
         if (row['done'] != true) continue;
-        if (row['band'] == band) reserved.remove(existing([row]).single);
-        final form = forms[row['raw']['pjcoursetype']]!;
-        final score = ScorePlan.best(CourseDraft.points(form), band, reserved,
-            ceiling: ceiling);
-        if (score == null) throw '当前排名无法在档内生成递减且不重复的分数，请调整顺序。';
-        reserved.add(score.total);
-        ceiling = score.total - 1;
         final projected = {...row, 'band': band, 'rank': j + 1, 'done': false};
-        final draft = CourseDraft(
-            projected, form, score, comments[result.length % comments.length]);
+        final draft = CourseDraft(projected, forms[row['raw']['pjcoursetype']]!,
+            scores[k++], comments[result.length % comments.length]);
         commentPayload(draft);
         result.add(draft);
       }
@@ -507,13 +582,24 @@ class CourseFlow {
     return result;
   }
 
+  Map<int, String> _owners(RankPlan plan) => {
+        for (var i = 1; i < plan.groups.length; i++)
+          for (final row in plan.groups[i])
+            if (row['done'] == true &&
+                row['band'] == plan.bands[i - 1]['range'])
+              existing([row]).single: row['key'] as String
+      };
+
   Future<void> overwrite(
       CourseList list,
       RankPlan plan,
       List<CourseDraft> generated,
       bool Function() active,
       void Function(CourseList, String) confirmed,
-      {void Function(String)? stage}) async {
+      {void Function(String)? stage,
+      Future<void> Function(CourseDraft)? beforeSave,
+      Future<void> Function(CourseList, List<CourseDraft>)? checkpoint,
+      void Function()? onWrite}) async {
     if (!active() ||
         client.owner.trim() != list.snapshot['owner'] ||
         !plan.allowRegrade ||
@@ -545,6 +631,8 @@ class CourseFlow {
       }
     }
     if (expected.isNotEmpty || n != generated.length) throw '排名缺少课程。';
+    final order = CourseScoreBatch.writeOrder(generated, _owners(plan));
+    if (order == null) throw '当前分数互相占用，请调整排名。';
     clearPreview();
     // Revalidate templates and school records before the first write.
     await Future.wait<void>([
@@ -564,7 +652,9 @@ class CourseFlow {
     var latest = list;
     if (plan.changedFrom(list.ranking)) {
       stage?.call('正在保存并核对新排名');
-      latest = await _writeRanking(list, plan);
+      await checkpoint?.call(list, generated);
+      if (!active()) throw '已停止。';
+      latest = await _writeRanking(list, plan, onWrite);
     }
     final reset = {for (final row in plan.affected) row['key']};
     final baseline = {for (final r in list.rows) r['key']: r};
@@ -579,7 +669,8 @@ class CourseFlow {
       }
     }
     final ranked = latest;
-    for (final (i, d) in generated.indexed) {
+    await checkpoint?.call(ranked, generated);
+    for (final (i, d) in order.indexed) {
       if (!active()) throw '已停止。';
       stage?.call('正在覆盖第 ${i + 1} 门 · 已核对 $i / ${generated.length} 门');
       final row = latest.rows.singleWhere((r) => r['key'] == d.row['key']);
@@ -596,7 +687,10 @@ class CourseFlow {
       if (!active()) throw '已停止。';
       final bound = CourseDraft(row, d.form, d.plan, d.comment, original: old);
       if (bound.changed) {
-        latest = await _writeAndCheck(list.task, bound, verifyAnswers: true);
+        await beforeSave?.call(bound);
+        if (!active()) throw '已停止。';
+        onWrite?.call();
+        latest = await _writeAndCheck(latest, bound);
       }
       confirmed(latest, row['key']);
     }
@@ -659,16 +753,23 @@ class CourseFlow {
   static JsonMap commentPayload(CourseDraft d) {
     final answers = <JsonMap>[];
     var total = 0;
-    for (final (i, q) in maps(d.form['raw']).indexed) {
+    final questions = maps(d.form['raw']);
+    if (questions.length != d.plan.indices.length + 1) throw '问卷题数已变化，请重新核对。';
+    for (final (i, q) in questions.indexed) {
       final text = q['type'] == '问答题';
+      if (!text &&
+          (d.plan.indices[i] < 0 ||
+              d.plan.indices[i] >= maps(q['optionarr']).length)) {
+        throw '请完成所有选择题后再提交。';
+      }
       final o = text ? null : maps(q['optionarr'])[d.plan.indices[i]];
-      if (!text) total += ((o!['score'] as num) * 100).round();
+      if (!text) total += (_score(o!['score']) * 100).round();
       answers.add({
         'index_order': q['ordor'],
         'sfbt': q['isemptyed'],
         'yjzb': q['firstlevlindex'],
         'index_type': q['type'],
-        'scoreActural': (q['score'] as num).toStringAsFixed(2),
+        'scoreActural': _score(q['score']).toStringAsFixed(2),
         'tmid': text ? d.comment : o!['id'],
         'id': d.original?.ids[i] ?? 0,
         'index_score': text ? 0 : o!['score'],
@@ -706,15 +807,19 @@ class CourseFlow {
   }
 
   Future<CourseList> saveRank(
-      CourseList list, RankPlan plan, bool Function() active) async {
+      CourseList list, RankPlan plan, bool Function() active,
+      {void Function()? onWrite}) async {
     clearPreview();
     await _validate(list);
     if (!active() || list.signature != plan.signature) throw '排名已失效。';
-    return _writeRanking(list, plan);
+    return _writeRanking(list, plan, onWrite);
   }
 
-  Future<CourseList> _writeRanking(CourseList list, RankPlan plan) async {
-    await client.save(rankPayload(plan), ranking: true);
+  Future<CourseList> _writeRanking(
+      CourseList list, RankPlan plan, void Function()? onWrite) async {
+    final payload = rankPayload(plan);
+    onWrite?.call();
+    await client.save(payload, ranking: true);
     final after = await load(list.task);
     if (jsonEncode(after.ranking.ids) != jsonEncode(plan.ids)) {
       throw '学校排名和预览不同，请刷新核对。';
@@ -722,15 +827,23 @@ class CourseFlow {
     return after;
   }
 
-  Future<void> submit(
-      CourseList list,
-      List<CourseDraft> drafts,
-      bool Function() active,
-      void Function(CourseList, String) confirmed) async {
+  Future<void> submit(CourseList list, List<CourseDraft> drafts,
+      bool Function() active, void Function(CourseList, String) confirmed,
+      {Future<void> Function(CourseDraft)? beforeSave,
+      void Function()? onWrite}) async {
+    if (drafts.isEmpty || !active()) throw '已停止。';
+    for (final d in drafts) {
+      commentPayload(d);
+    }
     clearPreview();
-    await _validate(list);
-    final forms =
-        await _forms(list.task, drafts.map((d) => d.row).toList(), client.read);
+    late Map<String, JsonMap> forms;
+    await Future.wait<void>([
+      _validate(list),
+      _forms(list.task, drafts.map((d) => d.row).toList(), client.read)
+          .then((result) {
+        forms = result;
+      })
+    ]);
     final originals = existing(list.rows);
     final planned = <int>{};
     final keys = {for (final r in list.rows) r['key']: r};
@@ -739,6 +852,9 @@ class CourseFlow {
       final row = keys.remove(d.row['key']);
       if (row == null ||
           row['done'] != (d.original != null) ||
+          row['band'] != d.row['band'] ||
+          row['raw']['id'] != d.row['raw']['id'] ||
+          row['raw']['commit_time'] != d.row['raw']['commit_time'] ||
           !planned.add(d.plan.total) ||
           (originals.contains(d.plan.total) &&
               d.original?.plan.total != d.plan.total) ||
@@ -770,38 +886,61 @@ class CourseFlow {
         }
         if (!active()) throw '已停止。';
       }
-      latest = await _writeAndCheck(list.task, d, verifyAnswers: old != null);
+      await beforeSave?.call(d);
+      if (!active()) throw '已停止。';
+      onWrite?.call();
+      latest = await _writeAndCheck(latest, d);
       confirmed(latest, d.row['key']);
     }
   }
 
-  Future<CourseList> _writeAndCheck(CourseTask task, CourseDraft draft,
-      {required bool verifyAnswers}) async {
+  Future<CourseList> _writeAndCheck(
+      CourseList previous, CourseDraft draft) async {
     await client.save([commentPayload(draft)], ranking: false);
-    // A ranked row already has a result id. Fetch its answer and the new
-    // roster together, never retry a save on an ambiguous response.
+    // A validated, fully ranked roster needs no new quotas or pending list.
+    // Read both the score and the actual answer, including on a first save.
+    // Keep the roster error if the server hasn't created the answer yet.
+    final row = draft.row;
+    final id = _str(row['raw']['id']);
+    Object? detailError;
+    Future<JsonMap?> readDetails() async {
+      if ((int.tryParse(id) ?? 0) <= 0) return null;
+      try {
+        return await client.read('getevaluateResultId', {'id': id});
+      } on CourseSessionExpired {
+        rethrow;
+      } catch (error) {
+        detailError = error;
+        return null;
+      }
+    }
+
     late CourseList latest;
     JsonMap? details;
     await Future.wait<void>([
-      load(task).then((v) {
+      load(previous.task, verifiedRoster: previous).then((v) {
         latest = v;
       }),
-      if (verifyAnswers && draft.original != null)
-        _answers(draft.row, client.read).then((v) {
-          details = v;
-        })
+      readDetails().then((v) {
+        details = v;
+      })
     ]);
-    final actual = latest.rows.singleWhere((r) => r['key'] == draft.row['key']);
+    final actual = latest.rows.singleWhere((r) => r['key'] == row['key']);
     if (actual['done'] != true ||
-        actual['band'] != draft.row['band'] ||
+        actual['band'] != row['band'] ||
+        jsonEncode(latest.ranking.ids) != jsonEncode(previous.ranking.ids) ||
         existing([actual]).single != draft.plan.total) {
-      throw '学校回读分数不一致，已停止。';
+      throw '学校回读排名或分数不一致，已停止。';
     }
-    if (verifyAnswers) {
-      if (actual['raw']['id'] != draft.row['raw']['id']) details = null;
-      final saved = _original(
-          actual, draft.form, details ?? await _answers(actual, client.read));
-      if (!saved.matches(draft.plan, draft.comment)) throw '学校回读选项或评语不一致，已停止。';
+    if (_str(actual['raw']['id']) != id) {
+      details = null;
+    } else if (detailError != null) {
+      throw detailError!;
+    }
+    final saved = _original(
+        actual, draft.form, details ?? await _answers(actual, client.read));
+    if (!saved.matches(draft.plan, draft.comment)) {
+      throw '学校回读选项或评语不一致，已停止。';
     }
     return latest;
   }

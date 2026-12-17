@@ -1,3 +1,4 @@
+import '../../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 import '../../services/auth_gate.dart';
 import '../../services/student_evaluation.dart';
@@ -36,8 +37,12 @@ class EvaluationHubPage extends StatelessWidget {
         child: Text(text,
             style: TextStyle(
                 color: context.textSecondary, fontWeight: FontWeight.w600)));
-    return Scaffold(
-        appBar: AppBar(title: const Text('一键教评')),
+    return StyledPageScaffold(
+        appBar: AppBar(
+            backgroundColor: context.styledBarColor,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            title: const Text('一键教评')),
         body: SafeArea(
             child: ListView(padding: const EdgeInsets.all(16), children: [
           heading('教学质量保障系统 · 统一认证'),

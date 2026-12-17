@@ -59,7 +59,7 @@ class CoursePortal {
       (u.path.startsWith('$root/') ||
           u.path == "${root.replaceFirst('/https/', '/https-443/')}/cas/toUrl");
 
-  final _http = CampusSession(timeout: const Duration(seconds: 30));
+  CampusSession _http = CampusSession(timeout: const Duration(seconds: 30));
   CampusSession? _auth;
   bool _closed = false;
   String _token = '';
@@ -80,6 +80,10 @@ class CoursePortal {
     }
 
     stage('正在登录统一身份认证');
+    // Isolate old parallel queries and gateway cookies from the new login.
+    _http.close();
+    _http = CampusSession(timeout: const Duration(seconds: 30));
+    _token = '';
     final session = _auth = CampusSession(urlRewrite: WebVpn.wrapUrl);
     try {
       final login = await CasClient.login(session, account, password,
@@ -143,6 +147,7 @@ class CoursePortal {
         .replace(queryParameters: query.isEmpty ? null : query);
     if (!allows(uri)) throw '评教地址不正确。';
     final token = _token;
+    final transport = _http;
     final headers = {
       'Referer': '$origin$root/xssy/',
       'Origin': origin,
@@ -153,6 +158,9 @@ class CoursePortal {
             headers: headers, followRedirects: false)
         : await _http.postJson(uri.toString(), body,
             headers: headers, followRedirects: false);
+    if (_closed || transport != _http || token != _token) {
+      throw const CourseSessionExpired();
+    }
     try {
       return CourseResponse.decode(response, session: token.isNotEmpty);
     } on CourseSessionExpired {
@@ -167,10 +175,15 @@ class CoursePortal {
     final path =
         endpoint == 'sysparam' ? 'manage/sysparam/page' : 'xspj/xspj/$endpoint';
     final token = _token;
+    final transport = _http;
     return CourseResponse.read(endpoint, () async {
-      if (_closed || token != _token) throw const CourseSessionExpired();
+      if (_closed || transport != _http || token != _token) {
+        throw const CourseSessionExpired();
+      }
       final json = await _request(path, query);
-      if (_closed || token != _token) throw const CourseSessionExpired();
+      if (_closed || transport != _http || token != _token) {
+        throw const CourseSessionExpired();
+      }
       final data = json['data'];
       if (data is! JsonMap || data['pageData'] == null) {
         throw const CourseReadError('学校返回的数据不完整，请稍后刷新。');
@@ -189,7 +202,8 @@ class CoursePortal {
 }
 
 class CourseSessionExpired implements Exception {
-  const CourseSessionExpired();
+  const CourseSessionExpired({this.redirected = false});
+  final bool redirected;
 }
 
 /// No server text, URL, ticket or response body is shown to the user.
@@ -212,15 +226,29 @@ class CourseResponse {
   static JsonMap decode(CampusResponse response, {required bool session}) {
     checkStatus(response);
     final json = CampusSession.tryJson(response.body);
-    final location = Uri.tryParse(response.location ?? '');
-    final loginRedirect = response.statusCode >= 300 &&
-        response.statusCode < 400 &&
-        location != null &&
-        (location.path == '/login' ||
-            location.path.endsWith('/caslogin') ||
-            location.host == Uri.parse(CasClient.casBase).host);
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      final location = response.location?.trim() ?? '';
+      final target = Uri.tryParse(location);
+      // Never follow a redirect with a bearer token or a submission body.
+      // A VPN can redirect to its root, a wrapped login, or the CAS portal.
+      final trusted = target != null &&
+          target.userInfo.isEmpty &&
+          (!target.hasScheme || target.scheme == 'https') &&
+          (!target.hasPort || target.port == 443) &&
+          (!target.hasAuthority ||
+              {
+                Uri.parse(CoursePortal.origin).host,
+                Uri.parse(CoursePortal.service).host,
+                Uri.parse(CasClient.casBase).host
+              }.contains(target.host));
+      if (session &&
+          trusted &&
+          const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
+        throw const CourseSessionExpired(redirected: true);
+      }
+      throw const CourseReadError('学校返回了无法确认的跳转，已停止连接。请稍后刷新。');
+    }
     if (response.statusCode == 401 ||
-        loginRedirect ||
         const {'401', '403', '21327', '21325'}
             .contains(json?['code']?.toString())) {
       if (session) throw const CourseSessionExpired();
@@ -279,7 +307,8 @@ class CourseResponse {
         error is CampusException && error.message.contains('超时')) {
       reason = '学校网页响应超时，请稍后重试。';
     } else if (error is CourseSessionExpired) {
-      reason = '学校登录已失效，请重新连接。';
+      reason =
+          error.redirected ? '学校仍在跳转，未取得数据。请稍后刷新或在学校网页核对。' : '学校登录已失效，请重新连接。';
     } else if (error is CampusException || error is IOException) {
       reason = '连接中断，请检查网络后重试。';
     } else if (error is FormatException ||

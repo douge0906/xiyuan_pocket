@@ -1,7 +1,8 @@
-import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../../services/course_journal.dart';
+import '../../widgets/style_chrome.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../services/course_evaluation.dart';
 import '../../services/haptics.dart';
 import '../../services/device_identity.dart';
@@ -32,6 +33,7 @@ class CourseEvaluationPage extends StatefulWidget {
 
 class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   static final _slot = CourseSessionSlot();
+  final int accountEpoch = StorageService.accountRevision.value;
   final int epoch = DeviceIdentity.sessionGeneration;
   late CoursePortal portal = widget.portal ?? CoursePortal();
   late CourseFlow flow = CourseFlow(portal);
@@ -40,7 +42,9 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   int replaced = 0, replacing = 0;
   RankPlan? get visiblePlan => step == _Step.reorder ? replacement : rank;
   bool get sameSession =>
-      widget.portal != null || epoch == DeviceIdentity.sessionGeneration;
+      widget.portal != null ||
+      (epoch == DeviceIdentity.sessionGeneration &&
+          accountEpoch == StorageService.accountRevision.value);
   _Step step = _Step.tasks;
   String busy = '', message = '';
   bool writing = false, stop = false, uncertain = false;
@@ -55,57 +59,50 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   List<CourseDraft> drafts = [];
   final selected = <String>{};
   bool pendingOnly = false;
-  Map<String, dynamic> journal = {};
-  String journalKey = '';
-  int _journalRevision = 0;
+  CourseJournal _journal = CourseJournal.memory();
+  Map<String, dynamic> get journal => _journal.entries;
+  bool _sent = false;
+  final _rosterAge = Stopwatch();
+
   Future<void> _readJournal(CourseList data, bool Function() current) async {
-    if (widget.portal != null) return;
-    final p = await SharedPreferences.getInstance();
-    if (!current()) return;
-    journalKey = StorageService.scopedKey(p, 'eval_review_${data.task.id}');
-    try {
-      journal = Map<String, dynamic>.from(
-          jsonDecode(p.getString(journalKey) ?? '{}'));
-    } catch (_) {
-      journal = {};
+    if (widget.portal != null) {
+      if (list?.task.id != data.task.id) _journal = CourseJournal.memory();
+      return;
     }
+    final next = await CourseJournal.open(data);
+    if (!current()) return;
+    _journal = next;
+    if (next.damaged) message = '本机草稿损坏，已读取学校最新记录。';
+  }
+
+  void _autosave() {
+    unawaited(_journal.persist().catchError((Object _) {
+      if (mounted && sameSession) setState(() => message = '本机草稿保存失败，请保持页面打开。');
+    }));
   }
 
   void _remember(CourseDraft d, String state) {
-    if (!sameSession ||
-        journalKey.isEmpty ||
-        list == null ||
-        widget.portal != null) {
-      return;
-    }
-    final key = d.row['key'] as String;
-    journal[key] = {
-      'state': state,
-      'at': DateTime.now()
-          .toIso8601String()
-          .substring(0, 16)
-          .replaceFirst('T', ' '),
-      'score': d.plan.total,
-      if (state != '已核对') ...{
-        'band': d.row['band'],
-        'sig': d.form['sig'],
-        'indices': d.plan.indices,
-        'comment': d.comment,
-        'commit': d.row['raw']['commit_time'],
-        'wasDone': d.original != null
-      }
-    };
-    final storageKey = journalKey,
-        value = jsonEncode(journal),
-        v = ++_journalRevision;
-    SharedPreferences.getInstance().then((p) async {
-      if (v == _journalRevision && sameSession) {
-        await p.setString(storageKey, value);
-      }
-    }).catchError((Object _) {
-      if (mounted) setState(() => message = '本机草稿保存失败，请保持页面打开。');
-    });
+    if (!sameSession || list == null) return;
+    _journal.record(d, state);
+    _autosave();
   }
+
+  Future<void> _beforeSave(CourseDraft d) async {
+    if (!mounted || !sameSession || stop) throw '已停止。';
+    _journal.record(d, '待核对');
+    await _journal.persist();
+  }
+
+  Future<void> _checkpoint(CourseList source, List<CourseDraft> items) async {
+    if (!mounted || !sameSession || stop) throw '已停止。';
+    final rows = {for (final r in source.rows) r['key']: r};
+    for (final d in items) {
+      _journal.record(d, '草稿', baseline: rows[d.row['key']]);
+    }
+    await _journal.persist();
+  }
+
+  void _writingStarted() => _sent = true;
 
   Future<void> _resumeOne(String key, Map saved) async {
     await _run('重新核对学校记录', (current) async {
@@ -113,19 +110,18 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
       if (!current()) return;
       final latest = await flow.load(list!.task);
       if (!current()) return;
+      if (latest.signature != list!.signature) _resetDrafts();
       _update(latest);
       final row = latest.rows.singleWhere((r) => r['key'] == key);
-      if (row['done'] != saved['wasDone'] ||
-          row['band'] != saved['band'] ||
-          row['raw']['commit_time'] != saved['commit']) {
-        throw '学校记录已变更，请查看当前评价，不重复提交。';
-      }
+      if (row['band'] != saved['band']) throw '分档已变化，请按当前档位重新填写。';
+      flow.clearPreview();
       final fresh = await flow.manual(latest, key);
       if (!current()) return;
       final indices = List<int>.from(saved['indices']);
       final points = CourseDraft.points(fresh.form);
-      if (saved['sig'] != fresh.form['sig'] ||
-          indices.length != points.length) {
+      if (!CourseJournal.sameForm(saved, fresh.form) ||
+          indices.length != points.length ||
+          indices.indexed.any((e) => e.$2 < 0 || e.$2 >= points[e.$1].length)) {
         throw '题目已更新，请重新填写。';
       }
       final total =
@@ -139,6 +135,22 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
       final d = CourseDraft(
           row, fresh.form, ScorePlan(total, indices), saved['comment'],
           original: fresh.original);
+      if (fresh.original?.matches(d.plan, d.comment) == true) {
+        _remember(d, '已核对');
+        manualDrafts.remove(key);
+        drafts.removeWhere((item) => item.row['key'] == key);
+        selected.remove(key);
+        message = '学校答卷与本机草稿一致，已核对，无需重复提交。';
+        return;
+      }
+      if (!CourseJournal.unchanged(row, saved)) {
+        throw '学校记录已变更，未覆盖。请点课程查看当前评价。';
+      }
+      if (CourseFlow.existing(
+              latest.rows.where((r) => r['key'] != key).toList())
+          .contains(total)) {
+        throw '该分数仍被占用，请先恢复其他课程或手动调整评分。';
+      }
       manualDrafts[key] = d;
       _showDrafts([d]);
       uncertain = false;
@@ -146,31 +158,42 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
     });
   }
 
-  Widget _records(CourseList data) =>
-      ExpansionTile(title: const Text('完成记录与本机草稿'), children: [
-        for (final row in data.rows)
-          if (row['done'] == true || journal[row['key']] is Map)
-            Builder(builder: (context) {
-              final entry = journal[row['key']];
-              final saved = entry is Map ? entry : const {};
-              final retry = saved['indices'] != null &&
-                  saved['wasDone'] == row['done'] &&
-                  saved['commit'] == row['raw']['commit_time'] &&
-                  data.task.active;
-              return ListTile(
-                  title: Text(row['title']),
-                  subtitle: Text([
-                    if (row['done'] == true) '学校已完成 · ${row['score']} 分',
-                    if (saved.isNotEmpty) '本机${saved['state']} · ${saved['at']}'
-                  ].join('\n')),
-                  trailing: retry
-                      ? TextButton(
-                          onPressed: () => _resumeOne(row['key'], saved),
-                          child:
-                              Text(saved['state'] == '待核对' ? '核对并重试' : '恢复草稿'))
-                      : null);
-            }),
-      ]);
+  Widget _records(CourseList data) => ExpansionTile(
+          key: PageStorageKey((
+            'journal',
+            data.task.id,
+            journal.values.where((e) => e['state'] == '待核对').length
+          )),
+          initiallyExpanded: journal.values.any((e) => e['state'] == '待核对'),
+          title: const Text('完成记录与本机草稿'),
+          subtitle: journal.values.any((e) => e['state'] == '待核对')
+              ? const Text('有提交尚未核实，点「核对结果」只读取学校记录')
+              : null,
+          children: [
+            for (final row in data.rows)
+              if (row['done'] == true || journal[row['key']] is Map)
+                Builder(builder: (context) {
+                  final entry = journal[row['key']];
+                  final saved = entry is Map ? entry : const {};
+                  final check = saved['state'] == '待核对';
+                  final retry = saved['indices'] is List &&
+                      saved['band'] == row['band'] &&
+                      (check || CourseJournal.unchanged(row, saved)) &&
+                      data.task.active;
+                  return ListTile(
+                      title: Text(row['title']),
+                      subtitle: Text([
+                        if (row['done'] == true) '学校已完成 · ${row['score']} 分',
+                        if (saved.isNotEmpty)
+                          '本机${saved['state']} · ${saved['at']}'
+                      ].join('\n')),
+                      trailing: retry
+                          ? TextButton(
+                              onPressed: () => _resumeOne(row['key'], saved),
+                              child: Text(check ? '核对结果' : '恢复草稿'))
+                          : null);
+                }),
+          ]);
 
   final manualDrafts = <String, CourseDraft>{};
   bool get revising => drafts.isNotEmpty && drafts.first.original != null;
@@ -186,11 +209,37 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.portal == null) {
+      StorageService.accountRevision.addListener(_accountChanged);
+    }
     _refresh();
+  }
+
+  void _accountChanged() {
+    if (!mounted || sameSession) return;
+    operation++;
+    flow.clearPreview();
+    portal.close();
+    _slot.clear();
+    setState(() {
+      tasks = [];
+      list = null;
+      preparing = null;
+      prepared = null;
+      _journal = CourseJournal.memory();
+      _resetDrafts();
+      rank = null;
+      replacement = null;
+      step = _Step.tasks;
+      writing = false;
+      busy = '';
+      message = '账号已变化，请退出课程评价重新进入。';
+    });
   }
 
   @override
   void dispose() {
+    StorageService.accountRevision.removeListener(_accountChanged);
     operation++;
     flow.clearPreview();
     if (preloads > 0) {
@@ -229,7 +278,7 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   Future<void> _run(
       String label, Future<void> Function(bool Function() current) work,
       {bool write = false}) async {
-    if (busy.isNotEmpty) return;
+    if (!mounted || busy.isNotEmpty) return;
     final id = ++operation;
     bool current() => mounted && operation == id && sameSession;
     if (!sameSession) {
@@ -240,6 +289,7 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
       busy = label;
       message = '';
       writing = write;
+      _sent = false;
       stop = false;
     });
     try {
@@ -248,15 +298,17 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
           final cfg = await StorageService.loadUserConfig();
           if (cfg.username.trim() != portal.owner) throw '当前账号已变化。';
           if (!current()) return;
+          if (!portal.connected) await _connect();
+          if (!current() || stop) return;
         }
         await work(current);
       } on CourseSessionExpired {
         // Only replay reads. An unanswered save may already have succeeded.
-        if (write || !current()) throw '学校会话已失效，请刷新核对。';
+        if (_sent || !current() || stop) throw '学校会话已失效，请刷新核对。';
         flow.clearPreview();
         setState(() => busy = '正在重新连接学校');
         await _connect();
-        if (current()) {
+        if (current() && !stop) {
           setState(() => busy = label);
           await work(current);
         }
@@ -264,7 +316,7 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
     } catch (e) {
       if (current()) {
         message = CourseResponse.describe(e, busy);
-        if (write) {
+        if (_sent) {
           uncertain = true;
           if (step == _Step.reorder) {
             message = '学校已核对 $replaced 门。$message';
@@ -272,7 +324,9 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
             step = _Step.courses;
             replacement = null;
           }
-          message += ' 已停止，请刷新核对，未自动重试。';
+          final pending =
+              journal.values.where((e) => e['state'] == '待核对').length;
+          message += pending > 0 ? ' 有 $pending 门待核对，请刷新查看。' : ' 已停止，请刷新核对。';
         }
       }
     } finally {
@@ -393,6 +447,9 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
 
   void _update(CourseList value) {
     list = value;
+    _rosterAge
+      ..reset()
+      ..start();
     value.task.data['sl'] = value.done;
     rank = value.ranking;
   }
@@ -415,10 +472,10 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
     final same = next.signature == list?.signature;
     final previous = rank;
     _update(next);
-    if (!same) {
+    if (!same || uncertain) {
       _resetDrafts();
       search = '';
-    } else if (!uncertain) {
+    } else {
       rank = previous;
     }
     uncertain = false;
@@ -427,7 +484,10 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
 
   Future<void> _open(CourseTask task, {bool again = false}) async {
     if (busy.isNotEmpty) return;
-    if (list?.task == task && !uncertain && portal.connected) {
+    if (list?.task == task &&
+        !uncertain &&
+        portal.connected &&
+        _rosterAge.elapsed < const Duration(seconds: 45)) {
       setState(() => step = _Step.courses);
     } else {
       await _run('正在读取课程与分档', (current) async {
@@ -474,10 +534,14 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
       return;
     }
     await _run('正在核对并保存排名', (current) async {
-      final next = await flow.saveRank(list!, rank!, current);
+      final next =
+          await flow.saveRank(list!, rank!, current, onWrite: _writingStarted);
       if (!current()) return;
       _update(next);
       _resetDrafts();
+      _journal.clearDrafts();
+      await _journal.persist();
+      if (!current()) return;
       step = _Step.courses;
       message = next.done == next.task.total ? '排名已保存。' : '排名已保存，可开始一键教评。';
     }, write: true);
@@ -486,10 +550,11 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   void _showDrafts(List<CourseDraft> values) {
     drafts = values;
     for (final d in values) {
-      if (d.changed && journal[d.row['key']]?['state'] != '待核对') {
-        _remember(d, '草稿');
+      if (d.changed) {
+        _journal.record(d, '草稿');
       }
     }
+    _autosave();
     selected
       ..clear()
       ..addAll(
@@ -503,7 +568,8 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
     if (source == null || !sameSession || busy.isNotEmpty) return;
     final hasSaved = source.rows.any((row) {
       final item = journal[row['key']];
-      return item is Map &&
+      return row['done'] != true &&
+          item is Map &&
           item['indices'] != null &&
           !manualDrafts.containsKey(row['key']);
     });
@@ -517,9 +583,9 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
     await _run('正在计算分档内可用分数', (current) async {
       await _connect();
       if (!current()) return;
-      final result = await flow.preview(list!);
+      final result = await flow.preview(list!, locked: manualDrafts);
       if (current()) {
-        _showDrafts([for (final d in result) manualDrafts[d.row['key']] ?? d]);
+        _showDrafts(result);
       }
     });
   }
@@ -536,6 +602,37 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
     });
     unawaited(flow.prepareReplacement(
         source, () => mounted && sameSession && identical(source, list)));
+  }
+
+  Future<String?> _editComment(BuildContext context, CourseDraft draft) {
+    var value = draft.comment;
+    final min = draft.form['min'] as int;
+    return showDialog<String>(
+        context: context,
+        builder: (c) => StatefulBuilder(
+            builder: (c, update) => EntryDialog(
+                    title: '修改评语',
+                    action: '保留评语',
+                    pinActionAboveKeyboard: true,
+                    onSave: () {
+                      if (value.trim().isNotEmpty &&
+                          value.trim().length >= min) {
+                        Navigator.pop(c, value.trim());
+                      }
+                    },
+                    error: value.trim().isEmpty || value.trim().length < min
+                        ? '请按学校要求填写评语'
+                        : null,
+                    children: [
+                      TextFormField(
+                          initialValue: draft.comment,
+                          minLines: 3,
+                          maxLines: 7,
+                          maxLength: 2000,
+                          decoration: EntryDialog.field(
+                              c, min > 0 ? '评语至少 $min 字' : '请填写评语'),
+                          onChanged: (v) => update(() => value = v))
+                    ])));
   }
 
   Future<void> _replace() async {
@@ -556,33 +653,75 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
       return;
     }
     final affected = plan.affected.length;
-    final note = [
-      '确认后保存新排名并覆盖已评课程的选项和评语。待评课程只调整排名。',
-      if (affected > 0) '$affected 门课程换档，学校保存排名时可能清空原评价。中断后请刷新核对。',
-      for (final (i, d) in items.indexed)
-        "${i + 1}. ${d.row['title']} · ${d.row['teacher']}\n${d.row['score']} → ${courseScore(d.plan.total)} 分\n${d.comment}"
-    ].join('\n\n');
-    if (!await _confirm('重新教评 · ${items.length} 门', '确认覆盖', note) ||
+    final approved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => StatefulBuilder(
+            builder: (dialog, update) => EntryDialog(
+                  title: '重新教评 · ${items.length} 门',
+                  action: '确认覆盖',
+                  onSave: () => Navigator.pop(dialog, true),
+                  children: [
+                    const Text('确认后将保存新排名并覆盖已评课程。待评课程只调整排名。点开课程可逐题核对。'),
+                    if (affected > 0)
+                      Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text('$affected 门换档，学校可能先清空这些原评价。中断后请刷新核对。',
+                              style: TextStyle(color: context.dangerColor))),
+                    for (final d in items)
+                      ExpansionTile(
+                        key: PageStorageKey(('review', d.row['key'])),
+                        tilePadding: EdgeInsets.zero,
+                        title: Text("${d.row['title']} · ${d.row['teacher']}"),
+                        subtitle: Text(
+                            "档内第 ${d.row['raw']['course_ranking']} → ${d.row['rank']} 名  ·  ${d.row['score']} → ${courseScore(d.plan.total)} 分\n${d.comment}"),
+                        children: [
+                          for (final (i, choice) in d.plan.indices.indexed)
+                            ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: Text("${i + 1}. ${d.form['titles'][i]}"),
+                                subtitle: Text(
+                                    "${d.form['options'][i][choice]['label']} · ${courseScore(d.form['options'][i][choice]['points'])} 分")),
+                          TextButton.icon(
+                              onPressed: () async {
+                                final text = await _editComment(dialog, d);
+                                if (text != null && dialog.mounted) {
+                                  update(() => d.comment = text);
+                                }
+                              },
+                              icon: const Icon(Icons.edit_outlined),
+                              label: const Text('修改评语'))
+                        ],
+                      ),
+                  ],
+                )));
+    if (approved != true ||
         !mounted ||
         step != _Step.reorder ||
         !identical(plan, replacement)) {
       return;
     }
     await _run('正在核对排名和问卷', (current) async {
-      for (final d in items) {
-        _remember(d, '待核对');
-      }
-      await flow.overwrite(source, plan, items, () => current() && !stop,
+      await flow.overwrite(
+          source,
+          plan,
+          items,
+          () => current() && !stop,
           (next, key) {
-        if (!current()) return;
-        setState(() {
-          _update(next);
-          _remember(items.singleWhere((v) => v.row['key'] == key), '已核对');
-          busy = '学校已核对 ${++replaced} / ${items.length} 门';
-        });
-      }, stage: (label) {
-        if (current()) setState(() => busy = label);
-      });
+            if (!current()) return;
+            setState(() {
+              _update(next);
+              _remember(items.singleWhere((v) => v.row['key'] == key), '已核对');
+              busy = '学校已核对 ${++replaced} / ${items.length} 门';
+            });
+          },
+          onWrite: _writingStarted,
+          beforeSave: _beforeSave,
+          checkpoint: _checkpoint,
+          stage: (label) {
+            if (current()) setState(() => busy = label);
+          });
       if (!current()) return;
       _resetDrafts();
       step = _Step.courses;
@@ -611,7 +750,13 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
         .toList();
     if (picked.isEmpty) return;
     final again = revising;
-    final scores = CourseFlow.existing(list!.rows);
+    Set<int> scores;
+    try {
+      scores = CourseFlow.existing(list!.rows);
+    } on String catch (e) {
+      setState(() => message = e);
+      return;
+    }
     final planned = <int>{};
     for (final d in picked) {
       if (!planned.add(d.plan.total) ||
@@ -634,20 +779,29 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
     }
     await _run('正在核对任务', (current) async {
       var count = 0;
-      for (final d in picked) {
-        _remember(d, '待核对');
-      }
-      await flow.submit(list!, picked, () => current() && !stop, (next, key) {
-        if (!current()) return;
-        setState(() {
-          _update(next);
-          _remember(picked.singleWhere((v) => v.row['key'] == key), '已核对');
-          selected.remove(key);
-          manualDrafts.remove(key);
-          drafts.removeWhere((d) => d.row['key'] == key);
-          busy = '学校已确认 ${++count} / ${picked.length} 份';
-        });
-      });
+      await flow.submit(
+          list!,
+          picked,
+          () => current() && !stop,
+          (next, key) {
+            if (!current()) return;
+            setState(() {
+              _update(next);
+              _remember(picked.singleWhere((v) => v.row['key'] == key), '已核对');
+              selected.remove(key);
+              manualDrafts.remove(key);
+              drafts.removeWhere((d) => d.row['key'] == key);
+              busy = '学校已核对 ${++count} / ${picked.length} 份';
+            });
+          },
+          onWrite: _writingStarted,
+          beforeSave: (draft) async {
+            if (current()) {
+              setState(() => busy =
+                  '正在提交第 ${count + 1} 门 · 已核对 $count / ${picked.length} 门');
+            }
+            await _beforeSave(draft);
+          });
       if (!current()) return;
       step = _Step.courses;
       pendingOnly = false;
@@ -658,8 +812,14 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   }
 
   Future<void> _edit(CourseDraft draft, {bool single = false}) async {
-    final used = CourseFlow.existing(
-        list!.rows.where((r) => r['key'] != draft.row['key']).toList());
+    Set<int> used;
+    try {
+      used = CourseFlow.existing(
+          list!.rows.where((r) => r['key'] != draft.row['key']).toList());
+    } on String catch (e) {
+      setState(() => message = e);
+      return;
+    }
     if (!single) {
       used.addAll(drafts
           .where((d) => d != draft && selected.contains(d.row['key']))
@@ -669,14 +829,14 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
         context: context,
         barrierDismissible: false,
         builder: (c) => _Review(draft, used, single));
-    if (value == null || !mounted) return;
+    if (value == null || !mounted || !sameSession) return;
     setState(() {
       final key = draft.row['key'] as String;
       manualDrafts[key] = value;
-      _remember(value, '草稿');
       if (single) {
         _showDrafts([value]);
       } else {
+        _remember(value, '草稿');
         drafts[drafts.indexOf(draft)] = value;
         if (value.changed) {
           selected.add(key);
@@ -691,6 +851,17 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
       radius: AppTheme.radiusMd,
       margin: const EdgeInsets.only(bottom: 10),
       child: child);
+
+  Future<void> _openSchool() async {
+    try {
+      if (await launchUrl(
+          Uri.parse('${CoursePortal.origin}${CoursePortal.root}/xssy/'),
+          mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {}
+    if (mounted) setState(() => message = '无法打开浏览器，请从学校门户进入教学质量保障系统。');
+  }
 
   Widget _progress(CourseTask task) {
     final ratio =
@@ -711,11 +882,16 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
   }
 
   List<Widget> _tasks() => [
-        if (tasks.isEmpty && busy.isEmpty && message.isNotEmpty && sameSession)
+        if (busy.isEmpty && message.isNotEmpty && sameSession) ...[
           FilledButton.icon(
               onPressed: _refresh,
               icon: const Icon(Icons.refresh),
               label: const Text('重新读取任务')),
+          TextButton.icon(
+              onPressed: _openSchool,
+              icon: const Icon(Icons.open_in_new_rounded),
+              label: const Text('打开学校原站')),
+        ],
         if (tasks.isEmpty && busy.isEmpty && message.isEmpty)
           const Center(child: Text('暂无课程评价任务')),
         for (final task in tasks)
@@ -994,8 +1170,11 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
         onPopInvokedWithResult: (popped, _) {
           if (!popped && !root) _back();
         },
-        child: Scaffold(
+        child: StyledPageScaffold(
             appBar: AppBar(
+                backgroundColor: context.styledBarColor,
+                scrolledUnderElevation: 0,
+                centerTitle: true,
                 title: Text(
                     step == _Step.preview && revising ? '重新教评' : step.title),
                 leading: root ? null : BackButton(onPressed: _back),
@@ -1022,8 +1201,26 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
                 child: Stack(fit: StackFit.expand, children: [
               Column(children: [
                 if (message.isNotEmpty)
-                  Padding(
-                      padding: const EdgeInsets.all(12), child: Text(message)),
+                  Container(
+                      margin: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .primary
+                              .withValues(alpha: .06),
+                          borderRadius: AppTheme.radiusMdAll),
+                      child: Row(children: [
+                        Icon(
+                            uncertain
+                                ? Icons.pending_actions
+                                : Icons.info_outline_rounded,
+                            color: Theme.of(context).colorScheme.primary,
+                            size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(message))
+                      ])),
                 Expanded(
                     child: AbsorbPointer(
                         absorbing: busy.isNotEmpty || (uncertain && !root),

@@ -45,6 +45,32 @@ void main() {
     }
   });
 
+  test('不把空表、越界分数或错误上限当成可提交的评分表', () {
+    for (final rows in [
+      [],
+      [
+        {'title': '示例', 'max': 0}
+      ],
+      [
+        {'title': '示例', 'max': 5, 'current': 6}
+      ],
+      [
+        {'title': '示例', 'max': 1001}
+      ]
+    ]) {
+      expect(
+          () => EvaluationForm.fromJson({
+                'signature': 'test',
+                'kind': 'adviser',
+                'term': '测试',
+                'target': '测试',
+                'canSubmit': true,
+                'criteria': rows
+              }),
+          throwsFormatException);
+    }
+  });
+
   test('评分表缺少保存许可时仅填入，不能自动提交', () {
     final snapshot = {
       'signature': 'sample',

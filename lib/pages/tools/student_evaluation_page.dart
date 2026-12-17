@@ -11,6 +11,7 @@ import '../../services/campus/aolan_captcha_solver.dart';
 import '../../services/student_evaluation.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/entry_dialog.dart';
+import '../../widgets/style_chrome.dart';
 
 class StudentEvaluationPage extends StatefulWidget {
   const StudentEvaluationPage(
@@ -22,9 +23,46 @@ class StudentEvaluationPage extends StatefulWidget {
   State<StudentEvaluationPage> createState() => _StudentEvaluationPageState();
 }
 
-class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
+class _StudentEvaluationPageState extends State<StudentEvaluationPage>
+    with WidgetsBindingObserver {
   WebViewController? _web;
-  Timer? _poll;
+  Timer? _poll, _slowTimer;
+  bool _slow = false, _foreground = true;
+  void _watchLoad() {
+    _slow = false;
+    _slowTimer?.cancel();
+    _slowTimer = Timer(const Duration(seconds: 12), () {
+      if (mounted && _screen == 'loading') setState(() => _slow = true);
+    });
+  }
+
+  void _scheduleRead() {
+    _poll?.cancel();
+    if (!mounted ||
+        !_foreground ||
+        _web == null ||
+        _screen == 'error' ||
+        _screen == 'loading') {
+      return;
+    }
+    final stable =
+        {'form', 'peerGrid', 'peerBlocked', 'login'}.contains(_screen);
+    _poll = Timer(Duration(milliseconds: stable ? 3000 : 1000), () async {
+      await _refresh();
+      _scheduleRead();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _poll?.cancel();
+    if (_foreground && mounted && _web != null) {
+      unawaited(_refresh());
+      _scheduleRead();
+    }
+  }
+
   EvaluationCredentials? _saved;
   EvaluationCredentials? _verifying;
   EvaluationForm? _form;
@@ -51,10 +89,16 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
   @override
   void initState() {
     super.initState();
-    if (_supported) unawaited(_initialize());
+    if (_supported) {
+      WidgetsBinding.instance.addObserver(this);
+      unawaited(_initialize());
+    }
   }
 
   Future<void> _initialize() async {
+    if (!mounted) return;
+    setState(() => _screen = 'loading');
+    _watchLoad();
     try {
       try {
         _saved = await EvaluationCredentials.load();
@@ -72,18 +116,25 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
               : NavigationDecision.prevent;
         },
         onPageStarted: (_) {
+          if (!mounted) return;
+          _poll?.cancel();
+          _watchLoad();
           _pageRevision++;
-          if (mounted) {
-            setState(() {
-              _form = null;
-              _screen = 'loading';
-            });
-          }
+          setState(() {
+            _form = null;
+            _peer = const {};
+            _screen = 'loading';
+          });
         },
         onPageFinished: (_) {
           if (!mounted || _screen == 'error') return;
-          setState(() => _screen = 'unknown');
+          _slowTimer?.cancel();
+          setState(() {
+            _screen = 'unknown';
+            _slow = false;
+          });
           unawaited(_refresh());
+          _scheduleRead();
         },
         onWebResourceError: (error) {
           if (error.isForMainFrame == true) _connectionFailed();
@@ -105,7 +156,6 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
       setState(() => _web = web);
       // Older ASP.NET pages can replace the contents through AJAX without a
       // navigation callback. Reading the DOM does not make another request.
-      _poll = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
       await _goHome(kind: widget.initialRole);
     } catch (_) {
       _connectionFailed();
@@ -119,15 +169,26 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
 
   Future<Map<String, dynamic>> _command(String action, [Object? data]) async {
     final web = _web;
-    if (web == null || !_isPortalUrl(await web.currentUrl())) return const {};
-    final response = await web.runJavaScriptReturningResult(
-      StudentEvaluationPortal.command(action, data),
-    );
+    final revision = _pageRevision;
+    if (!mounted ||
+        web == null ||
+        !_isPortalUrl(
+            await web.currentUrl().timeout(const Duration(seconds: 5))) ||
+        revision != _pageRevision ||
+        !mounted) {
+      return const {};
+    }
+    final response = await web
+        .runJavaScriptReturningResult(
+          StudentEvaluationPortal.command(action, data),
+        )
+        .timeout(const Duration(seconds: 10));
     return StudentEvaluationPortal.decode(response);
   }
 
   Future<void> _refresh() async {
     if (!mounted ||
+        !_foreground ||
         ModalRoute.of(context)?.isCurrent == false ||
         _reading ||
         _saving ||
@@ -139,7 +200,9 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
     final revision = _pageRevision;
     try {
       final response = await _command('read');
-      if (!mounted || revision != _pageRevision || _saving) return;
+      if (!mounted || !_foreground || revision != _pageRevision || _saving) {
+        return;
+      }
       final screen = response['page'] as String? ?? 'unknown';
       final form = screen == 'form'
           ? EvaluationForm.fromJson(response['form'] as Map<String, dynamic>)
@@ -149,6 +212,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
           _peer['signature'] != response['signature']) {
         setState(() {
           _peer = screen == 'peerGrid' ? response : const {};
+          if (form != null && form.signature != _submitted) _submitted = null;
           _screen = screen;
           _form = form;
         });
@@ -187,6 +251,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
           }
         }
       }
+      if (!mounted || revision != _pageRevision || !_foreground) return;
       if (widget.peers && screen == 'menu' && !_triedPeer) {
         _triedPeer = true;
         if ((await _command('peer'))['ok'] != true) {
@@ -209,7 +274,10 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
 
   Future<void> _goHome({StudentEvaluationKind? kind}) async {
     final web = _web;
-    if (web == null) return;
+    if (web == null || !mounted) return;
+    _poll?.cancel();
+    _watchLoad();
+    _triedPeer = false;
     _pageRevision++;
     setState(() {
       _pendingRole = kind;
@@ -235,6 +303,8 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
 
   void _connectionFailed() {
     if (!mounted) return;
+    _poll?.cancel();
+    _slowTimer?.cancel();
     setState(() {
       _screen = 'error';
       _form = null;
@@ -251,6 +321,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
   Future<bool> _portalDialog(String message,
       {required bool confirmation}) async {
     if (!mounted || ModalRoute.of(context)?.isCurrent == false) return false;
+    final revision = _pageRevision;
     final answer = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -261,6 +332,10 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
         children: [Text(message)],
       ),
     );
+    if (!mounted || revision != _pageRevision || !_foreground) return false;
+    if (confirmation && answer != true && _submitted != null && _saving) {
+      setState(() => _submitted = null);
+    }
     return answer == true;
   }
 
@@ -369,9 +444,11 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
   Future<void> _review() async {
     if (_reviewing || _saving || _submitted != null) return;
     _reviewing = true;
+    final revision = _pageRevision;
     try {
       final page = await _command('read');
       if (!mounted) return;
+      if (revision != _pageRevision) return;
       final snapshot = page['form'];
       if (snapshot is! Map<String, dynamic>) {
         _message('未识别到完整评分表，请等待评分项加载后重试');
@@ -384,11 +461,19 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
         builder: (_) => _EvaluationReviewDialog(form: form),
       );
       if (!mounted || scores == null) return;
+      if (revision != _pageRevision || !_foreground) {
+        _message('奥蓝页面已变化，请重新核对评分表');
+        return;
+      }
       setState(() => _saving = true);
-      final data = {'signature': form.signature, 'scores': scores};
+      final data = {
+        'signature': form.signature,
+        'scores': scores,
+        'previous': [for (final c in form.criteria) c.current]
+      };
       final applied = await _command('apply', data);
       if (!mounted) return;
-      if (applied['ok'] != true) {
+      if (revision != _pageRevision || !_foreground || applied['ok'] != true) {
         _message('填写未确认，请检查奥蓝表单');
         return;
       }
@@ -441,6 +526,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
   Future<void> _handlePeer(bool notice) async {
     if (_saving) return;
     final grid = _peer;
+    final revision = _pageRevision;
     setState(() => _saving = true);
     try {
       if (!notice &&
@@ -458,6 +544,10 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
         return;
       }
       if (!mounted) return;
+      if (revision != _pageRevision || !_foreground) {
+        _message('互评页面已变化，请重新核对名单');
+        return;
+      }
       final result =
           await _command(notice ? 'peerNext' : 'peerMax', grid['signature']);
       if (result['ok'] != true) _message('互评页面已变化，请核对后再试');
@@ -473,7 +563,9 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
+    _slowTimer?.cancel();
     _verifying = null;
     super.dispose();
   }
@@ -482,8 +574,11 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
   Widget build(BuildContext context) {
     final form = _form;
     final web = _web;
-    return Scaffold(
+    return StyledPageScaffold(
       appBar: AppBar(
+        centerTitle: true,
+        scrolledUnderElevation: 0,
+        backgroundColor: context.styledBarColor,
         title: Text(S.tr(widget.peers ? '同学互评' : '奥蓝测评')),
         actions: [
           if (_saved != null)
@@ -556,6 +651,12 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
                       padding: const EdgeInsets.all(AppTheme.gapSm),
                       child: Text(S.tr('打开评分表后，可点击下方按钮重新识别')),
                     ),
+                  if (_slow && _screen == 'loading' && !_saving && web != null)
+                    TextButton.icon(
+                        onPressed: () =>
+                            _goHome(kind: _pendingRole ?? widget.initialRole),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('奥蓝加载较慢，点此重新连接')),
                   if (_screen == 'loading' || _saving)
                     const LinearProgressIndicator(),
                   Expanded(
@@ -574,8 +675,11 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
                               color: context.scaffoldColor,
                               child: Center(
                                 child: TextButton(
-                                  onPressed:
-                                      web == null ? _initialize : _goHome,
+                                  onPressed: web == null
+                                      ? _initialize
+                                      : () => _goHome(
+                                          kind: _pendingRole ??
+                                              widget.initialRole),
                                   child: Text(S.tr('无法打开奥蓝，点击重试')),
                                 ),
                               ),
@@ -676,8 +780,16 @@ class _EvaluationReviewDialog extends StatefulWidget {
 }
 
 class _EvaluationReviewDialogState extends State<_EvaluationReviewDialog> {
+  final _totalInput = TextEditingController();
   int? _total;
+  bool _showOriginal = false;
   bool _showError = false;
+
+  @override
+  void dispose() {
+    _totalInput.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -687,6 +799,7 @@ class _EvaluationReviewDialogState extends State<_EvaluationReviewDialog> {
     final scores =
         total != null && total <= maximum ? form.distribute(total) : null;
     return EntryDialog(
+      pinActionAboveKeyboard: true,
       title: S.tr(form.kind.label),
       action: S.tr(form.canSubmit ? '确认并提交' : '仅填入网页'),
       error: _showError && scores == null
@@ -708,7 +821,32 @@ class _EvaluationReviewDialogState extends State<_EvaluationReviewDialog> {
             ? '输入你的总评分，按各项满分比例分配。请核对分项后提交。'
             : '仅按总分填入各项。请在奥蓝网页核对测评对象、学期和总分后手动保存。')),
         const SizedBox(height: AppTheme.gapMd),
-        TextField(
+        if (form.criteria.any((item) => item.current != null))
+          const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text('网页上已有分数，确认后会替换本表的各项评分。')),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          ActionChip(
+              label: Text('满分 $maximum'),
+              onPressed: () => setState(() {
+                    _totalInput.text = maximum.toString();
+                    _total = maximum;
+                  })),
+          if (form.criteria.every((item) => item.current != null))
+            ActionChip(
+                label: const Text('查看原评分'),
+                onPressed: () => setState(() => _showOriginal = !_showOriginal))
+        ]),
+        if (_showOriginal)
+          for (final row in form.criteria)
+            ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(row.title),
+                trailing: Text('${row.current} / ${row.max}')),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _totalInput,
           onChanged: (value) => setState(() => _total = int.tryParse(value)),
           keyboardType: TextInputType.number,
           inputFormatters: [

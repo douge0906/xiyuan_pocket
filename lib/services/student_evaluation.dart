@@ -57,7 +57,7 @@ class EvaluationForm {
   final bool canSubmit;
 
   static EvaluationForm fromJson(Map<String, dynamic> json) {
-    return EvaluationForm(
+    final form = EvaluationForm(
       signature: json['signature'] as String,
       kind: StudentEvaluationKind.values.byName(json['kind'] as String),
       term: json['term'] as String,
@@ -72,6 +72,16 @@ class EvaluationForm {
           ),
       ],
     );
+    if (form.signature.isEmpty ||
+        form.criteria.isEmpty ||
+        form.maximum > 1000 ||
+        form.criteria.any((c) =>
+            c.max <= 0 ||
+            c.title.trim().isEmpty ||
+            c.current != null && (c.current! < 0 || c.current! > c.max))) {
+      throw const FormatException('奥蓝评分表内容异常');
+    }
+    return form;
   }
 
   int get maximum => criteria.fold(0, (sum, item) => sum + item.max);
@@ -80,6 +90,9 @@ class EvaluationForm {
   List<int> distribute(int total) {
     RangeError.checkValueInInterval(total, 0, maximum, 'total');
     final max = maximum;
+    if (max <= 0 || criteria.any((item) => item.max <= 0)) {
+      throw const FormatException('无效评分项');
+    }
     final shares = [for (final item in criteria) item.max * total];
     final scores = [for (final share in shares) share ~/ max];
     final order = List.generate(scores.length, (index) => index)
@@ -332,10 +345,13 @@ abstract final class StudentEvaluationPortal {
     if (header[0]!=='同学学号' || header[1]!=='同学姓名' || header.length<3) return fail;
     const caps = header.slice(2).map(h=>Number(h.match(/[（(]\s*总分\s*(\d{1,3})\s*分\s*[)）]$/)?.[1]));
     if (!caps.every(n=>n>0 && n<=100)) return fail;
-    const items = [];
+    const items = [], roster = [];
     for (const row of [...grid.rows].slice(1)) {
       if (!row.cells.length) continue; // portal can leave an empty spacer
       if (row.cells.length!==header.length) return fail;
+      const identity = text(row.cells[0].innerText);
+      if (!identity || roster.includes(identity)) return fail;
+      roster.push(identity);
       for (let i=0;i<caps.length;i++) {
         const fields = row.cells[i+2].querySelectorAll('input');
         const el = fields[0];
@@ -348,10 +364,18 @@ abstract final class StudentEvaluationPortal {
     }
     if (!items.length) return fail;
     const count = items.length/caps.length, total = caps.reduce((x,y)=>x+y,0);
-    const signature = JSON.stringify([term[1],header,count,items.map(([e])=>e.value)]);
+    // Bind the preview to this exact roster. Keep student IDs in the page.
+    const snapshot = JSON.stringify([term[1],header,roster,items.map(([e])=>[e.id,e.value])]);
+    if (action==='read' && grid.xiyuanPeerSnapshot!==snapshot) {
+      grid.xiyuanPeerSnapshot=snapshot;
+      grid.xiyuanPeerRevision=String(Date.now())+'-'+Math.random();
+    }
+    if (!grid.xiyuanPeerRevision || grid.xiyuanPeerSnapshot!==snapshot) return fail;
+    const signature = grid.xiyuanPeerRevision;
     if (action==='peerMax') {
       if (data!==signature) return fail;
       for (const [el,value] of items) el.value=value;
+      grid.xiyuanPeerSnapshot=null;
       return result({ok:items.every(([el,value])=>el.value===value),count,total});
     }
     return result({page:'peerGrid',count,total,term:term[1],signature,
@@ -371,6 +395,8 @@ abstract final class StudentEvaluationPortal {
       /^\d+$/.test(text(candidate.total.value)) &&
       Number(candidate.total.value) === data.scores.reduce((sum, score) => sum + score, 0);
     if (action === 'apply') {
+      if (!Array.isArray(data.previous) || data.previous.length !== form.criteria.length ||
+          form.criteria.some((row,i)=>row.current!==data.previous[i])) return result({ok:false});
       form.fields.forEach((field, i) => { field.value = String(data.scores[i]); });
       for (const field of form.fields) {
         const Event = field.ownerDocument.defaultView.Event;

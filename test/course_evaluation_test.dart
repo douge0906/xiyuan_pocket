@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xiyuan_pocket/services/course_journal.dart';
 import 'package:xiyuan_pocket/services/campus/campus_session.dart';
 import 'package:xiyuan_pocket/services/campus/jwgl_client.dart'
     show CampusException;
@@ -53,6 +56,281 @@ void main() {
       expect(used.add(plan.total), isTrue);
     }
   });
+  test('同档前两名互换保留满分，按依赖次序写入且不使用临时分数', () async {
+    final form = <String, dynamic>{
+      'sig': 'sample',
+      'options': [
+        for (final q in options)
+          [
+            for (final n in q) <String, dynamic>{'points': n}
+          ]
+      ]
+    };
+    final batch = await CourseScoreBatch.prepare(
+        [(form, '90-100'), (form, '90-100'), (form, '80-90')]);
+    expect(batch.options(form, '80-90').first.total, 8999);
+    final pool = batch.options(form, '90-100');
+    expect(identical(pool, batch.options(form, '90-100')), isTrue);
+    final owners = {for (var i = 0; i < 8; i++) pool[i].total: '$i'};
+    final rows = [
+      for (final i in [1, 0, 2, 3, 4, 5, 6, 7])
+        <String, dynamic>{
+          'key': '$i',
+          'raw': {'pjcoursetype': 'test'}
+        }
+    ];
+    final plans = batch.regrade(rows, {'test': form}, '90-100', owners);
+    expect(plans.first.total, 10000);
+    expect(plans[1].total, 9948);
+    final ordered = CourseScoreBatch.writeOrder([
+      for (final (i, r) in rows.indexed) CourseDraft(r, form, plans[i], '测试')
+    ], owners)!;
+    expect(ordered.length, 8);
+    for (final d in ordered) {
+      owners.removeWhere((_, owner) => owner == d.row['key']);
+      expect(owners.containsKey(d.plan.total), isFalse);
+      owners[d.plan.total] = d.row['key'];
+    }
+    expect(owners[10000], '1');
+  });
+
+  test('最高分合计少一百分之一按真实分值生成，学校字数过长明确提示', () {
+    expect(
+        ScorePlan.best(
+                [
+                  [9999]
+                ],
+                '90-100',
+                {})!
+            .total,
+        9999);
+    expect(CourseDraft.suggestions(minLength: 25).every((s) => s.length >= 25),
+        isTrue);
+    expect(
+        () => CourseDraft.suggestions(minLength: 200), throwsA(isA<String>()));
+  });
+
+  test('锁定手动选项和评语后再分配，不偷偷改动或重复使用手填分数', () async {
+    final p = _Portal()..count = 2;
+    p.scores.clear();
+    final flow = CourseFlow(p);
+    final list = await flow.load((await flow.tasks()).first);
+    final first = (await flow.preview(list)).first;
+    final key = first.row['key'] as String;
+    final fixed = CourseDraft(
+        first.row, first.form, const ScorePlan(9999, [1]), '保留我写的评语');
+    final drafts = await flow.preview(list, locked: {key: fixed});
+    expect(drafts.map((d) => d.plan.total), [9999, 9998]);
+    expect(drafts.first.comment, fixed.comment);
+    expect(p.sends, 0);
+  });
+
+  test('已排名的占位零分仍待评，真实提交的零分保留', () async {
+    final p = _Portal()
+      ..count = 1
+      ..overrides = {'totalscore': 0, 'hassubmit': '0'};
+    final flow = CourseFlow(p);
+    final task = (await flow.tasks()).first;
+    expect((await flow.load(task)).done, 0);
+    p.overrides['hassubmit'] = '1';
+    expect((await flow.load(task)).done, 1);
+  });
+
+  test('首次提交逐题核验，评语未保存后停止，绝不重放', () async {
+    final p = _Portal();
+    final flow = CourseFlow(p);
+    final list = await flow.load((await flow.tasks()).first);
+    final drafts = await flow.preview(list);
+    p.mode = 'ignoredComment';
+    await expectLater(
+        flow.submit(list, drafts, () => true, (_, __) => fail('未确认')),
+        throwsA(contains('评语不一致')));
+    expect(p.sends, 1);
+    expect(p.details, 1);
+  });
+
+  test('十六门混合课程一次提交的请求预算包括逐门回读与校验', () async {
+    final p = _Portal()
+      ..count = 16
+      ..optionCount = 8
+      ..mixed = true
+      ..scores.clear();
+    // Two bands of eight with distinct attainable scores in each.
+    p.split = true;
+    p.quota = 8;
+    for (var i = 1; i <= 16; i++) {
+      p.ranks[i] = (i - 1) % 8 + 1;
+      p.bands[i] = i <= 8 ? '90-100' : '80-90';
+    }
+    final flow = CourseFlow(p);
+    final list = await flow.load((await flow.tasks()).first);
+    final drafts = await flow.preview(list);
+    expect(drafts.map((d) => d.plan.total).toSet(), hasLength(16));
+    final calls = <String>[];
+    p.beforeRead = (endpoint, _) async {
+      calls.add(endpoint);
+    };
+    var confirmed = 0;
+    await flow.submit(list, drafts, () => true, (_, __) {
+      confirmed++;
+    });
+    expect(confirmed, 16);
+    expect(p.sends, 16);
+    expect(calls.where((c) => c == 'getevaluateResultId'), hasLength(16));
+    expect(calls.where((c) => c == 'getXspjTindexSystem'), hasLength(3));
+    expect(calls.length + p.sends, 56);
+  });
+
+  test('一次批次只重查一次分档及待排名列表，逐门复核学校答案', () async {
+    final p = _Portal();
+    final flow = CourseFlow(p);
+    final list = await flow.load((await flow.tasks()).first);
+    final drafts = await flow.preview(list);
+    final calls = <String>[];
+    p.beforeRead = (endpoint, _) async {
+      calls.add(endpoint);
+    };
+    await flow.submit(list, drafts, () => true, (_, __) {});
+    expect(calls.where((c) => c == 'getXspjRankGrad').length, 1);
+    expect(calls.where((c) => c == 'getXspjRankGradCourses').length, 1);
+    expect(calls.where((c) => c == 'getAlreadyRankGradCourses').length, 3);
+    expect(calls.where((c) => c == 'getevaluateResultId').length, 2);
+    expect(p.sends, 2);
+  });
+
+  test('重评断线后仅正在发送的记录待核对，重启后可恢复未发草稿且账号隔离', () async {
+    SharedPreferences.setMockInitialValues({'user_username': 'sample'});
+    final p = _Portal()..scores[2] = '99.99';
+    final flow = CourseFlow(p);
+    final list = await flow.load((await flow.tasks()).first);
+    final plan = list.ranking..allowRegrade = true;
+    final generated = await flow.regenerate(list, plan);
+    final store = await CourseJournal.open(list);
+    p.mode = 'interrupted';
+    await expectLater(
+        flow.overwrite(
+            list, plan, generated, () => true, (_, __) => fail('不应确认'),
+            checkpoint: (source, items) async {
+          for (final d in items) {
+            store.record(d, '草稿',
+                baseline:
+                    source.rows.singleWhere((r) => r['key'] == d.row['key']));
+          }
+          await store.persist();
+        }, beforeSave: (d) async {
+          store.record(d, '待核对');
+          await store.persist();
+        }),
+        throwsA(contains('连接中断')));
+    final reopened = await CourseJournal.open(list);
+    expect(reopened.entries.values.map((s) => s['state']), ['待核对', '草稿']);
+    for (final row in list.rows.take(2)) {
+      final saved = reopened.entries[row['key']];
+      expect(CourseJournal.unchanged(row, saved), isTrue);
+      expect(CourseJournal.sameForm(saved, generated.first.form), isTrue);
+      expect(saved['sig'], isNot(generated.first.form['sig']));
+    }
+    reopened.clearDrafts();
+    await reopened.persist();
+    expect((await CourseJournal.open(list)).entries, isEmpty);
+    await (await SharedPreferences.getInstance())
+        .setString('user_username', 'different');
+    await expectLater(CourseJournal.open(list), throwsA(isA<String>()));
+  });
+
+  test('网关、校内认证跳转可重新认证，外站跳转不跟随且不暴露地址', () {
+    void decode(String location) => CourseResponse.decode(
+        CampusResponse(statusCode: 302, body: '', url: '', location: location),
+        session: true);
+    for (final location in [
+      '/',
+      '/sso/redirect',
+      'https://webvpn.cwxu.edu.cn/redirect',
+      'https://wxcas.cwxu.edu.cn/lyuapServer/login',
+      'https://jxzlbz.cwxu.edu.cn/cas/toUrl'
+    ]) {
+      expect(() => decode(location), throwsA(isA<CourseSessionExpired>()));
+    }
+    for (final location in [
+      '//outside.test/login',
+      'https://webvpn.cwxu.edu.cn.outside.test/login',
+      'http://webvpn.cwxu.edu.cn/login',
+      'https://user@webvpn.cwxu.edu.cn/login'
+    ]) {
+      expect(() => decode(location), throwsA(isA<CourseReadError>()));
+    }
+  });
+
+  testWidgets('读取时会话已断开，重新认证一次后恢复任务并且不写入', (tester) async {
+    SharedPreferences.setMockInitialValues({'user_username': 'sample'});
+    FlutterSecureStorage.setMockInitialValues(
+        {'secure_school_password': 'mock-password'});
+    final p = _ReconnectingPortal();
+    await tester.pumpWidget(MaterialApp(home: CourseEvaluationPage(portal: p)));
+    await tester.pumpAndSettle();
+    expect(p.logins, 1);
+    expect(p.taskAttempts, 2);
+    expect(find.text('继续评价'), findsOneWidget);
+    expect(p.sends, 0);
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  test('填写多个草稿时有一门绑定错误，应在第一门写入前终止', () async {
+    final p = _Portal();
+    final flow = CourseFlow(p);
+    final list = await flow.load((await flow.tasks()).first);
+    final drafts = await flow.preview(list);
+    final last = drafts.last;
+    drafts.last = CourseDraft({
+      ...last.row,
+      'raw': {...last.row['raw'] as JsonMap, 'id': 600}
+    }, last.form, last.plan, last.comment);
+    await expectLater(
+        flow.submit(list, drafts, () => true, (_, __) => fail('未确认')),
+        throwsA(isA<String>()));
+    expect(p.sends, 0);
+  });
+
+  testWidgets('任务跳转只恢复一次，连续跳转有明确提示', (tester) async {
+    final p = _Portal();
+    var attempts = 0;
+    p.beforeRead = (endpoint, _) async {
+      attempts++;
+      throw const CourseSessionExpired(redirected: true);
+    };
+    await tester.pumpWidget(MaterialApp(home: CourseEvaluationPage(portal: p)));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.textContaining('学校仍在跳转'), findsOneWidget);
+    expect(find.text('打开学校原站'), findsOneWidget);
+    expect(p.sends, 0);
+  });
+
+  testWidgets('已发送请求遇到认证跳转不会重放', (tester) async {
+    final p = _Portal();
+    await tester.pumpWidget(MaterialApp(home: CourseEvaluationPage(portal: p)));
+    await tester.pumpAndSettle();
+    for (final label in ['继续评价', '一键教评', '提交所选（2）']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    p.beforeRead = (endpoint, _) async {
+      if (p.sends > 0) throw const CourseSessionExpired(redirected: true);
+    };
+    await tester.tap(find.text('确认提交'));
+    await tester.pumpAndSettle();
+    expect(p.sends, 1);
+    expect(find.text('刷新学校记录'), findsOneWidget);
+    p.beforeRead = null;
+    await tester.tap(find.text('刷新学校记录'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('核对结果'));
+    await tester.tap(find.text('核对结果'));
+    await tester.pumpAndSettle();
+    expect(p.sends, 1);
+    expect(find.textContaining('无需重复提交'), findsOneWidget);
+  });
+
   test('上界、无解、异常权重及已评未知分均不越界', () {
     expect(scoreBand('0-60').upper, 5999);
     expect(scoreBand('60-80').upper, 7999);
@@ -828,7 +1106,9 @@ void main() {
 }
 
 class _Portal implements CoursePortal {
-  int count = 3;
+  int count = 3, optionCount = 3;
+  bool mixed = false;
+  int quota = 1;
   bool split = false;
   final bands = <int, String>{1: '90-100', 2: '80-90', 3: '80-90'};
   final ranks = <int, int>{1: 1, 2: 1, 3: 2};
@@ -865,7 +1145,7 @@ class _Portal implements CoursePortal {
           'coursecode': 'demo$i',
           'coursename': '课程 $i',
           'teachername': '教师 $i',
-          'pjcoursetype': '理论课',
+          'pjcoursetype': mixed ? '类型${i % 3}' : '理论课',
           'course_ranking': split ? ranks[i].toString() : '$i',
           if (mode != 'unranked')
             'course_ranking_interval': split ? bands[i] : '90-100',
@@ -910,7 +1190,7 @@ class _Portal implements CoursePortal {
             if (split) {'id': 2, 'FSDMC': '良好', 'QSFS': '80', 'JSFS': '90'}
           ],
           'pjjsrc': [
-            {'tpj_rank_grad_id': 1, 'quota': split ? 1 : count},
+            {'tpj_rank_grad_id': 1, 'quota': split ? quota : count},
             if (split) {'tpj_rank_grad_id': 2, 'quota': count}
           ]
         };
@@ -920,15 +1200,17 @@ class _Portal implements CoursePortal {
         };
       case 'getevaluateResultId':
         final id = int.parse(query['id']!);
+        final loss = (10000 - double.parse(scores[id]!) * 100).round();
         return {
           'pageData': [
             {'indexid': 22, 'id': 42, 'index_title': comments[id] ?? '原评语'},
             {
               'indexid': 21,
               'id': 41,
-              'option_id':
-                  10 + (10000 - double.parse(scores[id]!) * 100).round()
-            }
+              'option_id': 10 + (mixed ? loss % 1100 : loss)
+            },
+            if (mixed)
+              {'indexid': 23, 'id': 43, 'option_id': loss >= 1100 ? 51 : 50}
           ]
         };
       case 'getXspjTindexSystem':
@@ -938,15 +1220,31 @@ class _Portal implements CoursePortal {
             {
               'indexid': 21,
               'weight': 1.0,
-              'score': 100,
+              'score': mixed ? 89 : 100,
               'type': '单选题',
               'title': mode == 'stale' ? '变更' : '示例',
               'optionarr': [
-                if (split) {'score': 89, 'id': 1110, 'title': '良好'},
-                for (int i = 0; i < 3; i++)
-                  {'score': 100 - i * 0.01, 'id': 10 + i, 'title': '选项 $i'}
+                if (split && !mixed) {'score': 89, 'id': 1110, 'title': '良好'},
+                for (int i = 0; i < optionCount; i++)
+                  {
+                    'score': (mixed ? 89 : 100) - i * 0.01,
+                    'id': 10 + i,
+                    'title': '选项 $i'
+                  }
               ]
             },
+            if (mixed)
+              {
+                'indexid': 23,
+                'weight': 1,
+                'score': 11,
+                'type': '单选题',
+                'title': '示例二',
+                'optionarr': [
+                  {'score': 11, 'id': 50, 'title': '选项一'},
+                  {'score': 0, 'id': 51, 'title': '选项二'}
+                ]
+              },
             {'indexid': 22, 'type': '问答题', 'title': '评语', 'score': 0}
           ]
         };
@@ -982,5 +1280,31 @@ class _Portal implements CoursePortal {
       scores[body.single['tevaluateResultid']] =
           body.single['totalscore'].toString();
     }
+  }
+}
+
+class _ReconnectingPortal extends _Portal {
+  bool online = true;
+  int logins = 0, taskAttempts = 0;
+  @override
+  bool get connected => online;
+  @override
+  Future<void> login(String account, String password,
+      {void Function(String)? onStage}) async {
+    expect(account, owner);
+    expect(password, 'mock-password');
+    logins++;
+    online = true;
+  }
+
+  @override
+  Future<JsonMap> read(String endpoint,
+      [Map<String, String> query = const {}]) async {
+    if (endpoint == 'getXspjtask' && ++taskAttempts == 1) {
+      online = false;
+      throw const CourseSessionExpired(redirected: true);
+    }
+    expect(online, isTrue);
+    return super.read(endpoint, query);
   }
 }

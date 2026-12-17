@@ -1,3 +1,4 @@
+import 'dart:isolate';
 import 'dart:math';
 
 typedef JsonMap = Map<String, dynamic>;
@@ -27,19 +28,25 @@ class ScorePlan {
   /// Exact knapsack in hundredths. Among equally high totals prefer a
   /// balanced response to a single very low answer.
   static ScorePlan? best(List<List<int>> options, String band, Set<int> used,
-      {int ceiling = 10000}) {
+          {int ceiling = 10000}) =>
+      candidates(options, band)
+          .where((p) => p.total <= ceiling && !used.contains(p.total))
+          .firstOrNull;
+
+  // A whole class of courses can share the same reachable scores and paths.
+  static List<ScorePlan> candidates(List<List<int>> options, String band) {
     if (options.isEmpty ||
         options.length > 60 ||
         options.any((row) =>
             row.isEmpty ||
             row.length > 12 ||
             row.any((n) => n < 0 || n > 10000))) {
-      return null;
+      return const [];
     }
     final range = scoreBand(band);
     final maxima = options.map((row) => row.reduce(max)).toList();
     final full = maxima.reduce((a, b) => a + b);
-    if (full != 10000) return null;
+    if ((full - 10000).abs() > 1) return const [];
     final limit = full - range.lower;
     var states = <int, ({int cost, List<int> path})>{0: (cost: 0, path: [])};
     for (var i = 0; i < options.length; i++) {
@@ -58,13 +65,111 @@ class ScorePlan {
       }
       states = next;
     }
-    for (var total = min(range.upper, ceiling); total >= range.lower; total--) {
-      final hit = states[full - total];
-      if (hit != null && !used.contains(total)) {
-        return ScorePlan(total, hit.path);
-      }
+    return [
+      for (var total = min(range.upper, full); total >= range.lower; total--)
+        if (states[full - total] case final hit?) ScorePlan(total, hit.path)
+    ];
+  }
+}
+
+/// Plan in display order, independently from the order required for writing.
+/// A score currently owned by another course becomes available only after that
+/// course is saved. Never write a temporary score to break a swap cycle.
+class CourseScoreBatch {
+  final _cache = <(String, String), List<ScorePlan>>{};
+  // Compile the scoring table once per questionnaire and band. A real form
+  // can reach thousands of totals. Send only point values to the worker.
+  static Future<CourseScoreBatch> prepare(
+      Iterable<(JsonMap, String)> pairs) async {
+    final unique = <(String, String), List<List<int>>>{};
+    for (final (form, band) in pairs) {
+      unique.putIfAbsent(
+          (form['sig'] as String, band), () => CourseDraft.points(form));
     }
-    return null;
+    final batch = CourseScoreBatch();
+    final jobs = [for (final e in unique.entries) (e.value, e.key.$2)];
+    final scores = jobs.any((job) => job.$1.length >= 6)
+        ? await _offload(jobs)
+        : _solve(jobs);
+    for (final (i, key) in unique.keys.indexed) {
+      batch._cache[key] = scores[i];
+    }
+    return batch;
+  }
+
+  static Future<List<List<ScorePlan>>> _offload(
+          List<(List<List<int>>, String)> jobs) =>
+      Isolate.run(() => _solve(jobs), debugName: 'course-scores');
+
+  static List<List<ScorePlan>> _solve(List<(List<List<int>>, String)> jobs) =>
+      [for (final (points, band) in jobs) ScorePlan.candidates(points, band)];
+
+  List<ScorePlan> options(JsonMap form, String band) => _cache.putIfAbsent(
+      (form['sig'] as String, band),
+      () => ScorePlan.candidates(CourseDraft.points(form), band));
+
+  static List<CourseDraft>? writeOrder(
+      List<CourseDraft> drafts, Map<int, String> owners) {
+    final waiting = {for (final d in drafts) d.row['key'] as String: d};
+    final order = <CourseDraft>[];
+    while (waiting.isNotEmpty) {
+      final ready = waiting.values.where((d) {
+        final owner = owners[d.plan.total];
+        return owner == d.row['key'] || !waiting.containsKey(owner);
+      }).firstOrNull;
+      if (ready == null) return null;
+      waiting.remove(ready.row['key']);
+      order.add(ready);
+    }
+    return order;
+  }
+
+  List<ScorePlan> regrade(List<JsonMap> rows, Map<String, JsonMap> forms,
+      String band, Map<int, String> owners) {
+    final plans = <ScorePlan>[];
+    final dependencies = <String, String>{};
+    final choices = [
+      for (final row in rows) options(forms[row['raw']['pjcoursetype']]!, band)
+    ];
+    // Minimum feasible scores from the bottom prune impossible prefixes.
+    var floor = scoreBand(band).lower;
+    final floors = List.filled(rows.length, floor);
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final lowest =
+          choices[i].reversed.where((p) => p.total >= floor).firstOrNull;
+      if (lowest == null) throw '档内可用分数不足，请调整排名或逐门修改。';
+      floors[i] = lowest.total;
+      floor = lowest.total + 1;
+    }
+    var budget = 50000;
+    bool place(int i, int ceiling) {
+      if (i == rows.length) return true;
+      final key = rows[i]['key'] as String;
+      for (final score in choices[i]) {
+        if (score.total > ceiling) continue;
+        if (score.total < floors[i]) break;
+        if (--budget < 0) throw '可用分数组合过多，请调整排名或逐门修改。';
+        final owner = owners[score.total];
+        if (owner != null && owner != key) {
+          var end = owner;
+          while (dependencies.containsKey(end)) {
+            end = dependencies[end]!;
+          }
+          if (end == key) continue;
+          dependencies[key] = owner;
+        }
+        plans.add(score);
+        if (place(i + 1, score.total - 1)) return true;
+        plans.removeLast();
+        dependencies.remove(key);
+      }
+      return false;
+    }
+
+    if (!place(0, scoreBand(band).upper)) {
+      throw '换序会与原分数互相占用，请调整排名或先逐门修改。';
+    }
+    return plans;
   }
 }
 
@@ -230,7 +335,7 @@ class CourseDraft {
           [for (final o in maps(group)) o['points'] as int]
       ];
 
-  static List<String> suggestions() {
+  static List<String> suggestions({int minLength = 0}) {
     const first = [
       '课堂讲解条理清晰',
       '课程重点比较突出',
@@ -248,9 +353,12 @@ class CourseDraft {
       '如果能增加阶段性回顾，复习时会更方便。',
       '希望继续保留课堂答疑的时间。'
     ];
-    return [
+    final comments = [
       for (final a in first)
-        for (final b in last) '$a，$b'
+        for (final b in last)
+          if ('$a，$b'.length >= minLength) '$a，$b'
     ]..shuffle();
+    if (comments.isEmpty) throw '学校要求评语至少 $minLength 字，请逐门填写。';
+    return comments;
   }
 }
