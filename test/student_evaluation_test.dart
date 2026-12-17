@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:xiyuan_pocket/pages/tools/student_evaluation_page.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiyuan_pocket/services/service_catalog.dart';
@@ -9,6 +11,22 @@ import 'package:xiyuan_pocket/services/tool_navigator.dart';
 void main() {
   const counselor = [5, 8, 6, 8, 8, 5, 6, 6, 7, 6, 6, 7, 7, 5, 5, 5];
   const adviser = [4, 4, 4, 4, 5, 5, 4, 5, 5, 10, 6, 6, 6, 4, 10, 6, 6, 6];
+
+  testWidgets('网页入口提供两个学校原站和复制地址，小屏大字体不溢出', (tester) async {
+    tester.view.physicalSize = const Size(320, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.4)),
+            child: const StudentEvaluationPage())));
+    await tester.pumpAndSettle();
+    expect(find.text('课程评价'), findsOneWidget);
+    expect(find.text('奥蓝学工测评'), findsOneWidget);
+    expect(find.byIcon(Icons.copy_rounded), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   test('测评独立于统一认证，服务目录显示联网入口', () {
     final entry =

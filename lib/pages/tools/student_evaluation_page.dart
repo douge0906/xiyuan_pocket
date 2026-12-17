@@ -12,6 +12,7 @@ import '../../services/campus/aolan_captcha_solver.dart';
 import '../../services/student_evaluation.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/entry_dialog.dart';
+import '../../widgets/app_card.dart';
 
 class StudentEvaluationPage extends StatefulWidget {
   const StudentEvaluationPage({super.key});
@@ -392,36 +393,88 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
     }
   }
 
-  Future<void> _openPortal() async {
+  static final _coursePortal = Uri.parse(
+      'https://webvpn.cwxu.edu.cn/https/77726476706e69737468656265737421faef5b90252a265369109ce29d51367b7068/xssy/');
+
+  Future<void> _openPortal(Uri url) async {
     try {
-      if (await launchUrl(StudentEvaluationPortal.home,
-          webOnlyWindowName: '_blank')) {
-        return;
-      }
-    } catch (_) {
-      // 浏览器阻止新标签页时，仍可复制页面上的学校地址。
-    }
-    if (mounted) _message('请允许弹出窗口，或复制下方地址打开奥蓝');
+      if (await launchUrl(url, webOnlyWindowName: '_blank')) return;
+    } catch (_) {}
+    if (mounted) _message('浏览器未打开新窗口，请点复制链接后在浏览器访问');
+  }
+
+  Widget _portalCard(
+      IconData icon, String title, String note, Uri url, String button) {
+    return AppCard(
+        radius: AppTheme.radiusLg,
+        margin: const EdgeInsets.only(bottom: AppTheme.gapMd),
+        child: Padding(
+            padding: const EdgeInsets.all(AppTheme.gapLg),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Icon(icon, color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(S.tr(title),
+                            style: Theme.of(context).textTheme.titleMedium))
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(S.tr(note),
+                      style: TextStyle(color: context.textSecondary)),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                        child: FilledButton.icon(
+                            onPressed: () => _openPortal(url),
+                            icon:
+                                const Icon(Icons.open_in_new_rounded, size: 18),
+                            label: Text(S.tr(button)))),
+                    IconButton(
+                        tooltip: S.tr('复制链接'),
+                        onPressed: () async {
+                          try {
+                            await Clipboard.setData(
+                                ClipboardData(text: url.toString()));
+                            _message('已复制学校链接');
+                          } catch (_) {
+                            if (!mounted) return;
+                            await showDialog<void>(
+                                context: context,
+                                builder: (c) => EntryDialog(
+                                        title: S.tr('复制链接'),
+                                        action: S.tr('关闭'),
+                                        onSave: () => Navigator.pop(c),
+                                        children: [
+                                          SelectableText(url.toString())
+                                        ]));
+                          }
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 20))
+                  ])
+                ])));
   }
 
   Widget _browserPortal() => SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppTheme.gapLg),
-          children: [
-            Text(S.tr('奥蓝学工测评'), style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: AppTheme.gapMd),
-            Text(S.tr('请在学校网页登录奥蓝，进入「学工测评」，选择辅导员或班主任测评。请自行填写、核对并提交。')),
-            const SizedBox(height: AppTheme.gapLg),
-            FilledButton.icon(
-              onPressed: _openPortal,
-              icon: const Icon(Icons.open_in_new_rounded),
-              label: Text(S.tr('打开奥蓝测评网站')),
-            ),
-            const SizedBox(height: AppTheme.gapMd),
-            SelectableText(StudentEvaluationPortal.home.toString()),
-          ],
-        ),
-      );
+          child: ListView(
+              padding: const EdgeInsets.all(AppTheme.gapLg),
+              children: [
+            _portalCard(
+                Icons.school_outlined,
+                '课程评价',
+                '通过校园 VPN 登录教学质量保障系统。在学生首页选择当前任务，先排名，再逐门评价。',
+                _coursePortal,
+                '打开课程评价'),
+            _portalCard(
+                Icons.groups_outlined,
+                '奥蓝学工测评',
+                '使用奥蓝账号登录。进入学工测评选择班主任或辅导员，或在本学期的同学互评中填写。',
+                StudentEvaluationPortal.home,
+                '打开奥蓝测评网站'),
+            Text(S.tr('网页版在学校原站填写和提交。若未打开新窗口，可复制链接到浏览器访问。'),
+                style: TextStyle(color: context.textSecondary))
+          ]));
 
   @override
   void dispose() {
@@ -453,9 +506,7 @@ class _StudentEvaluationPageState extends State<StudentEvaluationPage> {
         ],
       ),
       body: !_supported
-          ? (kIsWeb
-              ? _browserPortal()
-              : Center(child: Text(S.tr('请在手机 App 中使用一键教评'))))
+          ? _browserPortal()
           : SafeArea(
               child: Column(
                 children: [
