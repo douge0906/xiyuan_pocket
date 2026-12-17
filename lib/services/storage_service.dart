@@ -290,9 +290,11 @@ class StorageService {
     return prefs.getBool('$_kGuidePrefix$key') ?? false;
   }
 
-  static Future<void> saveGuideSeen(String key) async {
+  static Future<void> saveGuideSeen(String key) => setGuideSeen(key, true);
+
+  static Future<void> setGuideSeen(String key, bool seen) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('$_kGuidePrefix$key', true);
+    await prefs.setBool('$_kGuidePrefix$key', seen);
   }
 
   // 2026-11-27 第二轮：key 升到 v2 —— v1 那一版把「老服务」预置成了已处理，
@@ -709,7 +711,18 @@ class StorageService {
     if (primaryColor != null) await prefs.setInt(_kPrimaryColor, primaryColor);
   }
 
-  // ---------------- UI 设计风格（默认经典 / Native / Stompbox Gig / Even Keel） ----------------
+  // ---------------- 界面风格和 Native 材质 ----------------
+  static const String _kNativeFinish = 'ui_native_finish_v1';
+
+  static Future<String?> loadNativeFinish() async {
+    final raw = (await SharedPreferences.getInstance()).get(_kNativeFinish);
+    return raw is String ? raw : null;
+  }
+
+  static Future<void> saveNativeFinish(String id) async {
+    await (await SharedPreferences.getInstance()).setString(_kNativeFinish, id);
+  }
+
   static const String _kDesignStyle = 'ui_design_style_v1';
   static const String kDesignStyleClassic = 'classic';
 

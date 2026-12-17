@@ -13,6 +13,9 @@ import 'package:xiyuan_pocket/theme/app_theme.dart';
 import 'package:xiyuan_pocket/widgets/app_card.dart';
 import 'package:xiyuan_pocket/widgets/course_day_header.dart';
 import 'package:xiyuan_pocket/widgets/course_grid_widgets.dart';
+import 'package:xiyuan_pocket/widgets/edge_magnetic_nav_island.dart';
+import 'package:xiyuan_pocket/widgets/ink_drop_theme_flip.dart';
+import 'package:xiyuan_pocket/widgets/liquid_chrome.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass_tab_bar.dart';
 import 'package:xiyuan_pocket/widgets/service_tile.dart';
@@ -37,23 +40,22 @@ void main() {
       expect(AppDesignStyle.fromId('unknown-style'), AppDesignStyle.classic);
     });
 
-    test('Native 令牌严格匹配 iOS 26 / 0kzh/glisse 液态玻璃规范', () {
+    test('Native 令牌严格匹配液态铬金属胶囊相位仪（Liquid Chrome Phase Pill）规范', () {
       final light = DesignTokens.of(AppDesignStyle.native, isDark: false);
       final dark = DesignTokens.of(AppDesignStyle.native, isDark: true);
 
-      expect(light.canvas, const Color(0xFFEEF3FA));
-      expect(dark.canvas, const Color(0xFF080C15));
-      expect(light.accent, const Color(0xFF0088FF));
-      expect(dark.accent, const Color(0xFF0A94FF));
-      expect(light.ctaFill, const Color(0xFF0088FF));
-      for (final t in [light, dark]) {
-        expect(t.ctaForeground.computeLuminance(),
-            lessThan(t.ctaFill.computeLuminance()));
-      }
-      expect(light.radiusMd, 24);
+      expect(light.canvas, const Color(0xFFECE8E4));
+      expect(dark.canvas, const Color(0xFF07090E));
+      expect(light.accent, const Color(0xFF4E6890));
+      expect(dark.accent, const Color(0xFF8599B8));
+      expect(light.ctaFill, const Color(0xFF0E121A));
+      expect(light.ctaForeground, const Color(0xFFF5F2F0));
+      expect(dark.ctaFill, const Color(0xFFE6E2DE));
+      expect(dark.ctaForeground, const Color(0xFF0A0D14));
+      expect(light.radiusMd, 22);
       expect(light.radiusLg, 26);
       expect(light.radiusHero, 28);
-      expect(light.figureWeight, FontWeight.w500);
+      expect(light.figureWeight, FontWeight.w600);
       expect(light.useBareIcons, isTrue);
       expect(light.usesGlassPanels, isTrue);
       expect(light.hasAtmosphereBackdrop, isTrue);
@@ -99,6 +101,62 @@ void main() {
       expect(light.splitDecimals, isTrue);
       expect(light.navStyle, DesignNavStyle.evenKeelFloatingDock);
     });
+
+    test('Bisque Drip 令牌严格匹配 docs/design/styles/bisque-drip.md', () {
+      final light = DesignTokens.of(AppDesignStyle.bisqueDrip, isDark: false);
+      final dark = DesignTokens.of(AppDesignStyle.bisqueDrip, isDark: true);
+
+      expect(light.canvas, const Color(0xFFE7DCCB));
+      expect(light.surface, const Color(0xFFF4EDE1));
+      expect(light.well, const Color(0xFFD3C3AC));
+      expect(light.hairline, const Color(0xFFC9B9A2));
+      expect(light.ink, const Color(0xFF2A211B));
+      expect(light.accent, const Color(0xFFCC6328));
+      expect(light.ctaFill, const Color(0xFF2A211B));
+      expect(light.ctaForeground, const Color(0xFFFBF5E9));
+      expect(light.radiusLg, 24);
+      expect(light.borderWidth, 0.75);
+      expect(light.hasAtmosphereBackdrop, isTrue);
+      expect(light.navStyle, DesignNavStyle.bisqueDripFloatingPill);
+
+      expect(dark.canvas, const Color(0xFF1F1915));
+      expect(dark.surface, const Color(0xFF2A231D));
+      expect(dark.ink, const Color(0xFFF2EADC));
+    });
+
+    test('Stub Club 令牌严格匹配 docs/design/styles/stub-club.md', () {
+      final light = DesignTokens.of(AppDesignStyle.stubClub, isDark: false);
+
+      expect(light.canvas, const Color(0xFFF3ECDD));
+      expect(light.well, const Color(0xFFE8DEC8));
+      expect(light.ink, const Color(0xFF1D1A16));
+      expect(light.accent, const Color(0xFFE4472B));
+      expect(light.ctaFill, const Color(0xFF1D1A16));
+      expect(light.radiusLg, 14);
+      expect(light.borderWidth, 1.5);
+      expect(light.allowRadiusScaling, isFalse);
+      expect(light.useHardShadow, isFalse);
+      expect(light.cardShadows, isEmpty);
+      expect(light.navStyle, DesignNavStyle.stubClubInkSlab);
+    });
+
+    test('Lilac Bento 令牌严格匹配 docs/design/styles/lilac-bento.md', () {
+      final light = DesignTokens.of(AppDesignStyle.lilacBento, isDark: false);
+
+      expect(light.canvas, const Color(0xFFEEE8FF));
+      expect(light.surface, const Color(0xFFFFFDF8));
+      expect(light.ink, const Color(0xFF161320));
+      expect(light.accent, const Color(0xFFFF5A3C));
+      expect(light.accentWash, const Color(0xFFD7F25A));
+      expect(light.radiusSm, 22);
+      expect(light.radiusLg, 26);
+      expect(light.borderWidth, 2.5);
+      expect(light.allowRadiusScaling, isFalse);
+      expect(light.useHardShadow, isTrue);
+      expect(light.cardShadows.first.offset, const Offset(4, 5));
+      expect(light.cardShadows.first.blurRadius, 0);
+      expect(light.navStyle, DesignNavStyle.lilacBentoInkCapsule);
+    });
   });
 
   group('AppTheme 切换、持久化与清空复位', () {
@@ -110,8 +168,8 @@ void main() {
       AppTheme.setDesignStyle(AppDesignStyle.native);
       expect(fired, 1);
       expect(
-          AppTheme.lightTheme.scaffoldBackgroundColor, const Color(0xFFEEF3FA));
-      expect(AppTheme.radiusMd, 24);
+          AppTheme.lightTheme.scaffoldBackgroundColor, const Color(0xFFECE8E4));
+      expect(AppTheme.radiusMd, 22);
       expect(AppTheme.radiusLg, 26);
 
       AppTheme.setDesignStyle(AppDesignStyle.stompboxGig);
@@ -154,9 +212,9 @@ void main() {
   });
 
   group('组件与外观设置页全风格渲染', () {
-    testWidgets('DisplaySettingsPage 展示四种风格并支持点击即时切换', (tester) async {
+    testWidgets('DisplaySettingsPage 展示七种风格并支持点击即时切换', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      await tester.binding.setSurfaceSize(const Size(1000, 2400));
+      await tester.binding.setSurfaceSize(const Size(1000, 2600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(const MaterialApp(home: DisplaySettingsPage()));
@@ -167,26 +225,34 @@ void main() {
       expect(find.text('Native 原生'), findsOneWidget);
       expect(find.text('Stompbox Gig'), findsOneWidget);
       expect(find.text('Even Keel'), findsOneWidget);
+      expect(find.text('Bisque Drip'), findsOneWidget);
+      expect(find.text('Stub Club'), findsOneWidget);
+      expect(find.text('Lilac Bento'), findsOneWidget);
 
       await tester.tap(find.text('Native 原生'));
       await tester.pump(const Duration(milliseconds: 200));
       expect(AppTheme.designStyle, AppDesignStyle.native);
       expect(await StorageService.loadDesignStyle(), 'native');
 
-      await tester.tap(find.text('Stompbox Gig'));
+      await tester.tap(find.text('Bisque Drip'));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(AppTheme.designStyle, AppDesignStyle.stompboxGig);
-      expect(await StorageService.loadDesignStyle(), 'stompbox-gig');
+      expect(AppTheme.designStyle, AppDesignStyle.bisqueDrip);
+      expect(await StorageService.loadDesignStyle(), 'bisque-drip');
 
-      await tester.tap(find.text('Even Keel'));
+      await tester.tap(find.text('Stub Club'));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(AppTheme.designStyle, AppDesignStyle.evenKeel);
-      expect(await StorageService.loadDesignStyle(), 'even-keel');
+      expect(AppTheme.designStyle, AppDesignStyle.stubClub);
+      expect(await StorageService.loadDesignStyle(), 'stub-club');
+
+      await tester.tap(find.text('Lilac Bento'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(AppTheme.designStyle, AppDesignStyle.lilacBento);
+      expect(await StorageService.loadDesignStyle(), 'lilac-bento');
 
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('核心卡片、首页概览与服务项在 4 套风格 × 明暗模式均零报错', (tester) async {
+    testWidgets('核心卡片、首页概览与服务项在 7 套风格 × 明暗模式均零报错', (tester) async {
       const tool = ToolModel(
         id: 'grade_query',
         name: '成绩查询',
@@ -321,6 +387,212 @@ void main() {
 
       expect(selected, isNot(NavPage.home));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('EdgeMagneticNavIsland 右缘磁吸滑动切页与全风格渲染零报错', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(402, 874));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      for (final style in AppDesignStyle.values) {
+        AppTheme.setDesignStyle(style);
+        var current = NavPage.home;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Center(child: Text('Tab: ${current.id}')),
+                    EdgeMagneticNavIsland(
+                      visible: NavPage.values,
+                      current: current,
+                      enableIdleBreathing: false,
+                      onSelect: (p) => setState(() => current = p),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+
+        // 模拟从屏幕右缘按住并向下磁吸滑动后松手切页
+        final g = await tester.startGesture(const Offset(394, 490));
+        await tester.pump(const Duration(milliseconds: 80));
+        await g.moveTo(const Offset(360, 594));
+        await tester.pump(const Duration(milliseconds: 120));
+        await g.up();
+        await tester.pump(const Duration(milliseconds: 450));
+
+        expect(current, isNot(NavPage.home), reason: 'style=${style.id}');
+        expect(tester.takeException(), isNull, reason: 'style=${style.id}');
+      }
+    });
+
+    test('NavPrefs.mode 默认底栏且支持持久化切换与复位', () async {
+      SharedPreferences.setMockInitialValues({});
+      await NavPrefs.reset();
+      expect(NavPrefs.mode, NavBarMode.bottomBar);
+      expect(NavPrefs.useEdgeMagneticIsland, isFalse);
+
+      await NavPrefs.setMode(NavBarMode.edgeMagneticIsland);
+      expect(NavPrefs.mode, NavBarMode.edgeMagneticIsland);
+      expect(NavPrefs.useEdgeMagneticIsland, isTrue);
+
+      // 模拟冷启动重读
+      NavPrefs.modeNotifier.value = NavBarMode.bottomBar;
+      await NavPrefs.ensureLoaded();
+      expect(NavPrefs.mode, NavBarMode.edgeMagneticIsland);
+
+      await NavPrefs.reset();
+      expect(NavPrefs.mode, NavBarMode.bottomBar);
+    });
+
+    testWidgets('LiquidChromePhasePill 横向拖拽调相与点击涟漪零报错', (tester) async {
+      AppTheme.setDesignStyle(AppDesignStyle.native);
+      var tapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: LiquidChromePhasePill(
+                  enableAutoLoop: false,
+                  onTap: () => tapped = true,
+                  child: const SizedBox(
+                    height: 60,
+                    child: Center(child: Text('Chrome Pill')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+
+      // 横向拖拽擦洗相位
+      final pillRect = tester.getRect(find.byType(LiquidChromePhasePill));
+      final drag = await tester.startGesture(pillRect.center);
+      await tester.pump(const Duration(milliseconds: 50));
+      await drag.moveTo(pillRect.center + const Offset(80, 0));
+      await tester.pump(const Duration(milliseconds: 80));
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // 轻点落下液态铬涟漪
+      await tester.tap(find.text('Chrome Pill'));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(tapped, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('InkDropThemeFlipHost 风格与明暗切换零报错', (tester) async {
+      var applied = false;
+      await tester.pumpWidget(
+        InkDropThemeFlipHost(
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    InkDropThemeFlip.flip(() {
+                      applied = true;
+                      AppTheme.setDesignStyle(AppDesignStyle.bisqueDrip);
+                    });
+                  },
+                  child: const Text('Flip Style'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Flip Style'));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(applied, isTrue);
+      expect(AppTheme.designStyle, AppDesignStyle.bisqueDrip);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Native 全系液态铬金属按钮与高斯模糊玻璃背景板明暗双态零报错', (tester) async {
+      for (final isDark in [false, true]) {
+        AppTheme.setDesignStyle(AppDesignStyle.native);
+        AppTheme.setMode(isDark ? ThemeMode.dark : ThemeMode.light);
+        var clicks = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            home: Scaffold(
+              body: StyleAtmosphereBackdrop(
+                scenic: true,
+                child: Center(
+                  child: LiquidChromeSurface(
+                    borderRadius: 24,
+                    padding: const EdgeInsets.all(16),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ElevatedButton(
+                          onPressed: () => clicks++,
+                          child: const Text('Elevated'),
+                        ),
+                        FilledButton(
+                          onPressed: () => clicks++,
+                          child: const Text('Filled'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => clicks++,
+                          child: const Text('Outlined'),
+                        ),
+                        TextButton(
+                          onPressed: () => clicks++,
+                          child: const Text('TextBtn'),
+                        ),
+                        IconButton(
+                          onPressed: () => clicks++,
+                          icon: const Icon(Icons.settings_outlined),
+                        ),
+                        LiquidChromeMetalButton(
+                          onTap: () => clicks++,
+                          tone: LiquidChromeMetalTone.solid,
+                          child: const Text('CustomChrome'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+
+        expect(find.byType(BackdropFilter), findsWidgets);
+        await tester.tap(find.text('Elevated'));
+        await tester.tap(find.text('Filled'));
+        await tester.tap(find.text('Outlined'));
+        await tester.tap(find.text('TextBtn'));
+        await tester.tap(find.byIcon(Icons.settings_outlined));
+        await tester.tap(find.text('CustomChrome'));
+        await tester.pump(const Duration(milliseconds: 160));
+
+        expect(clicks, 6, reason: 'isDark=$isDark');
+        expect(tester.takeException(), isNull, reason: 'isDark=$isDark');
+      }
     });
   });
 }

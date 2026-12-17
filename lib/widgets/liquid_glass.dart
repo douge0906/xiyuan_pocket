@@ -695,10 +695,10 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
     final motion =
         MediaQuery.disableAnimationsOf(context) ? 0.0 : UiPrefs.motion;
     Widget content = Listener(
-      onPointerDown: _handleDown,
-      onPointerMove: _handleMove,
-      onPointerUp: (_) => _handleRelease(),
-      onPointerCancel: (_) => _handleRelease(),
+      onPointerDown: motion == 0 ? null : _handleDown,
+      onPointerMove: motion == 0 ? null : _handleMove,
+      onPointerUp: motion == 0 ? null : (_) => _handleRelease(),
+      onPointerCancel: motion == 0 ? null : (_) => _handleRelease(),
       child: AnimatedBuilder(
         animation: Listenable.merge([_scaleCtrl, _glowCtrl]),
         builder: (context, _) {

@@ -10,6 +10,7 @@ import 'package:xiyuan_pocket/pages/home/home_widgets.dart';
 import 'package:xiyuan_pocket/pages/message/message_cards.dart';
 import 'package:xiyuan_pocket/services/service_catalog.dart';
 import 'package:xiyuan_pocket/widgets/service_tile.dart';
+import 'package:xiyuan_pocket/widgets/liquid_chrome.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass.dart';
 import 'package:xiyuan_pocket/theme/app_theme.dart';
 import 'package:xiyuan_pocket/widgets/app_card.dart';
@@ -24,15 +25,23 @@ double contrast(Color a, Color b) {
 
 void main() {
   tearDown(() {
+    AppTheme.setNativeFinish(NativeFinish.chrome);
     AppTheme.setMode(ThemeMode.light);
     AppTheme.setDesignStyle(AppDesignStyle.classic);
     CourseStorage.backgroundColorCache = null;
   });
 
-  for (final style in AppDesignStyle.values.where((s) => !s.isClassic)) {
+  for (final (style, glass) in [
+    for (final style in AppDesignStyle.values.where((s) => !s.isClassic))
+      (style, false),
+    (AppDesignStyle.native, true)
+  ]) {
     for (final dark in [false, true]) {
-      final label = '${style.id} ${dark ? '夜间' : '日间'}';
+      final label =
+          '${glass ? 'Glass ' : ''}${style.id} ${dark ? '夜间' : '日间'}';
       void theme() {
+        AppTheme.setNativeFinish(
+            glass ? NativeFinish.glass : NativeFinish.chrome);
         AppTheme.setDesignStyle(style);
         AppTheme.setMode(dark ? ThemeMode.dark : ThemeMode.light);
       }
@@ -41,11 +50,11 @@ void main() {
         theme();
         final t = AppTheme.tokensFor(dark);
         expect(t.solidSurface.a, 1);
-        for (final c in [t.ink, t.actionInk, t.inkSecondary, t.inkTertiary]) {
+        for (final c in [t.ink, t.actionInk, t.inkSecondary, t.hintInk]) {
           expect(contrast(c, t.solidSurface), greaterThanOrEqualTo(4.5),
               reason: '$c on ${t.solidSurface}');
         }
-        expect(contrast(t.ctaForeground, t.ctaFill), greaterThanOrEqualTo(4.5));
+        expect(contrast(t.buttonInk, t.ctaFill), greaterThanOrEqualTo(4.5));
       });
 
       testWidgets('$label 多次滚动、回收及反向滚动，卡片内部不变黑', (tester) async {
@@ -167,10 +176,17 @@ void main() {
             ))),
           ));
           await tester.pumpAndSettle();
-          expect(find.byType(LiquidGlassSurface), findsNWidgets(4));
+          expect(find.byType(glass ? LiquidGlassSurface : LiquidChromeSurface),
+              findsNWidgets(4));
           expect(find.byType(BackdropFilter), findsNWidgets(4));
           for (final target in [
-            find.byType(ServiceTile),
+            glass
+                ? find.byType(ServiceTile)
+                : find
+                    .descendant(
+                        of: find.byType(ServiceTile),
+                        matching: find.byType(InkWell))
+                    .first,
             find.text('notice'),
             find.text('task-false'),
             find.text('task-true')

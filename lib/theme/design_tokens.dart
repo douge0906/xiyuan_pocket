@@ -1,13 +1,31 @@
 import 'package:flutter/material.dart';
 
+// 风格套件来源 LikeGitYYDS / xiyuan_pocket-forked- v1.1.0 (GPL-3.0)
+// https://github.com/LikeGitYYDS/xiyuan_pocket-forked-/tree/4c66894643167a12cc17d0e0a18514e96b98006b
+/// Native 下的材质选项。独立保存，原有七套风格的 ID 和顺序不变。
+enum NativeFinish {
+  glass('glass', '液态玻璃'),
+  chrome('chrome', '液态铬');
+
+  const NativeFinish(this.id, this.label);
+  final String id;
+  final String label;
+
+  static NativeFinish fromId(Object? raw) =>
+      raw == glass.id ? glass : chrome;
+}
+
 /// 全局 UI 设计风格枚举。
 ///
-/// 除默认经典风格外，内置三套完整 Stringers 移动端设计规范（见根目录 `DESIGN.md`
+/// 除默认经典风格外，内置六套完整 Stringers 移动端设计规范（见根目录 `DESIGN.md`
 /// 与 `docs/design/styles/`）：
 ///   · [classic]      —— 掌上锡院原版简约风格（默认，100% 兼容既有习惯与回归测试）
-///   · [native]       —— Native：暖白雾光画布 + 磨砂玻璃面板 + 琥珀微光 + 悬浮胶囊导航
-///   · [stompboxGig]  —— Stompbox Gig：报刊底纸 + 3pt 粗黑边框 + 零模糊硬投影 + 贴纸/效果器风
-///   · [evenKeel]     —— Even Keel：燕麦画布 + 无边框大圆角白卡 + 墨紫主卡 + 鸢尾蓝主动作
+///   · [native]       —— Native 液态玻璃 / 液态铬，共用原有导航和功能入口
+///   · [stompboxGig]  —— Stompbox Gig：报刊底纸 + 2.5pt 粗黑边框 + 零模糊硬投影 + 贴纸/效果器风
+///   · [evenKeel]     —— Even Keel：扎染拼接画布 + 撞色拼接卡 + 拼布缝线
+///   · [bisqueDrip]   —— Bisque Drip：粗陶斑点画布 + 釉汁垂滴顶沿 + 凹印圆章
+///   · [stubClub]     —— Stub Club：暖白报刊纸 + 1.5pt 细墨描边票根打孔卡 + 零投影平涂
+///   · [lilacBento]   —— Lilac Bento：淡丁香画布 + 26pt 大圆角 2.5pt 粗黑框便当块 + (4,5) 实黑硬影
 enum AppDesignStyle {
   classic(
     id: 'classic',
@@ -19,7 +37,7 @@ enum AppDesignStyle {
     id: 'native',
     label: 'Native 原生',
     englishLabel: 'Native',
-    tagline: '液态玻璃 · 折射高光',
+    tagline: '液态铬按钮 · 磨砂玻璃板',
   ),
   stompboxGig(
     id: 'stompbox-gig',
@@ -32,6 +50,24 @@ enum AppDesignStyle {
     label: 'Even Keel',
     englishLabel: 'Even Keel',
     tagline: '扎染拼接 · 鲜艳撞色',
+  ),
+  bisqueDrip(
+    id: 'bisque-drip',
+    label: 'Bisque Drip',
+    englishLabel: 'Bisque Drip',
+    tagline: '粗陶釉滴 · 凹印圆章',
+  ),
+  stubClub(
+    id: 'stub-club',
+    label: 'Stub Club',
+    englishLabel: 'Stub Club',
+    tagline: '纸拼票根 · 打孔撕线',
+  ),
+  lilacBento(
+    id: 'lilac-bento',
+    label: 'Lilac Bento',
+    englishLabel: 'Lilac Bento',
+    tagline: '丁香便当 · 粗框硬影',
   );
 
   const AppDesignStyle({
@@ -64,19 +100,28 @@ enum AppDesignStyle {
   }
 }
 
-/// 底部导航栏的形态枚举。
+/// 底部导航栏的形态枚举（当用户在导航设置中切回底部导航栏时按风格选用）。
 enum DesignNavStyle {
   /// 经典贴底白条 + 轻弹性滑块。
   classicDocked,
 
-  /// Native 悬浮磨砂玻璃胶囊 + 暖灰选中胶囊 + 琥珀高亮。
+  /// Native 悬浮磨砂玻璃胶囊 + 抬升折射透镜。
   nativeFloatingGlass,
 
   /// Stompbox Gig 50pt 粗野主义方格：选中拉宽为黑底黄字块，其余为黑框白方格。
   stompboxBrutalistSlab,
 
-  /// Even Keel 悬浮纯白大圆角胶囊 + 鸢尾蓝高亮。
+  /// Even Keel 悬浮扎染拼接胶囊 + 撞色高亮。
   evenKeelFloatingDock,
+
+  /// Bisque Drip 悬浮素陶胶囊 + 铁墨选中胶囊 + 柿红釉色点缀。
+  bisqueDripFloatingPill,
+
+  /// Stub Club 悬浮纯墨纸板底栏 + 芥末黄选中胶囊。
+  stubClubInkSlab,
+
+  /// Lilac Bento 悬浮深墨胶囊 + 46pt 柠檬绿选中圆盘。
+  lilacBentoInkCapsule,
 }
 
 /// 统一设计令牌快照（按风格 + 明暗亮度解析）。
@@ -87,6 +132,7 @@ enum DesignNavStyle {
 class DesignTokens {
   const DesignTokens({
     required this.style,
+    this.isNativeGlass = false,
     required this.isDark,
     required this.canvas,
     required this.surface,
@@ -145,6 +191,8 @@ class DesignTokens {
   });
 
   final AppDesignStyle style;
+  final bool isNativeGlass;
+  bool get isNativeChrome => style == AppDesignStyle.native && !isNativeGlass;
   final bool isDark;
 
   // ---- 画布与表面 ----
@@ -153,9 +201,23 @@ class DesignTokens {
   /// 独立弹窗、输入框和普通卡片始终有自己的不透明底色。
   Color get solidSurface => Color.alphaBlend(surface, canvas);
 
+  // 普通页面的小字号提示和按钮用可读的前景色。保留原套件画布和装饰用色。
+  Color get hintInk => switch (style) {
+    AppDesignStyle.native when isNativeGlass => inkTertiary,
+    AppDesignStyle.native => isDark ? const Color(0xFF909AAF) : const Color(0xFF686F7C),
+    AppDesignStyle.bisqueDrip => isDark ? const Color(0xFF9F917E) : const Color(0xFF776959),
+    AppDesignStyle.stubClub => isDark ? const Color(0xFFA0927F) : inkTertiary,
+    AppDesignStyle.lilacBento => isDark ? inkTertiary : const Color(0xFF71697E),
+    _ => inkTertiary,
+  };
+  Color get buttonInk => style == AppDesignStyle.lilacBento ? lilacInk : ctaForeground;
+
   Color get actionInk => switch (style) {
     AppDesignStyle.native => isDark ? const Color(0xFF70BCFF) : const Color(0xFF0064C5),
     AppDesignStyle.evenKeel => isDark ? const Color(0xFFB7A6FF) : accent,
+    AppDesignStyle.bisqueDrip => isDark ? accent : const Color(0xFFA44816),
+    AppDesignStyle.stubClub => isDark ? const Color(0xFFF26449) : const Color(0xFFD03D22),
+    AppDesignStyle.lilacBento => isDark ? accent : const Color(0xFFBF3821),
     _ => accent,
   };
 
@@ -248,6 +310,51 @@ class DesignTokens {
   static const Color evenKeelMintGlow = Color(0xFF4BE3A4);
   static const Color evenKeelCoralGlow = Color(0xFFFF8B7A);
 
+  // ---- Bisque Drip 素陶与 7 种陶瓷釉色常量 ----
+  static const Color bisqueCanvas = Color(0xFFE7DCCB);
+  static const Color bisqueTile = Color(0xFFF4EDE1);
+  static const Color bisqueClayDeep = Color(0xFFD3C3AC);
+  static const Color bisqueHairline = Color(0xFFC9B9A2);
+  static const Color bisqueSpeck = Color(0xFF4A382A);
+  static const Color bisqueInk = Color(0xFF2A211B);
+  static const Color bisqueCream = Color(0xFFFBF5E9);
+  static const Color bisqueCobalt = Color(0xFF2D4B88);
+  static const Color bisqueTenmoku = Color(0xFF57301F);
+  static const Color bisqueCeladon = Color(0xFF86B29B);
+  static const Color bisquePersimmon = Color(0xFFCC6328);
+  static const Color bisquePlum = Color(0xFF7A2E46);
+  static const Color bisqueHoney = Color(0xFFD9A441);
+  static const Color bisqueMatcha = Color(0xFF8A9F45);
+
+  // ---- Stub Club 票根俱乐部纸墨与票色常量 ----
+  static const Color stubCanvas = Color(0xFFF3ECDD);
+  static const Color stubCanvasDeep = Color(0xFFE8DEC8);
+  static const Color stubInk = Color(0xFF1D1A16);
+  static const Color stubSecondary = Color(0xFF7A6F5F);
+  static const Color stubTomato = Color(0xFFE4472B);
+  static const Color stubMustard = Color(0xFFF2B632);
+  static const Color stubCobalt = Color(0xFF2947C8);
+  static const Color stubMoss = Color(0xFF2F6B4F);
+  static const Color stubPink = Color(0xFFF4A9B8);
+
+  // ---- Lilac Bento 丁香便当盒色块常量 ----
+  static const Color lilacCanvas = Color(0xFFEEE8FF);
+  static const Color lilacSurface = Color(0xFFFFFDF8);
+  static const Color lilacInk = Color(0xFF161320);
+  static const Color lilacTomato = Color(0xFFFF5A3C);
+  static const Color lilacPeach = Color(0xFFFFB199);
+  static const Color lilacLime = Color(0xFFD7F25A);
+  static const Color lilacPurple = Color(0xFFB79CFF);
+  static const Color lilacSky = Color(0xFF8FD3FF);
+
+  /// 底部栏形态下是否采用悬浮底栏（需要底部内容留白 + extendBody）。
+  bool get usesFloatingBottomDock =>
+      navStyle == DesignNavStyle.nativeFloatingGlass ||
+      navStyle == DesignNavStyle.evenKeelFloatingDock ||
+      navStyle == DesignNavStyle.bisqueDripFloatingPill ||
+      navStyle == DesignNavStyle.stubClubInkSlab ||
+      navStyle == DesignNavStyle.lilacBentoInkCapsule;
+
   /// 构造统一卡片的 [BoxDecoration]。
   BoxDecoration cardDecoration({
     Color? color,
@@ -258,6 +365,9 @@ class DesignTokens {
   }) {
     final effectiveRadius = switch (style) {
       AppDesignStyle.stompboxGig => isPedal ? radiusPedal : 0.0,
+      AppDesignStyle.stubClub => radiusLg,
+      AppDesignStyle.lilacBento => isHero ? radiusHero : (isPedal ? radiusSm : radiusLg),
+      AppDesignStyle.bisqueDrip => isHero ? radiusHero : radius,
       AppDesignStyle.native => isHero ? radiusHero : radius,
       AppDesignStyle.evenKeel => isHero ? radiusHero : radius,
       AppDesignStyle.classic => radius,
@@ -278,6 +388,43 @@ class DesignTokens {
             spreadRadius: 0,
           ),
         ],
+      );
+    }
+
+    if (style == AppDesignStyle.lilacBento) {
+      final borderColor = cardStrokeColor;
+      final shadowColor = isDark ? const Color(0xFF07050E) : lilacInk;
+      return BoxDecoration(
+        color: color ?? surface,
+        borderRadius: BorderRadius.circular(effectiveRadius),
+        border: Border.all(color: borderColor, width: borderWidth),
+        boxShadow: [
+          BoxShadow(
+            color: shadowColor,
+            offset: const Offset(4, 5),
+            blurRadius: 0,
+            spreadRadius: 0,
+          ),
+        ],
+      );
+    }
+
+    if (style == AppDesignStyle.stubClub) {
+      return BoxDecoration(
+        color: color ?? surface,
+        borderRadius: BorderRadius.circular(effectiveRadius),
+        border: Border.all(color: cardStrokeColor, width: borderWidth),
+        // Stub Club 规范：绝对零阴影、零渐变
+        boxShadow: const [],
+      );
+    }
+
+    if (style == AppDesignStyle.bisqueDrip) {
+      return BoxDecoration(
+        color: color ?? surface,
+        borderRadius: BorderRadius.circular(effectiveRadius),
+        border: Border.all(color: cardStrokeColor, width: borderWidth),
+        boxShadow: cardShadows,
       );
     }
 
@@ -324,12 +471,18 @@ class DesignTokens {
   }
 
   /// 按风格与明暗返回缓存好的常量令牌实例。
-  static DesignTokens of(AppDesignStyle style, {required bool isDark}) {
+  static DesignTokens of(AppDesignStyle style,
+      {required bool isDark, NativeFinish nativeFinish = NativeFinish.chrome}) {
     return switch (style) {
       AppDesignStyle.classic => isDark ? _classicDark : _classicLight,
+      AppDesignStyle.native when nativeFinish == NativeFinish.glass =>
+        isDark ? _glassDark : _glassLight,
       AppDesignStyle.native => isDark ? _nativeDark : _nativeLight,
       AppDesignStyle.stompboxGig => isDark ? _stompboxDark : _stompboxLight,
       AppDesignStyle.evenKeel => isDark ? _evenKeelDark : _evenKeelLight,
+      AppDesignStyle.bisqueDrip => isDark ? _bisqueDripDark : _bisqueDripLight,
+      AppDesignStyle.stubClub => isDark ? _stubClubDark : _stubClubLight,
+      AppDesignStyle.lilacBento => isDark ? _lilacBentoDark : _lilacBentoLight,
     };
   }
 
@@ -487,8 +640,9 @@ class DesignTokens {
   // ===========================================================================
   // 2. Native（iOS 26 Liquid Glass · 参考 0kzh/glisse 光学材质规范）
   // ===========================================================================
-  static const DesignTokens _nativeLight = DesignTokens(
+  static const DesignTokens _glassLight = DesignTokens(
     style: AppDesignStyle.native,
+    isNativeGlass: true,
     isDark: false,
     canvas: Color(0xFFEEF3FA),
     surface: Color(0x99FFFFFF), // glisse --lg-glass: rgb(255 255 255 / 0.6)
@@ -564,8 +718,9 @@ class DesignTokens {
     ],
   );
 
-  static const DesignTokens _nativeDark = DesignTokens(
+  static const DesignTokens _glassDark = DesignTokens(
     style: AppDesignStyle.native,
+    isNativeGlass: true,
     isDark: true,
     canvas: Color(0xFF080C15),
     surface: Color(0x9E262A35), // glisse dark --lg-glass (~62%)
@@ -632,6 +787,156 @@ class DesignTokens {
       Color(0xFF7D7AFF),
       Color(0xFFFFB340),
       Color(0xFFBF5AF2),
+    ],
+  );
+
+  // 2. Native（液态铬金属胶囊相位仪 · Liquid Chrome Phase Pill）
+  // ===========================================================================
+  static const DesignTokens _nativeLight = DesignTokens(
+    style: AppDesignStyle.native,
+    isDark: false,
+    canvas: Color(0xFFECE8E4), // frosted pearl-cream chrome studio
+    surface: Color(0xBFFAF7F4), // translucent Gaussian frosted glass panel
+    clearSurface: Color(0x99FFFFFF), // luminous clear frosted glass
+    well: Color(0xB8E2DDD8), // frosted silver glass recess
+    hairline: Color(0x334D596E), // slate chrome hairline
+    rimTop: Color(0xF5FFFFFF), // Fresnel bright hairline rim
+    rimBottom: Color(0x668599B8), // steel blue bounce rim
+    ink: Color(0xFF141821), // obsidian chrome ink
+    inkSecondary: Color(0xFF4D596E), // slate chrome
+    inkTertiary: Color(0xFF7B8596),
+    accent: Color(0xFF4E6890), // steel chrome blue
+    accentWash: Color(0x268599B8),
+    ctaFill: Color(0xFF0E121A), // obsidian void capsule
+    ctaForeground: Color(0xFFF5F2F0), // bright pearl rim text
+    heroFill: Color(0xFF141821),
+    heroInk: Color(0xFFFFFFFF),
+    heroGlow: Color(0xFFE0967A), // peach chrome bounce light
+    mistTop: Color(0xFF8599B8),
+    mistMid: Color(0xFFCCC4BE),
+    warmGlow: Color(0xFFE0967A),
+    success: Color(0xFF34A876),
+    successWash: Color(0x2434A876),
+    warning: Color(0xFFE0967A),
+    warningWash: Color(0x2EE0967A),
+    danger: Color(0xFFD9534F),
+    dangerWash: Color(0x24D9534F),
+    info: Color(0xFF5D7AA6),
+    radiusSm: 12,
+    radiusMd: 22,
+    radiusLg: 26,
+    radiusHero: 28,
+    radiusPedal: 22,
+    radiusPill: 9999,
+    allowRadiusScaling: true,
+    borderWidth: 1.0,
+    smallBorderWidth: 0.75,
+    hasCardBorder: true,
+    useHardShadow: false,
+    hardShadowOffset: 0,
+    posterShadowOffset: 0,
+    usesGlassPanels: true,
+    hasAtmosphereBackdrop: true,
+    cardStrokeColor: Color(0xE0FFFFFF),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0x18141C2B),
+        blurRadius: 22,
+        spreadRadius: -2,
+        offset: Offset(0, 10),
+      ),
+      BoxShadow(
+        color: Color(0x148599B8),
+        blurRadius: 6,
+        offset: Offset(0, 2),
+      ),
+    ],
+    figureWeight: FontWeight.w600,
+    titleWeight: FontWeight.w700,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: true,
+    splitDecimals: false,
+    useBareIcons: true,
+    dividerIndent: 58,
+    dividerThickness: 0.6,
+    navStyle: DesignNavStyle.nativeFloatingGlass,
+    accentPalette: [
+      Color(0xFF8599B8), // steel
+      Color(0xFFE0967A), // peach
+      Color(0xFF4D596E), // slate
+      Color(0xFFCCC4BE), // cream chrome
+      Color(0xFF5E78A3), // deep steel
+    ],
+  );
+
+  static const DesignTokens _nativeDark = DesignTokens(
+    style: AppDesignStyle.native,
+    isDark: true,
+    canvas: Color(0xFF07090E), // black chrome void studio
+    surface: Color(0xBD191E2C), // translucent smoked obsidian glass panel
+    clearSurface: Color(0x99242B3D), // frosted obsidian glass
+    well: Color(0xB3222838),
+    hairline: Color(0x338599B8),
+    rimTop: Color(0x52F5F2F0), // silver Fresnel rim
+    rimBottom: Color(0x248599B8),
+    ink: Color(0xFFF5F2F0), // pearl white ink
+    inkSecondary: Color(0xFFB6BCC9),
+    inkTertiary: Color(0xFF7B8596),
+    accent: Color(0xFF8599B8), // steel chrome
+    accentWash: Color(0x338599B8),
+    ctaFill: Color(0xFFE6E2DE), // pearl chrome capsule
+    ctaForeground: Color(0xFF0A0D14),
+    heroFill: Color(0xFF030406),
+    heroInk: Color(0xFFFFFFFF),
+    heroGlow: Color(0xFFE0967A),
+    mistTop: Color(0xFF4D596E),
+    mistMid: Color(0xFF161923),
+    warmGlow: Color(0xFFE0967A),
+    success: Color(0xFF52C79A),
+    successWash: Color(0x2652C79A),
+    warning: Color(0xFFE0967A),
+    warningWash: Color(0x2EE0967A),
+    danger: Color(0xFFFF6B6B),
+    dangerWash: Color(0x26FF6B6B),
+    info: Color(0xFF8599B8),
+    radiusSm: 12,
+    radiusMd: 22,
+    radiusLg: 26,
+    radiusHero: 28,
+    radiusPedal: 22,
+    radiusPill: 9999,
+    allowRadiusScaling: true,
+    borderWidth: 1.0,
+    smallBorderWidth: 0.75,
+    hasCardBorder: true,
+    useHardShadow: false,
+    hardShadowOffset: 0,
+    posterShadowOffset: 0,
+    usesGlassPanels: true,
+    hasAtmosphereBackdrop: true,
+    cardStrokeColor: Color(0x38F5F2F0),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0x66000000),
+        blurRadius: 24,
+        offset: Offset(0, 10),
+      ),
+    ],
+    figureWeight: FontWeight.w600,
+    titleWeight: FontWeight.w700,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: true,
+    splitDecimals: false,
+    useBareIcons: true,
+    dividerIndent: 58,
+    dividerThickness: 0.6,
+    navStyle: DesignNavStyle.nativeFloatingGlass,
+    accentPalette: [
+      Color(0xFF8599B8),
+      Color(0xFFE0967A),
+      Color(0xFFCCC4BE),
+      Color(0xFF6B84B0),
+      Color(0xFF9EA8BA),
     ],
   );
 
@@ -927,6 +1232,435 @@ class DesignTokens {
       Color(0xFFFF8F4A),
       Color(0xFF2AE8A8),
       Color(0xFFFFCE47),
+    ],
+  );
+
+  // ===========================================================================
+  // 5. Bisque Drip（docs/design/styles/bisque-drip.md · 粗陶釉滴）
+  // ===========================================================================
+  static const DesignTokens _bisqueDripLight = DesignTokens(
+    style: AppDesignStyle.bisqueDrip,
+    isDark: false,
+    canvas: Color(0xFFE7DCCB),
+    surface: Color(0xFFF4EDE1),
+    clearSurface: Color(0xFFF4EDE1),
+    well: Color(0xFFD3C3AC),
+    hairline: Color(0xFFC9B9A2),
+    rimTop: Color(0xA6FFFFFF),
+    rimBottom: Color(0xFFC9B9A2),
+    ink: Color(0xFF2A211B),
+    inkSecondary: Color(0xFF716355),
+    inkTertiary: Color(0xFF9C8D7C),
+    accent: Color(0xFFCC6328), // Persimmon glaze
+    accentWash: Color(0x26CC6328),
+    ctaFill: Color(0xFF2A211B), // Ink capsule
+    ctaForeground: Color(0xFFFBF5E9), // Cream
+    heroFill: Color(0xFF2D4B88), // Cobalt brand pour
+    heroInk: Color(0xFFFBF5E9),
+    heroGlow: Color(0xFFCC6328),
+    mistTop: Color(0xFFE7DCCB),
+    mistMid: Color(0xFFD3C3AC),
+    warmGlow: Color(0xFFCC6328),
+    success: Color(0xFF8A9F45), // Matcha
+    successWash: Color(0x298A9F45),
+    warning: Color(0xFFD9A441), // Honey
+    warningWash: Color(0x29D9A441),
+    danger: Color(0xFF7A2E46), // Plum
+    dangerWash: Color(0x267A2E46),
+    info: Color(0xFF2D4B88), // Cobalt
+    radiusSm: 18, // param-tile
+    radiusMd: 22,
+    radiusLg: 24, // card
+    radiusHero: 24,
+    radiusPedal: 18,
+    radiusPill: 9999,
+    allowRadiusScaling: true,
+    borderWidth: 0.75,
+    smallBorderWidth: 0.75,
+    hasCardBorder: true,
+    useHardShadow: false,
+    hardShadowOffset: 0,
+    posterShadowOffset: 0,
+    usesGlassPanels: false,
+    hasAtmosphereBackdrop: true, // Speckled bisque clay canvas
+    cardStrokeColor: Color(0xFFC9B9A2),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0x295B4632), // #5B4632 16% / r12 / y7
+        blurRadius: 12,
+        offset: Offset(0, 7),
+      ),
+    ],
+    figureWeight: FontWeight.w700,
+    titleWeight: FontWeight.w700,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: false,
+    splitDecimals: false,
+    useBareIcons: false,
+    dividerIndent: 18,
+    dividerThickness: 0.75,
+    navStyle: DesignNavStyle.bisqueDripFloatingPill,
+    accentPalette: [
+      bisqueCobalt,
+      bisquePersimmon,
+      bisqueCeladon,
+      bisqueHoney,
+      bisquePlum,
+      bisqueMatcha,
+      bisqueTenmoku,
+    ],
+  );
+
+  static const DesignTokens _bisqueDripDark = DesignTokens(
+    style: AppDesignStyle.bisqueDrip,
+    isDark: true,
+    canvas: Color(0xFF1F1915),
+    surface: Color(0xFF2A231D),
+    clearSurface: Color(0xFF2A231D),
+    well: Color(0xFF15110E),
+    hairline: Color(0xFF3D332A),
+    rimTop: Color(0x33F2EADC),
+    rimBottom: Color(0xFF3D332A),
+    ink: Color(0xFFF2EADC),
+    inkSecondary: Color(0xFFB3A593),
+    inkTertiary: Color(0xFF7F7263),
+    accent: Color(0xFFE5854A), // Persimmon lite
+    accentWash: Color(0x33E5854A),
+    ctaFill: Color(0xFFF2EADC),
+    ctaForeground: Color(0xFF1F1915),
+    heroFill: Color(0xFF2D4B88),
+    heroInk: Color(0xFFFBF5E9),
+    heroGlow: Color(0xFFE5854A),
+    mistTop: Color(0xFF1F1915),
+    mistMid: Color(0xFF15110E),
+    warmGlow: Color(0xFFE5854A),
+    success: Color(0xFFA9BC62),
+    successWash: Color(0x2E8A9F45),
+    warning: Color(0xFFEBC267),
+    warningWash: Color(0x2ED9A441),
+    danger: Color(0xFF9A4861),
+    dangerWash: Color(0x337A2E46),
+    info: Color(0xFF4668AE),
+    radiusSm: 18,
+    radiusMd: 22,
+    radiusLg: 24,
+    radiusHero: 24,
+    radiusPedal: 18,
+    radiusPill: 9999,
+    allowRadiusScaling: true,
+    borderWidth: 0.75,
+    smallBorderWidth: 0.75,
+    hasCardBorder: true,
+    useHardShadow: false,
+    hardShadowOffset: 0,
+    posterShadowOffset: 0,
+    usesGlassPanels: false,
+    hasAtmosphereBackdrop: true,
+    cardStrokeColor: Color(0xFF3D332A),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0x4D0D0906),
+        blurRadius: 14,
+        offset: Offset(0, 7),
+      ),
+    ],
+    figureWeight: FontWeight.w700,
+    titleWeight: FontWeight.w700,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: false,
+    splitDecimals: false,
+    useBareIcons: false,
+    dividerIndent: 18,
+    dividerThickness: 0.75,
+    navStyle: DesignNavStyle.bisqueDripFloatingPill,
+    accentPalette: [
+      Color(0xFF4668AE),
+      Color(0xFFE5854A),
+      Color(0xFFA9CDB8),
+      Color(0xFFEBC267),
+      Color(0xFF9A4861),
+      Color(0xFFA9BC62),
+      Color(0xFF7B4530),
+    ],
+  );
+
+  // ===========================================================================
+  // 6. Stub Club（docs/design/styles/stub-club.md · 票根俱乐部）
+  // ===========================================================================
+  static const DesignTokens _stubClubLight = DesignTokens(
+    style: AppDesignStyle.stubClub,
+    isDark: false,
+    canvas: Color(0xFFF3ECDD),
+    surface: Color(0xFFFFFFFF),
+    clearSurface: Color(0xFFF3ECDD),
+    well: Color(0xFFE8DEC8),
+    hairline: Color(0xFF1D1A16),
+    rimTop: Color(0xFF1D1A16),
+    rimBottom: Color(0xFF1D1A16),
+    ink: Color(0xFF1D1A16),
+    inkSecondary: Color(0xFF7A6F5F),
+    inkTertiary: Color(0xFF7A6F5F),
+    accent: Color(0xFFE4472B), // Tomato
+    accentWash: Color(0xFFF2B632), // Mustard
+    ctaFill: Color(0xFF1D1A16), // Ink (never full-width tomato per spec)
+    ctaForeground: Color(0xFFF3ECDD),
+    heroFill: Color(0xFFE4472B),
+    heroInk: Color(0xFFF3ECDD),
+    heroGlow: Color(0xFFF2B632),
+    mistTop: Color(0x00000000),
+    mistMid: Color(0x00000000),
+    warmGlow: Color(0x00000000),
+    success: Color(0xFF2F6B4F), // Moss
+    successWash: Color(0x262F6B4F),
+    warning: Color(0xFFF2B632), // Mustard
+    warningWash: Color(0x33F2B632),
+    danger: Color(0xFFE4472B), // Tomato
+    dangerWash: Color(0x24E4472B),
+    info: Color(0xFF2947C8), // Cobalt
+    radiusSm: 10, // badge
+    radiusMd: 14, // tile
+    radiusLg: 14, // ticket
+    radiusHero: 14,
+    radiusPedal: 14,
+    radiusPill: 9999,
+    allowRadiusScaling: false, // Ticket notches & outlines stay locked
+    borderWidth: 1.5,
+    smallBorderWidth: 1.5,
+    hasCardBorder: true,
+    useHardShadow: false, // Zero shadow per spec
+    hardShadowOffset: 0,
+    posterShadowOffset: 0,
+    usesGlassPanels: false,
+    hasAtmosphereBackdrop: false,
+    cardStrokeColor: Color(0xFF1D1A16),
+    cardShadows: [],
+    figureWeight: FontWeight.w900,
+    titleWeight: FontWeight.w900,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: true,
+    splitDecimals: false,
+    useBareIcons: false,
+    dividerIndent: 0,
+    dividerThickness: 1.5,
+    navStyle: DesignNavStyle.stubClubInkSlab,
+    accentPalette: [
+      stubTomato,
+      stubMustard,
+      stubCobalt,
+      stubMoss,
+      stubPink,
+    ],
+  );
+
+  static const DesignTokens _stubClubDark = DesignTokens(
+    style: AppDesignStyle.stubClub,
+    isDark: true,
+    canvas: Color(0xFF1A1714),
+    surface: Color(0xFF26211C),
+    clearSurface: Color(0xFF26211C),
+    well: Color(0xFF332C25),
+    hairline: Color(0xFFE8DEC8),
+    rimTop: Color(0xFFE8DEC8),
+    rimBottom: Color(0xFFE8DEC8),
+    ink: Color(0xFFF3ECDD),
+    inkSecondary: Color(0xFFB8AA96),
+    inkTertiary: Color(0xFF8F8270),
+    accent: Color(0xFFE4472B),
+    accentWash: Color(0xFFF2B632),
+    ctaFill: Color(0xFFF2B632),
+    ctaForeground: Color(0xFF1D1A16),
+    heroFill: Color(0xFFE4472B),
+    heroInk: Color(0xFFF3ECDD),
+    heroGlow: Color(0xFFF2B632),
+    mistTop: Color(0x00000000),
+    mistMid: Color(0x00000000),
+    warmGlow: Color(0x00000000),
+    success: Color(0xFF3D8A66),
+    successWash: Color(0x333D8A66),
+    warning: Color(0xFFF2B632),
+    warningWash: Color(0x33F2B632),
+    danger: Color(0xFFE4472B),
+    dangerWash: Color(0x33E4472B),
+    info: Color(0xFF4C6BE8),
+    radiusSm: 10,
+    radiusMd: 14,
+    radiusLg: 14,
+    radiusHero: 14,
+    radiusPedal: 14,
+    radiusPill: 9999,
+    allowRadiusScaling: false,
+    borderWidth: 1.5,
+    smallBorderWidth: 1.5,
+    hasCardBorder: true,
+    useHardShadow: false,
+    hardShadowOffset: 0,
+    posterShadowOffset: 0,
+    usesGlassPanels: false,
+    hasAtmosphereBackdrop: false,
+    cardStrokeColor: Color(0xFFE8DEC8),
+    cardShadows: [],
+    figureWeight: FontWeight.w900,
+    titleWeight: FontWeight.w900,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: true,
+    splitDecimals: false,
+    useBareIcons: false,
+    dividerIndent: 0,
+    dividerThickness: 1.5,
+    navStyle: DesignNavStyle.stubClubInkSlab,
+    accentPalette: [
+      stubTomato,
+      stubMustard,
+      stubCobalt,
+      stubMoss,
+      stubPink,
+    ],
+  );
+
+  // ===========================================================================
+  // 7. Lilac Bento（docs/design/styles/lilac-bento.md · 丁香便当盒）
+  // ===========================================================================
+  static const DesignTokens _lilacBentoLight = DesignTokens(
+    style: AppDesignStyle.lilacBento,
+    isDark: false,
+    canvas: Color(0xFFEEE8FF),
+    surface: Color(0xFFFFFDF8),
+    clearSurface: Color(0xFFFFFDF8),
+    well: Color(0xFFE2D9FF),
+    hairline: Color(0xFF161320),
+    rimTop: Color(0xFF161320),
+    rimBottom: Color(0xFF161320),
+    ink: Color(0xFF161320),
+    inkSecondary: Color(0xB3161320), // Ink at 70%
+    inkTertiary: Color(0x8C161320),
+    accent: Color(0xFFFF5A3C), // Tomato
+    accentWash: Color(0xFFD7F25A), // Lime selected fill
+    ctaFill: Color(0xFFFF5A3C),
+    ctaForeground: Color(0xFFFFFDF8),
+    heroFill: Color(0xFFFF5A3C),
+    heroInk: Color(0xFFFFFDF8),
+    heroGlow: Color(0xFFD7F25A),
+    mistTop: Color(0x00000000),
+    mistMid: Color(0x00000000),
+    warmGlow: Color(0x00000000),
+    success: Color(0xFFD7F25A), // Lime
+    successWash: Color(0xFFD7F25A),
+    warning: Color(0xFFFFB199), // Peach
+    warningWash: Color(0xFFFFB199),
+    danger: Color(0xFFFF5A3C), // Tomato
+    dangerWash: Color(0xFFFF5A3C),
+    info: Color(0xFF8FD3FF), // Sky
+    radiusSm: 22, // tile-small
+    radiusMd: 22,
+    radiusLg: 26, // tile
+    radiusHero: 26,
+    radiusPedal: 22,
+    radiusPill: 9999,
+    allowRadiusScaling: false, // 26pt chunky bricks stay uniform
+    borderWidth: 2.5,
+    smallBorderWidth: 2.0,
+    hasCardBorder: true,
+    useHardShadow: true,
+    hardShadowOffset: 4, // x=4, y=5 in cardDecoration
+    posterShadowOffset: 5,
+    usesGlassPanels: false,
+    hasAtmosphereBackdrop: false,
+    cardStrokeColor: Color(0xFF161320),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0xFF161320),
+        offset: Offset(4, 5),
+        blurRadius: 0,
+        spreadRadius: 0,
+      ),
+    ],
+    figureWeight: FontWeight.w900,
+    titleWeight: FontWeight.w800,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: true,
+    splitDecimals: false,
+    useBareIcons: false,
+    dividerIndent: 0,
+    dividerThickness: 2.0,
+    navStyle: DesignNavStyle.lilacBentoInkCapsule,
+    accentPalette: [
+      lilacTomato,
+      lilacLime,
+      lilacPurple,
+      lilacSky,
+      lilacPeach,
+    ],
+  );
+
+  static const DesignTokens _lilacBentoDark = DesignTokens(
+    style: AppDesignStyle.lilacBento,
+    isDark: true,
+    canvas: Color(0xFF141022),
+    surface: Color(0xFF201A34),
+    clearSurface: Color(0xFF201A34),
+    well: Color(0xFF2C2446),
+    hairline: Color(0xFFEEE8FF),
+    rimTop: Color(0xFFEEE8FF),
+    rimBottom: Color(0xFFEEE8FF),
+    ink: Color(0xFFFFFDF8),
+    inkSecondary: Color(0xFFC8BFE6),
+    inkTertiary: Color(0xFF958AB8),
+    accent: Color(0xFFFF5A3C),
+    accentWash: Color(0xFFD7F25A),
+    ctaFill: Color(0xFFFF5A3C),
+    ctaForeground: Color(0xFFFFFDF8),
+    heroFill: Color(0xFFFF5A3C),
+    heroInk: Color(0xFFFFFDF8),
+    heroGlow: Color(0xFFD7F25A),
+    mistTop: Color(0x00000000),
+    mistMid: Color(0x00000000),
+    warmGlow: Color(0x00000000),
+    success: Color(0xFFD7F25A),
+    successWash: Color(0xFFD7F25A),
+    warning: Color(0xFFFFB199),
+    warningWash: Color(0xFFFFB199),
+    danger: Color(0xFFFF5A3C),
+    dangerWash: Color(0xFFFF5A3C),
+    info: Color(0xFF8FD3FF),
+    radiusSm: 22,
+    radiusMd: 22,
+    radiusLg: 26,
+    radiusHero: 26,
+    radiusPedal: 22,
+    radiusPill: 9999,
+    allowRadiusScaling: false,
+    borderWidth: 2.5,
+    smallBorderWidth: 2.0,
+    hasCardBorder: true,
+    useHardShadow: true,
+    hardShadowOffset: 4,
+    posterShadowOffset: 5,
+    usesGlassPanels: false,
+    hasAtmosphereBackdrop: false,
+    cardStrokeColor: Color(0xFFEEE8FF),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0xFF07050E),
+        offset: Offset(4, 5),
+        blurRadius: 0,
+        spreadRadius: 0,
+      ),
+    ],
+    figureWeight: FontWeight.w900,
+    titleWeight: FontWeight.w800,
+    useAllCapsHeadlines: false,
+    useMonoMetadata: true,
+    splitDecimals: false,
+    useBareIcons: false,
+    dividerIndent: 0,
+    dividerThickness: 2.0,
+    navStyle: DesignNavStyle.lilacBentoInkCapsule,
+    accentPalette: [
+      lilacTomato,
+      lilacLime,
+      lilacPurple,
+      lilacSky,
+      lilacPeach,
     ],
   );
 }
