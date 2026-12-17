@@ -42,7 +42,7 @@ class AppUpdateService {
     if (uri == null || uri.host.isEmpty) return;
     if (uri.scheme != 'https' && uri.scheme != 'http') return;
     if (!ControlConfig.updateDownloadHosts.contains(uri.host)) return;
-    if (!context.mounted) return;
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
 
     final notes = (release['notes'] ?? '').toString().trim();
     // 🔴 「本版本已提示过」必须在弹窗**真正展示之后**才落盘。

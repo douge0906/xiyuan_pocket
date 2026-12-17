@@ -4,6 +4,7 @@ import '../pages/weather_page.dart';
 import '../services/app_locale.dart';
 import '../services/weather_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/home_scale.dart';
 import 'weather_feed.dart';
 import 'weather_source.dart';
 import 'app_card.dart';
@@ -37,7 +38,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
       return AppCard(
         radius: AppTheme.radiusLg,
         patchIndex: 3,
-        margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        margin: HomeScale.block,
         child: InkWell(
           onTap: _openPage,
           child: Padding(
@@ -52,7 +53,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
     final radius = BorderRadius.circular(AppTheme.radiusLg);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: HomeScale.block,
       child: Container(
         decoration: BoxDecoration(
           boxShadow: AppTheme.cardShadowFor(isDark),
@@ -134,7 +135,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
           child: Text(
             S.tr('天气暂时拿不到，点一下重试'),
             style: TextStyle(
-                fontSize: AppTheme.fontBody, color: context.textSecondary),
+                fontSize: HomeScale.body, color: context.textSecondary),
           ),
         ),
         Icon(Icons.chevron_right_rounded, color: context.textTertiary),
@@ -175,7 +176,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: AppTheme.fontCaption,
+                          fontSize: HomeScale.meta,
                           color: context.textTertiary),
                     ),
                   ),
@@ -188,7 +189,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
                   Text(
                     '${w.temp.round()}°',
                     style: TextStyle(
-                      fontSize: 40,
+                      fontSize: HomeScale.headline,
                       fontWeight: FontWeight.w200,
                       height: .95,
                       letterSpacing: -1.2,
@@ -201,7 +202,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
                     child: Text(
                       S.tr(WeatherService.describe(w.code)),
                       style: TextStyle(
-                          fontSize: AppTheme.fontBody,
+                          fontSize: HomeScale.body,
                           color: context.textSecondary),
                     ),
                   ),
@@ -213,7 +214,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: AppTheme.fontCaption,
+                    fontSize: HomeScale.meta,
                     color: context.textTertiary),
               ),
               WeatherSource(w),

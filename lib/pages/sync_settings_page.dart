@@ -1,3 +1,4 @@
+import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,20 +83,27 @@ class _SyncPage extends State<SyncSettingsPage> {
     final busy = LoginPrefetchService.busy.value;
     final labels = SyncPolicy.labels;
     final failed = labels.keys.where((k) => p?.failed(k) == true).toSet();
-    return Scaffold(
-        appBar: AppBar(title: const Text('数据同步')),
+    return StyledPageScaffold(
+        appBar: AppBar(
+            backgroundColor: context.styledBarColor,
+            scrolledUnderElevation: 0,
+            centerTitle: true,
+            title: const Text('数据同步')),
         body: SafeArea(
             child: p == null || !p.current
                 ? const Center(child: CircularProgressIndicator())
                 : ListView(padding: const EdgeInsets.all(16), children: [
                     if (!kIsWeb)
-                      SwitchListTile(
-                          title: const Text('仅在 Wi-Fi 下自动同步'),
-                          value: p.flag('wifi'),
-                          onChanged: (v) async {
-                            await p.toggle('wifi', v);
-                            await _load();
-                          }),
+                      SettingsCard(children: [
+                        SwitchListTile(
+                            title: const Text('仅在 Wi-Fi 下自动同步'),
+                            value: p.flag('wifi'),
+                            onChanged: (v) async {
+                              await p.toggle('wifi', v);
+                              await _load();
+                            })
+                      ]),
+                    const SizedBox(height: 8),
                     Text(kIsWeb
                         ? '浏览器无法可靠判断 Wi-Fi。电费请到详情页手动更新。'
                         : '自动同步按登录或打开应用触发，手动更新不受网络偏好限制。'),
@@ -140,8 +148,18 @@ class _SyncPage extends State<SyncSettingsPage> {
       (720, '12 小时'),
       (1440, '每天')
     ];
-    return ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 6),
+    return SettingsGroupCard(
+        warning: p.failed(id),
+        icon: switch (id) {
+          'courses' => Icons.calendar_view_week_rounded,
+          'grades' => Icons.bar_chart_rounded,
+          'exams' => Icons.assignment_outlined,
+          'textbooks' => Icons.menu_book_outlined,
+          'card' => Icons.credit_card_rounded,
+          'elec' => Icons.bolt_rounded,
+          'study' => Icons.school_outlined,
+          _ => Icons.checklist_rounded
+        },
         title: Text(title),
         subtitle: Text('${p.failed(id) ? '上次失败 · ' : ''}$last'),
         children: [

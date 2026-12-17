@@ -20,6 +20,11 @@ import 'package:xiyuan_pocket/services/storage_service.dart';
 import 'package:xiyuan_pocket/theme/app_theme.dart';
 import 'package:xiyuan_pocket/widgets/course_style_preview.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass_tab_bar.dart';
+import 'package:xiyuan_pocket/widgets/liquid_chrome.dart';
+import 'package:xiyuan_pocket/widgets/bisque_drip_chrome.dart';
+import 'package:xiyuan_pocket/widgets/stub_club_chrome.dart';
+import 'package:xiyuan_pocket/widgets/lilac_bento_chrome.dart';
+import 'package:xiyuan_pocket/widgets/edge_magnetic_nav_island.dart';
 import 'package:xiyuan_pocket/widgets/style_chrome.dart';
 
 void main() {
@@ -30,6 +35,7 @@ void main() {
   });
 
   tearDown(() {
+    AppTheme.setNativeFinish(NativeFinish.chrome);
     AppTheme.setDesignStyle(AppDesignStyle.classic);
     AppTheme.setMode(ThemeMode.light);
     AppTheme.setPrimary(AppTheme.defaultPrimary);
@@ -39,7 +45,75 @@ void main() {
     CourseStorage.bgGradientCache = true;
   });
 
-  test('冷启动恢复四种风格，旧版本、损坏值和未知风格回到经典', () async {
+  test('Native 保存材质，老安装、损坏值仍用液态铬，切风格不串色', () async {
+    for (final value in [null, 1, 'unknown', 'chrome', 'glass']) {
+      SharedPreferences.setMockInitialValues({
+        'ui_design_style_v1': 'native',
+        if (value != null) 'ui_native_finish_v1': value,
+      });
+      await loadAppearance();
+      expect(AppTheme.designStyle, AppDesignStyle.native);
+      expect(AppTheme.tokensFor(false).isNativeGlass, value == 'glass');
+      expect(AppTheme.tokensFor(true).isNativeChrome, value != 'glass');
+      final theme = AppTheme.darkTheme;
+      AppTheme.setNativeFinish(
+          value == 'glass' ? NativeFinish.chrome : NativeFinish.glass);
+      expect(AppTheme.darkTheme, isNot(same(theme)));
+      AppTheme.setDesignStyle(AppDesignStyle.classic);
+      expect(AppTheme.tokensFor(false).isNativeGlass, isFalse);
+      expect(AppTheme.tokensFor(false).isNativeChrome, isFalse);
+    }
+  });
+
+  testWidgets('首页液态铬与磁吸提示静置后停止，点击可重新唤醒再停止', (tester) async {
+    AppTheme.setDesignStyle(AppDesignStyle.native);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Stack(children: [
+      const LiquidChromePhasePill(child: SizedBox(width: 260, height: 64)),
+      EdgeMagneticNavIsland(
+          visible: const [NavPage.home, NavPage.user],
+          current: NavPage.home,
+          onSelect: (_) {}),
+    ]))));
+    await tester.pump();
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate, const Duration(seconds: 7));
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.tap(find.byType(LiquidChromePhasePill));
+    await tester.pump();
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate, const Duration(seconds: 5));
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('系统减弱动效时保留点击，首页及磁吸条都不空转', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+            data: const MediaQueryData(
+                disableAnimations: true, size: Size(390, 840)),
+            child: Scaffold(
+                body: Stack(children: [
+              LiquidChromePhasePill(
+                  onTap: () => taps++,
+                  child: const SizedBox(width: 260, height: 64)),
+              EdgeMagneticNavIsland(
+                  visible: const [NavPage.home, NavPage.user],
+                  current: NavPage.home,
+                  onSelect: (_) {}),
+            ])))));
+    await tester.pump();
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.tap(find.byType(LiquidChromePhasePill));
+    await tester.pump();
+    expect(taps, 1);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  test('冷启动恢复七种风格，旧版本、损坏值和未知风格回到经典', () async {
     for (final style in AppDesignStyle.values) {
       await StorageService.saveDesignStyle(style.id);
       AppTheme.setDesignStyle(AppDesignStyle.classic);
@@ -76,7 +150,7 @@ void main() {
         home: child,
       );
 
-  testWidgets('切换四种风格并往返课表，首页和浮层保持挂载', (tester) async {
+  testWidgets('切换七种风格并往返课表，首页和浮层保持挂载', (tester) async {
     size(tester, 320);
     PackageInfo.setMockInitialValues(
         appName: '掌上锡院',
@@ -87,6 +161,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'user_remember_password': false,
       'onboarding_done_v1': true,
+      'guide_seen_feature_home': true,
       'course_welcome_shown': true,
     });
     await LegalConsentService.accept();
@@ -96,11 +171,31 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     final home = find.byType(HomePage, skipOffstage: false);
     final state = tester.state(home);
-    for (final style in AppDesignStyle.values) {
+    for (final (style, finish) in [
+      for (final style in AppDesignStyle.values) (style, NativeFinish.chrome),
+      (AppDesignStyle.native, NativeFinish.glass),
+    ]) {
+      AppTheme.setNativeFinish(finish);
       AppTheme.setDesignStyle(style);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      for (final page in [...NavPrefs.visible, NavPage.home]) {
+      final pages = NavPrefs.visible.toList();
+      await NavPrefs.setMode(NavBarMode.edgeMagneticIsland);
+      await tester.pump();
+      expect(find.byType(EdgeMagneticNavIsland), findsOneWidget);
+      expect(tester.state(home), same(state));
+      await NavPrefs.setMode(NavBarMode.bottomBar);
+      await tester.pump();
+      expect(find.byType(EdgeMagneticNavIsland), findsNothing);
+      expect(NavPrefs.visible, pages);
+      if (style == AppDesignStyle.native) {
+        expect(
+            find.byType(finish == NativeFinish.glass
+                ? LiquidGlassTabBar
+                : LiquidChromeDock),
+            findsOneWidget);
+      }
+      for (final page in [...pages, NavPage.home]) {
         AppTabs.go(page);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 900));
@@ -127,6 +222,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'user_remember_password': false,
       'onboarding_done_v1': true,
+      'guide_seen_feature_home': true,
       'guide_seen_login_tip': true,
       'guide_seen_home_reorder': true,
       'course_welcome_shown': true,
@@ -141,7 +237,11 @@ void main() {
     }
 
     await finishTransition();
-    for (final style in AppDesignStyle.values) {
+    for (final (style, finish) in [
+      for (final style in AppDesignStyle.values) (style, NativeFinish.chrome),
+      (AppDesignStyle.native, NativeFinish.glass),
+    ]) {
+      AppTheme.setNativeFinish(finish);
       AppTheme.setDesignStyle(style);
       await finishTransition();
       expect(find.text('锡小鹿 · 今日提醒').hitTestable(), findsOneWidget);
@@ -179,6 +279,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     SharedPreferences.setMockInitialValues({
       'onboarding_done_v1': true,
+      'guide_seen_feature_home': true,
       'course_welcome_shown': true,
       'guide_seen_login_tip': true,
       'user_remember_password': false,
@@ -233,6 +334,128 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('液态铬底栏只响应首个触点，取消后可以重新选择', (tester) async {
+    size(tester, 320);
+    AppTheme.setDesignStyle(AppDesignStyle.native);
+    final picks = <NavPage>[];
+    await tester.pumpWidget(app(Scaffold(
+      bottomNavigationBar: LiquidChromeDock(
+        visible: NavPage.values,
+        current: NavPage.values.first,
+        onSelect: picks.add,
+      ),
+    )));
+    final bar = tester.getRect(find.byType(LiquidChromeDock));
+    final left = bar.topLeft + const Offset(42, 30);
+    final right = bar.topRight + const Offset(-42, 30);
+    final first = await tester.startGesture(left, pointer: 1);
+    final second = await tester.startGesture(right, pointer: 2);
+    await second.up();
+    expect(picks, [NavPage.values.first]);
+    await first.moveTo(right);
+    await first.cancel();
+    await tester.tapAt(left);
+    expect(picks,
+        [NavPage.values.first, NavPage.values.last, NavPage.values.first]);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('七套首页概览保留课表、待办和考试入口', (tester) async {
+    size(tester, 320);
+    for (final (style, finish) in [
+      for (final style in AppDesignStyle.values) (style, NativeFinish.chrome),
+      (AppDesignStyle.native, NativeFinish.glass),
+    ]) {
+      AppTheme.setNativeFinish(finish);
+      AppTheme.setDesignStyle(style);
+      final picks = <int>[];
+      await tester.pumpWidget(app(
+          Scaffold(
+              body: SingleChildScrollView(
+            child: HomeTodayOverview(
+                isDark: false,
+                loaded: true,
+                todayCourseCount: 4,
+                todoDone: 1,
+                todoTotal: 5,
+                nextExam: null,
+                onCourses: () => picks.add(0),
+                onTodos: () => picks.add(1),
+                onExam: () => picks.add(2)),
+          )),
+          scale: 1.6));
+      for (final label in ['查看该周课表', '查看当天待办', '查看考试安排']) {
+        final target = find.byTooltip(label);
+        expect(target, findsOneWidget, reason: style.id);
+        await tester.ensureVisible(target);
+        await tester.pump();
+        await tester.tap(target);
+        await tester.pump();
+      }
+      expect(picks, [0, 1, 2], reason: style.id);
+      expect(tester.takeException(), isNull, reason: style.id);
+    }
+  });
+
+  testWidgets('三套新增底栏在自定义顺序下只触发点中的页', (tester) async {
+    size(tester, 320);
+    const pages = [NavPage.course, NavPage.home, NavPage.user];
+    final picks = <NavPage>[];
+    for (final style in [
+      AppDesignStyle.bisqueDrip,
+      AppDesignStyle.stubClub,
+      AppDesignStyle.lilacBento,
+    ]) {
+      picks.clear();
+      AppTheme.setDesignStyle(style);
+      final bar = switch (style) {
+        AppDesignStyle.bisqueDrip => BisqueDripDock(
+            visible: pages, current: pages.first, onSelect: picks.add),
+        AppDesignStyle.stubClub => StubClubDock(
+            visible: pages, current: pages.first, onSelect: picks.add),
+        _ => LilacBentoDock(
+            visible: pages, current: pages.first, onSelect: picks.add),
+      };
+      await tester
+          .pumpWidget(app(Scaffold(bottomNavigationBar: bar), scale: 1.6));
+      for (final page in pages) {
+        await tester.tap(find.bySemanticsLabel(S.t('nav_${page.id}')));
+        await tester.pump();
+      }
+      expect(picks, pages, reason: style.id);
+      expect(tester.takeException(), isNull, reason: style.id);
+    }
+  });
+
+  testWidgets('磁吸导航被系统取消不会切页，轻触展开后能选择页面', (tester) async {
+    size(tester, 320);
+    final picks = <NavPage>[];
+    await tester.pumpWidget(app(Scaffold(
+        body: EdgeMagneticNavIsland(
+            visible: NavPage.values,
+            current: NavPage.values.first,
+            enableIdleBreathing: false,
+            onSelect: picks.add))));
+    const handle = Offset(315, 385);
+    final gesture = await tester.startGesture(handle);
+    await gesture.moveTo(const Offset(302, 470));
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(picks, isEmpty);
+    await tester.tapAt(handle);
+    await tester.pumpAndSettle();
+    expect(picks, isEmpty);
+    await tester.tapAt(const Offset(265, 490));
+    await tester.pumpAndSettle();
+    expect(picks, [NavPage.values.last]);
+    await tester.dragFrom(handle, const Offset(-210, 0));
+    await tester.pumpAndSettle();
+    expect(picks, [NavPage.values.last]);
+    await tester.tapAt(const Offset(160, 101));
+    await tester.pumpAndSettle();
+    expect(picks, [NavPage.values.last, NavPage.values.first]);
+  });
+
   testWidgets('外观页窄屏大字切换不丢自选色，恢复时同步清除风格', (tester) async {
     size(tester, 320);
     const custom = Color(0xff346786);
@@ -245,6 +468,9 @@ void main() {
       'native',
       'stompbox-gig',
       'even-keel',
+      'bisque-drip',
+      'stub-club',
+      'lilac-bento',
       'classic',
       'native'
     ]) {
@@ -256,6 +482,21 @@ void main() {
       expect(AppTheme.designStyle.id, id);
       expect(AppTheme.primaryNotifier.value, custom);
       expect(await StorageService.loadDesignStyle(), id);
+      if (id == 'native') {
+        for (final finish in [
+          NativeFinish.glass,
+          NativeFinish.chrome,
+          NativeFinish.glass
+        ]) {
+          final tile = find.text(finish.label);
+          await tester.ensureVisible(tile);
+          await tester.pumpAndSettle();
+          await tester.tap(tile);
+          await tester.pumpAndSettle();
+          expect(AppTheme.nativeFinish, finish);
+          expect(await StorageService.loadNativeFinish(), finish.id);
+        }
+      }
       expect(tester.takeException(), isNull);
     }
     expect(find.text('主题色'), findsNothing);
@@ -269,6 +510,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('恢复').last);
     await tester.pumpAndSettle();
+    expect(AppTheme.nativeFinish, NativeFinish.chrome);
+    expect(await StorageService.loadNativeFinish(), 'chrome');
     expect(AppTheme.designStyle, AppDesignStyle.classic);
     expect(await StorageService.loadDesignStyle(), 'classic');
     expect(AppTheme.primaryNotifier.value, AppTheme.defaultPrimary);

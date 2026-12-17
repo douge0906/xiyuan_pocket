@@ -11,6 +11,7 @@ import 'package:xiyuan_pocket/services/campus/campus_store.dart';
 import 'package:xiyuan_pocket/services/dorm_service.dart';
 import 'package:xiyuan_pocket/services/service_catalog.dart';
 import 'package:xiyuan_pocket/services/tool_navigator.dart';
+import 'package:xiyuan_pocket/theme/app_theme.dart';
 
 class _Routes extends NavigatorObserver {
   Route<dynamic>? last;
@@ -28,47 +29,63 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  testWidgets('服务基线 · 目录完整、无重复，按真实分发路径检查目标页，不启动外部操作', (tester) async {
-    const targets = {
-      'grade_push': 'GradeQueryPage',
-      'exam_query': 'ExamQueryPage',
-      'empty_classroom': 'EmptyClassroomPage',
-      'my_study': 'MyStudyPage',
-      'student_evaluation': 'EvaluationHubPage',
-      'xyl_calendar': 'XylCalendarPage',
-      'library': 'ResourceCenterPage',
-      'textbook': 'TextbookPage',
-      'campus_map': 'CampusMapPage',
-      'student_handbook': 'HandbookPage',
-      'notebook': 'NotebookPage',
-      'gomoku': 'GomokuPage',
-      'doudizhu': 'DoudizhuPage',
-      'chaoxing_sync': 'ChaoxingSyncPage',
-      'cprint_scan': 'CprintPage',
-    };
-    expect(mainServices.map((item) => item.id), unorderedEquals(targets.keys));
-    final routes = _Routes();
-    await tester.pumpWidget(
-        MaterialApp(navigatorObservers: [routes], home: const Scaffold()));
-    final context = tester.element(find.byType(Scaffold));
-    for (final entry in {
-      ...targets,
-      'countdown': 'CountdownPage',
-      'timetable_library': 'TimetableSearchPage'
-    }.entries) {
-      routes.last = null;
-      final opened = ToolNavigator.open(context, entry.key);
-      await tester.idle();
-      final route = routes.last;
-      expect(route, isA<MaterialPageRoute>(), reason: entry.key);
-      final page = (route as MaterialPageRoute).builder(context);
-      expect(page.runtimeType.toString(), entry.value, reason: entry.key);
-      routes.navigator!.pop();
-      await opened;
-      await tester.pump();
-    }
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  for (final (style, finish) in [
+    for (final style in AppDesignStyle.values) (style, NativeFinish.chrome),
+    (AppDesignStyle.native, NativeFinish.glass)
+  ]) {
+    testWidgets(
+        '服务基线 · ${style.id} ${finish.id} · 目录完整、无重复，按真实分发路径检查目标页，不启动外部操作',
+        (tester) async {
+      addTearDown(() {
+        AppTheme.setDesignStyle(AppDesignStyle.classic);
+        AppTheme.setNativeFinish(NativeFinish.chrome);
+      });
+      AppTheme.setNativeFinish(finish);
+      AppTheme.setDesignStyle(style);
+      const targets = {
+        'grade_push': 'GradeQueryPage',
+        'exam_query': 'ExamQueryPage',
+        'empty_classroom': 'EmptyClassroomPage',
+        'my_study': 'MyStudyPage',
+        'student_evaluation': 'EvaluationHubPage',
+        'xyl_calendar': 'XylCalendarPage',
+        'library': 'ResourceCenterPage',
+        'textbook': 'TextbookPage',
+        'campus_map': 'CampusMapPage',
+        'student_handbook': 'HandbookPage',
+        'notebook': 'NotebookPage',
+        'gomoku': 'GomokuPage',
+        'doudizhu': 'DoudizhuPage',
+        'chaoxing_sync': 'ChaoxingSyncPage',
+        'cprint_scan': 'CprintPage',
+      };
+      expect(
+          mainServices.map((item) => item.id), unorderedEquals(targets.keys));
+      final routes = _Routes();
+      await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.lightTheme,
+          navigatorObservers: [routes],
+          home: const Scaffold()));
+      final context = tester.element(find.byType(Scaffold));
+      for (final entry in {
+        ...targets,
+        'countdown': 'CountdownPage',
+        'timetable_library': 'TimetableSearchPage'
+      }.entries) {
+        routes.last = null;
+        final opened = ToolNavigator.open(context, entry.key);
+        await tester.idle();
+        final route = routes.last;
+        expect(route, isA<MaterialPageRoute>(), reason: entry.key);
+        final page = (route as MaterialPageRoute).builder(context);
+        expect(page.runtimeType.toString(), entry.value, reason: entry.key);
+        routes.navigator!.pop();
+        await opened;
+        await tester.pump();
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   test('校内会话不会拼接不同账号的数据，排队清除覆盖旧写入', () async {
     await CampusStore.saveSession({'mock': 'a'}, username: 'demo');

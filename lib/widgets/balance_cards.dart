@@ -14,6 +14,7 @@ import '../services/widget_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'app_card.dart';
 import '../services/app_locale.dart';
+import 'liquid_chrome.dart';
 import 'style_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
@@ -840,12 +841,34 @@ class _RefreshDotState extends State<_RefreshDot>
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final child = widget.spinning
         ? RotationTransition(
             turns: _ctrl,
-            child: Icon(Icons.sync_rounded, size: 15, color: widget.color),
+            child: Icon(
+              Icons.sync_rounded,
+              size: 14,
+              color: t.isNativeChrome ? t.ink : widget.color,
+            ),
           )
-        : Icon(Icons.refresh_rounded, size: 15, color: Colors.grey.shade500);
+        : Icon(
+            Icons.refresh_rounded,
+            size: 14,
+            color:
+                t.isNativeChrome ? t.ink : Colors.grey.shade500,
+          );
+    if (t.isNativeChrome) {
+      return LiquidChromeMetalButton(
+        onTap: widget.spinning ? null : widget.onTap,
+        tone: LiquidChromeMetalTone.silver,
+        borderRadius: 999,
+        width: 26,
+        height: 26,
+        padding: EdgeInsets.zero,
+        elevated: false,
+        child: child,
+      );
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.spinning ? null : widget.onTap,

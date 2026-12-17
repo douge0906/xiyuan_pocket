@@ -13,6 +13,7 @@ import '../services/tool_usage_storage.dart';
 import '../theme/app_theme.dart';
 import '../widgets/balance_cards.dart';
 import '../widgets/empty_state_art.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/app_card.dart';
 import '../widgets/service_entry.dart';
@@ -740,7 +741,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
         ),
       );
     }
-    if (t.style == AppDesignStyle.native) {
+    if (t.isNativeGlass) {
       return Padding(
         padding: const EdgeInsets.only(right: 10),
         child: LiquidGlassInteractive(
@@ -757,6 +758,21 @@ class _ToolboxPageState extends State<ToolboxPage> {
               child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
             ),
           ),
+        ),
+      );
+    }
+    if (t.isNativeChrome) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: LiquidChromeMetalButton(
+          onTap: _openServiceSettings,
+          tooltip: S.tr('服务管理'),
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          width: 38,
+          height: 38,
+          padding: EdgeInsets.zero,
+          child: Icon(Icons.tune_rounded, size: 19, color: t.ink),
         ),
       );
     }

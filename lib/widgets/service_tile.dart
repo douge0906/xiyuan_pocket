@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import '../models/tool_model.dart';
 import '../theme/app_theme.dart';
 import '../services/ui_prefs.dart';
+import 'bisque_drip_chrome.dart';
+import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
 import 'liquid_glass.dart';
+import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
 /// 服务页竖列卡片（2.0.1：仿校园 App 格式）——细边框 + 图标 + 名称 + 超小描述 + 右箭头。
@@ -129,6 +133,55 @@ class _ServiceTileState extends State<ServiceTile>
         ),
         child: Icon(tool.icon, size: 20, color: Colors.white),
       );
+    } else if (t.style == AppDesignStyle.bisqueDrip) {
+      final glaze = BisqueGlaze.ofIndex(tool.id.hashCode);
+      leadingIcon = Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [glaze.lite, glaze.base, glaze.deep],
+          ),
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: glaze.deep.withValues(alpha: 0.28),
+              blurRadius: 6,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Icon(tool.icon, size: 18, color: glaze.onGlaze),
+      );
+    } else if (t.style == AppDesignStyle.stubClub) {
+      final swatch = StubClubPalette.swatchOf(tool.id.hashCode);
+      leadingIcon = Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: swatch.fill,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: t.cardStrokeColor, width: 1.5),
+        ),
+        child: Icon(tool.icon, size: 18, color: swatch.onFill),
+      );
+    } else if (t.style == AppDesignStyle.lilacBento) {
+      final fill = LilacBentoPalette.tileColorOf(
+        tool.id.hashCode + 1,
+        isDark: false,
+      );
+      leadingIcon = Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: fill == LilacBentoPalette.cream ? LilacBentoPalette.lime : fill,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: LilacBentoPalette.ink, width: 2.0),
+        ),
+        child: Icon(tool.icon, size: 18, color: LilacBentoPalette.ink),
+      );
     } else {
       leadingIcon = Container(
         width: 34,
@@ -243,7 +296,7 @@ class _ServiceTileState extends State<ServiceTile>
       ],
     );
 
-    if (t.usesGlassPanels) {
+    if (t.isNativeGlass) {
       return LiquidGlassInteractive(
         onTap: widget.onTap,
         growPx: 4,
@@ -257,24 +310,32 @@ class _ServiceTileState extends State<ServiceTile>
       );
     }
 
-    final Widget tileBody = t.style == AppDesignStyle.evenKeel
-        ? TieDyePatchworkCard(
-            radius: AppTheme.radiusMd,
-            patchIndex: tool.id.hashCode,
+    final Widget tileBody = t.isNativeChrome
+        ? LiquidChromeSurface(
+            borderRadius: AppTheme.radiusMd,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             child: rowContent,
           )
-        : Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            decoration: t.style.isClassic
-                ? BoxDecoration(
-                    color: bgColor,
-                    borderRadius: tileRadius,
-                    border: Border.all(color: borderColor, width: 1),
-                  )
-                : t.cardDecoration(radius: AppTheme.radiusMd),
-            child: rowContent,
-          );
+        : (t.style == AppDesignStyle.evenKeel
+            ? TieDyePatchworkCard(
+                radius: AppTheme.radiusMd,
+                patchIndex: tool.id.hashCode,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                child: rowContent,
+              )
+            : Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: t.style.isClassic
+                    ? BoxDecoration(
+                        color: bgColor,
+                        borderRadius: tileRadius,
+                        border: Border.all(color: borderColor, width: 1),
+                      )
+                    : t.cardDecoration(radius: AppTheme.radiusMd),
+                child: rowContent,
+              ));
 
     return AnimatedBuilder(
       animation: _press,
