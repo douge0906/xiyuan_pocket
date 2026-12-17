@@ -1078,29 +1078,71 @@ function move(from,to,factor,angle){
   state.center=state.center.map((value,index)=>Math.max(-530,Math.min(530,value+anchor[index]-after[index])))
   invalidate()
 }
-const pointers=new Map()
-function gesture(){
-  const [first,second]=pointers.values()
-  if(!second) return {center:first,span:1,angle:0}
-  const across=second[0]-first[0],down=second[1]-first[1]
-  return {center:[first[0]+across/2,first[1]+down/2],span:Math.max(2,Math.hypot(across,down)),angle:Math.atan2(down,across)}
+// 触点变化时只更新基准。缩放与旋转必须由同一对手指的连续两帧计算。
+let contacts=[]
+function updateContacts(next,drag){
+  const previous=contacts
+  contacts=next
+  if(!drag||!next.length||next.length!==previous.length||
+    next.some((point,index)=>point.id!==previous[index].id)) return
+  const [a,b]=previous,[c,d]=next
+  if(!b){
+    move(a.xy,c.xy,1,0)
+    return
+  }
+  const before=pair(a.xy,b.xy),after=pair(c.xy,d.xy)
+  // 两指几乎重合时，微小的坐标抖动就能翻转方向。
+  if(Math.min(before.span,after.span)<8) return
+  const delta=after.angle-before.angle
+  move(before.center,after.center,after.span/before.span,Math.atan2(Math.sin(delta),Math.cos(delta)))
 }
-canvas.onpointerdown=event=>{
-  const point=[event.clientX,event.clientY]
-  canvas.setPointerCapture(event.pointerId)
-  pointers.set(event.pointerId,point)
+function pair(first,second){
+  const across=second[0]-first[0],down=second[1]-first[1]
+  return {center:[first[0]+across/2,first[1]+down/2],span:Math.hypot(across,down),angle:Math.atan2(down,across)}
+}
+function beginGesture(){
   hideList()
   collapsePicker()
 }
+// WebView 切换主指时可能缺少 pointerup。以画布上的实际触点为准，
+// 同一次移动的两根手指一起处理，抬指后直接从剩余手指的当前位置拖动。
+const touchInput='ontouchstart' in canvas
+if(touchInput){
+  function syncTouches(event){
+    const next=Array.from(event.targetTouches,touch=>({
+      id:touch.identifier,xy:[touch.clientX,touch.clientY]
+    })).sort((a,b)=>a.id-b.id)
+    updateContacts(next,event.type==='touchmove')
+    if(event.type==='touchstart') beginGesture()
+  }
+  for(const type of ['touchstart','touchmove','touchend','touchcancel']){
+    canvas.addEventListener(type,syncTouches,{passive:true})
+  }
+}
+// 鼠标、笔和只提供 Pointer Events 的浏览器仍走指针捕获。
+const pointers=new Map()
+canvas.onpointerdown=event=>{
+  if(touchInput&&event.pointerType==='touch') return
+  canvas.setPointerCapture(event.pointerId)
+  pointers.set(event.pointerId,{id:event.pointerId,xy:[event.clientX,event.clientY]})
+  updateContacts([...pointers.values()],false)
+  beginGesture()
+}
 canvas.onpointermove=event=>{
   if(!pointers.has(event.pointerId)) return
-  const before=gesture()
-  pointers.set(event.pointerId,[event.clientX,event.clientY])
-  const after=gesture()
-  move(before.center,after.center,after.span/before.span,after.angle-before.angle)
+  pointers.set(event.pointerId,{id:event.pointerId,xy:[event.clientX,event.clientY]})
+  updateContacts([...pointers.values()],true)
 }
-canvas.onpointerup=event=>pointers.delete(event.pointerId)
-canvas.onpointercancel=canvas.onpointerup
+function releasePointer(event){
+  if(pointers.delete(event.pointerId)) updateContacts([...pointers.values()],false)
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=releasePointer
+function resetGesture(){
+  contacts=[]
+  pointers.clear()
+}
+window.addEventListener('blur',resetGesture)
+document.addEventListener('visibilitychange',()=>{if(document.hidden) resetGesture()})
 canvas.onwheel=event=>{
   event.preventDefault()
   const point=[event.clientX,event.clientY]
