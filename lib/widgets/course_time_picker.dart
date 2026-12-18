@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 
 /// 自定义时间选择器：替换系统 `showTimePicker`。
@@ -107,7 +108,7 @@ class _CourseTimePickerDialogState extends State<_CourseTimePickerDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.helpText ?? '选择时间',
+                      widget.helpText ?? S.tr('选择时间'),
                       style: const TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
@@ -118,7 +119,7 @@ class _CourseTimePickerDialogState extends State<_CourseTimePickerDialog> {
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded, size: 20, color: sub),
-                    tooltip: '关闭',
+                    tooltip: S.tr('关闭'),
                     visualDensity: VisualDensity.compact,
                   ),
                 ],
@@ -133,7 +134,7 @@ class _CourseTimePickerDialogState extends State<_CourseTimePickerDialog> {
                   _wheel(
                     controller: _hourCtrl,
                     count: 24,
-                    semanticLabel: '小时',
+                    semanticLabel: S.tr('小时'),
                     onPicked: (v) => setState(() => _hour = v),
                     ink: ink,
                   ),
@@ -151,7 +152,7 @@ class _CourseTimePickerDialogState extends State<_CourseTimePickerDialog> {
                   _wheel(
                     controller: _minuteCtrl,
                     count: 60,
-                    semanticLabel: '分钟',
+                    semanticLabel: S.tr('分钟'),
                     onPicked: (v) => setState(() => _minute = v),
                     ink: ink,
                   ),
@@ -166,7 +167,7 @@ class _CourseTimePickerDialogState extends State<_CourseTimePickerDialog> {
                     child: TextButton(
                       onPressed: () => Navigator.of(context).pop(),
                       child: Text(
-                        '取消',
+                        S.tr('取消'),
                         style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           color: Colors.grey.shade600,
@@ -187,9 +188,9 @@ class _CourseTimePickerDialogState extends State<_CourseTimePickerDialog> {
                               BorderRadius.circular(AppTheme.radiusMd),
                         ),
                       ),
-                      child: const Text(
-                        '确定',
-                        style: TextStyle(
+                      child: Text(
+                        S.tr('确定'),
+                        style: const TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: FontWeight.w600,
                         ),

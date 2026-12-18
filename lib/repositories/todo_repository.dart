@@ -123,8 +123,9 @@ class TodoRepository {
   ///
   ///    真正的身份是 **(id, 日期)** —— 见 [Todo.compositeKey]。
   static int _indexOf(List<Todo> list, Todo todo) {
-    return list.indexWhere((t) =>
-        t.id == todo.id && _sameDay(t.date, todo.date));
+    return list.indexWhere((item) =>
+        item.id == todo.id &&
+        (todo.isLearningWork || _sameDay(item.date, todo.date)));
   }
 
   // ---------------------------------------------------------------------------
@@ -133,6 +134,37 @@ class TodoRepository {
 
   /// 全部待办。
   Future<List<Todo>> getAll() => _db.readAll();
+
+  Future<T> editLearning<T>(T Function(List<Todo> tasks) edit) =>
+      _editSource('chaoxing_', edit);
+
+  Future<void> editCourses(void Function(List<Todo> tasks) edit) =>
+      _editSource('course_', edit);
+
+  Future<T> _editSource<T>(String prefix, T Function(List<Todo> tasks) edit) =>
+      _exclusive(() async {
+        final all = await _db.readAll();
+        final old = all.where((task) => task.id.startsWith(prefix)).toList();
+        final tasks = List<Todo>.of(old);
+        final result = edit(tasks);
+        if (listEquals(old, tasks)) return result;
+        all.removeWhere((task) => task.id.startsWith(prefix));
+        await _db.writeAll([...all, ...tasks]);
+        for (final previous in old) {
+          if (previous.reminderTime != null && !tasks.contains(previous)) {
+            await _cancelAllFor(previous);
+          }
+        }
+        for (final task in tasks) {
+          if (task.reminderTime != null &&
+              !old.contains(task) &&
+              !task.completed &&
+              task.occursOn(task.reminderTime!)) {
+            await _syncNotification(task);
+          }
+        }
+        return result;
+      });
 
   /// 指定日期的待办。
   ///
@@ -150,17 +182,30 @@ class TodoRepository {
 
   /// 新增待办：落库 + （若设置了将来的提醒且未完成）立即创建通知。
   Future<void> add(Todo todo) => _exclusive(() async {
-    final list = await _db.readAll();
-    // 同 **(id, 日期)** 覆盖而不是追加：任何并发/重试都不该产生两条一样的待办。
-    // ⚠️ 不能只按 id：同 id 不同日期是**两条不同的待办**（见 [_indexOf] 注释）。
-    final idx = _indexOf(list, todo);
-    if (idx >= 0) {
-      list[idx] = todo;
-    } else {
-      list.add(todo);
+        final list = await _db.readAll();
+        // 同 **(id, 日期)** 覆盖而不是追加：任何并发/重试都不该产生两条一样的待办。
+        // ⚠️ 不能只按 id：同 id 不同日期是**两条不同的待办**（见 [_indexOf] 注释）。
+        final idx = _indexOf(list, todo);
+        if (idx >= 0) {
+          list[idx] = todo;
+        } else {
+          list.add(todo);
+        }
+        await _db.writeAll(list);
+        await _syncNotification(todo);
+      });
+
+  /// 导入与普通写操作共用串行锁。确认框打开期间新建的同键待办仍保留。
+  Future<int> mergeMissing(List<Todo> rows)=>_exclusive(()async{
+    final list=await _db.readAll();
+    final keys=list.map((t)=>t.compositeKey).toSet();
+    final fresh=rows.where((t)=>keys.add(t.compositeKey)).toList();
+    if(fresh.isEmpty)return 0;
+    await _db.writeAll([...list,...fresh]);
+    for(final task in fresh){
+      if(task.reminderTime!=null)await _syncNotification(task);
     }
-    await _db.writeAll(list);
-    await _syncNotification(todo);
+    return fresh.length;
   });
 
   /// 批量新增：一次读表、一次写表、逐条排通知。
@@ -168,31 +213,31 @@ class TodoRepository {
   /// 为什么要批量：课程待办同步一次可能要写十几条（7 天 × 每天几门课），
   /// 逐条 add() 就是 N 次「读全表 + 写全表」+ N 次通知排程 → 首屏明显卡顿。
   Future<void> addMany(List<Todo> todos) => _exclusive(() async {
-    if (todos.isEmpty) return;
-    final list = await _db.readAll();
-    // ⚠️ 索引键必须是 **(id, 日期)** 而不是 id：
-    //    同 id 不同日期是两条不同的待办，按 id 建索引会让后一条**静默覆盖**
-    //    前一条（同 id 撞号时会把「另一天的完成态」搬进新记录）。
-    final indexByKey = <String, int>{
-      for (var i = 0; i < list.length; i++) list[i].compositeKey: i
-    };
-    final added = <Todo>[];
-    for (final todo in todos) {
-      final key = todo.compositeKey;
-      final idx = indexByKey[key];
-      if (idx == null) {
-        indexByKey[key] = list.length;
-        list.add(todo);
-      } else {
-        list[idx] = todo;
-      }
-      added.add(todo);
-    }
-    await _db.writeAll(list);
-    for (final t in added) {
-      await _syncNotification(t);
-    }
-  });
+        if (todos.isEmpty) return;
+        final list = await _db.readAll();
+        // ⚠️ 索引键必须是 **(id, 日期)** 而不是 id：
+        //    同 id 不同日期是两条不同的待办，按 id 建索引会让后一条**静默覆盖**
+        //    前一条（同 id 撞号时会把「另一天的完成态」搬进新记录）。
+        final indexByKey = <String, int>{
+          for (var i = 0; i < list.length; i++) list[i].compositeKey: i
+        };
+        final added = <Todo>[];
+        for (final todo in todos) {
+          final key = todo.compositeKey;
+          final idx = indexByKey[key];
+          if (idx == null) {
+            indexByKey[key] = list.length;
+            list.add(todo);
+          } else {
+            list[idx] = todo;
+          }
+          added.add(todo);
+        }
+        await _db.writeAll(list);
+        for (final t in added) {
+          await _syncNotification(t);
+        }
+      });
 
   /// 批量标记完成（**按 id + 日期**精确匹配）。
   ///
@@ -200,85 +245,86 @@ class TodoRepository {
   /// （`course_5_2026112` 既可能是 01-12 也可能是 11-02），只按 id 匹配
   /// 会把**未来日期**的那条一起划掉 —— 表现为「未来日期却显示课程已完成」。
   /// 这里额外校验日期，确保只动当天那条。
-  Future<int> completeManyWithDays(
-          List<({String id, DateTime day})> targets) =>
+  Future<int> completeManyWithDays(List<({String id, DateTime day})> targets) =>
       _exclusive(() async {
-    if (targets.isEmpty) return 0;
-    final list = await _db.readAll();
-    final hit = <Todo>[];
-    var changed = 0;
-    for (var i = 0; i < list.length; i++) {
-      final t = list[i];
-      // 找到 (id, 日期) 完全匹配的那一条才动。
-      // 找出匹配的那一天（(id, 日期) 复合键）。
-      DateTime? matchedDay;
-      for (final x in targets) {
-        if (x.id == t.id && _sameDay(t.date, x.day)) {
-          matchedDay = x.day;
-          break;
+        if (targets.isEmpty) return 0;
+        final list = await _db.readAll();
+        final hit = <Todo>[];
+        var changed = 0;
+        for (var i = 0; i < list.length; i++) {
+          final t = list[i];
+          // 找到 (id, 日期) 完全匹配的那一条才动。
+          // 找出匹配的那一天（(id, 日期) 复合键）。
+          DateTime? matchedDay;
+          for (final x in targets) {
+            if (x.id == t.id && _sameDay(t.date, x.day)) {
+              matchedDay = x.day;
+              break;
+            }
+          }
+          if (matchedDay == null) continue;
+          if (t.completed) continue;
+          // 🔴 完成态**按天归属**：记录「这条完成属于哪一天」。
+          //    这样即使库里存在同 id 不同日期的两行，完成态也天然隔离，
+          //    不会「查看明日待办时课程默认完成、状态延续到今日」。
+          list[i] = t.copyWith(
+            completed: true,
+            completedDay: Todo.dayKeyOf(matchedDay),
+          );
+          hit.add(list[i]);
+          changed++;
         }
-      }
-      if (matchedDay == null) continue;
-      if (t.completed) continue;
-      // 🔴 完成态**按天归属**：记录「这条完成属于哪一天」。
-      //    这样即使库里存在同 id 不同日期的两行，完成态也天然隔离，
-      //    不会「查看明日待办时课程默认完成、状态延续到今日」。
-      list[i] = t.copyWith(
-        completed: true,
-        completedDay: Todo.dayKeyOf(matchedDay),
-      );
-      hit.add(list[i]);
-      changed++;
-    }
-    if (changed == 0) return 0;
-    await _db.writeAll(list);
-    for (final t in hit) {
-      await _cancelAllFor(t);
-    }
-    return changed;
-  });
+        if (changed == 0) return 0;
+        await _db.writeAll(list);
+        for (final t in hit) {
+          await _cancelAllFor(t);
+        }
+        return changed;
+      });
 
   /// 编辑待办：落库 + 先取消旧通知再按最新提醒时间重排。
   /// 因 notifyId 由 id 推导、id 不随编辑改变，取消/重排命中同一 id，天然幂等。
   ///
   /// 返回 false = 库里没有匹配记录，调用方应当提示用户而不是假装成功。
   Future<bool> update(Todo input) => _exclusive(() async {
-    // 🔴 把「已完成的待办」改成每天 / 每周时，completed 必须一起清掉。
-    //
-    // 编辑走 base.copyWith 且刻意不传 completed（那是正确做法，避免把完成态
-    // 冲掉），于是「已完成 → 改成每日」会留下 completed: true 的重复待办：
-    //   · planReminders 第一行 `if (base == null || todo.completed) return []`
-    //     → 通知全部撤销；
-    //   · 而 isDoneOn 对重复待办改读 completedDates（空）→ 列表显示未完成。
-    // 用户得到一条「看起来没打勾、但永远不提醒」的待办，下拉刷新也不自愈。
-    // 放在仓库层而不是弹窗里：任何写入路径都必须过这一关。
-    final todo = (input.isRepeating && input.completed)
-        ? input.copyWith(completed: false, clearCompletedDay: true)
-        : input;
-    final list = await _db.readAll();
-    // ⚠️ 按 (id, 日期) 定位：只按 id 会命中**另一天**的同 id 行，
-    //    把整行（含 date / completed）写到它头上。
-    var idx = _indexOf(list, todo);
-    if (idx < 0 && !todo.id.startsWith('course_')) {
-      // 普通待办的 id 是一次性生成的唯一串，**日期可以被用户改**。
-      // 日期一改，(id, 日期) 复合键就变了，按复合键必然找不到 ——
-      // 这里退回按 id 单键定位。课程待办不能这么退：它的 id 里编着日期，
-      // 单键命中可能落到撞号的历史行上（见 [_indexOf] 注释），改期走
-      // CourseTodoService.moveCourseTodo。
-      idx = list.indexWhere((t) => t.id == todo.id);
-    }
-    if (idx < 0) {
-      debugPrint('[TodoRepository] update 未命中：${todo.compositeKey}');
-      return false;
-    }
-    list[idx] = todo;
-    await _db.writeAll(list);
-    // 改时间：先取消旧通知，再按新状态重建（不重复创建，同 id 覆盖）。
-    // 取消要用 _cancelAllFor：重复待办可能按星期拆成好几条。
-    await _cancelAllFor(todo);
-    await _syncNotification(todo);
-    return true;
-  });
+        // 🔴 把「已完成的待办」改成每天 / 每周时，completed 必须一起清掉。
+        //
+        // 编辑走 base.copyWith 且刻意不传 completed（那是正确做法，避免把完成态
+        // 冲掉），于是「已完成 → 改成每日」会留下 completed: true 的重复待办：
+        //   · planReminders 第一行 `if (base == null || todo.completed) return []`
+        //     → 通知全部撤销；
+        //   · 而 isDoneOn 对重复待办改读 completedDates（空）→ 列表显示未完成。
+        // 用户得到一条「看起来没打勾、但永远不提醒」的待办，下拉刷新也不自愈。
+        // 放在仓库层而不是弹窗里：任何写入路径都必须过这一关。
+        final todo = (input.isRepeating && input.completed)
+            ? input.copyWith(completed: false, clearCompletedDay: true)
+            : input;
+        final list = await _db.readAll();
+        // ⚠️ 按 (id, 日期) 定位：只按 id 会命中**另一天**的同 id 行，
+        //    把整行（含 date / completed）写到它头上。
+        var idx = _indexOf(list, todo);
+        if (idx < 0 && !todo.id.startsWith('course_')) {
+          // 普通待办的 id 是一次性生成的唯一串，**日期可以被用户改**。
+          // 日期一改，(id, 日期) 复合键就变了，按复合键必然找不到 ——
+          // 这里退回按 id 单键定位。课程待办不能这么退：它的 id 里编着日期，
+          // 单键命中可能落到撞号的历史行上（见 [_indexOf] 注释），改期走
+          // CourseTodoService.moveCourseTodo。
+          idx = list.indexWhere((t) => t.id == todo.id);
+        }
+        if (idx < 0) {
+          debugPrint('[TodoRepository] update 未命中：${todo.compositeKey}');
+          return false;
+        }
+        final previous = list[idx];
+        list[idx] = todo;
+        await _db.writeAll(list);
+        if (previous.extraLeads.isNotEmpty) await _cancelAllFor(previous);
+        // 改时间：先取消旧通知，再按新状态重建（不重复创建，同 id 覆盖）。
+        // 取消要用 _cancelAllFor：重复待办可能按星期拆成好几条。
+        await _cancelAllFor(todo);
+        await _syncNotification(todo);
+        return true;
+      });
 
   /// 按 **(id, 日期)** 精确更新：找不到就跳过，**不会**写到别的行上。
   ///
@@ -291,29 +337,30 @@ class TodoRepository {
   ///    那条待办**永远不再响**，直到下一次 `rescheduleAll()`（可能几天后）。
   ///    现与 [update] 保持一致：先撤干净再按新状态重排。
   Future<void> updateOn(Todo todo) => _exclusive(() async {
-    final list = await _db.readAll();
-    final idx = _indexOf(list, todo);
-    if (idx < 0) return;
-    list[idx] = todo;
-    await _db.writeAll(list);
-    await _cancelAllFor(todo);
-    await _syncNotification(todo);
-  });
+        final list = await _db.readAll();
+        final idx = _indexOf(list, todo);
+        if (idx < 0) return;
+        final previous = list[idx];
+        list[idx] = todo;
+        await _db.writeAll(list);
+        if (previous.extraLeads.isNotEmpty) await _cancelAllFor(previous);
+        await _cancelAllFor(todo);
+        await _syncNotification(todo);
+      });
 
   /// 删除待办：删库 + 取消通知。
   Future<void> delete(Todo todo) => _exclusive(() async {
-    final list = await _db.readAll();
-    // ⚠️ 按 (id, 日期) 删：只按 id 会把**另一天**的同 id 历史记录一起删掉
-    //    （用户删一条今天的课程，明天的记录凭空消失）。
-    final before = list.length;
-    list.removeWhere((t) =>
-        t.id == todo.id && _sameDay(t.date, todo.date));
-    // 没命中就别写盘：整表回写 N 条 JSON 只为了把一模一样的内容再存一遍
-    // （deleteOn 一直是这样判断的，这里补齐口径）。
-    if (list.length == before) return;
-    await _db.writeAll(list);
-    await _cancelAllFor(todo);
-  });
+        final list = await _db.readAll();
+        // ⚠️ 按 (id, 日期) 删：只按 id 会把**另一天**的同 id 历史记录一起删掉
+        //    （用户删一条今天的课程，明天的记录凭空消失）。
+        final before = list.length;
+        list.removeWhere((t) => t.id == todo.id && _sameDay(t.date, todo.date));
+        // 没命中就别写盘：整表回写 N 条 JSON 只为了把一模一样的内容再存一遍
+        // （deleteOn 一直是这样判断的，这里补齐口径）。
+        if (list.length == before) return;
+        await _db.writeAll(list);
+        await _cancelAllFor(todo);
+      });
 
   /// 按 **id + 日期** 精确删除。
   ///
@@ -322,75 +369,80 @@ class TodoRepository {
   ///    用只按 id 的 [delete] 会把另一日期的待办连带删掉
   ///    （历史已完成记录凭空消失）。
   Future<void> deleteOn(Todo todo) => _exclusive(() async {
-    final list = await _db.readAll();
-    final before = list.length;
-    list.removeWhere((t) =>
-        t.id == todo.id &&
-        t.date.year == todo.date.year &&
-        t.date.month == todo.date.month &&
-        t.date.day == todo.date.day);
-    if (list.length == before) return;
-    await _db.writeAll(list);
-    await _cancelAllFor(todo);
-  });
+        final list = await _db.readAll();
+        final before = list.length;
+        list.removeWhere((t) =>
+            t.id == todo.id &&
+            t.date.year == todo.date.year &&
+            t.date.month == todo.date.month &&
+            t.date.day == todo.date.day);
+        if (list.length == before) return;
+        await _db.writeAll(list);
+        await _cancelAllFor(todo);
+      });
 
   /// 切换完成态：落库 + 完成则取消通知 / 未完成且提醒在将来则重排。
   /// 返回更新后的待办，便于调用方做乐观 UI 校正。
   Future<Todo> toggleComplete(Todo todo) => _exclusive(() async {
-    final list = await _db.readAll();
-    // ⚠️ 按 (id, 日期) 定位：点明日那行却改到 1 月那行是真实发生过的问题。
-    final idx = _indexOf(list, todo);
-    if (idx < 0) return todo;
-    final cur = list[idx];
-    // 完成态**按天记录**（[Todo.completedDay]）：即使 id 撞号，
-    // 也不会把「某天的完成」带到「另一天」。
-    // 🔴 取消完成必须用 clearCompletedDay：copyWith 的 completedDay
-    //    是 `?? this.completedDay` —— 传 null 表示「不改」，不是「清空」。
-    //    之前写 `completedDay: null` 等于没清，isDoneOn 仍读回旧日期 →
-    //    用户点完成后**再也取消不掉**（2026-11-02 用户报告）。
-    final updated = cur.copyWith(
-      completed: !cur.completed,
-      completedDay: cur.completed ? null : cur.dayKey,
-      clearCompletedDay: cur.completed,
-    );
-    list[idx] = updated;
-    await _db.writeAll(list);
-    await _syncNotification(updated);
-    return updated;
-  });
+        final list = await _db.readAll();
+        // ⚠️ 按 (id, 日期) 定位：点明日那行却改到 1 月那行是真实发生过的问题。
+        final idx = _indexOf(list, todo);
+        if (idx < 0) return todo;
+        final cur = list[idx];
+        // 完成态**按天记录**（[Todo.completedDay]）：即使 id 撞号，
+        // 也不会把「某天的完成」带到「另一天」。
+        // 🔴 取消完成必须用 clearCompletedDay：copyWith 的 completedDay
+        //    是 `?? this.completedDay` —— 传 null 表示「不改」，不是「清空」。
+        //    之前写 `completedDay: null` 等于没清，isDoneOn 仍读回旧日期 →
+        //    用户点完成后**再也取消不掉**（2026-11-02 用户报告）。
+        final updated = cur.copyWith(
+          completed: !cur.completed,
+          completedDay: cur.completed
+              ? null
+              : cur.isLearningWork
+                  ? Todo.dayKeyOf(DateTime.now())
+                  : cur.dayKey,
+          clearCompletedDay: cur.completed,
+        );
+        list[idx] = updated;
+        await _db.writeAll(list);
+        await _syncNotification(updated);
+        return updated;
+      });
 
   /// 切换**某一天**的完成态（2026-10-18，重复任务用）。
   ///
   /// 非重复任务等价于 [toggleComplete]；重复任务只翻转当天在
   /// [Todo.completedDates] 里的记录，不影响其它日期。
-  Future<Todo> toggleCompleteOn(Todo todo, DateTime day) => _exclusive(() async {
-    final list = await _db.readAll();
-    // ⚠️ 按 (id, 日期) 定位：同 id 不同日期时不能改到别的行。
-    final idx = _indexOf(list, todo);
-    if (idx < 0) return todo;
-    final cur = list[idx];
-    final Todo updated;
-    if (cur.isRepeating) {
-      final key = Todo.dayKeyOf(day);
-      final dates = List<String>.from(cur.completedDates);
-      if (!dates.remove(key)) dates.add(key);
-      updated = cur.copyWith(completedDates: dates);
-    } else {
-      // 完成态按天记录（[Todo.completedDay]）→ 完成「明天」不会影响「今天」。
-      final willComplete = !cur.isDoneOn(day);
-      // 🔴 取消完成必须 clearCompletedDay（同 toggleComplete 的注释）：
-      //    传 completedDay: null 是「保留旧值」，会让取消操作静默失效。
-      updated = cur.copyWith(
-        completed: willComplete,
-        completedDay: willComplete ? Todo.dayKeyOf(day) : null,
-        clearCompletedDay: !willComplete,
-      );
-    }
-    list[idx] = updated;
-    await _db.writeAll(list);
-    await _syncNotification(updated);
-    return updated;
-  });
+  Future<Todo> toggleCompleteOn(Todo todo, DateTime day) =>
+      _exclusive(() async {
+        final list = await _db.readAll();
+        // ⚠️ 按 (id, 日期) 定位：同 id 不同日期时不能改到别的行。
+        final idx = _indexOf(list, todo);
+        if (idx < 0) return todo;
+        final cur = list[idx];
+        final Todo updated;
+        if (cur.isRepeating) {
+          final key = Todo.dayKeyOf(day);
+          final dates = List<String>.from(cur.completedDates);
+          if (!dates.remove(key)) dates.add(key);
+          updated = cur.copyWith(completedDates: dates);
+        } else {
+          // 完成态按天记录（[Todo.completedDay]）→ 完成「明天」不会影响「今天」。
+          final willComplete = !cur.isDoneOn(day);
+          // 🔴 取消完成必须 clearCompletedDay（同 toggleComplete 的注释）：
+          //    传 completedDay: null 是「保留旧值」，会让取消操作静默失效。
+          updated = cur.copyWith(
+            completed: willComplete,
+            completedDay: willComplete ? Todo.dayKeyOf(day) : null,
+            clearCompletedDay: !willComplete,
+          );
+        }
+        list[idx] = updated;
+        await _db.writeAll(list);
+        await _syncNotification(updated);
+        return updated;
+      });
 
   /// 重排所有「未完成且提醒在将来」的待办通知。
   ///
@@ -510,7 +562,12 @@ class TodoRepository {
   @visibleForTesting
   List<int> reminderIdsFor(Todo todo) {
     final base = todo.notifyId;
-    return <int>[base, for (var d = 1; d <= 7; d++) base + d * 1000];
+    return <int>[
+      base,
+      for (var d = 1; d <= 7; d++) base + d * 1000,
+      for (final lead in todo.extraLeads)
+        Todo.stableNotifyId('extra:${todo.id}:$lead')
+    ];
   }
 
   /// 把一条待办换算成「要排几条通知、各自什么时候、是否交给系统重复」。
@@ -525,7 +582,20 @@ class TodoRepository {
   @visibleForTesting
   List<TodoReminderPlan> planReminders(Todo todo, DateTime now) {
     final base = todo.reminderTime;
-    if (base == null || todo.completed) return const [];
+    if (todo.completed) return const [];
+    if (!todo.isRepeating && todo.dueAt != null && todo.extraLeads.isNotEmpty) {
+      final plans =
+          planReminders(todo.copyWith(extraLeads: const []), now).toList();
+      for (final lead in todo.extraLeads.toSet()) {
+        final t = todo.dueAt!.subtract(Duration(minutes: lead));
+        if (lead >= 0 && t.isAfter(now) && t != base) {
+          plans.add(TodoReminderPlan(
+              id: Todo.stableNotifyId('extra:${todo.id}:$lead'), when: t));
+        }
+      }
+      return plans..sort((a, b) => a.when.compareTo(b.when));
+    }
+    if (base == null) return const [];
     if (!todo.isRepeating) {
       final one = nextReminderFor(todo, now);
       if (one == null) return const [];
@@ -553,30 +623,24 @@ class TodoRepository {
         if (one == null) return const [];
         return [TodoReminderPlan(id: todo.notifyId, when: one)];
       }
-      final today = DateTime(now.year, now.month, now.day);
-      final doneToday = todo.isDoneOn(today);
+      final start = todo.date.isAfter(now) ? todo.date : now;
       final out = <TodoReminderPlan>[];
       for (final d in days) {
         if (d < DateTime.monday || d > DateTime.sunday) continue;
-        var day = today;
-        for (var i = 0; i < 8 && day.weekday != d; i++) {
-          day = day.add(const Duration(days: 1));
+        final offset = (d - start.weekday + 7) % 7;
+        var when = DateTime(start.year, start.month, start.day + offset,
+            wall.hour, wall.minute);
+        while (!when.isAfter(now) || todo.isDoneOn(when)) {
+          when = DateTime(
+              when.year, when.month, when.day + 7, wall.hour, wall.minute);
         }
-        final at = DateTime(day.year, day.month, day.day, wall.hour, wall.minute);
-        // 🔴 「今天这一周已经勾完成」时不能再用 dayOfWeekAndTime ——
-        //    系统的重复组件只保留时分与星期，日期被丢弃（Java 侧用 now 的年月日
-        //    加 when 的时分重建），所以今天 08:00 依然会响。
-        //    退化成一次性、推到下一周的同一时刻；App 下次启动/回前台
-        //    rescheduleAll 会把它重新升回重复计划。
-        final skipToday = doneToday && day == today;
-        final when = skipToday ? at.add(const Duration(days: 7)) : at;
         out.add(TodoReminderPlan(
           // 🔴 2026-11-04 审查 P1：这里原为 `* 1000000`，与
           // [reminderIdsFor] 必须**逐字一致**，否则 cancel 的 id 与
           // schedule 的 id 不是同一个 → 旧通知取消不掉（幽灵通知）。
           id: todo.notifyId + d * 1000,
           when: when,
-          match: skipToday ? null : DateTimeComponents.dayOfWeekAndTime,
+          match: DateTimeComponents.dayOfWeekAndTime,
         ));
       }
       return out;
@@ -585,15 +649,11 @@ class TodoRepository {
     // daily
     final one = nextReminderFor(todo, now);
     if (one == null) return const [];
-    // 🔴 同上：今天已经勾完成，而 nextReminderFor 只是「跳过今天」返回明天，
-    //    用 DateTimeComponents.time 排下去系统仍然会在今天 wall 时刻响一次。
-    //    这种情况下改成一次性排程；App 下次启动/回前台会重建每日重复。
-    final doneToday = todo.isDoneOn(DateTime(now.year, now.month, now.day));
     return [
       TodoReminderPlan(
         id: todo.notifyId,
         when: one,
-        match: doneToday ? null : DateTimeComponents.time,
+        match: DateTimeComponents.time,
       ),
     ];
   }
@@ -688,9 +748,9 @@ class TodoRepository {
     //   上限 366 天，防「weekly 但 repeatDays 为空」这类脏数据死循环。
     final due = todo.dueAt;
     final lead = due == null ? Duration.zero : due.difference(base);
-    final startDay = DateTime(now.year, now.month, now.day);
+    final start = todo.date.isAfter(now) ? todo.date : now;
     for (var i = 0; i < 366; i++) {
-      final day = startDay.add(Duration(days: i));
+      final day = DateTime(start.year, start.month, start.day + i);
       if (!todo.occursOn(day)) continue;
       if (todo.isDoneOn(day)) continue;
       final instanceDue = due == null

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/jwgl_client.dart' show CampusException;
 import '../../services/campus/cprint_client.dart';
 import '../../services/campus/cprint_models.dart';
@@ -11,20 +12,12 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
 import 'cprint_shared.dart';
 
-/// 云打印 · 「云打印」页签（上传文件去打印）。
-///
-/// 对应网页版 `cprint.html`。移动端和网页版有两处必须不一样：
-///
-/// * 网页版把「纸型 / 单双面 / 份数」平铺成一行行 radio，手机上照抄会占掉
-///   两屏。这里改成「折叠的选项行 + 一行摘要」，默认值就是网页版的默认值。
-/// * **PDF 要单独警告**：这台服务器传 PDF 会挂死（45~120 秒无响应、任务也
-///   不进队列），传图片秒回。这是实测出来的，不是猜的。用户上传 PDF 时给
-///   黄色提示，不要等到超时才让他知道。
 class CprintUploadTab extends StatefulWidget {
-  const CprintUploadTab({super.key, this.onUploaded});
+  const CprintUploadTab({super.key, this.onUploaded, this.onOpenWeb});
 
   /// 上传成功后通知外层（外层用来切到「打印文档」页签）。
   final VoidCallback? onUploaded;
+  final VoidCallback? onOpenWeb;
 
   @override
   State<CprintUploadTab> createState() => _CprintUploadTabState();
@@ -34,9 +27,11 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
   PlatformFile? _file;
   bool _color = false;
   int _paperId = -1;
-  int _duplex = 1;
+  CprintDuplex _duplex = CprintDuplex.single;
   int _copies = 1;
   bool _busy = false;
+  final _helpKey = GlobalKey();
+  ({String message, bool checkQueue, bool local})? _uploadError;
 
   static const _exts = [
     'pdf',
@@ -64,35 +59,34 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
       if (f == null) return;
       // 系统文件选择器是原生页面，用户可能停留很久，回来时页面可能已重建。
       if ((f.path ?? '').isEmpty) {
-        _toast('读不到这个文件，换一个试试');
+        _toast(S.tr('读不到这个文件，换一个试试'));
         return;
       }
-      setState(() => _file = f);
+      setState(() {
+        _file = f;
+        _uploadError = null;
+      });
     } catch (_) {
-      _toast('无法打开文件选择器');
+      _toast(S.tr('无法打开文件选择器'));
     }
   }
 
   bool get _isPdf => (_file?.name ?? '').toLowerCase().endsWith('.pdf');
 
   String get _paperLabel => switch (_paperId) {
-        -1 => '不指定',
+        -1 => S.tr('不指定'),
         9 => 'A4',
         8 => 'A3',
-        _ => '不指定',
-      };
-
-  String get _duplexLabel => switch (_duplex) {
-        1 => '单面',
-        2 => '双面短边',
-        3 => '双面长边',
-        _ => '单面',
+        _ => S.tr('不指定'),
       };
 
   Future<void> _submit() async {
     final f = _file;
     if (f == null || _busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _uploadError = null;
+    });
     final nav = Navigator.of(context, rootNavigator: true);
     var dialogOpen = true;
     // 上传可能要几十秒（大文件），必须有进度反馈。这个接口没有百分比，
@@ -122,7 +116,7 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
               const SizedBox(width: 14),
               Flexible(
                 child: Text(
-                  '正在上传到图书馆云打印，请不要离开',
+                  S.tr('正在上传到图书馆云打印，请不要离开'),
                   style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     color: context.textPrimary,
@@ -136,6 +130,13 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
     ));
     try {
       final bytes = await File(f.path!).readAsBytes();
+      if (!mounted) return;
+      if (bytes.isEmpty) {
+        dialogOpen = false;
+        nav.pop();
+        _failure(S.tr('文件为空，请重新选择。'), local: true);
+        return;
+      }
       final r = await CprintClient.upload(
         fileName: f.name,
         bytes: bytes,
@@ -149,7 +150,8 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
       dialogOpen = false;
       nav.pop();
       if (!r.ok) {
-        _toast(r.message.isEmpty ? '上传没有成功，请稍后再试。' : r.message);
+        _failure(r.message.isEmpty ? S.tr('上传没有成功，请稍后再试。') : S.tr(r.message),
+            checkQueue: r.checkQueue);
         return;
       }
       await _showDone(r);
@@ -164,24 +166,29 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
         dialogOpen = false;
         nav.pop();
       }
-      _toast(_isPdf
-          ? 'PDF 上传超时了。图书馆这台服务器转 PDF 经常卡住，建议先把 PDF 转成图片再传。'
-          : '上传超时了，请检查网络后重试。');
+      _failure(_isPdf ? S.tr('PDF 转换可能还在进行，等待结果超时。') : S.tr('等待上传结果超时。'));
+    } on FileSystemException {
+      if (!mounted) return;
+      if (dialogOpen) nav.pop();
+      _failure(S.tr('本机文件已失效，请重新选择。'), local: true);
+    } on SocketException {
+      if (!mounted) return;
+      if (dialogOpen) nav.pop();
+      _failure(S.tr('无法连接云打印，请检查校园网络。'));
     } on CampusException catch (err) {
       if (!mounted) return;
       if (dialogOpen) {
         dialogOpen = false;
         nav.pop();
       }
-      _toast(err.message.isEmpty ? '上传没有成功，请稍后再试。' : err.message);
-    } catch (e) {
+      _failure(err.message.isEmpty ? S.tr('未收到有效上传结果。') : err.message);
+    } catch (_) {
       if (!mounted) return;
       if (dialogOpen) {
         dialogOpen = false;
         nav.pop();
       }
-      debugPrint('[cprint] upload 未预期异常：$e');
-      _toast('这个文件没能传上去，换一个再试。');
+      _failure(S.tr('未收到有效上传结果。'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -210,7 +217,7 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
           children: [
             Expanded(
               child: Text(
-                '已上传到云打印',
+                S.tr('已上传到云打印'),
                 style: TextStyle(
                   fontSize: AppTheme.fontHeading,
                   fontWeight: FontWeight.w600,
@@ -219,8 +226,9 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
               ),
             ),
             IconButton(
-              tooltip: '关闭',
-              icon: Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
+              tooltip: S.tr('关闭'),
+              icon:
+                  Icon(Icons.close_rounded, size: 20, color: ctx.textTertiary),
               onPressed: () => Navigator.of(ctx).pop(),
             ),
           ],
@@ -230,8 +238,10 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '下一步去打印机旁的终端刷卡打印。文件会留在云打印账号里，'
-              '在「打印文档」也能看到。',
+              S.tr(
+                '下一步去打印机旁的终端刷卡打印。文件会留在云打印账号里，'
+                '在「打印文档」也能看到。',
+              ),
               style: TextStyle(
                 fontSize: AppTheme.fontBody,
                 height: 1.55,
@@ -241,7 +251,7 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
             if (r.feeLabel.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
-                '预计费用 ${r.feeLabel}',
+                S.trArgs('预计费用 {fee}', {'fee': r.feeLabel}),
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   fontWeight: FontWeight.w600,
@@ -254,11 +264,23 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('知道了'),
+            child: Text(S.tr('知道了')),
           ),
         ],
       ),
     );
+  }
+
+  void _failure(String message, {bool checkQueue = true, bool local = false}) {
+    // finally 清除 busy 时一起重建，提示保留到换文件或下一次上传。
+    _uploadError =
+        (message: message, checkQueue: !local && checkQueue, local: local);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _helpKey.currentContext;
+      if (!mounted || target == null || _uploadError == null) return;
+      Scrollable.ensureVisible(target,
+          alignment: .5, duration: const Duration(milliseconds: 250));
+    });
   }
 
   void _toast(String msg) {
@@ -279,25 +301,67 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
-        if (f == null)
-          _pickCard()
-        else ...[
+        if (f == null) ...[
+          _pickCard(),
+          const SizedBox(height: 12),
+          CprintHelp(onOpenWeb: widget.onOpenWeb),
+        ] else ...[
           _fileCard(f),
           const SizedBox(height: 12),
+          Text(S.tr('打印设置'),
+              style: TextStyle(
+                  fontSize: AppTheme.fontTitle,
+                  fontWeight: FontWeight.w600,
+                  color: context.textPrimary)),
+          const SizedBox(height: 10),
           _options(),
           const SizedBox(height: 14),
+          Row(children: [
+            Expanded(child: _edge(CprintDuplex.longEdge)),
+            const SizedBox(width: 10),
+            Expanded(child: _edge(CprintDuplex.shortEdge)),
+          ]),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              S.trArgs('{color} · {paper} · {duplex} · {copies} 份', {
+                'color': _color ? S.tr('彩色') : S.tr('黑白'),
+                'paper': _paperLabel,
+                'duplex': S.tr(_duplex.label),
+                'copies': _copies,
+              }),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall, color: context.textSecondary),
+            ),
+          ),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: AppTheme.radiusMdAll)),
               onPressed: _busy ? null : _submit,
-              child: Text(_busy ? '正在上传…' : '上传到云打印'),
+              child: Text(_busy ? S.tr('正在上传…') : S.tr('上传到云打印')),
             ),
           ),
           const SizedBox(height: 10),
+          if (_uploadError case final error?)
+            CprintHelp(
+              key: _helpKey,
+              message: error.message,
+              checkQueue: error.checkQueue,
+              onCheck: widget.onUploaded,
+              onPick: error.local || !error.checkQueue ? _pick : null,
+              onOpenWeb: error.local ? null : widget.onOpenWeb,
+            ),
           cprintHint(
             context,
-            '纸型和单双面有些文档不支持，实际以打印机为准。'
-            '上传后到打印机旁刷卡就能打。',
+            S.tr(
+              '纸型和单双面有些文档不支持，实际以打印机为准。'
+              '上传后到打印机旁刷卡就能打。',
+            ),
           ),
         ],
       ],
@@ -322,7 +386,7 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
           ),
           const SizedBox(height: 14),
           Text(
-            '选一个文件，传到图书馆的打印机',
+            S.tr('选一个文件，传到图书馆的打印机'),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTheme.fontTitle,
@@ -332,13 +396,25 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
           ),
           const SizedBox(height: 8),
           Text(
-            '支持 PDF、Word、Excel、PPT、TXT 和图片。'
-            '传好后去打印机旁的终端刷卡打印。',
+            S.tr(
+              '支持 PDF、Word、Excel、PPT、TXT 和图片。'
+              '传好后去打印机旁的终端刷卡打印。',
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTheme.fontSmall,
               height: 1.55,
               color: context.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            S.tr('建议优先使用 PDF，上传成功率通常更高。'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: FontWeight.w600,
+              color: context.textPrimary,
             ),
           ),
           const SizedBox(height: 16),
@@ -347,7 +423,7 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
             child: FilledButton.icon(
               onPressed: _busy ? null : _pick,
               icon: const Icon(Icons.folder_open_rounded, size: 18),
-              label: const Text('选择文件'),
+              label: Text(S.tr('选择文件')),
             ),
           ),
         ],
@@ -362,7 +438,8 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
         lower.endsWith('.jpg') ||
         lower.endsWith('.jpeg');
     return AppCard(
-      radius: AppTheme.radiusMd,
+      radius: AppTheme.radiusLg,
+      bordered: true,
       padding: const EdgeInsets.fromLTRB(14, 13, 8, 13),
       child: Row(
         children: [
@@ -384,7 +461,7 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${cprintSize(f.size)} · ${isPic ? '图片' : isPdf ? 'PDF' : '文档'}',
+                  '${cprintSize(f.size)} · ${isPic ? S.tr('图片') : isPdf ? 'PDF' : S.tr('文档')}',
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textTertiary,
@@ -395,16 +472,80 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
           ),
           TextButton(
             onPressed: _busy ? null : _pick,
-            child: const Text('换一个'),
+            child: Text(S.tr('换一个')),
           ),
         ],
       ),
     );
   }
 
+  Widget _edge(CprintDuplex mode) {
+    final selected = _duplex == mode;
+    final longEdge = mode == CprintDuplex.longEdge;
+    final ink = selected ? context.textPrimary : context.textSecondary;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: context.cardColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          side: BorderSide(
+              color: selected ? ink : context.borderColor,
+              width: selected ? 1.5 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _busy ? null : () => setState(() => _duplex = mode),
+          child: Stack(children: [
+            Center(
+                child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+              child: Column(children: [
+                SizedBox(
+                    height: 64,
+                    width: 78,
+                    child: Stack(alignment: Alignment.center, children: [
+                      Icon(
+                          longEdge
+                              ? Icons.menu_book_outlined
+                              : Icons.calendar_view_day_outlined,
+                          color: ink,
+                          size: 60),
+                      Align(
+                        alignment: longEdge
+                            ? Alignment.bottomLeft
+                            : Alignment.bottomCenter,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              color: context.cardColor, shape: BoxShape.circle),
+                          child: Icon(
+                              longEdge ? Icons.turn_left : Icons.arrow_upward,
+                              color: ink,
+                              size: 22),
+                        ),
+                      ),
+                    ])),
+                const SizedBox(height: 4),
+                Text(S.tr(longEdge ? '长边翻页' : '短边翻页'),
+                    style: TextStyle(color: ink, fontSize: AppTheme.fontSmall)),
+              ]),
+            )),
+            if (selected)
+              Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Icon(Icons.check_circle, size: 18, color: ink)),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _options() {
     return AppCard(
-      radius: AppTheme.radiusMd,
+      radius: AppTheme.radiusLg,
+      bordered: true,
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
       child: Column(
         children: [
@@ -428,9 +569,13 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
           _optionRow(
             '单双面',
             [
-              _chip('单面', _duplex == 1, () => setState(() => _duplex = 1)),
-              _chip('双面短边', _duplex == 2, () => setState(() => _duplex = 2)),
-              _chip('双面长边', _duplex == 3, () => setState(() => _duplex = 3)),
+              for (final mode in [
+                CprintDuplex.single,
+                CprintDuplex.longEdge,
+                CprintDuplex.shortEdge
+              ])
+                _chip(mode.label, _duplex == mode,
+                    () => setState(() => _duplex = mode)),
             ],
           ),
           Divider(height: 1, color: context.borderColor),
@@ -448,71 +593,31 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
                     ),
                   ),
                 ),
-                Expanded(
-                  child: Text(
-                    '$_copies 份',
-                    style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '减少',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _copies <= 1
+                const Spacer(),
+                IconButton.outlined(
+                  tooltip: S.tr('减少'),
+                  onPressed: _busy || _copies <= 1
                       ? null
-                      : () => setState(() => _copies -= 1),
-                  icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                      : () => setState(() => _copies--),
+                  icon: const Icon(Icons.remove, size: 18),
                 ),
-                IconButton(
-                  tooltip: '增加',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _copies >= 99
+                SizedBox(
+                    width: 42,
+                    child: Text('$_copies',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: AppTheme.fontBody,
+                            fontWeight: FontWeight.w600))),
+                IconButton.outlined(
+                  tooltip: S.tr('增加'),
+                  onPressed: _busy || _copies >= 99
                       ? null
-                      : () => setState(() => _copies += 1),
-                  icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                      : () => setState(() => _copies++),
+                  icon: const Icon(Icons.add, size: 18),
                 ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 2),
-            child: Text(
-              '${_color ? '彩色' : '黑白'} · $_paperLabel · $_duplexLabel · $_copies 份',
-              style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                color: context.textTertiary,
-              ),
-            ),
-          ),
-          if ((_file?.name ?? '').toLowerCase().endsWith('.pdf')) ...[
-            Divider(height: 1, color: context.borderColor),
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_outline_rounded,
-                      size: 16, color: context.warningColor),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      // 实测：这台服务器转 PDF 的链路是坏的，传 PDF 会一直转圈
-                      // 直到超时，任务也不会进队列。图片是好的。
-                      'PDF 在图书馆这台服务器上经常传不上去，建议先在手机里转成图片。',
-                      style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        height: 1.4,
-                        color: context.warningColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -529,7 +634,7 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
             child: Padding(
               padding: const EdgeInsets.only(top: 7),
               child: Text(
-                title,
+                S.tr(title),
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   color: context.textSecondary,
@@ -547,9 +652,85 @@ class _CprintUploadTabState extends State<CprintUploadTab> {
 
   Widget _chip(String label, bool selected, VoidCallback onTap) {
     return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 13)),
+      showCheckmark: false,
+      side: BorderSide.none,
+      selectedColor: context.textPrimary,
+      backgroundColor: context.textPrimary.withValues(alpha: .055),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 3),
+      label: Text(S.tr(label),
+          style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              color: selected ? context.cardColor : context.textPrimary)),
       selected: selected,
-      onSelected: (_) => onTap(),
+      onSelected: _busy ? null : (_) => onTap(),
+    );
+  }
+}
+
+/// 入口常驻简短提示，失败时按是否确定入队提供不同的操作。
+class CprintHelp extends StatelessWidget {
+  const CprintHelp({
+    super.key,
+    this.message,
+    this.checkQueue = false,
+    this.onCheck,
+    this.onPick,
+    this.onOpenWeb,
+  });
+
+  final String? message;
+  final bool checkQueue;
+  final VoidCallback? onCheck;
+  final VoidCallback? onPick;
+  final VoidCallback? onOpenWeb;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = TextStyle(
+        color: context.textSecondary,
+        fontSize: AppTheme.fontSmall,
+        height: 1.5);
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+      bordered: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (message != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(message!,
+                style: body.copyWith(color: context.dangerColor)),
+          ),
+        if (checkQueue)
+          Text(S.tr('文件可能已进入队列。请先查看「打印文档」，确认没有同名任务再上传。'), style: body),
+        if (onOpenWeb != null) ...[
+          if (message != null) const SizedBox(height: 6),
+          Text(S.tr('上传不顺利时，可登录学校打印网页试试。如果网页也打不开或上传失败，可能是校方服务暂时异常，请稍后再试。'),
+              style: body),
+        ],
+        Wrap(spacing: 6, children: [
+          if (checkQueue && onCheck != null)
+            TextButton.icon(
+              onPressed: onCheck,
+              icon: const Icon(Icons.description_outlined, size: 17),
+              label: Text(S.tr('查看打印文档')),
+            ),
+          if (onPick != null)
+            TextButton.icon(
+              onPressed: onPick,
+              icon: const Icon(Icons.folder_open_rounded, size: 17),
+              label: Text(S.tr('重新选择文件')),
+            ),
+          if (onOpenWeb != null)
+            TextButton.icon(
+              onPressed: onOpenWeb,
+              icon: const Icon(Icons.open_in_new, size: 17),
+              label: Text(S.tr('打开学校打印网页')),
+            ),
+        ]),
+      ]),
     );
   }
 }

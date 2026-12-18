@@ -160,6 +160,14 @@ String formatWeeks(Set<int> weeks) {
 
 /// 单门课程模型
 class Course {
+  final List<int> exceptions;
+  /// 已移至其他时段的例外，不能作为停课在原格恢复。
+  final List<int> moved;
+  bool isSuspended(int day, int week) {
+    final key = week * 10 + day;
+    return exceptions.contains(key) && !moved.contains(key) &&
+        copyWith(exceptions: const []).occursOn(day, week);
+  }
   final String id;
   final String name;
   final String teacher;
@@ -214,10 +222,14 @@ class Course {
     required this.colorValue,
     this.source = CourseSource.manual,
     this.weekType = CourseWeekType.every,
+    this.exceptions = const [],
+    this.moved = const [],
     this.pattern = CoursePattern.fixed,
   });
 
   Course copyWith({
+    List<int>? exceptions,
+    List<int>? moved,
     String? id,
     String? name,
     String? teacher,
@@ -236,6 +248,8 @@ class Course {
     CoursePattern? pattern,
   }) {
     return Course(
+      exceptions: exceptions ?? this.exceptions,
+      moved: moved ?? this.moved,
       id: id ?? this.id,
       name: name ?? this.name,
       teacher: teacher ?? this.teacher,
@@ -272,6 +286,8 @@ class Course {
         'weeks': weeks,
         'colorValue': colorValue,
         'source': source.name,
+        if (exceptions.isNotEmpty) 'exceptions': exceptions,
+        if (moved.isNotEmpty) 'moved': moved,
         'weekType': weekType.name,
         'pattern': pattern.name,
       };
@@ -312,6 +328,12 @@ class Course {
         (e) => e.name == json['source'],
         orElse: () => CourseSource.manual,
       ),
+      moved: json['moved'] is List
+          ? (json['moved'] as List).whereType<int>().toList()
+          : const [],
+      exceptions: json['exceptions'] is List
+          ? (json['exceptions'] as List).whereType<int>().toList()
+          : const [],
       weekType: CourseWeekType.values.firstWhere(
         (e) => e.name == weekTypeRaw,
         orElse: () =>
@@ -331,6 +353,10 @@ class Course {
 
   /// 当前课程在指定周是否上课（v2.0.7：单/双周选项与旧文本格式都支持）。
   bool isActiveOnWeek(int week) {
+    if (pattern == CoursePattern.fixed &&
+        exceptions.contains(week * 10 + weekday)) {
+      return false;
+    }
     if (weekType == CourseWeekType.odd && week.isEven) return false;
     if (weekType == CourseWeekType.even && week.isOdd) return false;
     final set = parseWeeks(weeks);
@@ -342,7 +368,10 @@ class Course {
   /// v2.3.1：唯一真相源——课表页/上课提醒/桌面小组件共用，
   /// 此前同一段 switch 判定在三个文件各有一份拷贝。
   bool occursOn(int weekday, int week) {
-    if (!isActiveOnWeek(week)) return false;
+    if (exceptions.contains(week * 10 + weekday)) return false;
+    if (week < 1 || week > kMaxCourseWeeks || !isActiveOnWeek(week)) {
+      return false;
+    }
     return switch (pattern) {
       CoursePattern.fixed => this.weekday == weekday,
       CoursePattern.daily => true,
@@ -459,7 +488,7 @@ int colorForName(String name) {
 // ---------------- 课节色块「色彩方案」（v1.6.9，2026-10-13）----------------
 //
 // 用户需求：「课节色块提供不同色彩方案」。v1.7.1 起名字统一为
-// **方案一 / 方案二 / 方案三**（不再叫「默认色彩 / 清淡 / 鲜明」）。
+// **方案一 / 方案二 / wakeup**（不再叫「默认色彩 / 清淡 / 鲜明」）。
 //
 // 🔴 关键设计：方案只在**渲染期**转换，绝不写回 `course.colorValue`。
 //    这样切方案立即全局生效、随时切回来，也完全不需要数据迁移；
@@ -474,7 +503,7 @@ int colorForName(String name) {
 enum CourseColorScheme {
   soft('方案一'),
   standard('方案二'),
-  vivid('方案三');
+  vivid('wakeup');
 
   const CourseColorScheme(this.label);
 
@@ -501,7 +530,40 @@ enum CourseColorScheme {
 /// 参考色块的 HSL 均值：图1（方案二）S≈0.85 / L≈0.82，图2（方案三）S≈0.89 / L≈0.75，
 /// 而本调色板均值 S≈0.73 / L≈0.90 ⇒ 两个方案都是「提饱和 + 压明度」，
 /// 方案三提得更多、压得更实。
-Color courseColorFor(int colorValue, CourseColorScheme scheme) {
+/// 课程沿用原始色号，切换配色无需改课表数据。
+const _chalkPalette = [
+  0xFFEAA1B4,
+  0xFF83ADF9,
+  0xFF65C4BB,
+  0xFFEAB776,
+  0xFFBEA9F6,
+  0xFFE98D76,
+  0xFFEF7C9B,
+  0xFF7CB9F0,
+  0xFF62C4A6,
+  0xFFECBB63,
+  0xFFA893EC,
+  0xFFEBA36F,
+  0xFFE37695,
+  0xFF6398CC,
+  0xFF6FCBD6,
+  0xFFB0C670,
+  0xFF947DCB,
+  0xFFD68B65,
+  0xFFF296AB,
+  0xFF89B8E1,
+  0xFF83CBB7,
+  0xFFE2C184,
+  0xFFC399E0,
+  0xFFF39E84,
+];
+
+Color courseColorFor(int colorValue, CourseColorScheme scheme,
+    {bool chalk = false}) {
+  if (chalk && scheme == CourseColorScheme.vivid) {
+    final index = coursePalette.indexOf(colorValue);
+    if (index >= 0) return Color(_chalkPalette[index]);
+  }
   final base = Color(colorValue);
   switch (scheme) {
     case CourseColorScheme.standard:

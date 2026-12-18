@@ -3,10 +3,13 @@ package icu.wxxydouge.wxxy_pocket
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
-import io.flutter.plugins.GeneratedPluginRegistrant
+import io.flutter.plugin.common.MethodChannel
 
 /// 开机/应用重装/系统改时间后重建待办提醒的定时任务。
 /// Android 在重启后会清除 AlarmManager 的定时通知，因此需要在 BOOT_COMPLETED
@@ -27,9 +30,8 @@ class BootReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "XiyuanBootReceiver"
 
-        // 持有引擎引用，避免 onReceive 返回后引擎被 GC 导致排程中断
-        @Volatile
-        private var engine: FlutterEngine? = null
+        // 广播和通道回调都在主线程。合并同一批广播，避免两个引擎同时清排提醒。
+        private var running = false
 
         private val HANDLED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
@@ -44,18 +46,52 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (action !in HANDLED_ACTIONS) return
 
-        try {
-            val flutterEngine = engine ?: FlutterEngine(context).also {
-                engine = it
-                GeneratedPluginRegistrant.registerWith(it)
+        if (running) return
+        val pending = goAsync()
+        running = true
+        val handler = Handler(Looper.getMainLooper())
+        var engine: FlutterEngine? = null
+        var channel: MethodChannel? = null
+        var finished = false
+
+        fun finish() {
+            if (finished) return
+            finished = true
+            handler.removeCallbacksAndMessages(null)
+            try {
+                channel?.setMethodCallHandler(null)
+                engine?.destroy()
+            } finally {
+                running = false
+                pending.finish()
             }
-            flutterEngine.dartExecutor.executeDartEntrypoint(
-                DartExecutor.DartEntrypoint("main.dart", "notificationRescheduleEntrypoint")
+        }
+
+        handler.postDelayed({
+            Log.w(TAG, "reschedule timed out for $action")
+            finish()
+        }, 8000L)
+        try {
+            // FlutterEngine 默认注册插件。等 Dart 确认结束后再释放这个无界面引擎。
+            val worker = FlutterEngine(context.applicationContext)
+            engine = worker
+            channel = MethodChannel(worker.dartExecutor.binaryMessenger, "pocket/reminder_boot")
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "finished") {
+                    result.success(null)
+                    Log.i(TAG, "reschedule finished for $action, ok=${call.arguments}")
+                    handler.post { finish() }
+                } else {
+                    result.notImplemented()
+                }
+            }
+            val bundle = FlutterInjector.instance().flutterLoader().findAppBundlePath()
+            worker.dartExecutor.executeDartEntrypoint(
+                DartExecutor.DartEntrypoint(bundle, "notificationRescheduleEntrypoint")
             )
-            Log.i(TAG, "reschedule entrypoint dispatched for $action")
         } catch (e: Throwable) {
-            // 不再静默：这条链路已经静默失败过一轮，必须留下可查的线索。
             Log.e(TAG, "reschedule failed for $action", e)
+            finish()
         }
     }
 }

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:home_widget/home_widget.dart';
 import '../models/course_model.dart';
@@ -22,7 +21,7 @@ import 'widget_sync_status.dart';
 ///   Dart: HomeWidget.updateWidget(qualifiedAndroidName: ...) → 广播 APPWIDGET_UPDATE
 ///   原生: WidgetDataStore.read() 读同一份存储 → TodayWidgetRenderer 渲染
 /// 小组件组件类型（用户页入口状态用）。
-enum WidgetComponent { schedule, exam, card, countdown }
+enum WidgetComponent { schedule, exam, card, countdown, weather }
 
 class WidgetSyncService {
   /// 共享存储 key（与原生 `WidgetDataStore.KEY` 必须一致）。
@@ -30,6 +29,7 @@ class WidgetSyncService {
   static const String _examKey = 'widget_exam_data';
   static const String _cardKey = 'widget_card_data';
   static const String _countdownKey = 'widget_countdown_data';
+  static int _wipeGeneration = 0;
 
   /// iOS（WidgetKit）小组件 kind，供将来 iOS 侧使用；Android 忽略。
   static const String _iOSWidgetName = 'TodayWidget';
@@ -89,6 +89,7 @@ class WidgetSyncService {
   /// 计算「今日课程」并同步给桌面小组件。可在 App 启动、课程变更、
   /// 回到前台等时机调用；失败静默（不影响主流程）。
   static Future<void> syncTodayCourses() async {
+    final generation = _wipeGeneration;
     try {
       // 2026-10-12：支持「小组件显示哪份课表」——
       // 设置里指定了就跟随那份；没指定（或那份已被删）则跟随当前激活的课表。
@@ -106,6 +107,9 @@ class WidgetSyncService {
       table ??= await CourseStorage.activeTable();
 
       final courses = table.courses;
+      final scheme = CourseColorScheme.parse(
+        (await CourseStorage.loadDisplaySettings())['scheme'],
+      );
       // 🔴 2026-11-04 修（子智能体 c940b976 报告 P1-1）：
       //    这里以前直接用 `table.semesterStart`，而它是表里**原样存的值**，
       //    没对齐到周一。全仓其它入口（loadSemesterStart / loadActiveSnapshot
@@ -119,7 +123,7 @@ class WidgetSyncService {
       final start = CourseStorage.mondayOf(
           DateTime(rawStart.year, rawStart.month, rawStart.day));
       final now = DateTime.now();
-      final week = CourseStorage.teachingWeek(now, start);
+      final week = CourseStorage.scheduledWeek(now, start);
       final slotTimes = await _timeText();
 
       final today = DateTime(now.year, now.month, now.day);
@@ -159,7 +163,7 @@ class WidgetSyncService {
                   // v1.6.9：色条跟随「课节色块色彩方案」——在 Dart 侧就把颜色算成
                   // 最终值下发，原生侧不用再实现一遍调色逻辑（改方案后重新同步即可）。
                   'color': courseColorFor(
-                          c.colorValue, CourseStorage.schemeCache)
+                          c.colorValue, scheme)
                       .toARGB32(),
                   'timeText': timeTextFor(c, slotTimes),
                   // v2.2.14：分钟制起止时刻，供原生「下一节课」按当前时间精确切换
@@ -173,10 +177,11 @@ class WidgetSyncService {
         //    backgroundCallback）。于是早上第一次看桌面，小号组件永远停在
         //    「点击刷新今日课表」，直到用户打开一次 App。
         //    现在把**整学期**一并下发，由 Kotlin 在发现数据过期时就地重算。
-        'allCourses': _allCourseDefs(courses, slotTimes),
+        'allCourses': _allCourseDefs(courses, slotTimes, scheme),
       });
 
       // ① 写入共享存储（HomeWidgetPreferences / key 原样），原生侧直接读取
+      if (generation != _wipeGeneration) return;
       await HomeWidget.saveWidgetData<String>(_storageKey, json);
       // ② 通知三个尺寸的原生小组件重绘。
       //    逐个调用是因为 home_widget 一次只广播一个 Provider；三个均无实例时
@@ -223,6 +228,19 @@ class WidgetSyncService {
 
   /// 同步信息型组件（考试倒计时 / 校园卡余额）。
   /// 都不在小组件里联网，只展示本地缓存；App 启动或数据更新时推一次。
+  static Future<void> resetAfterWipe() async {
+    _wipeGeneration++;
+    for (final key in [_storageKey, _examKey, _cardKey, _countdownKey]) {
+      try {
+        await HomeWidget.saveWidgetData<String>(key, null);
+      } catch (_) {}
+    }
+    try {
+      await _statusChannel.invokeMethod<bool>('clearWidgetBindings');
+    } catch (_) {}
+    await renderNow();
+  }
+
   static Future<void> syncInfoWidgets() async {
     // 2026-11-04 晚：`Future.wait` 只要有**任何一个**抛异常就整体抛，
     // 原来排在它后面的 `renderNow()` 会被直接跳过 —— 三个信息组件于是
@@ -245,27 +263,34 @@ class WidgetSyncService {
   }
 
   static Future<void> syncExamWidget() async {
+    final generation = _wipeGeneration;
     try {
-      final exam = await ExamStorage.nextExam();
-      final meta = exam == null
-          ? ''
-          : [
+      final exams = await ExamStorage.upcomingExamDays();
+      Map<String, dynamic> entry(ExamCountdown exam) => {
+            'name': exam.name,
+            'daysLeft': exam.daysLeft,
+            'date': _ymd(exam.date),
+            'startTime': exam.startTime,
+            if (exam.startsAt != null)
+              'startsAt': exam.startsAt!.millisecondsSinceEpoch,
+            if (exam.endsAt != null)
+              'endsAt': exam.endsAt!.millisecondsSinceEpoch,
+            'classroom': exam.classroom,
+            'meta': [
               _ymd(exam.date),
               if (exam.startTime.isNotEmpty) exam.startTime,
               if (exam.classroom.isNotEmpty) exam.classroom,
-            ].join(' · ');
+            ].join(' · '),
+          };
       final json = jsonEncode({
-        'hasExam': exam != null,
-        'name': exam?.name ?? '',
-        'daysLeft': exam?.daysLeft ?? 0,
-        'date': exam == null ? '' : _ymd(exam.date),
-        'startTime': exam?.startTime ?? '',
-        'classroom': exam?.classroom ?? '',
-        'meta': meta,
+        'hasExam': exams.isNotEmpty,
+        if (exams.isNotEmpty) ...entry(exams.first),
+        'following': exams.skip(1).map(entry).toList(),
         // 2026-11-05（用户 m24495 #1）：每种组件各自的外观，
         // 不再共用全局那套（改考试不再连累课表）。
         'prefs': await WidgetPrefs.appearanceFor('exam'),
       });
+      if (generation != _wipeGeneration) return;
       await HomeWidget.saveWidgetData<String>(_examKey, json);
       await HomeWidget.updateWidget(qualifiedAndroidName: _examProvider);
     } catch (_) {
@@ -274,6 +299,7 @@ class WidgetSyncService {
   }
 
   static Future<void> syncCardWidget() async {
+    final generation = _wipeGeneration;
     try {
       final cache = await StorageService.loadCardBalanceCache();
       final updated = cache == null ? '' : _shortDateTime(cache.savedAt);
@@ -285,6 +311,7 @@ class WidgetSyncService {
         // 不再共用全局那套（改考试不再连累课表）。
         'prefs': await WidgetPrefs.appearanceFor('card'),
       });
+      if (generation != _wipeGeneration) return;
       await HomeWidget.saveWidgetData<String>(_cardKey, json);
       await HomeWidget.updateWidget(qualifiedAndroidName: _cardProvider);
     } catch (_) {
@@ -299,6 +326,7 @@ class WidgetSyncService {
   /// 所以跨零点不需要任何重算逻辑 —— `date` 不变，`daysLeft` 由原生现算，
   /// 这也是为什么这个组件天生不存在「隔天失效」的问题。
   static Future<void> syncCountdownWidget() async {
+    final generation = _wipeGeneration;
     try {
       // 🔴 必须先把仓库读出来：`forWidget` 读的是内存里的 `_items`，
       //    而冷启动时 `main()` 就已经调了 `syncInfoWidgets()` ——
@@ -356,6 +384,7 @@ class WidgetSyncService {
         'slot0': slotMap(0),
         'slot1': slotMap(1),
       });
+      if (generation != _wipeGeneration) return;
       await HomeWidget.saveWidgetData<String>(_countdownKey, json);
       // 两个倒数日组件都要收刷新，不能只广播第一个。
       await HomeWidget.updateWidget(qualifiedAndroidName: _countdownProvider);
@@ -432,6 +461,7 @@ class WidgetSyncService {
       if (raw['schedule'] == true) result.add(WidgetComponent.schedule);
       if (raw['exam'] == true) result.add(WidgetComponent.exam);
       if (raw['card'] == true) result.add(WidgetComponent.card);
+      if (raw['weather'] == true) result.add(WidgetComponent.weather);
       if (raw['countdown'] == true) result.add(WidgetComponent.countdown);
       return result;
     } catch (_) {
@@ -510,7 +540,6 @@ class WidgetSyncService {
   /// （第 2 节的开始），整整少 45 分钟。而且同一个组件里「显示」与「判定」两套口径，
   /// 会出现「正确高亮着这节课、底下却印着错的结束时间」这种自相矛盾。
   /// 现在两者共用一份数字，结构上不可能再分叉。
-  @visibleForTesting
   static String timeTextFor(Course c, Map<int, String> map) {
     final s = _slotMinute(c.startSlot, map, isStart: true);
     final e = _slotMinute(c.endSlot, map, isStart: false);
@@ -530,7 +559,7 @@ class WidgetSyncService {
   /// 因此这里不做任何过滤，全量下发 —— 一学期 40 门课约 6 KB，
   /// 塞进 SharedPreferences 完全无压力，换掉的是「过零点就失效」。
   static List<Map<String, dynamic>> _allCourseDefs(
-      List<Course> courses, Map<int, String> slotTimes) {
+      List<Course> courses, Map<int, String> slotTimes, CourseColorScheme scheme) {
     return [
       for (final c in courses)
         {
@@ -540,7 +569,7 @@ class WidgetSyncService {
           'weekday': c.weekday,
           'startSlot': c.startSlot,
           'endSlot': c.endSlot,
-          'color': courseColorFor(c.colorValue, CourseStorage.schemeCache).toARGB32(),
+          'color': courseColorFor(c.colorValue, scheme).toARGB32(),
           'timeText': timeTextFor(c, slotTimes),
           'startMinute': _slotMinute(c.startSlot, slotTimes, isStart: true),
           'endMinute': _slotMinute(c.endSlot, slotTimes, isStart: false),

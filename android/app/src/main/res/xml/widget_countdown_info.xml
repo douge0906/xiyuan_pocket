@@ -16,5 +16,6 @@
     android:initialLayout="@layout/widget_countdown"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
+    android:previewImage="@drawable/widget_preview_countdown"
     android:previewLayout="@layout/widget_countdown_preview"
     android:description="@string/widget_desc_countdown" />

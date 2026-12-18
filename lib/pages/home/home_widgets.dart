@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../models/todo.dart';
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/home_scale.dart';
 import '../../widgets/pressable.dart';
+import '../../widgets/liquid_chrome.dart';
+import '../../widgets/liquid_glass.dart';
 
 // 首页的两个独立展示组件（v1.0.0 从 home_page.dart 剥离）。
 //
@@ -38,64 +42,70 @@ class TodoTimelineItem extends StatelessWidget {
   /// 这条待办在 [date] 这一天是否已完成（按天判定）。
   bool get _done => todo.isDoneOn(date);
 
-  Widget _compactCard(
-      BuildContext context, String time, Color priorityColor) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Widget _compactCard(BuildContext context, String time, Color priorityColor) {
     final title = todo.title.startsWith('【课程】')
         ? todo.title.substring('【课程】'.length)
         : todo.title;
+    final t = context.tokens;
+    final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
+    final content = Row(
+      children: [
+        Container(
+          width: 3,
+          height: 18,
+          margin: const EdgeInsets.only(right: 9),
+          decoration: BoxDecoration(
+            color: priorityColor,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        Text(time,
+            style: TextStyle(
+                fontSize: HomeScale.meta,
+                color: context.textTertiary,
+                fontWeight: FontWeight.w600)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: HomeScale.body,
+              color: context.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        const Icon(Icons.check_rounded, color: AppTheme.success, size: 18),
+      ],
+    );
+    const padding = EdgeInsets.symmetric(horizontal: 12, vertical: 9);
     return Pressable(
       onTap: onToggle,
       onLongPress: onEdit,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: context.surfaceColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          // 2026-11-03：轮廓用 6% 黑的内侧 Border.all，阴影只负责纵深。
-          border: Border.all(color: AppTheme.cardStrokeColor(context.isDark)),
-          boxShadow: AppTheme.cardShadowFor(context.isDark),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 3,
-              height: 18,
-              margin: const EdgeInsets.only(right: 9),
-              decoration: BoxDecoration(
-                color: priorityColor,
-                borderRadius: BorderRadius.circular(2),
-              ),
+      child: t.isNativeGlass
+          ? LiquidGlassSurface(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: padding,
+              borderRadius: t.radiusLg,
+              child: content,
+            )
+          : t.isNativeChrome
+          ? LiquidChromeSurface(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: padding,
+              borderRadius: t.radiusLg,
+              child: content,
+            )
+          : Container(
+              margin: EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
+              padding: padding,
+              decoration: t.cardDecoration(radius: AppTheme.radiusLg),
+              child: content,
             ),
-            Text(time,
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    color: context.textTertiary,
-                    fontWeight: FontWeight.w600)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  color: isDark
-                      ? const Color(0xFFD4D4D8)
-                      : const Color(0xFF3F3F46),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Icon(Icons.check_rounded,
-                color: Color(0xFF10B981), size: 18),
-          ],
-        ),
-      ),
     );
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -105,10 +115,13 @@ class TodoTimelineItem extends StatelessWidget {
     //    一律显示成「全天」，用户会以为「设了几点都没生效」。
     //    dueAt 是「这天的什么时候」，reminderTime 是「提醒时刻」，
     //    展示上用哪个都该显示同一个时刻，所以取「有提醒优先」。
-    final shownTime = todo.reminderTime ?? todo.dueAt;
+    final shownTime =
+        todo.isLearningWork && !DateUtils.isSameDay(date, todo.dueAt)
+            ? null
+            : todo.reminderTime ?? todo.dueAt;
     final time = shownTime != null
         ? '${shownTime.hour.toString().padLeft(2, '0')}:${shownTime.minute.toString().padLeft(2, '0')}'
-        : '全天';
+        : S.tr('全天');
 
     // 2026-11-30：删掉「即将到期」高亮。
     // 它原本把「今天还没到点」的那条整卡刷成墨黑实底（0xFF1F2937），
@@ -116,132 +129,153 @@ class TodoTimelineItem extends StatelessWidget {
     // 视觉重量也压过了标题。现在卡片一律 surfaceColor，
     // 时间远近只靠排序表达（`date` 参数仍保留：完成态是按天判定的）。
     final priorityColor = switch (todo.priority) {
-      2 => const Color(0xFFDC2626),
-      1 => const Color(0xFFF59E0B),
-      _ => isDark ? const Color(0xFF4B5563) : const Color(0xFFD1D5DB),
+      2 => AppTheme.danger,
+      1 => AppTheme.warning,
+      _ => context.borderColor,
     };
 
+    final t = context.tokens;
+    final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
+    final content = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 4,
+          height: 38,
+          margin: const EdgeInsets.only(right: 9, top: 2),
+          decoration: BoxDecoration(
+            color: priorityColor,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                time,
+                style: TextStyle(
+                  fontSize: HomeScale.meta,
+                  fontWeight: FontWeight.w600,
+                  // 等宽数字：09:00 → 10:00 宽度不变，列表不会左右抖。
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: context.textTertiary,
+                ),
+              ),
+              // 2026-11-30：时间与标题之间原来是 4，收成 2 ——
+              // 两行挨近一点才像「一条待办」，而不是两张卡拼起来。
+              const SizedBox(height: 2),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 300),
+                style: TextStyle(
+                  fontSize: HomeScale.body,
+                  fontWeight: FontWeight.bold,
+                  color: context.textPrimary,
+                  decoration: TextDecoration.none,
+                ),
+                // 2026-11-04（m18409 #1）：标题**必须只占一行**。
+                // 原来没有 maxLines —— 长标题折成两三行，
+                // 卡片高度随标题长度变化，整列待办参差不齐。
+                child: Text(
+                  todo.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (todo.description?.isNotEmpty ?? false)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 300),
+                    style: TextStyle(
+                      fontSize: HomeScale.meta,
+                      color: context.textSecondary,
+                      decoration: TextDecoration.none,
+                    ),
+                    child: Text(todo.description!),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+// v2.1.0 勾选框重设计：未完成 → 描边圆环（空心，暗示待勾选）；
+        // 完成 → 实心圆 + 白勾；高亮项用主题色描边。切换带弹性放大动画。
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 260),
+          transitionBuilder: (child, anim) {
+            final scale = Tween<double>(begin: 0.6, end: 1.0).animate(
+                CurvedAnimation(parent: anim, curve: Curves.easeOutBack));
+            return ScaleTransition(scale: scale, child: child);
+          },
+          child: Container(
+            key: ValueKey(_done),
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: _done ? AppTheme.success : Colors.transparent,
+              shape: BoxShape.circle,
+              border: _done
+                  ? null
+                  : Border.all(
+                      color: context.borderColor,
+                      width: 1.6,
+                    ),
+            ),
+            child: _done
+                ? const Icon(Icons.check_rounded, color: Colors.white, size: 17)
+                : null,
+          ),
+        ),
+      ],
+    );
     final card = compact
         ? _compactCard(context, time, priorityColor)
         : Pressable(
             onTap: onToggle,
             onLongPress: onEdit,
-                  child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
-        constraints: const BoxConstraints(minHeight: 74),
-        decoration: BoxDecoration(
-          // 2026-11-04（m18409 #1）：卡片本体一律用 `surfaceColor`（浅色纯白 /
-          // 深色 1E1E1E）。原来未完成走 surfaceColor、完成走 0xFF161616 /
-          // 0xFFF3F4F6 —— 同一条列表里两种底色，深色下完成项比卡片更黑，
-          // 看起来像「块状阴影」。完成态改为只降文字对比度，不换底色。
-          color: context.surfaceColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          // 2026-11-03：轮廓统一走 6% 黑的内侧 Border.all（高亮态靠实色
-          // 块本身 + 同一圈描边区分，不再切页时分量不同）。
-          border: Border.all(color: AppTheme.cardStrokeColor(isDark)),
-          // 深色下不再投影：深底上的黑影是一团糊，只会让卡片看起来发脏。
-          boxShadow: isDark ? const <BoxShadow>[] : AppTheme.cardShadowFor(isDark),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 4,
-              height: 38,
-              margin: const EdgeInsets.only(right: 9, top: 2),
-              decoration: BoxDecoration(
-                color: priorityColor,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    time,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      fontWeight: FontWeight.w600,
-                      // 等宽数字：09:00 → 10:00 宽度不变，列表不会左右抖。
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: context.textTertiary,
+            child: t.isNativeGlass
+                ? LiquidGlassSurface(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    borderRadius: t.radiusLg,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 50),
+                      child: content,
                     ),
-                  ),
-                  // 2026-11-30：时间与标题之间原来是 4，收成 2 ——
-                  // 两行挨近一点才像「一条待办」，而不是两张卡拼起来。
-                  const SizedBox(height: 2),
-                  AnimatedDefaultTextStyle(
+                  )
+                : t.isNativeChrome
+                ? LiquidChromeSurface(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    borderRadius: t.radiusLg,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 50),
+                      child: content,
+                    ),
+                  )
+                : AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
-                    style: TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.bold,
-                      color: context.textPrimary,
-                      decoration: TextDecoration.none,
-                    ),
-                    // 2026-11-04（m18409 #1）：标题**必须只占一行**。
-                    // 原来没有 maxLines —— 长标题折成两三行，
-                    // 卡片高度随标题长度变化，整列待办参差不齐。
-                    child: Text(
-                      todo.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    curve: Curves.easeOut,
+                    margin:
+                        EdgeInsets.only(bottom: 10 + stompOff, right: stompOff),
+                    padding: const EdgeInsets.all(12),
+                    constraints: const BoxConstraints(minHeight: 74),
+                    decoration: t.style.isClassic
+                        ? BoxDecoration(
+                            color: context.surfaceColor,
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusLg),
+                            border: Border.all(
+                                color: AppTheme.cardStrokeColor(isDark)),
+                            boxShadow: isDark
+                                ? const <BoxShadow>[]
+                                : AppTheme.cardShadowFor(isDark),
+                          )
+                        : t.cardDecoration(radius: AppTheme.radiusLg),
+                    child: content,
                   ),
-                  if (todo.description?.isNotEmpty ?? false)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 300),
-                        style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          color: context.textSecondary,
-                          decoration: TextDecoration.none,
-                        ),
-                        child: Text(todo.description!),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-// v2.1.0 勾选框重设计：未完成 → 描边圆环（空心，暗示待勾选）；
-            // 完成 → 实心圆 + 白勾；高亮项用主题色描边。切换带弹性放大动画。
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 260),
-              transitionBuilder: (child, anim) {
-                final scale = Tween<double>(begin: 0.6, end: 1.0).animate(
-                    CurvedAnimation(parent: anim, curve: Curves.easeOutBack));
-                return ScaleTransition(scale: scale, child: child);
-              },
-              child: Container(
-                key: ValueKey(_done),
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: _done ? const Color(0xFF10B981) : Colors.transparent,
-                  shape: BoxShape.circle,
-                  border: _done
-                      ? null
-                      : Border.all(
-                          color: isDark
-                              ? Colors.grey.shade600
-                              : const Color(0xFFD1D5DB),
-                          width: 1.6,
-                        ),
-                ),
-                child: _done
-                    ? const Icon(Icons.check_rounded, color: Colors.white, size: 17)
-                    : null,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+          );
 
     final row = IntrinsicHeight(
       child: Row(
@@ -264,13 +298,9 @@ class TodoTimelineItem extends StatelessWidget {
                   width: 12,
                   height: 12,
                   decoration: BoxDecoration(
-                    color: _done
-                        ? const Color(0xFF10B981)
-                        : (isDark
-                            ? Colors.grey.shade600
-                            : Colors.grey.shade400),
+                    color: _done ? AppTheme.success : context.textTertiary,
                     shape: BoxShape.circle,
-                    border: Border.all(color: isDark ? const Color(0xFF121212) : Colors.white, width: 2),
+                    border: Border.all(color: context.surfaceColor, width: 2),
                   ),
                 ),
                 if (!isLast)
@@ -302,26 +332,30 @@ class TodoTimelineItem extends StatelessWidget {
           onToggle();
           return false;
         }
+        if (todo.isLearningWork) {
+          onDelete();
+          return false;
+        }
         return true;
       },
       background: Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF10B981),
+            color: AppTheme.success,
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           ),
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.only(left: 24),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.check_rounded, color: Colors.white, size: 24),
-              SizedBox(width: 6),
-              Text('完成',
-                  style: TextStyle(
+              const Icon(Icons.check_rounded, color: Colors.white, size: 24),
+              const SizedBox(width: 6),
+              Text(S.tr('完成'),
+                  style: const TextStyle(
                       color: Colors.white,
-                      fontSize: AppTheme.fontBody,
+                      fontSize: HomeScale.body,
                       fontWeight: FontWeight.w600)),
             ],
           ),
@@ -331,21 +365,21 @@ class TodoTimelineItem extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 10),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFFEF4444),
+            color: AppTheme.danger,
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           ),
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 24),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.delete_outline_rounded,
+              const Icon(Icons.delete_outline_rounded,
                   color: Colors.white, size: 24),
-              SizedBox(width: 6),
-              Text('删除',
-                  style: TextStyle(
+              const SizedBox(width: 6),
+              Text(S.tr('删除'),
+                  style: const TextStyle(
                       color: Colors.white,
-                      fontSize: AppTheme.fontBody,
+                      fontSize: HomeScale.body,
                       fontWeight: FontWeight.w600)),
             ],
           ),

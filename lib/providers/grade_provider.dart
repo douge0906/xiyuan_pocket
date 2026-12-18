@@ -8,8 +8,6 @@ import '../services/storage_service.dart';
 ///   - 「成绩查询」页写入缓存 → 「成绩概览」页自动刷新，不必重进页面；
 ///   - 两个页面不再各自 `StorageService.loadGradeCache()`。
 ///
-/// 兼容性：底层仍是 `StorageService`（SharedPreferences），**存储格式不变**，
-/// 与老版本数据完全兼容。
 class GradeState {
   final List<dynamic> semesters;
   final Map<String, dynamic> summary;
@@ -47,47 +45,37 @@ class GradeState {
 
 class GradeNotifier extends Notifier<GradeState> {
   Future<void>? _pending;
+  String? _owner;
+  int _revision = 0;
 
   @override
   GradeState build() {
+    ref.onDispose(() => _revision++);
     _pending = _reload();
     return const GradeState();
   }
 
-  /// 等首次加载完成再返回当前状态。
-  ///
-  /// ⚠️ v2.4.2 修复：原实现是 `if (state.loading && _pending != null)`，
-  ///    但 `build()` 里 `_pending = _reload()` 是**异步启动**、紧接着就
-  ///    `return const GradeState()` —— 此刻 `state.loading` 还是 **false**
-  ///    （`_reload` 还没来得及把 loading 置 true），条件永不成立，
-  ///    `ensureLoaded()` **直接返回空状态**，导致本地缓存永远读不出来
-  ///    （用户反馈「本地缓存了，但入口/页面看不到」）。
-  ///
-  /// 正确做法：只要 `_pending` 存在就等它，不依赖 `state.loading`。
   Future<GradeState> ensureLoaded() async {
-    final pending = _pending;
-    if (pending != null) {
-      try {
-        await pending;
-      } catch (_) {
-        // 读取失败按空处理，不抛给界面
-      }
-      // `_reload()` 是给 `state` 赋值，await 完重新读一次即为最新
-      return state;
-    }
+    await _pending;
+    if (_owner != await StorageService.gradeOwner()) await load();
     return state;
   }
 
-  /// 从本地缓存重新载入
-  Future<void> load() => _reload();
+  Future<void> load() => _pending = _reload();
 
   Future<void> _reload() async {
+    final revision = ++_revision;
+    final owner = await StorageService.gradeOwner();
     Map<String, dynamic>? cache;
     try {
       cache = await StorageService.loadGradeCache();
     } catch (_) {
       cache = null;
     }
+    final current = await StorageService.gradeOwner();
+    if (revision != _revision) return;
+    _owner = current;
+    if (owner != current) cache = null;
     state = GradeState(
       semesters: (cache?['semesters'] as List<dynamic>?) ?? const [],
       summary: (cache?['summary'] as Map<String, dynamic>?) ?? const {},
@@ -100,16 +88,24 @@ class GradeNotifier extends Notifier<GradeState> {
   /// 查询成功后写入缓存（唯一写入口）
   Future<void> save({
     required List<dynamic> semesters,
+    String? expectedOwner,
     Map<String, dynamic>? summary,
     Map<String, dynamic>? student,
   }) async {
+    final owner = expectedOwner ?? await StorageService.gradeOwner();
+    if (owner == null || owner != await StorageService.gradeOwner()) return;
+    final revision = ++_revision;
     final data = <String, dynamic>{
       'semesters': semesters,
       'summary': summary ?? const {},
       'student': student ?? const {},
       'saved_at': DateTime.now().toIso8601String(),
     };
-    await StorageService.saveGradeCache(data);
+    await StorageService.saveGradeCache(data, expectedOwner: owner);
+    if (await StorageService.gradeOwner() != owner || revision != _revision) {
+      return;
+    }
+    _owner = owner;
     state = GradeState(
       semesters: semesters,
       summary: summary ?? const {},
@@ -120,7 +116,9 @@ class GradeNotifier extends Notifier<GradeState> {
   }
 
   Future<void> clear() async {
+    final revision = ++_revision;
     await StorageService.saveGradeCache(const {});
+    if (revision != _revision) return;
     state = const GradeState(loading: false);
   }
 }

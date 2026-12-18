@@ -46,6 +46,7 @@ void main() {
     expect(find.byType(ElectricityPage), findsOneWidget);
     // 金额应渲染出来（不是 "--"）
     expect(find.textContaining('34.52'), findsWidgets);
+    expect(find.textContaining('已扣款请勿重复缴费'), findsOneWidget);
   });
 
   testWidgets('电费详情页：无电量片区（449/450）可构建', (tester) async {
@@ -73,6 +74,12 @@ void main() {
     await tester.pump();
     expect(find.byType(CardBalancePage), findsOneWidget);
     expect(find.textContaining('40.89'), findsWidgets);
+    expect(find.text('友情提醒'), findsOneWidget);
+    expect(find.textContaining('页面卡顿'), findsOneWidget);
+    expect(find.textContaining('核对余额和交易明细'), findsOneWidget);
+    expect(find.textContaining('请勿重复充值'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('友情提醒')).dy,
+        lessThan(tester.getTopLeft(find.text('交易明细')).dy));
   });
 
   testWidgets('一卡通详情页：缓存恢复后不再追加首页', (tester) async {

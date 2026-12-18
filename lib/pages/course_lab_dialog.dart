@@ -1,4 +1,4 @@
-part of 'course_table_home_page.dart';
+﻿part of 'course_table_home_page.dart';
 
 /// 实验课导入确认面板（用户 m26008 #2）：按「实验课程」合并展示，
 /// 并提供「实验室 -> 真实教室」的一次性批量替换。
@@ -66,12 +66,17 @@ class _LabImportDialogState extends State<_LabImportDialog> {
   String _groupSubtitle(List<int> indexes) {
     final first = _labs[indexes.first];
     final parts = <String>[
-      if (first.className.isNotEmpty) '班级 ${first.className}' else '班级未知',
-      if (first.academicYear.isNotEmpty)
-        '${first.academicYear}学年'
-            '${first.academicTerm.isEmpty ? '' : ' ${first.academicTerm}'}'
+      if (first.className.isNotEmpty)
+        S.trArgs('班级 {name}', {'name': first.className})
       else
-        '学年未知',
+        S.tr('班级未知'),
+      if (first.academicYear.isNotEmpty)
+        S.trArgs('{year}学年{term}', {
+          'year': first.academicYear,
+          'term': first.academicTerm.isEmpty ? '' : ' ${first.academicTerm}',
+        })
+      else
+        S.tr('学年未知'),
     ];
     return parts.join(' · ');
   }
@@ -96,9 +101,13 @@ class _LabImportDialogState extends State<_LabImportDialog> {
 
   String _sessionLine(SyglLab l) {
     final when = l.weekday >= 1 && l.weekday <= 7
-        ? '周${_weekdays[l.weekday]} 第${l.startSlot}-${l.safeEndSlot}节'
-        : '第${l.startSlot}-${l.safeEndSlot}节';
-    final wk = l.weeks.isNotEmpty ? l.weeks : '全部周';
+        ? S.trArgs('周{wd} 第{s}-{e}节', {
+            'wd': S.tr('周${_weekdays[l.weekday]}'),
+            's': l.startSlot,
+            'e': l.safeEndSlot,
+          })
+        : S.trArgs('第{s}-{e}节', {'s': l.startSlot, 'e': l.safeEndSlot});
+    final wk = l.weeks.isNotEmpty ? l.weeks : S.tr('全部周');
     return '$when · $wk';
   }
 
@@ -124,16 +133,21 @@ class _LabImportDialogState extends State<_LabImportDialog> {
         children: [
           Icon(Icons.science_rounded, size: 20, color: AppTheme.primaryColor),
           const SizedBox(width: 10),
-          const Expanded(
-            child: Text('导入实验课',
+          Expanded(
+            child: Text(S.tr('导入实验课'),
                 style: TextStyle(
                     fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
           ),
-          Text('$pickedCourses / $allCourses 门 · $pickedEntries 条',
+          Text(
+              S.trArgs('{p} / {a} 门 · {e} 条', {
+                'p': pickedCourses,
+                'a': allCourses,
+                'e': pickedEntries,
+              }),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall, color: context.textTertiary)),
           IconButton(
-            tooltip: '关闭',
+            tooltip: S.tr('关闭'),
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.close_rounded),
           ),
@@ -148,7 +162,7 @@ class _LabImportDialogState extends State<_LabImportDialog> {
             children: [
               Row(
                 children: [
-                  Text('实验课程',
+                  Text(S.tr('实验课程'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
@@ -157,11 +171,11 @@ class _LabImportDialogState extends State<_LabImportDialog> {
                   TextButton(
                     onPressed: () => setState(
                         () => _picked = {for (final l in _labs) _groupKey(l)}),
-                    child: const Text('全选'),
+                    child: Text(S.tr('全选')),
                   ),
                   TextButton(
                     onPressed: () => setState(() => _picked = <String>{}),
-                    child: const Text('清空'),
+                    child: Text(S.tr('清空')),
                   ),
                 ],
               ),
@@ -173,7 +187,7 @@ class _LabImportDialogState extends State<_LabImportDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text('取消',
+          child: Text(S.tr('取消'),
               style:
                   TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey)),
         ),
@@ -189,7 +203,7 @@ class _LabImportDialogState extends State<_LabImportDialog> {
                   }
                   Navigator.of(context).pop(picked);
                 },
-          child: const Text('导入'),
+          child: Text(S.tr('导入')),
         ),
       ],
     );
@@ -259,7 +273,10 @@ class _LabImportDialogState extends State<_LabImportDialog> {
                       if (teacherSet.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
-                          child: Text('教师：${teacherSet.join('、')}',
+                          child: Text(
+                              S.trArgs('教师：{names}', {
+                                'names': teacherSet.join(S.tr('、')),
+                              }),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -279,7 +296,8 @@ class _LabImportDialogState extends State<_LabImportDialog> {
 
   /// 卡片内的一条实验时间段；教室按钮只改这一条。
   Widget _sessionRow(int index, SyglLab lab) {
-    final room = lab.place.trim().isEmpty ? '教室未识别' : lab.place.trim();
+    final room =
+        lab.place.trim().isEmpty ? S.tr('教室未识别') : lab.place.trim();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -292,7 +310,7 @@ class _LabImportDialogState extends State<_LabImportDialog> {
                   color: context.textSecondary)),
         ),
         IconButton(
-          tooltip: '只改这次实验的教室',
+          tooltip: S.tr('只改这次实验的教室'),
           onPressed: () => _editClassroom(index, lab.place),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -344,12 +362,13 @@ class _ClassroomEditDialogState extends State<_ClassroomEditDialog> {
       title: Row(
         children: [
           Expanded(
-            child: Text(widget.count > 1 ? '统一更改教室' : '更改这次实验的教室',
+            child: Text(
+                widget.count > 1 ? S.tr('统一更改教室') : S.tr('更改这次实验的教室'),
                 style: TextStyle(
                     fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
           ),
           IconButton(
-            tooltip: '关闭',
+            tooltip: S.tr('关闭'),
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.close_rounded),
           ),
@@ -361,8 +380,12 @@ class _ClassroomEditDialogState extends State<_ClassroomEditDialog> {
         children: [
           Text(
               widget.count > 1
-                  ? '把「${widget.from}」在 ${widget.count} 条实验里全部改成：'
-                  : '把这次实验的教室「${widget.from.isEmpty ? '未识别' : widget.from}」改成：',
+                  ? S.trArgs('把「{from}」在 {count} 条实验里全部改成：',
+                      {'from': widget.from, 'count': widget.count})
+                  : S.trArgs('把这次实验的教室「{from}」改成：', {
+                      'from':
+                          widget.from.isEmpty ? S.tr('未识别') : widget.from,
+                    }),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall, color: context.textSecondary)),
           const SizedBox(height: 12),
@@ -371,8 +394,8 @@ class _ClassroomEditDialogState extends State<_ClassroomEditDialog> {
             autofocus: true,
             maxLength: 24,
             decoration: InputDecoration(
-              labelText: '真实教室',
-              hintText: '例如：勤学楼 301',
+              labelText: S.tr('真实教室'),
+              hintText: S.tr('例如：勤学楼 301'),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(AppTheme.radiusMd),
               ),
@@ -384,7 +407,7 @@ class _ClassroomEditDialogState extends State<_ClassroomEditDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text('取消',
+          child: Text(S.tr('取消'),
               style:
                   TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey)),
         ),
@@ -394,7 +417,7 @@ class _ClassroomEditDialogState extends State<_ClassroomEditDialog> {
             if (v.isEmpty) return;
             Navigator.of(context).pop(v);
           },
-          child: const Text('保存'),
+          child: Text(S.tr('保存')),
         ),
       ],
     );

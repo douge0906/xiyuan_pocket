@@ -14,11 +14,11 @@ void main() {
   double hue(Color c) => HSLColor.fromColor(c).hue;
 
   group('CourseColorScheme 命名（v1.7.1）', () {
-    test('三档直接叫方案一 / 方案二 / 方案三（2026-11-04 起 soft 是方案一）', () {
+    test('三档直接叫方案一 / 方案二 / wakeup（2026-11-04 起 soft 是方案一）', () {
       // m20950 #2：「把现在的默认方案二放置到第一位，也就是方案一」
       expect(CourseColorScheme.soft.label, '方案一');
       expect(CourseColorScheme.standard.label, '方案二');
-      expect(CourseColorScheme.vivid.label, '方案三');
+      expect(CourseColorScheme.vivid.label, 'wakeup');
       // values 的顺序就是设置页色卡顺序 —— soft 必须在最前
       expect(CourseColorScheme.values.first, CourseColorScheme.soft);
     });

@@ -49,6 +49,11 @@ class NetMode {
 
   /// 保证探测结果新鲜（过期就同步重探一次）。
   static Future<void> ensureFresh() async {
+    final running = _inflight;
+    if (running != null) {
+      await running;
+      return;
+    }
     final at = _probedAt;
     if (!_probed || at == null || DateTime.now().difference(at) > _ttl) {
       await probe(force: true);
@@ -81,9 +86,9 @@ class NetMode {
   /// 探测一次。`force=false` 且已探过时直接返回缓存结果；
   /// 已有探测在跑时返回同一个 Future（不做重复请求，也不会提前返回旧值）。
   static Future<CampusNetMode> probe({bool force = false}) {
-    if (_probed && !force) return Future<CampusNetMode>.value(current);
     final running = _inflight;
     if (running != null) return running;
+    if (_probed && !force) return Future<CampusNetMode>.value(current);
     final fut = _run();
     _inflight = fut;
     return fut;

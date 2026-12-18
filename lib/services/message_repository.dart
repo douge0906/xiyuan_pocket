@@ -75,9 +75,7 @@ class ChannelState {
 /// ⚠️ 发布-订阅是**两端**契约：新建 ChangeNotifier 时必须同时确认订阅方，
 /// 只写 `notifyListeners()` 等于没接线（"搜索完全失效"就是这么来的）。
 class MessageRepository extends ChangeNotifier {
-  /// 教务处（默认订阅，所以排第一位）。
-  static final JwcSource _jwc = JwcSource();
-
+  final JwcSource _jwc = JwcSource();
   final Map<String, CachedMessageSource> _sources = {};
   final Map<String, ChannelState> _states = {};
 
@@ -98,6 +96,8 @@ class MessageRepository extends ChangeNotifier {
   String? _activeChannelId;
 
   String _query = '';
+  // 每个栏目独立保存查询结果，清空搜索时也要恢复之前切走的栏目。
+  final _queried = <String>{};
   Timer? _debounce;
 
   /// 已加载过「目录」的渠道集合（区分「没加载过」与「加载过但为空」）。
@@ -224,8 +224,7 @@ class MessageRepository extends ChangeNotifier {
       .toList(growable: false);
 
   /// 各源已加载条数之和。
-  int get loadedTotal =>
-      loadedCounts.fold(0, (sum, e) => sum + e.count);
+  int get loadedTotal => loadedCounts.fold(0, (sum, e) => sum + e.count);
 
   // ---------------- 源注册表 ----------------
 
@@ -236,7 +235,8 @@ class MessageRepository extends ChangeNotifier {
   ///
   /// 返回 `[]` 是完全合法的状态（用户把所有栏目都关掉了），
   /// 页面必须能显示「还没订阅任何栏目」的空态，不能崩。
-  Future<List<MessageSource>> registerSources({Set<String>? subscribedIds}) async {
+  Future<List<MessageSource>> registerSources(
+      {Set<String>? subscribedIds}) async {
     final ids = subscribedIds ?? await MessageChannelService.loadSubscribed();
     _sources.clear();
     // 🔴 「每日消息」排第一：`registeredSources` 的顺序就是 chip 顺序与
@@ -376,7 +376,7 @@ class MessageRepository extends ChangeNotifier {
     } finally {
       // 🔴 必须在 finally 里清空：中途 `_disposed` 时若直接 return，
       // 进度条会永久停在「3/5」——那是界面能犯的最显眼的错。
-      _setProgress(null);
+      if (!silent) _setProgress(null);
     }
     return done;
   }
@@ -397,20 +397,21 @@ class MessageRepository extends ChangeNotifier {
     FetchMode mode = FetchMode.cached,
     bool silent = false,
   }) async {
-    final source = _sources[channelId];
-    if (source == null) return;
+    if (_disposed || !_sources.containsKey(channelId)) return;
 
-    // 同一源并发加载 → 等前一个跑完再跑自己（见 [_inflight] 注释）。
     final running = _inflight[channelId];
-    if (running != null) await running;
-    if (_disposed) return;
-
     final gate = Completer<void>();
     _inflight[channelId] = gate.future;
     try {
+      if (running != null) await running;
+      final source = _sources[channelId];
+      if (_disposed || source == null) return;
       await _performLoad(channelId, source, mode, silent);
     } finally {
-      if (!gate.isCompleted) gate.complete();
+      gate.complete();
+      if (identical(_inflight[channelId], gate.future)) {
+        _inflight.remove(channelId);
+      }
     }
   }
 
@@ -430,6 +431,9 @@ class MessageRepository extends ChangeNotifier {
 
     MessagePage page;
     try {
+      if (_query.isNotEmpty) {
+        _queried.add(channelId);
+      }
       page = await source.fetch(mode: mode, q: _query);
     } catch (e) {
       // 源内部已做兜底；这是最后一道防线，失败**绝不清空**旧内容。
@@ -500,12 +504,17 @@ class MessageRepository extends ChangeNotifier {
     _activeChannelId = channelId;
     _notify();
     if (!loadIfNeeded) return;
+    if (_query.isNotEmpty) {
+      _fireAndForget(load(channelId, mode: FetchMode.archive, silent: true),
+          '切换搜索栏目 $channelId');
+      return;
+    }
     if (_loaded.contains(channelId)) return;
     final mode = _autoRefresh ? FetchMode.cached : FetchMode.archive;
     _fireAndForget(load(channelId, mode: mode), '加载 $channelId');
   }
 
-  /// 搜索词变化 → **重载当前页签的源**（只在本地档案上过滤，不联网）。
+  /// 搜索词变化 → 重载当前和之前搜索过的页签（只在本地档案上过滤，不联网）。
   ///
   /// 搜索是仓库级能力，**与具体源无关** —— 重构前它只对教务处生效，
   /// 在资讯页签下搜索毫无反应。
@@ -513,20 +522,31 @@ class MessageRepository extends ChangeNotifier {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
       if (_disposed) return;
+      final previous = _queried.toList();
       _query = value;
+      for (final other in previous) {
+        if (other != _activeChannelId && _sources.containsKey(other)) {
+          _fireAndForget(load(other, mode: FetchMode.archive, silent: true),
+              '刷新搜索 $other');
+        }
+      }
       final id = _activeChannelId;
       if (id == null) return;
       _fireAndForget(load(id, mode: FetchMode.archive), '搜索重载 $id');
     });
   }
 
-  /// 清空搜索条件并重载当前页签。
+  /// 清空搜索条件并恢复所有经过搜索的页签。
   void clearQuery() {
     _debounce?.cancel();
     _query = '';
-    final id = _activeChannelId;
-    if (id != null) {
-      _fireAndForget(load(id, mode: FetchMode.archive), '清空搜索重载 $id');
+    final restore = _queried.toList();
+    _queried.clear();
+    for (final id in restore) {
+      if (_sources.containsKey(id)) {
+        _fireAndForget(
+            load(id, mode: FetchMode.archive, silent: true), '清空搜索重载 $id');
+      }
     }
   }
 
@@ -547,7 +567,9 @@ class MessageRepository extends ChangeNotifier {
   /// 其余源只看已读与否。
   bool isUnread(Message m) {
     if (_readKeys.contains(m.key)) return false;
-    if (!(_sources[m.sourceId]?.channel.usesUnreadBaseline ?? false)) return true;
+    if (!(_sources[m.sourceId]?.channel.usesUnreadBaseline ?? false)) {
+      return true;
+    }
     if (m.date.isEmpty || _unreadBaseline.isEmpty) return false;
     return m.date.compareTo(_unreadBaseline) >= 0;
   }
@@ -557,6 +579,22 @@ class MessageRepository extends ChangeNotifier {
     _readKeys = {..._readKeys, m.key};
     _notify();
     await MessageReadStorage.markRead(m.key);
+  }
+
+  /// 全部已读：把当前所有已加载消息一次性标为已读。
+  ///
+  /// 只处理内存里已有的条目（用户看得见的那批），不额外联网拉全量；
+  /// 落盘用 [MessageReadStorage.markAllRead] 一次写完，避免 N 次 IO。
+  Future<void> markAllRead() async {
+    final keys = <String>{
+      for (final state in _states.values)
+        for (final m in state.items)
+          if (!_readKeys.contains(m.key)) m.key,
+    };
+    if (keys.isEmpty) return;
+    _readKeys = {..._readKeys, ...keys};
+    _notify();
+    await MessageReadStorage.markAllRead(keys.toList(growable: false));
   }
 
   Future<void> markUnread(Message m) async {

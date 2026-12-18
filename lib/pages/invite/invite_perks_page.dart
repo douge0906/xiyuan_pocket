@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../models/invite_perk.dart';
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 
 /// 邀请福利详情页（2026-11-30 用户要求：小标题尾部一个「?」，点开看全）。
 ///
@@ -17,11 +19,11 @@ class InvitePerksPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final list = perks.isEmpty ? InvitePerk.fallback : perks;
-    return Scaffold(
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('邀请福利'),
+        title: Text(S.tr('邀请福利')),
         leading: IconButton(
-          tooltip: '返回',
+          tooltip: S.tr('返回'),
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
@@ -30,7 +32,7 @@ class InvitePerksPage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
         children: [
           Text(
-            '拉新不是任务，是顺手',
+            S.tr('拉新不是任务，是顺手'),
             style: TextStyle(
               fontSize: AppTheme.fontTitle,
               fontWeight: FontWeight.w700,
@@ -39,7 +41,7 @@ class InvitePerksPage extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '下面的规则全部由服务端下发，改规则不用重新装 App。',
+            S.tr('下面的规则全部由服务端下发，改规则不用重新装 App。'),
             style: TextStyle(
               fontSize: AppTheme.fontSmall,
               height: 1.5,
@@ -63,7 +65,7 @@ class InvitePerksPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '怎么领取',
+                  S.tr('怎么领取'),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     fontWeight: FontWeight.w700,
@@ -73,8 +75,8 @@ class InvitePerksPage extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   contact.isEmpty
-                      ? '额度类福利自动到账，不用找谁；QQ SVIP 与网课代做需要人工处理，在「设置 → 意见反馈」留言即可。'
-                      : '额度类福利自动到账；QQ SVIP 与网课代做请通过 $contact 联系开发者。',
+                      ? S.tr('额度类福利自动到账，不用找谁；QQ SVIP 与网课代做需要人工处理，在「设置 → 意见反馈」留言即可。')
+                      : S.trArgs('额度类福利自动到账；QQ SVIP 与网课代做请通过 {contact} 联系开发者。', {'contact': contact}),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     height: 1.55,
@@ -113,7 +115,7 @@ class _PerkCard extends StatelessWidget {
             height: 22,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppTheme.primaryColor.withValues(alpha: 0.08),
+              color: context.actionColor.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
             child: Text(
@@ -121,7 +123,7 @@ class _PerkCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTheme.fontCaption,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.primaryColor,
+                color: context.actionColor,
               ),
             ),
           ),

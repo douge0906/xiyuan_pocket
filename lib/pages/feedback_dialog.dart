@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../services/control_service.dart';
 import '../theme/app_theme.dart';
 
@@ -7,6 +8,7 @@ import '../theme/app_theme.dart';
 Future<void> showFeedbackDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
+    barrierDismissible: false,
     builder: (_) => const _FeedbackDialog(),
   );
 }
@@ -34,7 +36,7 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
   Future<void> _submit() async {
     final text = _content.text.trim();
     if (text.isEmpty) {
-      setState(() => _error = '请先写点内容');
+      setState(() => _error = S.tr('请先写点内容'));
       return;
     }
     setState(() {
@@ -49,14 +51,14 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
     if (!ok) {
       setState(() {
         _sending = false;
-        _error = '提交失败，请检查网络后重试';
+        _error = S.tr('提交失败，请检查网络后重试');
       });
       return;
     }
     final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop();
     messenger.showSnackBar(
-      const SnackBar(content: Text('反馈已提交，谢谢')),
+      SnackBar(content: Text(S.tr('反馈已提交，谢谢'))),
     );
   }
 
@@ -64,7 +66,7 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: const Text('意见反馈'),
+      title: Text(S.tr('意见反馈')),
       content: SizedBox(
         width: (MediaQuery.of(context).size.width - 80).clamp(0.0, 360.0).toDouble(),
         child: Column(
@@ -75,18 +77,18 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
               controller: _content,
               maxLines: 6,
               maxLength: 2000,
-              decoration: const InputDecoration(
-                hintText: '遇到什么问题，或希望增加什么功能？',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: S.tr('遇到什么问题，或希望增加什么功能？'),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 8),
             TextField(
               controller: _contact,
               maxLength: 120,
-              decoration: const InputDecoration(
-                hintText: '联系方式（选填，便于回复）',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: S.tr('联系方式（选填，便于回复）'),
+                border: const OutlineInputBorder(),
               ),
             ),
             if (_error != null)
@@ -106,7 +108,7 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
       actions: [
         TextButton(
           onPressed: _sending ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+          child: Text(S.tr('取消')),
         ),
         ElevatedButton(
           onPressed: _sending ? null : _submit,
@@ -116,7 +118,7 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('提交'),
+              : Text(S.tr('提交')),
         ),
       ],
     );

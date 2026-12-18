@@ -139,7 +139,9 @@ class CourseTodoService {
 
   /// 仅供测试：清空内存缓存。
   @visibleForTesting
-  static void debugResetSuppressedCache() => _suppressedCache = null;
+  static void debugResetSuppressedCache() => resetSuppressedCache();
+
+  static void resetSuppressedCache() => _suppressedCache = null;
 
   /// 去重键：**日期 + 标题 + 描述**。
   ///
@@ -177,10 +179,10 @@ class CourseTodoService {
       final today = DateTime(n.year, n.month, n.day);
       if (DateTime(day.year, day.month, day.day).isBefore(today)) return 0;
       final courses = await CourseStorage.loadCourses();
-      if (courses.isEmpty) return 0;
       final start = await CourseStorage.loadSemesterStart() ??
           CourseStorage.defaultSemesterStart(day);
       final blocks = await _blocks();
+      await _reconcile(courses, start, blocks);
       final existing = await TodoRepository.instance.getByDate(day);
       return await _syncDay(
         courses: courses,
@@ -198,6 +200,67 @@ class CourseTodoService {
     }
   }
 
+  static DateTime? _startTime(
+      Course course, DateTime day, List<CourseBlock> blocks) {
+    for (final b in blocks) {
+      if (course.startSlot >= b.start && course.startSlot <= b.end) {
+        final parts = b.time.split(String.fromCharCode(10));
+        final hm = parts.isNotEmpty ? parts.first.trim().split(':') : const [];
+        if (hm.length == 2) {
+          final h = int.tryParse(hm[0]);
+          final m = int.tryParse(hm[1]);
+          if (h != null && m != null) {
+            return DateTime(day.year, day.month, day.day, h, m);
+          }
+        }
+        break;
+      }
+    }
+    return null;
+  }
+
+  static Future<void> _reconcile(
+      List<Course> courses, DateTime start, List<CourseBlock> blocks) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final byId = {for (final course in courses) course.id: course};
+    await TodoRepository.instance.editCourses((tasks) {
+      for (var index = tasks.length - 1; index >= 0; index--) {
+        final task = tasks[index];
+        if (task.courseEdited ||
+            task.completed ||
+            task.date.isBefore(today) ||
+            !task.title.startsWith('【课程】') ||
+            task.reminderTime != null) {
+          continue;
+        }
+        final id = _courseIdOf(task.id);
+        if (id == null || task.id != courseTodoId(_fakeCourse(id), task.date)) {
+          continue;
+        }
+        final course = byId[id];
+        final week = CourseStorage.scheduledWeek(task.date, start);
+        if (course == null || !course.occursOn(task.date.weekday, week)) {
+          tasks.removeAt(index);
+          continue;
+        }
+        final due = _startTime(course, task.date, blocks);
+        final title = '【课程】${course.name}';
+        final desc =
+            '${course.classroom} · 第${course.startSlot}-${course.endSlot}节';
+        if (title != task.title ||
+            desc != task.description ||
+            due != task.dueAt) {
+          tasks[index] = task.copyWith(
+              title: title,
+              description: desc,
+              dueAt: due,
+              clearDueAt: due == null);
+        }
+      }
+    });
+  }
+
   /// 单日同步内核：课程/时间块/已有待办只准备一次，循环复用。
   static Future<int> _syncDay({
     required List<Course> courses,
@@ -208,7 +271,9 @@ class CourseTodoService {
     required Set<String> existingKeys,
     required Set<String> suppressed,
   }) async {
-    final week = CourseStorage.teachingWeek(day, start);
+    final now = DateTime.now();
+    if (day.isBefore(DateTime(now.year, now.month, now.day))) return 0;
+    final week = CourseStorage.scheduledWeek(day, start);
     final dayCourses =
         courses.where((c) => c.occursOn(day.weekday, week)).toList();
     if (dayCourses.isEmpty) return 0;
@@ -287,21 +352,7 @@ class CourseTodoService {
       }
       // 🔴 用户主动删除过这条 → 不要重建（否则「删了又回来」）。
       if (suppressed.contains(idKey)) continue;
-      DateTime? reminder;
-      for (final b in blocks) {
-        if (c.startSlot >= b.start && c.startSlot <= b.end) {
-          final parts = b.time.split(String.fromCharCode(10));
-          final hm = parts.isNotEmpty ? parts.first.trim().split(':') : const [];
-          if (hm.length == 2) {
-            final h = int.tryParse(hm[0]);
-            final m = int.tryParse(hm[1]);
-            if (h != null && m != null) {
-              reminder = DateTime(day.year, day.month, day.day, h, m);
-            }
-          }
-          break;
-        }
-      }
+      final reminder = _startTime(c, day, blocks);
       pending.add(Todo(
         id: id,
         title: marker,
@@ -342,10 +393,10 @@ class CourseTodoService {
   static Future<int> _syncCoursesForWeekInner(DateTime anchor) async {
     try {
       final courses = await CourseStorage.loadCourses();
-      if (courses.isEmpty) return 0;
       final start = await CourseStorage.loadSemesterStart() ??
           CourseStorage.defaultSemesterStart(anchor);
       final blocks = await _blocks();
+      await _reconcile(courses, start, blocks);
       final all = await TodoRepository.instance.getAll();
       // ⚠️ 必须带日期：历史库里存在**同 id 不同日期**的课程待办
       //    （旧 id 未补零会撞号 + 旧版 add 不去重）。
@@ -446,7 +497,7 @@ class CourseTodoService {
           DateTime(original.date.year, original.date.month, original.date.day);
       if (target == oldDay) {
         // 日期没变 → 走普通更新即可（不动 id）。
-        return await TodoRepository.instance.update(updated);
+        return TodoRepository.instance.update(updated.copyWith(courseEdited: true));
       }
       final newId = 'course_${courseId}_${target.year}'
           '${target.month.toString().padLeft(2, '0')}'
@@ -473,6 +524,7 @@ class CourseTodoService {
       //    其余字段的修改就丢了。
       await TodoRepository.instance.add(updated.copyWith(
         id: newId,
+        courseEdited: true,
         date: target,
         reminderTime: reminder,
         clearReminder: reminder == null,
@@ -480,6 +532,7 @@ class CourseTodoService {
         completed: false,
         clearCompletedDay: true,
       ));
+      await suppress(original.id, oldDay);
       await TodoRepository.instance.deleteOn(original);
       return true;
     } catch (_) {
@@ -633,7 +686,7 @@ class CourseTodoService {
         if (course == null) continue;
         // 二次确认：这门课确实在这一天有课，且**这天不晚于今天**。
         // 否则宁可漏划，也不误划未来日期。
-        final week = CourseStorage.teachingWeek(d, start);
+        final week = CourseStorage.scheduledWeek(d, start);
         if (!course.occursOn(d.weekday, week)) continue;
         final hhmm = endMap[course.endSlot];
         if (hhmm == null) continue;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/ocr/recognized_course.dart';
 import '../../theme/app_theme.dart';
 import 'course_form_sheet.dart';
@@ -58,23 +59,28 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
 
   String _sessionLine(RecognizedCourse c) {
     final slotText = c.startSlot >= 1 && c.endSlot >= c.startSlot
-        ? '第${c.startSlot}-${c.endSlot}节'
-        : '节次未识别';
+        ? S.trArgs('第{s}-{e}节', {'s': c.startSlot, 'e': c.endSlot})
+        : S.tr('节次未识别');
     final when = c.weekday >= 1 && c.weekday <= 7
-        ? '周${_weekdays[c.weekday]} $slotText'
-        : '$slotText，星期未识别';
-    final wk = c.weeks.isNotEmpty ? c.weeks : '周次未识别';
+        ? S.trArgs('周{wd} {slot}', {
+            'wd': S.tr('周${_weekdays[c.weekday]}'),
+            'slot': slotText,
+          })
+        : S.trArgs('{slot}，星期未识别', {'slot': slotText});
+    final wk = c.weeks.isNotEmpty ? c.weeks : S.tr('周次未识别');
     return '$when · $wk';
   }
 
   String _missingText(RecognizedCourse c) {
     final missing = <String>[];
-    if (c.weekday < 1 || c.weekday > 7) missing.add('星期');
+    if (c.weekday < 1 || c.weekday > 7) missing.add(S.tr('星期'));
     if (c.startSlot < 1 || c.endSlot < c.startSlot || c.endSlot > 12) {
-      missing.add('节次');
+      missing.add(S.tr('节次'));
     }
-    if (c.weeks.trim().isEmpty) missing.add('周次');
-    return missing.isEmpty ? '' : '需补全：${missing.join('、')}';
+    if (c.weeks.trim().isEmpty) missing.add(S.tr('周次'));
+    return missing.isEmpty
+        ? ''
+        : S.trArgs('需补全：{items}', {'items': missing.join(S.tr('、'))});
   }
 
   void _toast(String message) {
@@ -86,7 +92,8 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
 
   void _toggle(RecognizedCourse c) {
     if (!c.isReadyToImport) {
-      _toast('这门课还缺少${_missingText(c)}，请先点「编辑」补全');
+      _toast(S.trArgs(
+          '这门课还缺少{missing}，请先点「编辑」补全', {'missing': _missingText(c)}));
       return;
     }
     final key = _key(c);
@@ -165,14 +172,18 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
               size: 20, color: AppTheme.primaryColor),
           const SizedBox(width: 10),
           Expanded(
-            child: Text('识别到的课程',
+            child: Text(S.tr('识别到的课程'),
                 style: TextStyle(
                     fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
           ),
-          Text('$pickedCount / ${_items.length} 门',
+          Text(
+              S.trArgs('{p} / {a} 门', {
+                'p': pickedCount,
+                'a': _items.length,
+              }),
               style: TextStyle(fontSize: AppTheme.fontSmall, color: sub)),
           IconButton(
-            tooltip: '关闭',
+            tooltip: S.tr('关闭'),
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.close_rounded),
           ),
@@ -187,9 +198,10 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
             children: [
               Text(
                   widget.autoConverted > 0
-                      ? '勾选要添加的课程；${widget.autoConverted} 个实验室已换成「楼栋+房号」，'
-                          '点「编辑」可改。'
-                      : '勾选要添加的课程；点「编辑」可修改识别结果。',
+                      ? S.trArgs(
+                          '勾选要添加的课程；{n} 个实验室已换成「楼栋+房号」，点「编辑」可改。',
+                          {'n': widget.autoConverted})
+                      : S.tr('勾选要添加的课程；点「编辑」可修改识别结果。'),
                   style: TextStyle(fontSize: AppTheme.fontSmall, color: sub)),
               const SizedBox(height: 8),
               // 识别结果可能整段错位（把表头当课程名）或漏读周次/节次，
@@ -210,7 +222,7 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '识别结果有出错风险，请仔细校对后再勾选本班级的实验课。',
+                        S.tr('识别结果有出错风险，请仔细校对后再勾选本班级的实验课。'),
                         style: TextStyle(
                             fontSize: AppTheme.fontSmall,
                             height: 1.4,
@@ -223,7 +235,7 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Text('候选课程',
+                  Text(S.tr('候选课程'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
@@ -234,11 +246,11 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                           for (final c in _items)
                             if (c.isReadyToImport) _key(c)
                         }),
-                    child: const Text('全选可导入'),
+                    child: Text(S.tr('全选可导入')),
                   ),
                   TextButton(
                     onPressed: () => setState(() => _picked = <String>{}),
-                    child: const Text('清空'),
+                    child: Text(S.tr('清空')),
                   ),
                 ],
               ),
@@ -251,7 +263,7 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text('取消', style: TextStyle(color: Colors.grey)),
+          child: Text(S.tr('取消'), style: TextStyle(color: Colors.grey)),
         ),
         FilledButton(
           onPressed: pickedCount == 0
@@ -265,7 +277,7 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                   }
                   Navigator.of(context).pop(picked);
                 },
-          child: const Text('添加'),
+          child: Text(S.tr('添加')),
         ),
       ],
     );
@@ -338,7 +350,8 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                       if (c.className.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
-                          child: Text('班级：${c.className}',
+                          child: Text(
+                              S.trArgs('班级：{name}', {'name': c.className}),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -348,7 +361,8 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                       if (c.academicYear.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
-                          child: Text('学年：${c.academicYear}',
+                          child: Text(
+                              S.trArgs('学年：{year}', {'year': c.academicYear}),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -357,7 +371,8 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                       if (c.classroom.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
-                          child: Text('教室：${c.classroom}',
+                          child: Text(
+                              S.trArgs('教室：{room}', {'room': c.classroom}),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -366,7 +381,8 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                       if (c.teacher.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
-                          child: Text('教师：${c.teacher}',
+                          child: Text(
+                              S.trArgs('教师：{names}', {'names': c.teacher}),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -377,7 +393,7 @@ class _ImageImportDialogState extends State<ImageImportDialog> {
                 ),
                 TextButton(
                   onPressed: () => _openEditor(index),
-                  child: const Text('编辑',
+                  child: Text(S.tr('编辑'),
                       style: TextStyle(fontSize: AppTheme.fontSmall)),
                 ),
               ],

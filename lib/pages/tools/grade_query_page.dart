@@ -1,3 +1,5 @@
+import '../../services/storage_service.dart';
+import '../../services/daily_updates.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,10 +9,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/api_service.dart';
+import '../../services/app_locale.dart';
 import '../../providers/user_config_provider.dart';
+import '../../models/credit_text.dart';
 import '../../models/grade_stats.dart';
 import '../../providers/grade_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../widgets/site_links.dart';
 import '../../widgets/app_card.dart';
@@ -26,8 +31,7 @@ class GradeQueryPage extends ConsumerStatefulWidget {
   const GradeQueryPage({super.key});
 
   @override
-  ConsumerState<GradeQueryPage> createState() =>
-      _GradeQueryPageState();
+  ConsumerState<GradeQueryPage> createState() => _GradeQueryPageState();
 }
 
 class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
@@ -63,6 +67,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
   /// 本地缓存的成绩数据里的学期列表
   List<dynamic> _semesters = [];
+
   /// 缓存的保存时间（ISO8601），用于显示「数据新鲜度」。
   @override
   void initState() {
@@ -135,22 +140,24 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
     try {
       // 不传账密：用本机已保存的凭证
+      final owner = await StorageService.gradeOwner();
+      if (owner == null) return;
       final r = await ApiService.pushGrades();
+      if (owner != await StorageService.gradeOwner() || !mounted) return;
       final semesters = (r['semesters'] as List<dynamic>?) ?? [];
       final partial = r['partial'] == true;
       if (semesters.isNotEmpty && !partial) {
         await ref.read(gradeProvider.notifier).save(
+              expectedOwner: owner,
               semesters: semesters,
               summary: r['summary'] as Map<String, dynamic>?,
               student: r['student'] as Map<String, dynamic>?,
             );
       }
-      if (!mounted) return;
+      if (owner != await StorageService.gradeOwner() || !mounted) return;
       setState(() {
         // 成功不弹绿色横幅；只有部分学期抓取失败时给出可重试提示。
-        _message = partial
-            ? '部分学期查询失败，当前结果可能不完整，请重试'
-            : null;
+        _message = partial ? S.tr('部分学期查询失败，当前结果可能不完整，请重试') : null;
         if (semesters.isNotEmpty && (!partial || _semesters.isEmpty)) {
           _semesters = semesters;
         }
@@ -159,7 +166,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       final msg = e.toString().replaceFirst('Exception: ', '').trim();
       if (!mounted) return;
       setState(() {
-        _message = msg.isEmpty ? '查询失败，请稍后重试' : msg;
+        _message = msg.isEmpty ? S.tr('查询失败，请稍后重试') : msg;
       });
     } finally {
       _stopTimer();
@@ -172,7 +179,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       // 跳系统浏览器：内嵌 WebView 打开官网会错位、遮挡，体验差。
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (e) {
-      if (mounted) _toast('打开失败：$e');
+      if (mounted) _toast(S.trArgs('打开失败：{e}', {'e': '$e'}));
     }
   }
 
@@ -185,14 +192,12 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('成绩查询',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor: isDark ? Colors.white : AppTheme.primaryColor,
+        title: Text(S.tr('成绩查询'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
         // 右上角只留刷新。
         //
@@ -202,7 +207,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         actions: [
           IconButton(
             onPressed: _querying ? null : _query,
-            tooltip: '刷新成绩',
+            tooltip: S.tr('刷新成绩'),
             icon: _querying
                 ? const SizedBox(
                     width: 18,
@@ -214,7 +219,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         ],
       ),
       body: (_checking || _loadingCache)
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : Stack(
               children: [
                 Positioned.fill(
@@ -226,9 +231,9 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                       children: [
                         // 2026-11-04（m19335 #1）：学期选择器撤掉 ——
                         // 所有学期的成绩都在本页平铺，不需要先选一个。
-                        _buildOverview(isDark),
+                        _buildOverview(),
                         const SizedBox(height: 16),
-                        _buildResult(isDark),
+                        _buildResult(),
                         const SizedBox(height: 20),
                         SiteLinksRow(onOpen: _openExternal),
                       ],
@@ -249,7 +254,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   ///    即『60=100』，建议右上角的绩点优先显示『必修课绩点』和
   ///    『必修课加权平均成绩』，选修课可以隐藏，点一下进去可以看总和和选修」。
   ///    所以这张卡的默认视图只回答一件事：**必修课打成了什么样**。
-  Widget _buildOverview(bool isDark) {
+  Widget _buildOverview() {
     final state = ref.watch(gradeProvider);
     final summary = state.summary;
     if (summary.isEmpty && _semesters.isEmpty) return const SizedBox.shrink();
@@ -267,7 +272,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     // 这时退回「全部」，但下面那行会明说「未区分必修」，不含糊。
     final main = req.isEmpty ? every : req;
     final mainIsRequired = !req.isEmpty;
-    final mainTag = mainIsRequired ? '必修' : '全部';
+    final mainTag = mainIsRequired ? S.tr('必修') : S.tr('全部');
 
     final name = (state.student['xm'] ?? '').toString().trim();
     final muted = context.textTertiary;
@@ -278,16 +283,21 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (DateTime.tryParse(state.savedAt) case final time?)
+            Text('上次同步 · ${updateTime(time)}',
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textSecondary)),
           Row(
             children: [
-              Text('总览',
+              Text(S.tr('总览'),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       fontWeight: FontWeight.w700,
                       color: context.textPrimary)),
               IconButton(
                 onPressed: _showGpaInfo,
-                tooltip: '绩点口径',
+                tooltip: S.tr('绩点口径'),
                 visualDensity: VisualDensity.compact,
                 icon: Icon(Icons.info_outline_rounded, size: 16, color: muted),
               ),
@@ -312,7 +322,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(_showAllStats ? '收起' : '全部 / 选修',
+                        Text(_showAllStats ? S.tr('收起') : S.tr('全部 / 选修'),
                             style: TextStyle(
                                 fontSize: AppTheme.fontCaption,
                                 color: context.textTertiary)),
@@ -331,12 +341,12 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
           const SizedBox(height: 10),
           Row(
             children: [
-              _metric('$mainTag课绩点', main.gpa.toStringAsFixed(2), ' / 5.0',
-                  isDark, AppTheme.primaryColor),
-              _metric('$mainTag加权', main.avgText, '', isDark,
+              _metric(S.trArgs('{tag}课绩点', {'tag': mainTag}),
+                  main.gpa.toStringAsFixed(2), ' / 5.0', context.actionColor),
+              _metric(S.trArgs('{tag}加权', {'tag': mainTag}), main.avgText, '',
                   context.textPrimary),
-              _metric('$mainTag学分', main.credits.toStringAsFixed(1), '',
-                  isDark, context.textPrimary),
+              _metric(S.trArgs('{tag}学分', {'tag': mainTag}),
+                  creditText(main.credits), '', context.textPrimary),
             ],
           ),
           // 2026-11-30：按学年那一块整段删除（用户要求）。
@@ -346,12 +356,12 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
             const SizedBox(height: 12),
             Divider(height: 1, color: context.borderColor),
             const SizedBox(height: 10),
-            _statLine('全部', every, isDark),
+            _statLine(S.tr('全部'), every),
             const SizedBox(height: 6),
-            _statLine('选修', ele, isDark),
+            _statLine(S.tr('选修'), ele),
             if (unkList.isNotEmpty) ...[
               const SizedBox(height: 6),
-              _statLine('未标注性质', CourseStats.from(unkList), isDark),
+              _statLine(S.tr('未标注性质'), CourseStats.from(unkList)),
             ],
           ],
         ],
@@ -360,7 +370,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   }
 
   /// 展开区的一行：`全部 · 绩点 3.55 · 加权 86.2 · 84.0 学分`
-  Widget _statLine(String tag, CourseStats s, bool isDark) {
+  Widget _statLine(String tag, CourseStats s) {
     final muted = context.textTertiary;
     if (s.isEmpty) {
       return Row(
@@ -369,9 +379,11 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
             width: 66,
             child: Text(tag,
                 style: TextStyle(
-                    fontSize: AppTheme.fontSmall, color: context.textSecondary)),
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textSecondary)),
           ),
-          Text('暂无', style: TextStyle(fontSize: AppTheme.fontSmall, color: muted)),
+          Text(S.tr('暂无'),
+              style: TextStyle(fontSize: AppTheme.fontSmall, color: muted)),
         ],
       );
     }
@@ -387,8 +399,12 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         ),
         Expanded(
           child: Text(
-            '绩点 ${s.gpa.toStringAsFixed(2)} · 加权 ${s.avgText} · '
-            '${s.credits.toStringAsFixed(1)} 学分 · ${s.count} 门',
+            S.trArgs('绩点 {g} · 加权 {a} · {c} 学分 · {n} 门', {
+              'g': s.gpa.toStringAsFixed(2),
+              'a': s.avgText,
+              'c': creditText(s.credits),
+              'n': s.count,
+            }),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: AppTheme.fontSmall, color: muted),
@@ -408,8 +424,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     return out;
   }
 
-  Widget _metric(String label, String value, String unit, bool isDark,
-      Color color) {
+  Widget _metric(String label, String value, String unit, Color color) {
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -417,7 +432,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
           Text(label,
               style: TextStyle(
                   fontSize: AppTheme.fontCaption,
-                  color: isDark ? Colors.grey.shade500 : Colors.grey.shade500)),
+                  color: context.textSecondary)),
           const SizedBox(height: 2),
           Text.rich(
             TextSpan(
@@ -446,7 +461,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   ///
   /// 2026-11-04（m19335 #1）：用户原话「成绩总览指的单纯是所有搜索框加所有成绩，
   /// 不是什么总览页面」→ 删掉独立的总览页与学期选择器，本页一次列完所有学期。
-  Widget _buildResult(bool isDark) {
+  Widget _buildResult() {
     if (!_credentialBound && _semesters.isEmpty) {
       return _needLogin();
     }
@@ -458,8 +473,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       sections.add(map);
     }
     if (_message == null && sections.isEmpty) {
-      return _emptyState(
-          isDark, Icons.assignment_outlined, '还没有查询结果，下拉或点右上角刷新');
+      return _emptyState(Icons.assignment_outlined, S.tr('还没有查询结果，下拉或点右上角刷新'));
     }
 
     // 按学期名倒序 = 时间从新到旧（2026-11-04 用户 m19892 #1 的「按时间排序」）。
@@ -490,18 +504,18 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         if (sections.isNotEmpty)
           Row(
             children: [
-              _buildSemesterSelector(isDark, sections),
+              Flexible(child: _buildSemesterSelector(sections)),
               const SizedBox(width: 8),
               Expanded(child: _buildSearchField()),
             ],
           ),
         if (sections.isNotEmpty) const SizedBox(height: 10),
         if (sections.isEmpty)
-          _emptyState(isDark, Icons.school_outlined, '暂无成绩数据')
+          _emptyState(Icons.school_outlined, S.tr('暂无成绩数据'))
         else if (total == 0)
-          _emptyState(isDark, Icons.search_off_rounded, '没有匹配的课程')
+          _emptyState(Icons.search_off_rounded, S.tr('没有匹配的课程'))
         else
-          for (final hit in hits) _buildSemesterSection(isDark, hit.key, hit.value),
+          for (final hit in hits) _buildSemesterSection(hit.key, hit.value),
       ],
     );
   }
@@ -510,10 +524,8 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   ///
   /// 一排胶囊按钮的样子太占地方，这里做成「当前值 + 下拉箭头」一行，
   /// 点开是滚轮（[showSemesterPicker] 内部已是 CupertinoPicker）。
-  Widget _buildSemesterSelector(bool isDark, List<Map<String, dynamic>> sections) {
-    final label = _semesterFilter.isEmpty
-        ? '全部学期'
-        : _semesterFilter;
+  Widget _buildSemesterSelector(List<Map<String, dynamic>> sections) {
+    final label = _semesterFilter.isEmpty ? S.tr('全部学期') : _semesterFilter;
     final count = _semesterFilter.isEmpty
         ? sections.length
         : sections
@@ -541,11 +553,15 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                 Icon(Icons.event_note_rounded,
                     size: 15, color: context.textTertiary),
                 const SizedBox(width: 5),
-                Text(label,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary)),
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          fontWeight: FontWeight.w600,
+                          color: context.textPrimary)),
+                ),
                 const SizedBox(width: 4),
                 Text('($count)',
                     style: TextStyle(
@@ -562,7 +578,10 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   }
 
   Future<void> _pickSemesterFilter(List<Map<String, dynamic>> sections) async {
-    final labels = <String>['全部学期', ...sections.map((s) => _shortSemName('${s['name']}'))];
+    final labels = <String>[
+      S.tr('全部学期'),
+      ...sections.map((s) => _shortSemName('${s['name']}'))
+    ];
     final current = _semesterFilter.isEmpty
         ? 0
         : labels.indexOf(_semesterFilter).clamp(0, labels.length - 1);
@@ -570,36 +589,34 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       context,
       labels: labels,
       currentIndex: current,
-      title: '选择学期',
+      title: S.tr('选择学期'),
     );
     if (picked == null || !mounted) return;
     setState(() => _semesterFilter = picked == 0 ? '' : labels[picked]);
   }
 
   Widget _needLogin() {
-    return Container(
-      width: double.infinity,
+    return AppCard(
+      radius: AppTheme.radiusMd,
+      bordered: true,
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: context.surfaceColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        border: Border.all(color: context.borderColor),
-      ),
       child: Column(
         children: [
           Icon(Icons.person_off_outlined,
               size: 34, color: context.textTertiary),
           const SizedBox(height: 8),
-          Text('还没有绑定统一认证账号',
+          Text(S.tr('还没有绑定统一认证账号'),
               style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   fontWeight: FontWeight.w600,
                   color: context.textPrimary)),
           const SizedBox(height: 4),
-          Text('请先在「我的」绑定账号，再回来刷新成绩',
+          Text(S.tr('请先在「我的」绑定账号，再回来刷新成绩'),
               textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: AppTheme.fontSmall, height: 1.4, color: context.textTertiary)),
+                  fontSize: AppTheme.fontSmall,
+                  height: 1.4,
+                  color: context.textTertiary)),
         ],
       ),
     );
@@ -612,25 +629,27 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       decoration: BoxDecoration(
         color: context.surfaceColor,
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        border: Border.all(
-            color: const Color(0xFFEF4444).withValues(alpha: 0.35)),
+        border: Border.all(color: context.dangerColor.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 20, color: Color(0xFFEF4444)),
+          Icon(Icons.error_outline_rounded,
+              size: 20, color: context.dangerColor),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               _message!,
               style: TextStyle(
-                  fontSize: AppTheme.fontSmall, height: 1.5, color: context.textPrimary),
+                  fontSize: AppTheme.fontSmall,
+                  height: 1.5,
+                  color: context.textPrimary),
             ),
           ),
           TextButton(
             onPressed: _querying ? null : _query,
-            child: const Text('重试', style: TextStyle(fontSize: AppTheme.fontSmall)),
+            child: Text(S.tr('重试'),
+                style: const TextStyle(fontSize: AppTheme.fontSmall)),
           ),
         ],
       ),
@@ -642,11 +661,11 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   /// 版式沿用「掌上徐工」口味：小字小结放上面，课程卡逐条往下。
   /// 搜索框已提到 `_buildResult` 顶部统管全部学期，这里不再重复渲染。
   Widget _buildSemesterSection(
-      bool isDark, Map<String, dynamic> sem, List<Map<String, dynamic>> visible) {
+      Map<String, dynamic> sem, List<Map<String, dynamic>> visible) {
     final courses = _semesterCourses(sem);
     final all = courses.length;
     final name = (sem['name'] ?? '').toString();
-    final muted = isDark ? Colors.grey.shade400 : const Color(0xFF6B7280);
+    final muted = context.textSecondary;
 
     // 2026-11-04（用户 m19892 #3）：学期小结也走必修口径，与顶部总览一致。
     // 原来这里读的是教务给的 `total_xf` / `gpa`（含选修），
@@ -656,94 +675,98 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     final eleOnly =
         courses.where((c) => kindOfCourse(c) == CourseKind.elective).toList();
     final stats = CourseStats.from(reqOnly.isEmpty ? courses : reqOnly);
-    final reqTag = reqOnly.isEmpty ? '' : '必修';
+    final reqTag = reqOnly.isEmpty ? '' : S.tr('必修');
     final summaryText = [
-      '$reqTag绩点 ${stats.gpa.toStringAsFixed(2)}',
-      '$reqTag加权 ${stats.avgText}',
-      '${stats.credits.toStringAsFixed(1)} 学分',
-      if (eleOnly.isNotEmpty) '另有选修 ${eleOnly.length} 门',
+      S.trArgs(
+          '{tag}绩点 {g}', {'tag': reqTag, 'g': stats.gpa.toStringAsFixed(2)}),
+      S.trArgs('{tag}加权 {a}', {'tag': reqTag, 'a': stats.avgText}),
+      S.trArgs('{c} 学分', {'c': creditText(stats.credits)}),
+      if (eleOnly.isNotEmpty) S.trArgs('另有选修 {n} 门', {'n': eleOnly.length}),
     ].join(' · ');
 
     // 2026-11-30（用户要求）：每个学期整体套一个 1px 描边的盒子，
     // 默认只露 3 门，其余折叠成「展开全部」——一学期十几门会把页面拉得很长。
     final expanded = _expandedSems.contains(name);
-    final shown = expanded || visible.length <= 3
-        ? visible
-        : visible.sublist(0, 3);
+    final shown =
+        expanded || visible.length <= 3 ? visible : visible.sublist(0, 3);
     final hiddenCount = visible.length - shown.length;
 
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
       decoration: BoxDecoration(
-        color: context.surfaceColor,
+        // 学期分组内已有课程卡，非经典风格让底层纹理透出，不叠加第二层玻璃。
+        color: context.designStyle.isClassic
+            ? context.surfaceColor
+            : context.surfaceColor.withValues(alpha: .42),
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         border: Border.all(color: context.borderColor),
       ),
       child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  name.isEmpty ? '未知学期' : _shortSemName(name),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: FontWeight.w700,
-                    color: context.textPrimary,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name.isEmpty ? S.tr('未知学期') : _shortSemName(name),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      fontWeight: FontWeight.w700,
+                      color: context.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text('$all 门',
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall, color: context.textTertiary)),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
-          child: Text(
-            summaryText,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: AppTheme.fontSmall, height: 1.35, color: muted),
-          ),
-        ),
-        for (final c in shown) _buildCourseTile(isDark, c),
-        if (hiddenCount > 0)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: TextButton(
-              onPressed: () => setState(() => _expandedSems.add(name)),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: Text('展开全部（还有 $hiddenCount 门）',
-                  style: const TextStyle(fontSize: AppTheme.fontSmall)),
-            ),
-          )
-        else if (expanded && visible.length > 3)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: TextButton(
-              onPressed: () => setState(() => _expandedSems.remove(name)),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: const Text('收起',
-                  style: TextStyle(fontSize: AppTheme.fontSmall)),
+                const SizedBox(width: 8),
+                Text(S.trArgs('{n} 门', {'n': all}),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textTertiary)),
+              ],
             ),
           ),
-      ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+            child: Text(
+              summaryText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall, height: 1.35, color: muted),
+            ),
+          ),
+          for (final c in shown) _buildCourseTile(c),
+          if (hiddenCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: TextButton(
+                onPressed: () => setState(() => _expandedSems.add(name)),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: Text(S.trArgs('展开全部（还有 {n} 门）', {'n': hiddenCount}),
+                    style: const TextStyle(fontSize: AppTheme.fontSmall)),
+              ),
+            )
+          else if (expanded && visible.length > 3)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: TextButton(
+                onPressed: () => setState(() => _expandedSems.remove(name)),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: Text(S.tr('收起'),
+                    style: const TextStyle(fontSize: AppTheme.fontSmall)),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -779,9 +802,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         final name = (c['kcmc'] ?? '').toString().toLowerCase();
         final type = (c['kcxzmc'] ?? '').toString().toLowerCase();
         final teacher = (c['jsxm'] ?? '').toString().toLowerCase();
-        if (!name.contains(q) &&
-            !type.contains(q) &&
-            !teacher.contains(q)) {
+        if (!name.contains(q) && !type.contains(q) && !teacher.contains(q)) {
           return false;
         }
       }
@@ -806,18 +827,22 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         controller: _search,
         onChanged: (v) => setState(() => _keyword = v),
         decoration: InputDecoration(
-          hintText: '搜索课程 / 教师',
+          hintText: S.tr('搜索课程 / 教师'),
           isDense: true,
           filled: true,
           fillColor: context.surfaceColor,
-          prefixIcon: Icon(Icons.search_rounded, size: 17, color: context.textTertiary),
-          prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          prefixIcon:
+              Icon(Icons.search_rounded, size: 17, color: context.textTertiary),
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 32, minHeight: 32),
           suffixIcon: _keyword.isEmpty
               ? null
               : IconButton(
+                  tooltip: S.tr('清除搜索'),
                   icon: const Icon(Icons.close_rounded, size: 15),
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
                   onPressed: () {
                     _search.clear();
                     setState(() => _keyword = '');
@@ -834,7 +859,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            borderSide: BorderSide(color: AppTheme.primaryColor),
+            borderSide: BorderSide(color: context.actionColor),
           ),
         ),
         style: const TextStyle(fontSize: AppTheme.fontSmall),
@@ -843,7 +868,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   }
 
   /// 单门课程卡片：课程名 + 「类型 · 学分 · 绩点」，右侧大号分数（按分段着色）。
-  Widget _buildCourseTile(bool isDark, Map<String, dynamic> course) {
+  Widget _buildCourseTile(Map<String, dynamic> course) {
     final name = (course['kcmc'] ?? '').toString().trim();
     final type = (course['kcxzmc'] ?? '').toString().trim();
     final teacher = (course['jsxm'] ?? '').toString().trim();
@@ -853,8 +878,8 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     final score = rawScore.isEmpty ? '—' : rawScore;
     final meta = [
       if (type.isNotEmpty) type,
-      '$xf 学分',
-      '绩点 $jd',
+      S.trArgs('{c} 学分', {'c': xf}),
+      S.trArgs('绩点 {g}', {'g': jd}),
       if (teacher.isNotEmpty) teacher,
     ].join(' · ');
 
@@ -869,7 +894,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  name.isEmpty ? '未知课程' : name,
+                  name.isEmpty ? S.tr('未知课程') : name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -886,9 +911,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     height: 1.35,
-                    color: isDark
-                        ? Colors.grey.shade400
-                        : const Color(0xFF6B7280),
+                    color: context.textSecondary,
                   ),
                 ),
               ],
@@ -903,7 +926,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  color: _scoreColor(isDark, score),
+                  color: _scoreColor(score),
                 ),
               ),
               // 2026-11-04（m18409 #5）：不再标「不及格」——
@@ -920,27 +943,26 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     return double.tryParse('$v') ?? 0;
   }
 
-
   void _showGpaInfo() {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('绩点怎么算'),
-        content: const Text(
-          '总览默认只统计必修课：绩点 = Σ(必修学分 × 教务绩点) ÷ Σ必修学分，'
-          '加权 = Σ(必修学分 × 分数) ÷ Σ参与计算的必修学分。\n\n'
-          '选修课按用户所在学校的评奖口径单列（点「全部 / 选修」展开看），'
-          '不并入主视图。\n\n'
-          '加权平均只计入有数字成绩的课程；「优秀 / 良好 / 通过」这类等级制'
-          '成绩没有可换算的数值，不计入平均，也不影响绩点以外的数字。\n\n'
-          '课程学分、绩点全部来自教务成绩查询结果，App 不自行换算；'
-          '是否及格由学校认定，本页只呈现原始分数与学分。',
-          style: TextStyle(fontSize: AppTheme.fontBody, height: 1.55),
+        title: Text(S.tr('绩点怎么算')),
+        content: Text(
+          S.tr('总览默认只统计必修课：绩点 = Σ(必修学分 × 教务绩点) ÷ Σ必修学分，'
+              '加权 = Σ(必修学分 × 分数) ÷ Σ参与计算的必修学分。\n\n'
+              '选修课按用户所在学校的评奖口径单列（点「全部 / 选修」展开看），'
+              '不并入主视图。\n\n'
+              '加权平均只计入有数字成绩的课程；「优秀 / 良好 / 通过」这类等级制'
+              '成绩没有可换算的数值，不计入平均，也不影响绩点以外的数字。\n\n'
+              '课程学分、绩点全部来自教务成绩查询结果，App 不自行换算；'
+              '是否及格由学校认定，本页只呈现原始分数与学分。'),
+          style: const TextStyle(fontSize: AppTheme.fontBody, height: 1.55),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('知道了'),
+            child: Text(S.tr('知道了')),
           ),
         ],
       ),
@@ -954,16 +976,17 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
   /// 分数着色：≥90 标绿（高分）、<60 标红（低分）、其余用正文色。
   /// 注意这是**分数段着色**，不表达「及格/不及格」—— 见 m18409 #5。
-  Color _scoreColor(bool isDark, String score) {
-    final normal = isDark ? Colors.white : AppTheme.textPrimaryLight;
+  Color _scoreColor(String score) {
+    final normal = context.textPrimary;
     final n = _scoreNum(score);
     if (n == null) return normal;
-    if (n >= 90) return const Color(0xFF10B981);
-    if (n >= 60) return normal;
-    return const Color(0xFFEF4444);
+    if (n >= 60 && n < 90) return normal;
+    final tone = n >= 90 ? context.successColor : context.dangerColor;
+    // 亮色套件的高饱和绿、粉在卡片上太浅，适当混入正文色。
+    return Color.lerp(tone, normal, context.isDark ? .15 : .45)!;
   }
 
-  Widget _emptyState(bool isDark, IconData icon, String text) {
+  Widget _emptyState(IconData icon, String text) {
     // 空态统一走共享组件（2026-10-20）
     return EmptyState(
       icon: icon,
@@ -972,5 +995,4 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       message: text,
     );
   }
-
 }

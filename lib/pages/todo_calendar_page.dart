@@ -1,10 +1,16 @@
+import 'todo_manager_page.dart';
 import 'package:flutter/material.dart';
 
 import '../models/todo.dart';
 import '../models/course_model.dart';
 import '../repositories/todo_repository.dart';
+import '../services/app_locale.dart';
+import '../services/chaoxing/chaoxing_sync_service.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
+import '../widgets/state_views.dart';
+import '../widgets/style_chrome.dart';
 
 /// 待办日历（2026-10-18 新增）。
 ///
@@ -13,14 +19,15 @@ import '../theme/app_theme.dart';
 ///
 /// 只做「看」，不做拖拽改期：改期在详情/编辑里做，避免误触。
 class TodoCalendarPage extends StatefulWidget {
-  const TodoCalendarPage({super.key});
+  const TodoCalendarPage({super.key, this.initialDate});
+  final DateTime? initialDate;
 
-  static Future<void> open(BuildContext context) {
+  static Future<void> open(BuildContext context, {DateTime? date}) {
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 320),
         reverseTransitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, __, ___) => const TodoCalendarPage(),
+        pageBuilder: (_, __, ___) => TodoCalendarPage(initialDate: date),
         transitionsBuilder: (context, animation, secondary, child) {
           final curved = CurvedAnimation(
             parent: animation,
@@ -65,10 +72,17 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = widget.initialDate ?? DateTime.now();
     _selected = DateTime(now.year, now.month, now.day);
     _month = DateTime(now.year, now.month);
+    ChaoxingSyncService.revision.addListener(_load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    ChaoxingSyncService.revision.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -84,11 +98,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     });
   }
 
-  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
-  Color get _line => _isDark ? const Color(0xFF2C2C2C) : const Color(0xFFEDEEF1);
-  Color get _faint => _isDark ? const Color(0xFF8B8B8B) : const Color(0xFF9CA3AF);
-  Color get _text => _isDark ? const Color(0xFFEDEDED) : const Color(0xFF1F1F1F);
-  Color get _surface => _isDark ? const Color(0xFF1C1C1E) : Colors.white;
+  Color get _faint => context.textTertiary;
+  Color get _text => context.textPrimary;
 
   static String _key(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -187,7 +198,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
       cells.add(const SizedBox.shrink());
     }
     for (var day = 1; day <= daysInMonth; day++) {
-      cells.add(_dayCell(DateTime(_month.year, _month.month, day), today, counts, courseCounts));
+      cells.add(_dayCell(DateTime(_month.year, _month.month, day), today,
+          counts, courseCounts));
     }
     while (cells.length % 7 != 0) {
       cells.add(const SizedBox.shrink());
@@ -208,44 +220,53 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     final dayTodos = _todosOf(_selected);
     final courseNames = _courseNamesOf(_selected);
 
-    return Scaffold(
-      backgroundColor: _isDark ? const Color(0xFF121212) : Colors.white,
+    return StyledPageScaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
         title: Text(
-          '待办日历',
+          S.tr('待办日历'),
           style: TextStyle(
-              fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold, color: _text),
+              fontSize: AppTheme.fontTitle,
+              fontWeight: FontWeight.bold,
+              color: _text),
         ),
         iconTheme: IconThemeData(color: _text),
         actions: [
+          IconButton(
+              icon: const Icon(Icons.checklist_rounded),
+              tooltip: '待办管理',
+              onPressed: () async {
+                await Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const TodoManagerPage()));
+                if (mounted) await _load();
+              }),
           TextButton(
             onPressed: _goToday,
-            child: Text('今天',
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: AppTheme.primaryColor)),
+            child: Text(S.tr('今天'),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall, color: context.actionColor)),
           ),
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+          ? const LoadingState()
           : ListView(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
               children: [
-                Container(
+                AppCard(
+                  radius:
+                      context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
+                  bordered: true,
                   padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-                  decoration: BoxDecoration(
-                    color: _surface,
-                    border: Border.all(color: _line),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
                   child: Column(
                     children: [
                       Row(
                         children: [
                           IconButton(
+                            tooltip: S.tr('上个月'),
                             onPressed: () => _shiftMonth(-1),
                             icon: const Icon(Icons.chevron_left_rounded,
                                 size: 22),
@@ -255,7 +276,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                           Expanded(
                             child: Center(
                               child: Text(
-                                '${_month.year} 年 ${_month.month} 月',
+                                S.trArgs('{y} 年 {m} 月',
+                                    {'y': _month.year, 'm': _month.month}),
                                 style: TextStyle(
                                     fontSize: AppTheme.fontBody,
                                     fontWeight: FontWeight.w600,
@@ -264,6 +286,7 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                             ),
                           ),
                           IconButton(
+                            tooltip: S.tr('下个月'),
                             onPressed: () => _shiftMonth(1),
                             icon: const Icon(Icons.chevron_right_rounded,
                                 size: 22),
@@ -277,9 +300,10 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                           for (final w in _weekCn)
                             Expanded(
                               child: Center(
-                                child: Text(w,
+                                child: Text(S.tr(w),
                                     style: TextStyle(
-                                        fontSize: AppTheme.fontCaption, color: _faint)),
+                                        fontSize: AppTheme.fontCaption,
+                                        color: _faint)),
                               ),
                             ),
                         ],
@@ -289,9 +313,9 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          _legendDot(const Color(0xFFA32D2D), '待办'),
+                          _legendDot(context.dangerColor, S.tr('待办')),
                           const SizedBox(width: 14),
-                          _legendDot(const Color(0xFF3B82F6), '课程'),
+                          _legendDot(context.infoColor, S.tr('课程')),
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -302,51 +326,62 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                 const SizedBox(height: 12),
 
                 // 下半部分：选中那天的待办
-                Container(
+                AppCard(
+                  radius:
+                      context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
+                  bordered: true,
+                  patchIndex: 1,
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                  decoration: BoxDecoration(
-                    color: _surface,
-                    border: Border.all(color: _line),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           Text(
-                            '${_selected.month} 月 ${_selected.day} 日 · '
-                            '周${_weekCn[_selected.weekday - 1]}',
+                            S.trArgs('{m} 月 {d} 日 · 周{wd}', {
+                              'm': _selected.month,
+                              'd': _selected.day,
+                              'wd': S.tr(_weekCn[_selected.weekday - 1]),
+                            }),
                             style: TextStyle(
                                 fontSize: AppTheme.fontBody,
                                 fontWeight: FontWeight.w600,
                                 color: _text),
                           ),
-                          const Spacer(),
                           Text(
-                            '${dayTodos.length} 条待办 · ${courseNames.length} 节课',
-                            style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint),
+                            S.trArgs('{n} 条待办 · {c} 节课', {
+                              'n': dayTodos.length,
+                              'c': courseNames.length,
+                            }),
+                            style: TextStyle(
+                                fontSize: AppTheme.fontSmall, color: _faint),
                           ),
                         ],
                       ),
                       if (courseNames.isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Text(
-                          '课程：${courseNames.join(' · ')}',
+                          S.trArgs(
+                              '课程：{names}', {'names': courseNames.join(' · ')}),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: AppTheme.fontSmall,
                               height: 1.5,
-                              color: const Color(0xFF3B82F6)),
+                              color: context.infoColor),
                         ),
                       ],
                       const SizedBox(height: 6),
                       if (dayTodos.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Text('这一天没有待办',
-                              style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
+                          child: Text(S.tr('这一天没有待办'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall, color: _faint)),
                         )
                       else
                         for (final t in dayTodos) _todoLine(t),
@@ -379,13 +414,22 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     final n = counts[_key(day)] ?? 0;
     final c = courseCounts[_key(day)] ?? 0;
     final level = n == 0 ? 0 : (n >= 4 ? 4 : n);
-    final bg = _heat[level];
+    // 经典日间保留原色阶，其余跟随卡片底色，避免深色模式混入浅粉底。
+    final bg = level == 0
+        ? Colors.transparent
+        : context.designStyle.isClassic && !context.isDark
+            ? _heat[level]
+            : Color.alphaBlend(
+                context.dangerColor.withValues(alpha: 0.08 * level),
+                context.surfaceColor,
+              );
     final selected = _key(day) == _key(_selected);
     final isToday = _key(day) == _key(today);
-    // 深色格子（4+）改用白字，保证对比度。
-    final fg = level >= 3 ? Colors.white : _text;
-    final todoFg = level >= 3 ? Colors.white : const Color(0xFFA32D2D);
-    final courseFg = level >= 3 ? Colors.white70 : const Color(0xFF3B82F6);
+    // 亮底用深色数字，暗底提亮；保留待办、课程的红蓝区分。
+    final fg = level == 0 ? _text : AppTheme.foregroundOn(bg);
+    final mix = 0.26 + level * 0.09;
+    final todoFg = Color.lerp(context.dangerColor, fg, mix);
+    final courseFg = Color.lerp(context.infoColor, fg, mix);
 
     return GestureDetector(
       onTap: () => setState(() => _selected = day),
@@ -400,41 +444,44 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected
-                  ? AppTheme.primaryColor
+                  ? context.actionColor
                   : (isToday ? _faint : Colors.transparent),
               width: selected ? 1.6 : 1,
             ),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                '${day.day}',
-                style: TextStyle(
-                  fontSize: AppTheme.fontSmall,
-                  height: 1.1,
-                  fontWeight:
-                      isToday || selected ? FontWeight.w600 : FontWeight.w400,
-                  color: fg,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${day.day}',
+                  style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    height: 1.1,
+                    fontWeight:
+                        isToday || selected ? FontWeight.w600 : FontWeight.w400,
+                    color: fg,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              // 同一个格子里两个数：左边红=待办，右边蓝=课程（图例在上方）
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (n > 0)
-                    Text('$n',
-                        style: TextStyle(
-                            fontSize: 9, height: 1, color: todoFg)),
-                  if (n > 0 && c > 0) const SizedBox(width: 4),
-                  if (c > 0)
-                    Text('$c',
-                        style: TextStyle(
-                            fontSize: 9, height: 1, color: courseFg)),
-                ],
-              ),
-            ],
+                const SizedBox(height: 2),
+                // 同一个格子里两个数：左边红=待办，右边蓝=课程（图例在上方）
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (n > 0)
+                      Text('$n',
+                          style:
+                              TextStyle(fontSize: 9, height: 1, color: todoFg)),
+                    if (n > 0 && c > 0) const SizedBox(width: 4),
+                    if (c > 0)
+                      Text('$c',
+                          style: TextStyle(
+                              fontSize: 9, height: 1, color: courseFg)),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -445,11 +492,13 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     final done = t.isDoneOn(_selected);
     // 与 _todosOf 的排序口径保持一致（reminderTime ?? dueAt）。
     // 课程待办只写 reminderTime 不写 dueAt，只看 dueAt 会全部显示成「全天」。
-    final t0 = t.reminderTime ?? t.dueAt;
+    final t0 = t.isLearningWork && !DateUtils.isSameDay(_selected, t.dueAt)
+        ? null
+        : t.reminderTime ?? t.dueAt;
     final time = t0 != null
         ? '${t0.hour.toString().padLeft(2, '0')}:'
             '${t0.minute.toString().padLeft(2, '0')}'
-        : '全天';
+        : S.tr('全天');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -458,15 +507,16 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
             width: 15,
             height: 15,
             decoration: BoxDecoration(
-              color: done ? AppTheme.primaryColor : Colors.transparent,
+              color: done ? context.actionColor : Colors.transparent,
               border: Border.all(
-                color: done ? AppTheme.primaryColor : _faint,
+                color: done ? context.actionColor : _faint,
                 width: 1.4,
               ),
               borderRadius: BorderRadius.circular(4),
             ),
             child: done
-                ? const Icon(Icons.check_rounded, size: 11, color: Colors.white)
+                ? Icon(Icons.check_rounded,
+                    size: 11, color: AppTheme.foregroundOn(context.actionColor))
                 : null,
           ),
           const SizedBox(width: 9),
@@ -493,7 +543,8 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
             ),
           ),
           const SizedBox(width: 8),
-          Text(time, style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
+          Text(time,
+              style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
         ],
       ),
     );

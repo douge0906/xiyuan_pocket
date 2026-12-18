@@ -1,7 +1,9 @@
+import 'widgets/ink_drop_theme_flip.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'services/control_service.dart';
@@ -21,20 +23,16 @@ import 'widgets/hand_drawn_backgrounds.dart';
 import 'widgets/tap_haptics.dart';
 import 'services/campus_net_monitor.dart';
 import 'services/net_mode.dart';
-// 🔴 2026-11-04 审查 P0：这个 import 是**唯一**让 background_reschedule.dart
-//    进 AOT kernel 的入口，别删。
-//    Dart AOT 按 main.dart 的 import 图裁剪 kernel，`@pragma('vm:entry-point')`
-//    只在**库已被编入**时才保住符号。此前全仓没有任何文件 import 它 ——
-//    于是 BootReceiver 的 executeDartEntrypoint("main.dart",
-//    "notificationRescheduleEntrypoint") 抛 argumentError 被空 catch 吞掉，
-//    开机补排 100% 静默失败。叠加插件 ScheduledNotificationBootReceiver 在
-//    Android 14+ 因 ExactAlarmPermissionException 调
-//    removeNotificationFromCache()，重启后提醒被**永久删除**，直到用户主动
-//    打开 App。
-//    `show` 显式掩盖「只用到这一个符号」，配合 ignore 让 analyzer 不报
-//    unused_import。
-// ignore: unused_import
-import 'services/background_reschedule.dart' show notificationRescheduleEntrypoint;
+import 'services/background_reschedule.dart' as background;
+
+// BootReceiver 使用默认根库查找入口，单独在被导入的文件中保留符号无法启动。
+@pragma('vm:entry-point')
+Future<void> notificationRescheduleEntrypoint() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final success = await background.rescheduleReminders();
+  await const MethodChannel('pocket/reminder_boot')
+      .invokeMethod<void>('finished', success);
+}
 
 /// 全局路由观察者，用于页面恢复时刷新数据
 final RouteObserver<ModalRoute> routeObserver = RouteObserver<ModalRoute>();
@@ -94,22 +92,7 @@ void main() async {
   WidgetSyncService.syncInfoWidgets();
   // v2.2.21 上课提醒：启动时重排未来 7 天课程提醒（后台执行，不阻塞启动）
   CourseReminderService.rescheduleAll();
-  // 🔴 2026-11-04 审查 P0：冷装用户的上课提醒一条都不会响。
-  //    `CourseReminderService.isEnabled()` 默认 `true`，UI 一路绿灯，
-  //    但启动路径**从未申请过** POST_NOTIFICATIONS（targetSdk 35 →
-  //    Android 13+ 新装默认拒绝）。全仓申请点只有 5 处，全在用户手动
-  //    触发路径（新建带提醒待办、进设置页点按钮）。
-  //    修法：首帧后一次性申请（`ensureFirstRunPermission` 内部有
-  //    `hasAskedPermission()` 去重，不会每次启动都弹）；申请到就立刻
-  //    重排，让第一批提醒真正落地。
-  WidgetsBinding.instance.addPostFrameCallback((_) async {
-    try {
-      final granted = await NotificationService.ensureFirstRunPermission();
-      if (granted) await CourseReminderService.rescheduleAll();
-    } catch (_) {
-      // 权限申请失败不能影响启动
-    }
-  });
+  // 启动只重排提醒。通知权限由用户在引导或开启提醒时主动申请。
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -141,7 +124,7 @@ void main() async {
 /// 代价是启动时多几十毫秒的读盘（全是 SharedPreferences，无网络）。
 Future<void> loadAppearance() async {
   try {
-    final config = await StorageService.loadUserConfig();
+    final config = await StorageService.loadThemePreferences();
     AppTheme.setMode(config.themeMode);
     // v1.8.0：恢复自定义主题色（0 = 未设置，保持默认墨黑）
     if (config.primaryColor != 0) {
@@ -155,12 +138,19 @@ Future<void> loadAppearance() async {
     // 2026-11-04（实验性）：手绘纸纹背景。只存一个稳定 id（默认 none），
     // 读失败 / 遇到未知 id 都回落 none —— 绝不能让一个坏字符串挡住启动。
     await restoreHandDrawnBackground();
+    // 界面风格和 Native 材质
+    AppTheme.setNativeFinish(
+      NativeFinish.fromId(await StorageService.loadNativeFinish()),
+    );
+    AppTheme.setDesignStyle(
+      AppDesignStyle.fromId(await StorageService.loadDesignStyle()),
+    );
     // 全局圆角：启动时必须 apply 一次，否则设置页滑杆的值存了、重启却回到默认。
     AppTheme.setRadiusScale(await StorageService.loadUiRadiusScale());
     // 字体缩放 / 动画时长：启动时读出并 apply（否则设置里改了、重启就丢）。
     UiPrefs.setTextScale(await StorageService.loadUiTextScale());
     UiPrefs.setMotion(await StorageService.loadUiMotion());
-    // 振动强度：2026-11-03（1.0.9）由开关升级为四档，老开关值自动迁移。
+    // 振动强度兼容旧开关、四档与当前五档。
     UiPrefs.setHapticLevel(await StorageService.loadUiHapticLevel());
     // 字体族：2026-11-03 新增「通用设置 · 字体设置」，同样要启动恢复。
     UiPrefs.setFontFamily(await StorageService.loadUiFontFamily());
@@ -181,11 +171,22 @@ class XiYuanToolboxApp extends StatefulWidget {
 class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     with WidgetsBindingObserver {
   ThemeMode _mode = AppTheme.currentMode;
+  Timer? _sessionTimer;
+  void _watchSession() {
+    _sessionTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(ControlService.maintainSession());
+      }
+    });
+  }
+
+
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _watchSession();
     // 外观已在 main() 的 loadAppearance() 里读完（首帧前），这里只补一次
     // 兜底 —— 万一有异常路径没跑到，也不会卡在默认值上。
     if (AppTheme.currentMode != _mode) {
@@ -225,6 +226,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     AppTheme.modeNotifier.removeListener(_onModeChanged);
     AppTheme.backgroundNotifier.removeListener(_onBackgroundChanged);
     AppTheme.backgroundDarkNotifier.removeListener(_onBackgroundChanged);
+    _sessionTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -265,7 +267,10 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     // 主题色可在设置页改动，用 ValueListenableBuilder 驱动 MaterialApp 重建，
     // 使全局（按钮 / 选中态 / 强调色）立即跟随。
     // 圆角同理：设置页一改就整树重建，否则回到别的页面还是旧圆角。
-    return ValueListenableBuilder<double>(
+    return InkDropThemeFlipHost(
+      child: ListenableBuilder(
+      listenable: AppTheme.appearance,
+      builder: (context, _) => ValueListenableBuilder<double>(
       valueListenable: AppTheme.radiusNotifier,
       builder: (context, _, __) => ValueListenableBuilder<int>(
         valueListenable: UiPrefs.notifier,
@@ -280,48 +285,41 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
           darkTheme: AppTheme.darkTheme,
           themeMode: _mode,
           navigatorObservers: [routeObserver],
+          // 系统组件（日期/时间选择器、文本选择菜单、对话框按钮）也跟着语言走。
+          // 以前只翻译了我们自己写的文案，Material 的还是英文/中文默认，
+          // 英文模式下就成了「英文系统控件 + 中文页面」。
+          locale: AppLocale.current == AppLanguage.en
+              ? const Locale('en')
+              : const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           // 全局字体缩放：所有文字一起放大/缩小（系统级观感）。
           // 同时挂上「点一下就震」的指针层监听（见 TapHapticsScope）。
-          //
-          // 🔴 2026-11-04（实验性）：手绘纸纹背景也挂在这里。
-          //    为什么必须是这里而不是任何页面内部：五个 Tab 各自带**不透明**
-          //    `Scaffold(backgroundColor: …)`，画在它们下面的纹理一行都看不见；
-          //    画在 Navigator 之上才是唯一能真正「全局」的位置。
-          //    纹理层内部是 `IgnorePointer`，不吃任何点击 / 滚动 / 手势；
-          //    `none` 时 `buildHandDrawnBackground` 直接原样返回 child，零开销。
-          //
-          //    用 ValueListenableBuilder 包一层（而不是直接读
-          //    `handDrawnBackgroundNotifier.value`）：MaterialApp 本身不会因
-          //    这个 notifier 重建，直接读的话在设置页选完要等下次别的原因重建
-          //    才生效。这里只重建这一层，Navigator（child）原样复用。
+          // 手绘纸纹在各页的 StyleAtmosphereBackdrop 中绘制，保证卡片和弹窗在其上方。
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: UiPrefs.textScaler),
-            child: TapHapticsScope(
-              child: ValueListenableBuilder<HandDrawnBackground>(
-                valueListenable: handDrawnBackgroundNotifier,
-                builder: (ctx, kind, __) => buildHandDrawnBackground(
-                  kind,
-                  // builder 的 context 在 `AnimatedTheme` 之内（framework
-                  // `_materialBuilder` 用 Builder 隔了一层），能读到当前主题。
-                  isDark: Theme.of(ctx).brightness == Brightness.dark,
-                  child: child!,
-                ),
+            // 应用内字号 × 系统字号：以前直接覆盖 textScaler，系统的大字体
+            // 完全失效。现在按 14 号正文换算出系统倍数，再乘应用内倍数，
+            // 最后夹一个上限，避免 2×2 之后整页溢出。
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(
+                ((MediaQuery.textScalerOf(context).scale(14) / 14) *
+                        UiPrefs.textScale)
+                    .clamp(0.8, 2.5),
               ),
             ),
+            child: TapHapticsScope(child: child!),
           ),
-          // 🔴 2026-11-03（1.0.9）：语言切换后除少数几个页面外全 App 不跟着变。
-          //    根因是 `home: const MainApp()` —— const 实例，`AppLocale.notifier`
-          //    变化只能让 MaterialApp 自己重建，MainApp 子树纹丝不动。
-          //    给 MainApp 换 key 会强制丢弃整棵子树重建，语言才真正全局生效；
-          //    key 只在语言变化时才换，不影响别的重建路径。
-          //    注意 key 加在 `home` 而不是 `builder` 的 child 上：后者会把
-          //    Navigator 一起重建，用户正在子页面切语言会被弹回首页。
-          home: MainApp(key: ValueKey<String>('locale-${AppLocale.current.code}')),
+          home: const MainApp(),
+        ),
         ),
         ),
         ),
       ),
+    ),
     );
   }
 }

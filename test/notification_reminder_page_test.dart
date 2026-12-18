@@ -67,8 +67,9 @@ void main() {
     final rows = find.byWidgetPredicate(
       (w) => w is SizedBox && w.height == 56.0,
     );
-    // 提醒 4 行（课程 / 待办 / 提前时间 / 通知岛）+ 后台与权限 6 行 = 10
-    expect(rows, findsNWidgets(10));
+    // 提醒 5 行（课程 / 待办 / 提前时间 / 天气 / 通知岛）+ 后台与权限 6 行 = 11
+    expect(find.text('天气提醒'), findsOneWidget);
+    expect(rows, findsNWidgets(11));
   });
 
   testWidgets('没有副标题小字，状态只用右侧一段文字', (tester) async {

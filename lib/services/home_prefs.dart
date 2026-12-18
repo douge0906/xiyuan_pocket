@@ -18,17 +18,42 @@ class HomePrefs {
   static const String _kWeekStrip = 'home_show_week_strip';
   static const String _kOverview = 'home_show_overview';
   static const String _kTodos = 'home_show_todos';
+  static const String _kWeather = 'home_show_weather';
 
-  /// 四个板块 id（设置页与本文件共用，避免手打字符串写错）。
+  /// 五个板块 id（设置页与本文件共用，避免手打字符串写错）。
   static const String idHeader = 'header';
   static const String idWeekStrip = 'weekStrip';
   static const String idOverview = 'overview';
+  static const String idWeather = 'weather';
   static const String idTodos = 'todos';
+  static const _orderKey = 'home_section_order';
+  static const _defaultOrder = [
+    idHeader,
+    idWeekStrip,
+    idOverview,
+    idWeather,
+    idTodos
+  ];
+  static List<String> _order = _defaultOrder;
+  static List<String> get order => _order;
 
-  /// 四个板块当前是否**显示**（默认全显示）。
+  static Future<void> reorder(int from, int to) async {
+    if (to > from) to--;
+    if (from == to) return;
+    final next = _order.toList();
+    final moved = next.removeAt(from);
+    next.insert(to, moved);
+    _order = List.unmodifiable(next);
+    notifier.value++;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_orderKey, _order);
+  }
+
+  /// 五个板块当前是否**显示**（默认全显示）。
   static bool showHeader = true;
   static bool showWeekStrip = true;
   static bool showOverview = true;
+  static bool showWeather = true;
   static bool showTodos = true;
 
   /// 变更通知：首页用 ValueListenableBuilder 监听它重建。
@@ -38,9 +63,15 @@ class HomePrefs {
   /// 隐藏掉的板块会肉眼可见地闪一下。与 [NavPrefs.ensureLoaded] 同一套路。
   static Future<void> ensureLoaded() async {
     final p = await SharedPreferences.getInstance();
+    final saved = p.getStringList(_orderKey) ?? const <String>[];
+    _order = List.unmodifiable(<String>{
+      ...saved.where(_defaultOrder.contains),
+      ..._defaultOrder,
+    });
     showHeader = p.getBool(_kHeader) ?? true;
     showWeekStrip = p.getBool(_kWeekStrip) ?? true;
     showOverview = p.getBool(_kOverview) ?? true;
+    showWeather = p.getBool(_kWeather) ?? true;
     showTodos = p.getBool(_kTodos) ?? true;
     notifier.value++;
   }
@@ -49,6 +80,7 @@ class HomePrefs {
     if (id == idHeader) return showHeader;
     if (id == idWeekStrip) return showWeekStrip;
     if (id == idOverview) return showOverview;
+    if (id == idWeather) return showWeather;
     if (id == idTodos) return showTodos;
     return true;
   }
@@ -65,6 +97,9 @@ class HomePrefs {
     } else if (id == idOverview) {
       showOverview = shown;
       await p.setBool(_kOverview, shown);
+    } else if (id == idWeather) {
+      showWeather = shown;
+      await p.setBool(_kWeather, shown);
     } else if (id == idTodos) {
       showTodos = shown;
       await p.setBool(_kTodos, shown);

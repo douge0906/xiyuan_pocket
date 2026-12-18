@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../services/app_locale.dart';
 import 'app_card.dart';
+import 'liquid_chrome.dart';
+
+extension SettingsInk on BuildContext {
+  Color get settingsAccent => actionColor;
+}
 
 /// 设置类页面共用的行组件（v1.0.9 收口）。
 ///
@@ -52,72 +58,78 @@ class SettingsCard extends StatelessWidget {
   }
 }
 
+/// 少量外观预览卡片按同行最高的内容排版，单列和最后一行不拉伸卡宽。
+class SettingsPreviewRow extends StatelessWidget {
+  const SettingsPreviewRow(
+      {super.key, required this.columns, required this.children});
+
+  final int columns;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            for (final child in children) Expanded(child: child),
+            for (var i = children.length; i < columns; i++) const Spacer(),
+          ],
+        ),
+      );
+}
+
 /// 卡片内分隔线：第一行之前不加。
 List<Widget> settingsWithDividers(BuildContext context, List<Widget> rows) {
+  final t = context.tokens;
   final out = <Widget>[];
   for (var i = 0; i < rows.length; i++) {
-    if (i > 0) out.add(Divider(height: 1, color: context.borderColor));
+    if (i > 0) {
+      out.add(Divider(
+        height: 1,
+        thickness: t.dividerThickness,
+        indent: t.style.isClassic ? 48 : t.dividerIndent,
+        color: context.borderColor,
+      ));
+    }
     out.add(rows[i]);
   }
   return out;
 }
 
-/// 跳转型一行：图标 + 标题 + 右侧当前值 + ›。
-///
-/// [value] 是右侧状态文案（「已开启」「12.3 MB」「v1.0.9」）。
-/// 不写灰色小字说明 —— 说明堆多了就是满屏噪音，而「右侧直接给当前值」
-/// 才是用户真正想知道的。
+/// 跳转型一行。当前值靠右，关键词等可编辑内容只显示一行预览。
 class SettingsEntryRow extends StatelessWidget {
   const SettingsEntryRow({
     super.key,
     required this.icon,
     required this.title,
     this.value,
+    this.preview,
+    this.trailingIcon = Icons.chevron_right,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String? value;
-  final VoidCallback onTap;
+  final String? preview;
+  final IconData trailingIcon;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 52),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: AppTheme.primaryColor),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody, color: context.textPrimary),
-                ),
-              ),
-              if (value != null && value!.isNotEmpty)
-                Text(value!,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        color: context.textTertiary)),
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right, size: 20, color: context.textTertiary),
-            ],
-          ),
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: _SettingsRow(
+          icon: icon,
+          title: title,
+          value: value,
+          preview: preview,
+          trailing: Icon(trailingIcon, size: 20, color: context.textTertiary),
         ),
-      ),
-    );
-  }
+      );
 }
 
-/// 就地操作一行：左边图标 + 标题，右边直接放控件（步进器 / 循环按钮）。
-///
-/// 和 [SettingsEntryRow] 的区别：没有 chevron、不跳转，右侧是能立刻改的控件。
+/// 就地操作一行，保留开关、步进器等控件本身的点击范围。
 class SettingsInlineRow extends StatelessWidget {
   const SettingsInlineRow({
     super.key,
@@ -131,20 +143,79 @@ class SettingsInlineRow extends StatelessWidget {
   final Widget trailing;
 
   @override
+  Widget build(BuildContext context) =>
+      _SettingsRow(icon: icon, title: title, trailing: trailing);
+}
+
+/// 标题、图标及分隔线对齐。短值按实际宽度排版，大字体时整行可以长高。
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.icon,
+    required this.title,
+    required this.trailing,
+    this.value,
+    this.preview,
+  });
+
+  final IconData icon;
+  final String title;
+  final Widget trailing;
+  final String? value;
+  final String? preview;
+
+  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+    final label = Text(title,
+        style:
+            TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary));
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(
+              icon,
+              size: 20,
+              color: context.tokens.useBareIcons
+                  ? context.textSecondary
+                  : context.settingsAccent,
+            ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                    fontSize: AppTheme.fontBody, color: context.textPrimary),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: preview != null
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                            label,
+                            const SizedBox(height: 2),
+                            Text(preview!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: AppTheme.fontSmall,
+                                    color: context.textSecondary)),
+                          ])
+                    : value == null || value!.isEmpty
+                        ? label
+                        : LayoutBuilder(
+                            builder: (context, box) => Row(children: [
+                                  Expanded(child: label),
+                                  const SizedBox(width: 8),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                        maxWidth: box.maxWidth * .48),
+                                    child: Text(value!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: AppTheme.fontSmall,
+                                            color: context.textTertiary)),
+                                  ),
+                                ])),
               ),
             ),
             const SizedBox(width: 8),
@@ -156,139 +227,88 @@ class SettingsInlineRow extends StatelessWidget {
   }
 }
 
-/// 一个候选项。
-class InlineSelectOption {
-  const InlineSelectOption({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-}
-
-/// 就地下拉选择器（v1.0.9 交互纠正的核心组件）。
-///
-/// 用户原话：「点最右侧的当前值，直接向下延伸出一个选择框」。
-/// 所以这里刻意**不是**弹窗、**不是** Wrap 换行胶囊：
-///
-///  · 触发热区 = **整行**（图标 + 标题 + 当前值 + 箭头），不是只有那几个字；
-///  · 展开体缩进 48，竖直列表，每项高 44，左文案右勾选；
-///  · 选中一项立即收起（不用再点一次行）；
-///  · 同时只允许一个展开 —— 由调用方用单值枚举控制，开新的自动收旧的。
-class InlineSelect extends StatelessWidget {
-  const InlineSelect({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.currentLabel,
-    required this.open,
-    required this.onToggle,
-    required this.options,
-  });
-
-  final IconData icon;
-  final String title;
-  final String currentLabel;
-  final bool open;
-  final VoidCallback onToggle;
-  final List<InlineSelectOption> options;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkWell(
-          onTap: onToggle,
-          child: SettingsInlineRow(
-            icon: icon,
-            title: title,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(currentLabel,
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        color: context.textTertiary)),
-                const SizedBox(width: 2),
-                AnimatedRotation(
-                  turns: open ? 0.5 : 0,
-                  duration: AppTheme.durBase,
-                  child: Icon(Icons.keyboard_arrow_down_rounded,
-                      size: 22, color: context.textTertiary),
+/// 单选项居中显示。仅列表滚动，关闭按钮始终可见。
+Future<T?> chooseSetting<T extends Object>(
+  BuildContext context, {
+  required String title,
+  required T current,
+  required List<(T, String)> options,
+}) =>
+    showDialog<T>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Dialog(
+        backgroundColor: ctx.surfaceColor,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: ctx.borderColor),
+        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+              child: Row(children: [
+                Expanded(
+                    child: Text(title,
+                        style: TextStyle(
+                            color: ctx.textPrimary,
+                            fontSize: AppTheme.fontTitle,
+                            fontWeight: FontWeight.w600))),
+                IconButton(
+                  tooltip: S.tr('关闭'),
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
                 ),
-              ],
+              ]),
             ),
-          ),
-        ),
-        // ClipRect + AnimatedSize 做展开收起的尺寸过渡。
-        // 收起态必须留 `SizedBox(width: double.infinity)` 撑宽 ——
-        // 换成 `SizedBox(height: 0)` 会让外层 Column 的宽度塌缩。
-        AnimatedSize(
-          duration: AppTheme.durBase,
-          curve: AppTheme.curveStandard,
-          alignment: Alignment.topCenter,
-          child: open
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(48, 0, 8, 6),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final o in options) _SelectItem(option: o),
-                    ],
-                  ),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
-      ],
-    );
-  }
-}
-
-class _SelectItem extends StatelessWidget {
-  const _SelectItem({required this.option});
-
-  final InlineSelectOption option;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = option.selected;
-    return InkWell(
-      onTap: option.onTap,
-      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-      child: SizedBox(
-        height: 44,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  option.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected
-                        ? AppTheme.primaryColor
-                        : context.textPrimary,
-                  ),
-                ),
+            Divider(height: 1, color: ctx.borderColor),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(children: [
+                  for (final (value, label) in options)
+                    Semantics(
+                      selected: value == current,
+                      inMutuallyExclusiveGroup: true,
+                      child: InkWell(
+                        onTap: () => Navigator.of(ctx).pop(value),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 52),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 8),
+                            child: Row(children: [
+                              Expanded(
+                                  child: Text(label,
+                                      style: TextStyle(
+                                        fontSize: AppTheme.fontBody,
+                                        color: ctx.textPrimary,
+                                        fontWeight: value == current
+                                            ? FontWeight.w600
+                                            : FontWeight.normal,
+                                      ))),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                  width: 22,
+                                  child: value == current
+                                      ? Icon(Icons.check_rounded,
+                                          size: 22, color: ctx.settingsAccent)
+                                      : null),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
               ),
-              if (selected)
-                Icon(Icons.check_rounded,
-                    size: 18, color: AppTheme.primaryColor),
-            ],
-          ),
+            ),
+          ]),
         ),
       ),
     );
-  }
-}
 
 /// 字号 `-_18_+` 步进器。
 ///
@@ -314,7 +334,24 @@ class SettingsStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     Widget btn(IconData icon, bool enabled, VoidCallback onTap) {
+      if (t.isNativeChrome) {
+        return LiquidChromeMetalButton(
+          onTap: enabled ? onTap : null,
+          tone: LiquidChromeMetalTone.silver,
+          borderRadius: 999,
+          width: 30,
+          height: 30,
+          padding: EdgeInsets.zero,
+          elevated: false,
+          child: Icon(
+            icon,
+            size: 18,
+            color: enabled ? t.ink : t.inkTertiary,
+          ),
+        );
+      }
       return InkWell(
         onTap: enabled ? onTap : null,
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -322,7 +359,7 @@ class SettingsStepper extends StatelessWidget {
           padding: const EdgeInsets.all(6),
           child: Icon(icon,
               size: 20,
-              color: enabled ? AppTheme.primaryColor : context.textTertiary),
+              color: enabled ? context.settingsAccent : context.textTertiary),
         ),
       );
     }
@@ -349,53 +386,96 @@ class SettingsStepper extends StatelessWidget {
   }
 }
 
-/// 单按钮循环档（振动强度用）。
-///
-/// 用户原话：「最右侧只保留一个按钮，点击直接切下一个档位」。
-/// 四档循环：关闭 → 轻 → 强 → 极强 → 关闭。
-class SettingsCycleChip extends StatelessWidget {
-  const SettingsCycleChip({
-    super.key,
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
+Future<bool> confirmSetting(
+  BuildContext context,
+  String title,
+  String message,
+  String action, {
+  bool destructive = false,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Row(children: [
+          Expanded(child: Text(title)),
+          IconButton(
+            tooltip: S.tr('关闭'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ]),
+        scrollable: true,
+        content: Text(message, style: const TextStyle(height: 1.5)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(S.t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: ctx.dangerColor,
+                    foregroundColor: AppTheme.foregroundOn(ctx.dangerColor),
+                  )
+                : null,
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ==
+    true;
 
-  final String label;
-
-  /// 档位 > 0 时用主色描边，为 0（关闭）时用普通边框 ——
-  /// 一眼能看出现在是「开着」还是「关了」。
-  final bool active;
-  final VoidCallback onTap;
-
+/// 折叠组与设置页使用同一套卡片、图标和主题色。
+class SettingsGroupCard extends StatelessWidget {
+  const SettingsGroupCard(
+      {super.key,
+      required this.title,
+      required this.icon,
+      required this.children,
+      this.initiallyExpanded = false,
+      this.subtitle,
+      this.warning = false});
+  final Widget title;
+  final IconData icon;
+  final List<Widget> children;
+  final bool initiallyExpanded, warning;
+  final Widget? subtitle;
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: active
-                ? AppTheme.primaryColor.withValues(alpha: 0.12)
-                : context.surfaceColor,
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            border: Border.all(
-              color: active ? AppTheme.primaryColor : context.borderColor,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: AppTheme.fontSmall,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-              color: active ? AppTheme.primaryColor : context.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
+    final ink = warning ? context.dangerColor : context.actionColor;
+    return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: SettingsCard(children: [
+          ExpansionTile(
+              initiallyExpanded: initiallyExpanded,
+              tilePadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              textColor: context.textPrimary,
+              collapsedTextColor: context.textPrimary,
+              iconColor: ink,
+              collapsedIconColor: context.textSecondary,
+              leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                      color: ink.withValues(alpha: .09),
+                      borderRadius:
+                          BorderRadius.circular(context.tokens.radiusMd)),
+                  child: Icon(icon, color: ink, size: 21)),
+              title: DefaultTextStyle.merge(
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, fontSize: 16),
+                  child: title),
+              subtitle: subtitle,
+              children: [
+                Divider(height: 1, color: context.borderColor),
+                ...children,
+                const SizedBox(height: 6)
+              ])
+        ]));
   }
 }

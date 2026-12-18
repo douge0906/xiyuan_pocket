@@ -37,14 +37,25 @@ void main() {
       }
     });
 
-    test('默认订阅 = 教务处 + 控制台公告', () {
-      expect(MessageChannelService.defaultSubscribedIds,
-          {kJwcChannelId, kControlAnnouncementChannelId});
+    test('默认订阅 = 教务处、公告、学工、图书馆与信息化', () {
+      expect(MessageChannelService.defaultSubscribedIds, {
+        kJwcChannelId,
+        kControlAnnouncementChannelId,
+        'xgc',
+        'library',
+        'nic'
+      });
     });
 
     test('从未保存过 → 用默认集合', () async {
       final ids = await MessageChannelService.loadSubscribed();
-      expect(ids, {kJwcChannelId, kControlAnnouncementChannelId});
+      expect(ids, {
+        kJwcChannelId,
+        kControlAnnouncementChannelId,
+        'xgc',
+        'library',
+        'nic'
+      });
     });
 
     test('🔴 保存过空集合 → 就是空的，不能自己长回来', () async {

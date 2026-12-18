@@ -6,15 +6,20 @@ import '../pages/tools/grade_query_page.dart';
 import '../pages/tools/exam_query_page.dart';
 import '../pages/tools/empty_classroom_page.dart';
 import '../pages/tools/my_study_page.dart';
+import '../pages/tools/evaluation_hub_page.dart';
 import '../pages/tools/resource_center_page.dart';
 import '../pages/tools/xyl_calendar_page.dart';
 import '../pages/tools/textbook_page.dart';
 import '../pages/tools/campus_map_page.dart';
 import '../pages/tools/handbook_page.dart';
 import '../pages/tools/chaoxing_sync_page.dart';
+import '../pages/tools/notebook_page.dart';
 import '../pages/tools/cprint_page.dart';
+import '../pages/tools/gomoku_page.dart';
+import '../pages/tools/doudizhu_page.dart';
 import '../pages/tools/timetable_search_page.dart';
 import '../pages/countdown_page.dart';
+import 'app_locale.dart';
 
 /// 全 App 共用的工具跳转逻辑（服务页复用）。
 class ToolNavigator {
@@ -48,6 +53,7 @@ class ToolNavigator {
     // 2026-11-05（用户 m24495 #3）：倒数日组件点某一格时把槽位序号带进来。
     // 其余工具用不到，保持可选、默认 null，老调用点一行不用改。
     Object? arguments,
+    VoidCallback? onViewed,
   }) async {
     // ① 需要登录的先过闸门：未登录 → 下方弹横条「请登录后才能使用」，**不跳转**
     if (loginRequired.contains(toolId)) {
@@ -61,12 +67,12 @@ class ToolNavigator {
 
     switch (toolId) {
       case 'grade_push':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const GradeQueryPage()));
+        final route=Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GradeQueryPage()));
+        if(onViewed!=null){await route;onViewed();}
         break;
       case 'exam_query':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ExamQueryPage()));
+        final route=Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExamQueryPage()));
+        if(onViewed!=null){await route;onViewed();}
         break;
       case 'empty_classroom':
         Navigator.of(context).push(
@@ -76,13 +82,17 @@ class ToolNavigator {
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const MyStudyPage()));
         break;
+      case 'student_evaluation':
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const EvaluationHubPage()));
+        break;
       case 'xyl_calendar':
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const XylCalendarPage()));
         break;
       case 'library':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ResourceCenterPage()));
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const ResourceCenterPage()));
         break;
       // 地图不需要登录（纯内置 3D 白模，离线单文件）；教材已在上面过闸门
       case 'textbook':
@@ -102,10 +112,23 @@ class ToolNavigator {
       // 桌面倒数日组件点击会落到 default 弹「该工具正在开发中」——
       // 用户从来没从组件真正进过倒数日页（用户 m24495 #3 报的
       // 「载入窗口小组件时出现问题」就是这个）。
+      case 'notebook':
+        await Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const NotebookPage()));
+        break;
+      // 五子棋：单人模式不需要登录；多人模式在页内自己过登录闸门。
+      case 'gomoku':
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const GomokuPage()));
+        break;
+      case 'doudizhu':
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const DoudizhuPage()));
+        break;
       // 学习通同步：独立的服务项页面（绑定 / 同步 / 解绑都在页内）。
       case 'chaoxing_sync':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ChaoxingSyncPage()));
+        final route=Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChaoxingSyncPage()));
+        if(onViewed!=null){await route;onViewed();}
         break;
       // 图书馆云打印：一个页面五个页签（上传 / 打印文档 / 扫描文档 /
       // 打印点 / 使用记录），与网页版的功能划分一致。
@@ -115,8 +138,8 @@ class ToolNavigator {
         break;
       // 锡院在线课表：主入口在课表页的导入面板，这里是服务页的次入口。
       case 'timetable_library':
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const TimetableSearchPage()));
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const TimetableSearchPage()));
         break;
       case 'countdown':
         Navigator.of(context).push(MaterialPageRoute(
@@ -127,7 +150,7 @@ class ToolNavigator {
         break;
       default:
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('该工具正在开发中')),
+          SnackBar(content: Text(S.tr('该工具正在开发中'))),
         );
     }
   }

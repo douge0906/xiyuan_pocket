@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/liquid_chrome.dart';
 
 // 「我的」页的各张卡片。
 //
@@ -33,7 +35,6 @@ class UserTitleHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: EdgeInsets.fromLTRB(
           20, MediaQuery.of(context).padding.top + 10, 8, 4),
@@ -43,7 +44,7 @@ class UserTitleHeader extends StatelessWidget {
           Expanded(
             child: Center(
               child: Text(
-                '掌上锡院',
+                S.tr('掌上锡院'),
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.bold,
@@ -53,12 +54,32 @@ class UserTitleHeader extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            onPressed: onOpenSettings,
-            tooltip: '设置',
-            icon: Icon(Icons.settings_rounded,
-                color: isDark ? Colors.white70 : const Color(0xFF6B7280)),
-          ),
+          if (context.tokens.isNativeChrome)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: LiquidChromeMetalButton(
+                key: const ValueKey('profile-settings'),
+                onTap: onOpenSettings,
+                tooltip: S.tr('设置'),
+                tone: LiquidChromeMetalTone.silver,
+                borderRadius: 999,
+                width: 38,
+                height: 38,
+                padding: EdgeInsets.zero,
+                child: Icon(
+                  Icons.settings_rounded,
+                  size: 19,
+                  color: context.tokens.ink,
+                ),
+              ),
+            )
+          else
+            IconButton(
+              key: const ValueKey('profile-settings'),
+              onPressed: onOpenSettings,
+              tooltip: S.tr('设置'),
+              icon: Icon(Icons.settings_rounded, color: context.textPrimary),
+            ),
         ],
       ),
     );
@@ -99,9 +120,9 @@ class UserInfoCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: Column(
         children: [
-          _infoRow(context, Icons.account_circle_outlined, '姓名', name),
+          _infoRow(context, Icons.account_circle_outlined, S.tr('姓名'), name),
           Divider(height: 1, color: context.borderColor),
-          _infoRow(context, Icons.badge_outlined, '学号', studentId),
+          _infoRow(context, Icons.badge_outlined, S.tr('学号'), studentId),
           Divider(height: 1, color: context.borderColor),
           _dormRow(context),
         ],
@@ -118,19 +139,20 @@ class UserInfoCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: rowPadding),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Text(
               label,
-              style: TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey.shade500),
+              style: TextStyle(
+                  fontSize: AppTheme.fontBody, color: context.textSecondary),
             ),
-            const Spacer(),
-            Flexible(
+            const SizedBox(width: 8),
+            Expanded(
               child: Text(
                 display,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.left,
+                textAlign: TextAlign.end,
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   fontWeight: FontWeight.w500,
@@ -146,7 +168,8 @@ class UserInfoCard extends StatelessWidget {
 
   /// 宿舍行：值 + 淡灰 `>`，整行可点。
   Widget _dormRow(BuildContext context) {
-    final text = dormText.trim().isEmpty ? '未填写' : dormText.trim();
+    final empty = dormText.trim().isEmpty;
+    final text = empty ? S.tr('未填写') : dormText.trim();
     return InkWell(
       onTap: onDormTap,
       child: SizedBox(
@@ -155,29 +178,28 @@ class UserInfoCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: rowPadding),
           child: Row(
             children: [
-              Icon(Icons.bed_outlined, size: 20, color: AppTheme.primaryColor),
+              Icon(Icons.bed_outlined, size: 20, color: context.actionColor),
               const SizedBox(width: 12),
-              Text('宿舍',
-                  style:
-                      TextStyle(fontSize: AppTheme.fontBody, color: Colors.grey.shade500)),
-              const Spacer(),
-              Flexible(
+              Text(S.tr('宿舍'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: context.textSecondary)),
+              const SizedBox(width: 8),
+              Expanded(
                 child: Text(
                   text,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.left,
+                  textAlign: TextAlign.end,
                   style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     fontWeight: FontWeight.w500,
-                    color: text == '未填写'
-                        ? Colors.grey.shade400
-                        : context.textPrimary,
+                    color: empty ? context.textTertiary : context.textPrimary,
                   ),
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(Icons.chevron_right, size: 18, color: Colors.grey.shade400),
+              Icon(Icons.chevron_right, size: 18, color: context.textTertiary),
             ],
           ),
         ),

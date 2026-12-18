@@ -1,3 +1,6 @@
+import '../theme/app_theme.dart';
+import '../services/ui_prefs.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 /// 统一按压反馈：按下时轻微缩小，松手回弹。
@@ -32,22 +35,57 @@ class Pressable extends StatefulWidget {
 
 class _PressableState extends State<Pressable> {
   bool _pressed = false;
+  bool _focused = false;
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null || widget.onLongPress != null;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-      onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-      onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      child: AnimatedScale(
-        scale: _pressed ? widget.scale : 1.0,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        child: widget.child,
+    final animate =
+        !UiPrefs.motionOff && !MediaQuery.disableAnimationsOf(context);
+    final color = Theme.of(context).colorScheme.primary;
+    return FocusableActionDetector(
+      enabled: widget.onTap != null,
+      mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap?.call();
+          return null;
+        }),
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: AnimatedScale(
+          scale: enabled && animate && _pressed ? widget.scale : 1.0,
+          duration: animate
+              ? UiPrefs.dur(const Duration(milliseconds: 120))
+              : Duration.zero,
+          curve: Curves.easeOut,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              color: enabled && (_hover || (_pressed && !animate))
+                  ? color.withValues(alpha: .06)
+                  : null,
+              border: enabled && _focused
+                  ? Border.all(color: color, width: 2)
+                  : null,
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            ),
+            child: widget.child,
+          ),
+        ),
       ),
     );
   }

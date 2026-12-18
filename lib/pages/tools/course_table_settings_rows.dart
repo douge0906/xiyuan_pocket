@@ -1,4 +1,4 @@
-part of 'course_table_settings_page.dart';
+﻿part of 'course_table_settings_page.dart';
 
 /// 「课表设置」页的行级 UI 构建（2026-11-02 C2 拆分）。
 ///
@@ -44,16 +44,21 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
     final p = key.split('|');
     if (p.length < 6) return key;
     final wd = switch (int.tryParse(p[2]) ?? 1) {
-      0 => '每天',
-      -1 => '工作日',
-      final w => '周$w',
+      0 => S.tr('每天'),
+      -1 => S.tr('工作日'),
+      final w => S.trArgs('周{n}', {'n': w}),
     };
-    final teacher = p[1].isEmpty ? '' : '（${p[1]}）';
-    return '${p[0]}$teacher · $wd 第${p[3]}-${p[4]}节';
+    final teacher = p[1].isEmpty ? '' : S.trArgs('（{t}）', {'t': p[1]});
+    return S.trArgs('{name}{teacher} · {wd} 第{start}-{end}节', {
+      'name': p[0],
+      'teacher': teacher,
+      'wd': wd,
+      'start': p[3],
+      'end': p[4],
+    });
   }
 
-  /// 色彩方案行（v1.6.9；2026-10-16 起升级为「整套外观方案」）：
-  /// 一排三个色卡，点了**立即套用该方案的配色 + 外观预设**（圆角 / 课节 / 边框等）。
+  /// 色彩方案行：仅切换课程卡配色，整套外观由保存的方案管理。
   ///
   /// 色卡里的小圆点用**同一批示例色**在该方案下的实际颜色 ——
   /// 三套方案并排一眼能比出区别（用户要求：不要只给文字档位名字）。
@@ -66,10 +71,10 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
           Row(
             children: [
               Icon(Icons.palette_outlined,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: _selectionColor),
               const SizedBox(width: 12),
               Expanded(
-                child: Text('色彩方案',
+                child: Text(S.tr('课程配色'),
                     style:
                         TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary)),
               ),
@@ -77,7 +82,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.primaryColor,
+                    color: _selectionColor,
                   )),
             ],
           ),
@@ -109,13 +114,13 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
           Row(
             children: [
               Icon(Icons.reorder_rounded,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: _selectionColor),
               const SizedBox(width: 12),
-              Text('内容顺序',
+              Text(S.tr('内容顺序'),
                   style: TextStyle(
                       fontSize: AppTheme.fontBody, color: context.textPrimary)),
               const Spacer(),
-              Text('拖动排序',
+              Text(S.tr('拖动排序'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption, color: context.textTertiary)),
             ],
@@ -148,7 +153,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(labels[key] ?? key,
+                      child: Text(S.tr(labels[key] ?? key),
                           style: const TextStyle(fontSize: AppTheme.fontSmall)),
                     ),
                     ReorderableDragStartListener(
@@ -173,8 +178,8 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
     required ValueChanged<bool> onChanged,
     bool enabled = true,
   }) =>
-      SizedBox(
-        height: 48,
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
           child: Row(
@@ -182,7 +187,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
               Icon(icon,
                   size: 20,
                   color: enabled
-                      ? AppTheme.primaryColor
+                      ? _selectionColor
                       : context.textTertiary),
               const SizedBox(width: 12),
               Expanded(
@@ -198,8 +203,8 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                 child: Switch(
                   value: value,
                   onChanged: enabled ? onChanged : null,
-                  activeColor: Colors.white,
-                  activeTrackColor: AppTheme.primaryColor,
+                  activeColor: context.isDark ? context.surfaceColor : Colors.white,
+                  activeTrackColor: _selectionColor,
                 ),
               ),
             ],
@@ -235,7 +240,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
               Icon(icon,
                   size: 20,
                   color: enabled
-                      ? AppTheme.primaryColor
+                      ? _selectionColor
                       : context.textTertiary),
               const SizedBox(width: 12),
               Expanded(
@@ -252,7 +257,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w600,
                   color: enabled
-                      ? AppTheme.primaryColor
+                      ? _selectionColor
                       : context.textTertiary,
                 ),
               ),
@@ -263,13 +268,13 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 2.5,
-                activeTrackColor: AppTheme.primaryColor,
+                activeTrackColor: _selectionColor,
                 inactiveTrackColor: context.borderColor,
                 disabledActiveTrackColor:
                     AppTheme.primaryColor.withValues(alpha: 0.3),
                 disabledInactiveTrackColor:
                     context.borderColor.withValues(alpha: 0.7),
-                thumbColor: AppTheme.primaryColor,
+                thumbColor: _selectionColor,
                 disabledThumbColor: AppTheme.primaryColor.withValues(alpha: 0.3),
                 overlayColor: AppTheme.primaryColor.withValues(alpha: 0.12),
                 thumbShape: const RoundSliderThumbShape(
@@ -298,8 +303,8 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
     required VoidCallback onTap,
     bool danger = false,
   }) =>
-      SizedBox(
-        height: 48,
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
         child: InkWell(
           onTap: onTap,
           child: Padding(
@@ -308,7 +313,7 @@ extension _CourseTableSettingsRows on _CourseTableSettingsPageState {
               children: [
                 Icon(icon,
                     size: 20,
-                    color: danger ? AppTheme.danger : AppTheme.primaryColor),
+                    color: danger ? AppTheme.danger : _selectionColor),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(title,

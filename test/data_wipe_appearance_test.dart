@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:xiyuan_pocket/services/app_locale.dart';
+import 'package:xiyuan_pocket/services/countdown_store.dart';
 import 'package:xiyuan_pocket/services/data_wipe.dart';
 import 'package:xiyuan_pocket/services/nav_prefs.dart';
 import 'package:xiyuan_pocket/services/storage_service.dart';
@@ -43,6 +46,27 @@ void main() {
     AppLocale.current = AppLanguage.zh;
   });
 
+  test('清除文档只删除应用下载和课表背景', () async {
+    final docs = await Directory.systemTemp.createTemp('xiyuan-wipe-');
+    addTearDown(() async => docs.delete(recursive: true));
+    final resources = await Directory('${docs.path}/resource_center').create();
+    final download = await File('${resources.path}/notes.pdf').create();
+    final photos = [
+      await File('${docs.path}/course_background.png').create(),
+      await File('${docs.path}/course_background.new.png').create(),
+      await File('${docs.path}/course_background_20261212.png').create(),
+    ];
+    final exported = await File('${docs.path}/课表导出.json').create();
+
+    await DataWipe.clearOwnedDocuments(docs);
+
+    expect(await download.exists(), isFalse);
+    for (final photo in photos) {
+      expect(await photo.exists(), isFalse);
+    }
+    expect(await exported.exists(), isTrue);
+  });
+
   /// 把每一项外观都改成一个**明显的非默认值**。
   void makeEverythingNonDefault() {
     AppTheme.setMode(ThemeMode.dark);
@@ -57,6 +81,18 @@ void main() {
     UiPrefs.setFontFamily('serif');
     AppLocale.current = AppLanguage.en;
   }
+
+  test('清空数据同时清掉已经加载的倒数日', () async {
+    final store = CountdownStore.instance;
+    await store.load();
+    await store
+        .add(CountdownItem(id: 'demo', title: '考试', date: DateTime.now()));
+    expect(store.items, isNotEmpty);
+    await DataWipe.wipeAll();
+    expect(store.items, isEmpty);
+    await store.load();
+    expect(store.items, isEmpty);
+  });
 
   test('wipeAll 之后外观 8 项全部回默认', () async {
     makeEverythingNonDefault();
@@ -82,10 +118,10 @@ void main() {
     expect(AppTheme.backgroundDarkNotifier.value, isNull);
     expect(handDrawnBackgroundNotifier.value, HandDrawnBackground.none);
     expect(AppTheme.radiusScale, AppTheme.defaultRadiusScale);
-    expect(UiPrefs.textScale, 1.0);
+    expect(UiPrefs.textScale, 1.1);
     expect(UiPrefs.motion, 1.0);
     expect(UiPrefs.hapticLevel, 2);
-    expect(UiPrefs.fontFamily, '');
+    expect(UiPrefs.fontFamily, 'serif');
     expect(AppLocale.current, AppLanguage.zh);
   });
 
@@ -107,11 +143,12 @@ void main() {
     // `nav_layout_v1`（它只保证内存值回默认，不保证盘上无键）。真正的契约是
     // 「清完之后从头读一遍，读到的全等于默认」—— 也就是重启后的第一帧。
     final after = await SharedPreferences.getInstance();
-    expect(await StorageService.loadUiTextScale(), 1.0);
-    expect(await StorageService.loadUiFontFamily(), '');
+    expect(await StorageService.loadUiTextScale(), 1.1);
+    expect(await StorageService.loadUiFontFamily(), 'serif');
     expect(await StorageService.loadUiHapticLevel(), 2);
     expect(await StorageService.loadUiMotion(), 1.0);
-    expect(await StorageService.loadUiRadiusScale(), AppTheme.defaultRadiusScale);
+    expect(
+        await StorageService.loadUiRadiusScale(), AppTheme.defaultRadiusScale);
     expect(await StorageService.loadUiBackgroundColor(), isNull);
     expect(await StorageService.loadUiBackgroundColorDark(), isNull);
     expect(await StorageService.loadHandDrawnBackground(),

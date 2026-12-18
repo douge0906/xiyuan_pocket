@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/handbook_repository.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
+
+import '../../widgets/state_views.dart';
 
 /// 「锡院学生手册」——服务页入口。
 ///
@@ -42,20 +46,18 @@ class _HandbookPageState extends State<HandbookPage> {
       setState(() => _data = d);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = '手册数据载入失败：$e');
+      setState(() => _error = S.trArgs('手册数据载入失败：{e}', {'e': '$e'}));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('锡院学生手册',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        title: Text(S.tr('锡院学生手册'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: _buildBody(context),
@@ -67,7 +69,7 @@ class _HandbookPageState extends State<HandbookPage> {
     if (err != null) return _centered(context, Icons.error_outline_rounded, err);
     final d = _data;
     if (d == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingState();
     }
     return _home(context, d);
   }
@@ -98,7 +100,7 @@ class _HandbookPageState extends State<HandbookPage> {
     final cover = d.cover;
     final basis = cover.firstWhere(
       (t) => t.contains('内容依据'),
-      orElse: () => '内容依据：学校官网及各部门公开信息',
+      orElse: () => S.tr('内容依据：学校官网及各部门公开信息'),
     );
     final chapters = d.chapters.where((c) => !c.isAppendix).toList();
     final appendices = d.chapters.where((c) => c.isAppendix && !c.hidden).toList();
@@ -119,9 +121,9 @@ class _HandbookPageState extends State<HandbookPage> {
                 Row(
                   children: [
                     Icon(Icons.menu_book_rounded,
-                        size: 18, color: AppTheme.primaryColor),
+                        size: 18, color: context.actionColor),
                     const SizedBox(width: AppTheme.gapSm),
-                    Text('2026 版',
+                    Text(S.tr('2026 版'),
                         style: TextStyle(
                             fontSize: AppTheme.fontTitle,
                             fontWeight: FontWeight.bold,
@@ -139,10 +141,13 @@ class _HandbookPageState extends State<HandbookPage> {
                   spacing: AppTheme.gapSm,
                   runSpacing: AppTheme.gapXs,
                   children: [
-                    _statChip(context, '${d.chapterCount} 章 · ${d.appendixCount} 附录'),
-                    _statChip(context, '${d.sectionCount} 节 · ${d.tableCount} 张表'),
-                    _statChip(context, '${d.sourceFootnoteCount} 处来源'),
-                    _statChip(context, '全文照录'),
+                    _statChip(context,
+                        S.trArgs('{c} 章 · {a} 附录', {'c': d.chapterCount, 'a': d.appendixCount})),
+                    _statChip(context,
+                        S.trArgs('{s} 节 · {t} 张表', {'s': d.sectionCount, 't': d.tableCount})),
+                    _statChip(context,
+                        S.trArgs('{n} 处来源', {'n': d.sourceFootnoteCount})),
+                    _statChip(context, S.tr('全文照录')),
                   ],
                 ),
               ],
@@ -154,8 +159,8 @@ class _HandbookPageState extends State<HandbookPage> {
           _entryCard(
             context,
             icon: Icons.search_rounded,
-            title: '附：关键词一键查',
-            subtitle: '本地离线检索 · 命中后回跳手册原文',
+            title: S.tr('附：关键词一键查'),
+            subtitle: S.tr('本地离线检索 · 命中后回跳手册原文'),
             onTap: () => _push(context, HandbookSearchPage(data: d)),
           ),
           const SizedBox(height: AppTheme.gapMd),
@@ -164,19 +169,19 @@ class _HandbookPageState extends State<HandbookPage> {
           _entryCard(
             context,
             icon: Icons.verified_outlined,
-            title: '来源与覆盖',
-            subtitle: '使用约定 · 部门来源 · 规章制度目录',
+            title: S.tr('来源与覆盖'),
+            subtitle: S.tr('使用约定 · 部门来源 · 规章制度目录'),
             onTap: () => _push(context, HandbookSourcesPage(data: d)),
           ),
           const SizedBox(height: AppTheme.gapLg),
 
-          _sectionLabel(context, '正文 · ${chapters.length} 章'),
+          _sectionLabel(context, S.trArgs('正文 · {n} 章', {'n': chapters.length})),
           const SizedBox(height: AppTheme.gapSm),
           for (var i = 0; i < chapters.length; i++)
             _chapterTile(context, d, chapters[i], '${i + 1}'),
           const SizedBox(height: AppTheme.gapLg),
 
-          _sectionLabel(context, '附录 · ${appendices.length} 个'),
+          _sectionLabel(context, S.trArgs('附录 · {n} 个', {'n': appendices.length})),
           const SizedBox(height: AppTheme.gapSm),
           Wrap(
             spacing: AppTheme.gapSm,
@@ -197,7 +202,7 @@ class _HandbookPageState extends State<HandbookPage> {
           ),
           const SizedBox(height: AppTheme.gapLg),
           Text(
-            '本手册为 2026 版内容快照；金额、名额、时间类条款以当年通知为准。',
+            S.tr('本手册为 2026 版内容快照；金额、名额、时间类条款以当年通知为准。'),
             style: TextStyle(
                 fontSize: AppTheme.fontCaption,
                 color: context.textTertiary,
@@ -248,7 +253,7 @@ class _HandbookPageState extends State<HandbookPage> {
                   color: context.subtleFill,
                   borderRadius: AppTheme.radiusSmAll,
                 ),
-                child: Icon(icon, size: 20, color: AppTheme.primaryColor),
+                child: Icon(icon, size: 20, color: context.actionColor),
               ),
               const SizedBox(width: AppTheme.gapMd),
               Expanded(
@@ -304,7 +309,7 @@ class _HandbookPageState extends State<HandbookPage> {
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryColor)),
+                          color: context.actionColor)),
                 ),
                 const SizedBox(width: AppTheme.gapMd),
                 Expanded(
@@ -318,7 +323,8 @@ class _HandbookPageState extends State<HandbookPage> {
                               color: context.textPrimary)),
                       const SizedBox(height: 2),
                       Text(
-                          '${c.sectionCount} 节 · ${c.tableCount} 张表',
+                          S.trArgs('{s} 节 · {t} 张表',
+                              {'s': c.sectionCount, 't': c.tableCount}),
                           style: TextStyle(
                               fontSize: AppTheme.fontCaption,
                               color: context.textTertiary)),
@@ -445,7 +451,7 @@ class _HandbookChapterPageState extends State<HandbookChapterPage> {
               top: AppTheme.gapSm, bottom: AppTheme.gapSm),
           child: Row(
             children: [
-              Container(width: 3, height: 16, color: AppTheme.primaryColor),
+              Container(width: 3, height: 16, color: context.actionColor),
               const SizedBox(width: AppTheme.gapSm),
               Expanded(
                 child: Text(s.title,
@@ -464,14 +470,12 @@ class _HandbookChapterPageState extends State<HandbookChapterPage> {
     }
     body.add(const SizedBox(height: AppTheme.gapXl));
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(chapter.title,
             style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: SingleChildScrollView(
@@ -499,14 +503,12 @@ class HandbookSourcesPage extends StatelessWidget {
     final dChapter = data.chapter('附录 D');
     final cChapter = data.chapter('附录 C');
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('来源与覆盖',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        title: Text(S.tr('来源与覆盖'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: SingleChildScrollView(
@@ -514,7 +516,7 @@ class HandbookSourcesPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _label(context, '使用约定（原文）'),
+            _label(context, S.tr('使用约定（原文）')),
             const SizedBox(height: AppTheme.gapSm),
             AppCard(
               radius: AppTheme.radiusLg,
@@ -553,16 +555,16 @@ class HandbookSourcesPage extends StatelessWidget {
               spacing: AppTheme.gapSm,
               runSpacing: AppTheme.gapSm,
               children: [
-                _stat(context, '${data.sourceFootnoteCount} 处来源脚注'),
-                _stat(context, '${data.chapterCount} 章正文'),
-                _stat(context, '${data.tableCount} 张原文表'),
-                _stat(context, '2026.11 核验'),
+                _stat(context, S.trArgs('{n} 处来源脚注', {'n': data.sourceFootnoteCount})),
+                _stat(context, S.trArgs('{n} 章正文', {'n': data.chapterCount})),
+                _stat(context, S.trArgs('{n} 张原文表', {'n': data.tableCount})),
+                _stat(context, S.tr('2026.11 核验')),
               ],
             ),
             const SizedBox(height: AppTheme.gapLg),
 
             if (dChapter != null) ...[
-              _label(context, '附录 D · 信息来源与核验说明（原文表）'),
+              _label(context, S.tr('附录 D · 信息来源与核验说明（原文表）')),
               const SizedBox(height: AppTheme.gapSm),
               for (final s in dChapter.sections)
                 for (final b in s.blocks)
@@ -570,7 +572,7 @@ class HandbookSourcesPage extends StatelessWidget {
               const SizedBox(height: AppTheme.gapLg),
             ],
             if (cChapter != null) ...[
-              _label(context, '附录 C · 规章制度目录（原文表）'),
+              _label(context, S.tr('附录 C · 规章制度目录（原文表）')),
               const SizedBox(height: AppTheme.gapSm),
               for (final s in cChapter.sections)
                 for (final b in s.blocks)
@@ -578,7 +580,8 @@ class HandbookSourcesPage extends StatelessWidget {
               const SizedBox(height: AppTheme.gapLg),
             ],
 
-            _label(context, '覆盖主题 · ${data.visibleChapters.length} 类'),
+            _label(context,
+                S.trArgs('覆盖主题 · {n} 类', {'n': data.visibleChapters.length})),
             const SizedBox(height: AppTheme.gapSm),
             Wrap(
               spacing: AppTheme.gapSm,
@@ -602,8 +605,8 @@ class HandbookSourcesPage extends StatelessWidget {
             ),
             const SizedBox(height: AppTheme.gapLg),
             Text(
-              '附录 E 为付印前内部核验清单，不面向学生展示；'
-              '官网未给出的数值不臆造，保留「待核验」标记。',
+              S.tr('附录 E 为付印前内部核验清单，不面向学生展示；'
+                  '官网未给出的数值不臆造，保留「待核验」标记。'),
               style: TextStyle(
                   fontSize: AppTheme.fontCaption,
                   color: context.textTertiary,
@@ -700,14 +703,12 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
     final q = _query;
     final hits = q.isEmpty ? <HandbookHit>[] : widget.data.search(q);
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('关键词一键查',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.cardColor,
-        foregroundColor:
-            context.isDark ? Colors.white : AppTheme.primaryColor,
+        title: Text(S.tr('关键词一键查'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: context.styledBarColor,
+        foregroundColor: context.actionColor,
         elevation: 0,
       ),
       body: Column(
@@ -722,7 +723,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
               style: TextStyle(
                   fontSize: AppTheme.fontBody, color: context.textPrimary),
               decoration: InputDecoration(
-                hintText: '输入关键词，如「奖学金」「转专业」「425」',
+                hintText: S.tr('输入关键词，如「奖学金」「转专业」「425」'),
                 hintStyle: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textTertiary),
@@ -755,16 +756,16 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
       return _zeroState(
         context,
         icon: Icons.manage_search_rounded,
-        title: '关键词一键查（附带功能）',
-        subtitle: '主体是按章浏览的手册原文；这里只帮你快速定位到原文章节。',
+        title: S.tr('关键词一键查（附带功能）'),
+        subtitle: S.tr('主体是按章浏览的手册原文；这里只帮你快速定位到原文章节。'),
       );
     }
     if (hits.isEmpty) {
       return _zeroState(
         context,
         icon: Icons.search_off_rounded,
-        title: '没有找到相关内容',
-        subtitle: '换个关键词试试；检索仅覆盖 2026 版手册已有内容。',
+        title: S.tr('没有找到相关内容'),
+        subtitle: S.tr('换个关键词试试；检索仅覆盖 2026 版手册已有内容。'),
         showHot: true,
       );
     }
@@ -776,7 +777,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
       padding: const EdgeInsets.fromLTRB(
           AppTheme.gapLg, 0, AppTheme.gapLg, AppTheme.gapXl),
       children: [
-        Text('最佳答案 · 命中原文',
+        Text(S.tr('最佳答案 · 命中原文'),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 fontWeight: FontWeight.bold,
@@ -785,7 +786,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
         _bestCard(context, best),
         if (rest.isNotEmpty) ...[
           const SizedBox(height: AppTheme.gapLg),
-          Text('相关结果 · ${rest.length} 条',
+          Text(S.trArgs('相关结果 · {n} 条', {'n': rest.length}),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.bold,
@@ -831,7 +832,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
             child: TextButton.icon(
               onPressed: () => _jump(context, h),
               icon: const Icon(Icons.menu_book_rounded, size: 16),
-              label: const Text('查看章节原文'),
+              label: Text(S.tr('查看章节原文')),
             ),
           ),
         ],
@@ -906,7 +907,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
               color: context.subtleFill,
               borderRadius: AppTheme.radiusSmAll,
             ),
-            child: Text('来源',
+            child: Text(S.tr('来源'),
                 style: TextStyle(
                     fontSize: AppTheme.fontCaption,
                     color: context.successColor)),
@@ -944,7 +945,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
                   color: context.textSecondary,
                   height: AppTheme.lineBody)),
           const SizedBox(height: AppTheme.gapLg),
-          Text('热门词',
+          Text(S.tr('热门词'),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.bold,
@@ -956,7 +957,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
             children: [
               for (final w in _hotWords)
                 ActionChip(
-                  label: Text(w,
+                  label: Text(S.tr(w),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           color: context.textPrimary)),
@@ -967,8 +968,9 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
             ],
           ),
           const SizedBox(height: AppTheme.gapLg),
-          Text('覆盖 ${widget.data.visibleChapters.length} 个章节 / 附录，'
-              '检索在本地完成，不上传输入。',
+          Text(
+              S.trArgs('覆盖 {n} 个章节 / 附录，检索在本地完成，不上传输入。',
+                  {'n': widget.data.visibleChapters.length}),
               style: TextStyle(
                   fontSize: AppTheme.fontCaption,
                   color: context.textTertiary,
@@ -1034,7 +1036,7 @@ class HandbookBlockView extends StatelessWidget {
               Icon(Icons.verified_outlined,
                   size: 14, color: context.successColor),
               const SizedBox(width: 6),
-              Text('来源 · 原文照录',
+              Text(S.tr('来源 · 原文照录'),
                   style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       fontWeight: FontWeight.bold,

@@ -1,201 +1,73 @@
 <div align="center">
 
+![掌上锡院 · 你的学期，一目了然。安卓内测界面预览](docs/preview/cover.png)
+
 # 掌上锡院
 
-**永无广告　　永久开源**
+无锡学院同学的校园助手，由个人开发者和社区维护，与学校无隶属关系。
 
-课表、考试/成绩、一卡通、电费、待办 —— 集结一体。
+[**下载 Android 稳定版**](https://wxxydouge.icu/pocket)　·　[iPhone 网页版](https://wxxydouge.icu/pocket/ios)　·　[更新记录](https://wxxydouge.icu/pocket#changelog)　·　[反馈](https://wxxydouge.icu/pocket#help)
 
-Android · Flutter
+[![CI](https://github.com/douge0906/xiyuan_pocket/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/douge0906/xiyuan_pocket/actions/workflows/ci.yml)
+[![GPL v3](https://img.shields.io/badge/license-GPLv3-762090)](LICENSE)
+![Android 5.0 及以上](https://img.shields.io/badge/Android-5.0%2B-32664e)
+![Flutter](https://img.shields.io/badge/Flutter-3.29.3-1869ab)
 
 </div>
 
----
+## 今天要做什么？
 
-无锡学院（非官方）校园助手。个人开发者维护，与学校官方系统无关。
-## 待办 | 较大更新
+| 场景 | 可以做的事 |
+| --- | --- |
+| 早上赶课 | 导入教务或班级课表，逐条核对实验课，在桌面小组件看下一节课 |
+| 课间自习 | 按教学楼和节次找空教室，用校园地图找楼，查看教材和学业进度 |
+| 准备考试 | 看考试时间、成绩和校历，设置待办、重复提醒与倒数日 |
+| 回到宿舍 | 查一卡通消费和电费，查看校园消息，使用图书馆云打印 |
+| 和同学分享 | 导出课表方案，提交有权分享的资料，举报错误或侵权内容 |
 
-- [x] 桌面小组件支持
-- [ ] 设计软件图标
-- [ ] 苹果端适配
-- [x] 更多小组件类型支持
-- [x] 界面优化
-- [x] 更多个性化设置 以优先级排序
-- [x] 提高隐私性安全性
----
+Android 下载为 arm64。网页版独立更新，功能可能不同。安装前核对来源和版本，遇到签名冲突请先停止安装、保留旧数据并反馈。换机或清除数据前先导出课表，确认文件能打开。
 
-## 致谢
-感谢大盐泡提供的部分功能建议与授权///感谢群友初橙无校园网充值相关建议与代码支持
-<!-- 待补充 -->
-## 下载
+## 四套界面 · 开发版预览
 
-| | |
-|---|---|
-| 下载页 | **https://wxxydouge.icu/pocket** |
-| 系统要求 | Android 5.0 及以上 · arm64 |
-| 当前版本 | 见下载页（App 内也会提示更新） |
-| 许可 | GPLv3 · 永久免费 · 无广告 |
+以下为测试环境渲染的示例课表。点击图片看大图，可下载的功能以[稳定版说明](https://wxxydouge.icu/pocket#changelog)为准。
 
-安装包从下载页拿，App 内也会提示更新。
+| 默认经典 | Native 原生 | Stompbox Gig | Even Keel |
+| :---: | :---: | :---: | :---: |
+| ![经典](docs/preview/sky-classic-day.png) | ![原生](docs/preview/sky-native-day.png) | ![Stompbox](docs/preview/sky-stompbox-gig-day.png) | ![Even Keel](docs/preview/sky-even-keel-day.png) |
 
----
+<details><summary>查看夜间模式</summary>
 
-## 功能简介
+| 默认经典 | Native 原生 | Stompbox Gig | Even Keel |
+| :---: | :---: | :---: | :---: |
+| ![经典夜间](docs/preview/sky-classic-night.png) | ![原生夜间](docs/preview/sky-native-night.png) | ![Stompbox 夜间](docs/preview/sky-stompbox-gig-night.png) | ![Even Keel 夜间](docs/preview/sky-even-keel-night.png) |
 
-### 课表
+</details>
 
-- 教务系统一键导入，也支持手动添加
-- 多周次浏览，多套配色方案与自定义背景
-- 课表方案可导出、可导入，换手机不丢课表
-- 桌面小组件同步今日课程与「下一节课」
-- 上课前自动提醒
+## 使用前了解数据去向
 
-### 学业
+- 手机向对应学校系统提交登录凭据。项目维护者不需要你的密码、验证码或登录 Cookie。
+- 课程、成绩、余额和待办等可在本机缓存。设备登记、账号代号、更新和资源额度等会使用项目服务。上传课表、提交反馈、云打印和截图识别会发送所选内容。
+- 清除本机数据不会同时清除已分享内容和服务器记录。可从应用设置的意见反馈或官网反馈申请查询、更正或删除。请勿把个人资料贴进公开 Issue。
 
-- **我的学业**：培养方案全景 —— 计划学分 / 已修 / 在读 / 未修 / 未过一目了然，GPA 与学分进度直接对上教务
-- 成绩查询、考试查询、教材查询，按学期归档，本地缓存
-- 未过课程单独标红，选课状态与教务口径一致
-- **空教室查询**：按周次、星期、节次、楼号查没课的教室，带座位数
+[分支内隐私政策](assets/legal/privacy_policy.md) · [信息与权限清单](assets/legal/data_and_permissions.md) · [隐私修订、用户协议、投稿与举报讨论稿](docs/review/README.md)
 
-### 生活
+## 参与项目
 
-- 一卡通余额与消费明细
-- 宿舍电费查询
-- **校园地图**：可旋转的 3D 校园模型，按楼名搜索、按用途分类；离线可用，不申请定位权限
+[开发路线](docs/ROADMAP.md) · [贡献指南](CONTRIBUTING.md) · [架构说明](docs/ARCHITECTURE.md) · [问题与建议](https://github.com/douge0906/xiyuan_pocket/issues/new/choose) · [安全问题](SECURITY.md)
 
-### 待办
-
-- 到点提醒，支持每天 / 每周重复与三级优先级
-- 精确闹钟兜底：清掉后台、息屏也能响
-- 课程待办自动同步，删掉之后不会被重新加回来
-- 待办日历：月视图按待办数量显示深浅
-- 倒数日：桌面小组件可选格子显示
-
-### 资源中心
-
-- 教材中心按课程自动去重
-- 教材 PDF、历年试卷与配套答案；`.docx` 在线看正文，不用先下载
-- 上传需审核，可署名贡献者；每份资源可报问题
-- App 内直接下载与阅读，不跳出；「我的下载」统一管理本机已存文件
-- 邀请同学可加每日下载额度
-
-### 消息
-
-- 公告与校本资讯一起看，一个容器 + 多个来源
-- 首次安装就有内置快照，不用干等联网
-- 本地缓存离线可看
-
-### 个性化
-
-- 深色模式、主题色、背景色、字体、字号、圆角、振动强度
-- 首页板块自由组合，底部导航项可自定义隐藏与排序
-- 校历、学生手册、校园地图内置，离线可用
-- 语音输入
-
----
-
-## 安装
-
-从 [下载页](https://wxxydouge.icu/pocket) 下载 APK 直接安装。
-
-覆盖安装不会丢数据；换手机时课表可用「课表方案导出」迁移。
-
----
-
-## 构建
-
-环境：Flutter **3.29.3** · Dart 3.7.2 · JDK 21 · Android SDK 35
+本仓库为 Flutter 客户端。使用 Flutter 3.29.3、Dart 3.7.2、JDK 21 和 Android SDK 35。在项目目录执行以下命令。
 
 ```bash
 flutter pub get
-flutter run
-flutter test
-flutter build apk --release --target-platform android-arm64
-```
-
-正式发版**不要用上面的命令手打**：打出来的包不带版本号命名、不做 AAPT 校验，
-也落不到统一的交付目录。发版走 `xiyuan_ops/build_pocket.py`。
-
-## 开发
-
-改动提交前，这两条必须都是零问题：
-
-```bash
 flutter analyze lib test
 flutter test
+flutter run
 ```
 
-`flutter analyze` 默认把 info 也算失败（`--fatal-infos` 默认为 on），
-本地看到 `No issues found!` 才算过。
+## 致谢与许可
 
-结构说明、改 X 要动 Y、会出 bug 的约定、已知债务，见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+感谢大盐泡的功能建议与授权、初橙对校园网充值的建议与代码支持，以及提供设计、反馈和测试的同学。[第三方组件与素材](docs/CREDITS.md)
 
-## 项目结构
+代码采用 [GNU GPL v3](LICENSE)。请同时阅读许可文件末尾关于应用名称、图标和包名的说明。学校资料及用户投稿有各自的权利归属。
 
-```
-lib/
-├── main.dart            启动（327 行）
-├── app.dart             底部导航 / 主题装配 / 深链路由（771 行）
-├── pages/               59 个页面（30 顶层 + tools/ 18 + 子目录 11）
-├── services/            86 个服务
-│   ├── campus/          17 个 —— 全部学校抓取实现（最脆弱的一层）
-│   └── sources/         1 个抽象基类 + 3 个来源实现（教务处 / 校园资讯 / 控制台公告）
-├── widgets/             27 个可复用组件
-├── models/              9 个数据模型
-├── providers/           4 个 Riverpod 状态
-├── theme/               AppTheme（594 行）
-├── database/            待办持久化
-├── constants/           控制端地址
-└── repositories/        待办仓储
-test/                    97 个文件 / 687 个用例（flutter test 实跑）
-android/                 Kotlin 侧（桌面小组件 9 个文件）
-third_party/             两个本地 fork 的插件（原因见 pubspec.yaml 注释）
-```
-
-## 登录与数据
-
-用学校统一认证账号（学号 + 密码）登录。账号密码保存在手机本地安全存储，
-退出登录时一并清除；登录请求由手机直接发往学校系统，**密码不会离开这台手机**。
-
-绝大部分数据是**手机自己去学校网站抓的**：课表、成绩、考试、空教室、教材、
-一卡通余额、电费、教务公告。这些内容不经过任何第三方服务器，也不上传。
-
-需要联网到开发者自建服务端的是这几类：设备登记与登录断言、版本检查与更新、
-公告、校历、试卷题库、资源中心（含上传 / 额度 / 举报）、意见反馈、邀请同学、
-应用评分，以及下面单独说明的**课表图片识别**。这类请求会带上一个由设备信息
-单向派生、无法还原出原始设备号的安装标识，以及平台与 App 版本；登录后另带一个
-由学号在本地算出、服务端无法反推学号的伪名，和你自愿填写的显示名。
-
-**课表图片识别是唯一会把图片发出去的功能**：你在「图片识别导入课表」里主动选中的
-那一张图，会压缩到长边 1600px 以内后上传做文字识别，识别完成即丢弃、不存档。
-不选图就不会有任何图片离开手机。
-
-**不会上传**：统一认证密码、Cookie、课表 / 成绩 / 考试 / 教材 / 余额内容、
-通讯录、短信、位置、麦克风、摄像头数据，以及相册里你没有主动选中的任何图片。
-
-课表、成绩等数据保存在手机本地（`SharedPreferences` / secure storage），
-换机或清除数据后需重新登录拉取。
-
-> 隐私政策与用户协议目前是**占位版**
-> （[privacy_policy.md](assets/legal/privacy_policy.md) / [user_agreement.md](assets/legal/user_agreement.md)），
-> 正式条款尚未定稿，定稿后整份替换。上面这段是当前实际行为的最简说明。
-
-## 致谢
-
-感谢大盐泡提供的部分功能建议与授权，感谢群友初橙在校园网充值方面的建议与代码支持。
-
-## 贡献
-
-- 提问题、报缺陷、给建议：App 内「设置 → 意见反馈」，或到仓库提 Issue
-- 交代码：先看 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 的「关键约定」，再开 PR
-- 两个 `third_party/` 里的插件是本地 fork，改造原因写在 `pubspec.yaml` 注释里，**升级前先读注释**
-
-## 许可证
-
-本项目以 [GNU General Public License v3.0](LICENSE) 发布。
-
-<div align="center">
-
-苏ICP备2026052960号-1
-
-</div>
+[苏ICP备2026052960号-1](https://beian.miit.gov.cn/)

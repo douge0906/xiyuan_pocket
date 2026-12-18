@@ -24,7 +24,17 @@ class _EmptyTodoArtState extends State<EmptyTodoArt>
       vsync: this,
       duration: const Duration(milliseconds: 2600),
     );
-    if (!UiPrefs.motionOff) _ctrl.repeat(reverse: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (UiPrefs.motionOff || MediaQuery.disableAnimationsOf(context)) {
+      _ctrl.stop();
+      _ctrl.value = 0;
+    } else if (!_ctrl.isAnimating) {
+      _ctrl.repeat(reverse: true);
+    }
   }
 
   @override

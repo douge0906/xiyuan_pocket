@@ -1,7 +1,9 @@
+import '../services/ui_prefs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../services/login_sync_progress.dart';
 import '../theme/app_theme.dart';
 
@@ -53,6 +55,7 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       backgroundColor: context.cardColor,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
@@ -64,16 +67,18 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
       content: ValueListenableBuilder<List<LoginSyncItem>>(
         valueListenable: LoginSyncProgress.notifier,
         builder: (context, items, _) {
-          final total = items.length;
-          final done = items
-              .where((e) => e.status == LoginSyncStatus.done)
-              .length;
+          final total =
+              items.where((e) => e.status != LoginSyncStatus.skipped).length;
+          final done =
+              items.where((e) => e.status == LoginSyncStatus.done).length;
           final finished = items.every((e) =>
               e.status != LoginSyncStatus.pending &&
               e.status != LoginSyncStatus.running);
           return TweenAnimationBuilder<double>(
             tween: Tween<double>(begin: 0.94, end: 1),
-            duration: const Duration(milliseconds: 240),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : UiPrefs.dur(const Duration(milliseconds: 240)),
             curve: Curves.easeOutCubic,
             builder: (context, scale, child) => Transform.scale(
               scale: scale,
@@ -87,7 +92,8 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _header(context, finished: finished, done: done, total: total),
+                  _header(context,
+                      finished: finished, done: done, total: total),
                   const SizedBox(height: 16),
                   _progress(context, done: done, total: total),
                   const SizedBox(height: 16),
@@ -119,27 +125,27 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
-                    height: 44,
+                    height: 48,
                     child: finished
                         ? FilledButton(
                             onPressed: _closeIfOnTop,
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.primaryColor,
-                              foregroundColor: Colors.white,
+                              foregroundColor: AppTheme.onPrimaryColor,
                               shape: RoundedRectangleBorder(
                                 borderRadius:
                                     BorderRadius.circular(AppTheme.radiusMd),
                               ),
                             ),
-                            child: const Text('完成',
-                                style: TextStyle(
+                            child: Text(S.tr('完成'),
+                                style: const TextStyle(
                                     fontSize: AppTheme.fontBody,
                                     fontWeight: FontWeight.w600)),
                           )
                         : TextButton(
                             onPressed: _closeIfOnTop,
                             child: Text(
-                              '让它在后台继续',
+                              S.tr('让它在后台继续'),
                               style: TextStyle(
                                 fontSize: AppTheme.fontSmall,
                                 color: context.textTertiary,
@@ -164,9 +170,12 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
         // 圆徽里的勾：从 0.6 弹到 1，闭环比单摆一个图标更像「刚刚成功」。
         TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0.6, end: 1),
-          duration: const Duration(milliseconds: 420),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : UiPrefs.dur(const Duration(milliseconds: 420)),
           curve: Curves.easeOutBack,
-          builder: (context, v, child) => Transform.scale(scale: v, child: child),
+          builder: (context, v, child) =>
+              Transform.scale(scale: v, child: child),
           child: Container(
             width: 42,
             height: 42,
@@ -175,7 +184,11 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
               shape: BoxShape.circle,
             ),
             child: Icon(
-              finished ? Icons.check_rounded : Icons.sync_rounded,
+              finished
+                  ? (done == total
+                      ? Icons.check_rounded
+                      : Icons.info_outline_rounded)
+                  : Icons.sync_rounded,
               size: 22,
               color: AppTheme.primaryColor,
             ),
@@ -188,7 +201,7 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
             children: [
               const SizedBox(height: 1),
               Text(
-                '登录成功',
+                S.tr('登录成功'),
                 style: TextStyle(
                   fontSize: AppTheme.fontTitle,
                   fontWeight: FontWeight.w700,
@@ -198,9 +211,18 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
               ),
               const SizedBox(height: 5),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : UiPrefs.dur(const Duration(milliseconds: 200)),
                 child: Text(
-                  finished ? '都放好了，可以开始用了' : '正在把课表、成绩、一卡通放到手机上',
+                  !finished
+                      ? S.tr('正在同步课表、成绩和一卡通')
+                      : total == 0
+                          ? S.tr('当前设置下无需同步')
+                          : done == total
+                              ? S.tr('全部同步完成')
+                              : S.trArgs(
+                                  '有 {n} 项未同步，可在对应页面重试', {'n': total - done}),
                   key: ValueKey(finished),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
@@ -227,12 +249,15 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
     );
   }
 
-  Widget _progress(BuildContext context, {required int done, required int total}) {
+  Widget _progress(BuildContext context,
+      {required int done, required int total}) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0, end: total == 0 ? 0 : done / total),
-        duration: const Duration(milliseconds: 420),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : UiPrefs.dur(const Duration(milliseconds: 420)),
         curve: Curves.easeOutCubic,
         builder: (context, value, _) => LinearProgressIndicator(
           value: value,
@@ -249,11 +274,16 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
     late final Color tint;
     late final String status;
     switch (item.status) {
+      case LoginSyncStatus.skipped:
+        return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text('${item.step.title} · 已跳过',
+                style: Theme.of(context).textTheme.bodySmall));
       case LoginSyncStatus.pending:
         leading = Icon(Icons.circle_outlined,
             size: 15, color: context.textTertiary.withValues(alpha: 0.55));
         tint = context.textTertiary;
-        status = '等待中';
+        status = S.tr('等待中');
       case LoginSyncStatus.running:
         leading = SizedBox(
           width: 15,
@@ -264,13 +294,15 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
           ),
         );
         tint = AppTheme.primaryColor;
-        status = '${item.step.action}中…';
+        status = S.trArgs('{action}中…', {'action': item.step.action});
       case LoginSyncStatus.done:
         // 勾「长出来」：TweenAnimationBuilder 只在状态变化时重放。
         leading = TweenAnimationBuilder<double>(
           key: ValueKey('done-${item.step.name}'),
           tween: Tween<double>(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 320),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : UiPrefs.dur(const Duration(milliseconds: 320)),
           curve: Curves.easeOutBack,
           builder: (context, v, child) =>
               Transform.scale(scale: v.clamp(0.0, 1.2), child: child),
@@ -278,17 +310,19 @@ class _LoginSyncDialogState extends State<LoginSyncDialog> {
               size: 15, color: context.successColor),
         );
         tint = context.successColor;
-        status = '好了';
+        status = S.tr('好了');
       case LoginSyncStatus.failed:
         leading = Icon(Icons.remove_circle_outline_rounded,
             size: 15, color: context.textTertiary);
         tint = context.textTertiary;
-        status = item.note ?? '跳过';
+        status = item.note ?? S.tr('跳过');
     }
     final active = item.status == LoginSyncStatus.running ||
         item.status == LoginSyncStatus.done;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 260),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : UiPrefs.dur(const Duration(milliseconds: 200)),
       padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
       decoration: BoxDecoration(
         color: active

@@ -49,13 +49,14 @@ object InfoWidgetRenderer {
         for (id in ids) {
             // 2026-11-04（用户 m20455 #7）：逐 id 兜底，见 TodayWidgetRenderer 同处注释。
             try {
-                manager.updateAppWidget(id, build(context, json, kind))
+                manager.updateAppWidget(id, WidgetPresentation.apply(context, build(context, json, kind), R.id.info_root, if (kind == Kind.EXAM) "exam" else "card"))
                 applied++
             } catch (t: Throwable) {
                 WidgetDiagnostics.recordError(context, "info.updateAppWidget($kind, id=$id)", t)
             }
         }
         WidgetDiagnostics.recordApplied(context, if (kind == Kind.EXAM) "EXAM" else "CARD", applied, ids.size)
+        if (kind == Kind.EXAM) TodayWidgetRenderer.scheduleAlarmIfAny(context)
     }
 
     fun isInstalled(context: Context, kind: Kind): Boolean {
@@ -68,6 +69,49 @@ object InfoWidgetRenderer {
         return manager.getAppWidgetIds(ComponentName(context, cls)).isNotEmpty()
     }
 
+    private fun entries(root: JSONObject?): List<JSONObject> {
+        if (root == null || !root.optBoolean("hasExam")) return emptyList()
+        val following = root.optJSONArray("following")
+        return listOf(root) + (0 until (following?.length() ?: 0)).mapNotNull {
+            following?.optJSONObject(it)
+        }
+    }
+
+    private fun rank(exam: JSONObject, now: Long): Int {
+        val start = exam.optLong("startsAt")
+        if (start == 0L) return 3
+        if (start > now) return 1
+        return if (exam.optLong("endsAt") > now) 0 else 2
+    }
+
+    internal fun nextExam(root: JSONObject?, now: Long = System.currentTimeMillis()): Pair<JSONObject, Int>? =
+        entries(root).mapNotNull { exam ->
+            val days = CountdownWidgetRenderer.daysFromToday(exam.optString("date"))
+                ?: exam.optInt("daysLeft", 0)
+            val end = exam.optLong("endsAt")
+            if (end > 0 && end <= now) return@mapNotNull null
+            if (days < 0 && rank(exam, now) != 0) return@mapNotNull null
+            exam to days.coerceAtLeast(0)
+        }.minWithOrNull(compareBy({ it.second }, { rank(it.first, now) },
+            { it.first.optLong("startsAt", Long.MAX_VALUE) }))
+
+    internal fun nextBoundary(context: Context): Long? {
+        if (!isInstalled(context, Kind.EXAM)) return null
+        val raw = HomeWidgetPlugin.getData(context).getString(EXAM_KEY, null) ?: return null
+        val exams = entries(runCatching { JSONObject(raw) }.getOrNull())
+        if (exams.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val midnight = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DATE, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return exams.flatMap { listOf(it.optLong("startsAt"), it.optLong("endsAt")) }
+            .filter { it > now }.minOrNull()?.coerceAtMost(midnight) ?: midnight
+    }
+
     private fun build(context: Context, root: JSONObject?, kind: Kind): RemoteViews {
         val layout = if (kind == Kind.EXAM) R.layout.widget_exam else R.layout.widget_card
         val views = RemoteViews(context.packageName, layout)
@@ -76,9 +120,8 @@ object InfoWidgetRenderer {
         // 原来这行排在所有 setTextViewText 之前，一抛整份 RemoteViews 就被
         // updateAppWidget 的 try 丢掉 → 桌面停在 XML 默认文字、点击也没了。
         try {
-            views.setInt(
-                R.id.info_root,
-                "setBackgroundResource",
+            views.setImageViewResource(
+                R.id.pocket_backdrop,
                 if (dark) R.drawable.widget_card_bg_dark else R.drawable.widget_card_bg_light
             )
         } catch (t: Throwable) {
@@ -97,35 +140,48 @@ object InfoWidgetRenderer {
         )
 
         if (kind == Kind.EXAM) {
-            val hasExam = root?.optBoolean("hasExam", false) == true
-            val days = root?.optInt("daysLeft", 0) ?: 0
-            val name = root?.optString("name", "").orEmpty()
-            val meta = root?.optString("meta", "").orEmpty()
+            val next = nextExam(root)
+            val hasExam = next != null
+            val days = next?.second ?: 0
+            val name = next?.first?.optString("name").orEmpty()
+            val exam = next?.first
+            val date = exam?.optString("date").orEmpty()
+            val meta = if (date.isNotBlank()) {
+                val time = exam?.optString("startTime").orEmpty()
+                val room = exam?.optString("classroom").orEmpty()
+                val whenText = listOf(date, time).filter { it.isNotBlank() }.joinToString(" · ")
+                listOf(whenText, room).filter { it.isNotBlank() }.joinToString("\n")
+            } else {
+                exam?.optString("meta").orEmpty()
+            }
+            views.setInt(R.id.date_icon, "setColorFilter", accent)
+            views.setTextColor(R.id.info_title, primary)
             views.setTextViewText(
                 R.id.info_headline,
                 if (hasExam && name.isNotEmpty()) name else "暂无考试安排"
             )
             views.setTextColor(R.id.info_headline, primary)
             views.setTextViewTextSize(
-                R.id.info_headline, TypedValue.COMPLEX_UNIT_SP, 14f * scale
+                R.id.info_headline, TypedValue.COMPLEX_UNIT_SP, 13f * scale
             )
             views.setTextViewText(
                 R.id.info_value,
-                if (hasExam) {
-                    if (days <= 0) "今天" else "$days 天"
-                } else {
-                    ""
+                when {
+                    !hasExam -> "—"
+                    exam != null && rank(exam, System.currentTimeMillis()) == 0 -> "进行中"
+                    else -> CountdownWidgetRenderer.dayLabel(days)
                 }
             )
-            views.setTextColor(R.id.info_value, primary)
+            views.setTextColor(R.id.info_value, accent)
             views.setTextViewTextSize(
-                R.id.info_value, TypedValue.COMPLEX_UNIT_SP, 30f * scale
+                R.id.info_value, TypedValue.COMPLEX_UNIT_SP, 34f * scale
             )
             views.setTextViewText(
                 R.id.info_meta,
                 if (hasExam) meta else "打开 App 同步考试安排"
             )
             views.setTextColor(R.id.info_meta, secondary)
+            views.setTextViewTextSize(R.id.info_meta, TypedValue.COMPLEX_UNIT_SP, 10f * scale)
         } else {
             val hasBalance = root?.optBoolean("hasBalance", false) == true
             val balance = root?.optDouble("balance", 0.0) ?: 0.0

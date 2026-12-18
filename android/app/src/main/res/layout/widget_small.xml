@@ -3,13 +3,24 @@
      2026-10-12 改版：原来两行是「课程名 / 时间 教室」挤在一行，
      现在拆成三行 —— 课程名 / 时间 / 教室，一行一件事。
      ⚠️ 三行比两行高，minHeight 相应提到 60dp（见 widget_small_info.xml）。 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent">
+     <ImageView
+         android:id="@+id/pocket_backdrop"
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
+         android:importantForAccessibility="no"
+         android:scaleType="fitXY"
+         android:src="@drawable/widget_card_bg_light" />
+
+ <LinearLayout
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:background="@drawable/widget_card_bg_light"
+
     android:padding="6dp">
 
     <ImageView
@@ -59,3 +70,4 @@
             android:textColor="#667085" />
     </LinearLayout>
 </LinearLayout>
+</FrameLayout>

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 // `CampusException` 定义在 jwgl_client.dart，而它自己也 import 本文件 ——
 // Dart 允许库级循环 import（两边的类都只在方法体里互相引用）。
@@ -480,8 +481,8 @@ class CampusSession extends CampusSessionBase {
     // boundary 用时间戳 + 随机数：只要不和服务端解析器的分隔符撞上就行。
     final boundary = '----XiyuanCprint'
         '${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
-    final body = <int>[];
-    void text(String s) => body.addAll(utf8.encode(s));
+    final body = BytesBuilder(copy: false);
+    void text(String value) => body.add(utf8.encode(value));
 
     fields.forEach((k, v) {
       text('--$boundary\r\n');
@@ -492,13 +493,13 @@ class CampusSession extends CampusSessionBase {
     text('Content-Disposition: form-data; name="$fileField"; '
         'filename="$fileName"\r\n');
     text('Content-Type: ${fileContentType ?? 'application/octet-stream'}\r\n\r\n');
-    body.addAll(fileBytes);
+    body.add(fileBytes);
     text('\r\n--$boundary--\r\n');
 
     return _sendRawBytes(
       'POST',
       url,
-      bodyBytes: body,
+      bodyBytes: body.takeBytes(),
       contentType: 'multipart/form-data; boundary=$boundary',
       headers: headers,
       followRedirects: followRedirects,

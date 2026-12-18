@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/message_source.dart';
 import '../../theme/app_theme.dart';
 
@@ -68,7 +69,7 @@ class _ChannelPickerDialogState extends State<_ChannelPickerDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      '订阅栏目',
+                      S.tr('订阅栏目'),
                       style: TextStyle(
                         fontSize: AppTheme.fontTitle,
                         fontWeight: FontWeight.bold,
@@ -81,7 +82,7 @@ class _ChannelPickerDialogState extends State<_ChannelPickerDialog> {
               ),
               const SizedBox(height: 4),
               Text(
-                '勾选后该栏目会出现在消息页顶部；取消勾选即隐藏。',
+                S.tr('勾选后该栏目会出现在消息页顶部；取消勾选即隐藏。'),
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   height: 1.4,
@@ -108,13 +109,13 @@ class _ChannelPickerDialogState extends State<_ChannelPickerDialog> {
                   onPressed: () => Navigator.of(context).pop(_sel),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryColor,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppTheme.onPrimaryColor,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     ),
                   ),
-                  child: const Text('完成'),
+                  child: Text(S.tr('完成')),
                 ),
               ),
             ],

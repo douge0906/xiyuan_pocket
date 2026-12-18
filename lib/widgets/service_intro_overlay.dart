@@ -1,29 +1,21 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/service_group.dart';
 import '../models/tool_model.dart';
+import '../services/app_locale.dart';
+import '../services/haptics.dart';
 import '../theme/app_theme.dart';
 
-/// 服务页的「新功能」叠层卡片。
-///
-/// 2026-11-27 用户第 2 条要求重做，相比 11-26 的第一版：
-/// 1. 卡片变小、几张牌有明显折叠层次，底下有小圆点表示还剩几张；
-/// 2. **向左滑 = 启用，向右滑 = 不启用（丢弃）**，另外给两个淡按钮兜底；
-/// 3. 处理结果直接落到「服务设置页」的启用/隐藏状态上 —— 这里滑一下，
-///    设置页里那个开关就跟着变，不再是一个只看不动的介绍页；
-/// 4. 弹哪几张由「这条服务有没有被处理过」决定（见 toolbox_page 的
-///    `_maybeShowIntro`），以后加新服务不用再手改展示清单。
-///
-/// 为什么不用 showDialog：灰层、牌堆、格子高亮要同时动，放进 Navigator
-/// 就拿不到页面坐标，也压不住底下的 TabBar 动画。
+/// 每次介绍一项服务，向左启用，向右暂时隐藏。
+/// 卡片和按钮共用相同的决定回调。
 class ServiceIntroOverlay extends StatefulWidget {
   const ServiceIntroOverlay({
     super.key,
     required this.tools,
     required this.onDecided,
+    required this.onAcceptAll,
     required this.onFinished,
   });
 
@@ -32,6 +24,9 @@ class ServiceIntroOverlay extends StatefulWidget {
 
   /// 用户对某一条做了决定：`enabled` 为 true 表示启用（保留），false 表示不启用。
   final void Function(ToolModel tool, bool enabled) onDecided;
+
+  /// 一键把剩下的服务全部启用（不再逐张确认）。
+  final VoidCallback onAcceptAll;
 
   /// 全部处理完（或被划完）。
   final VoidCallback onFinished;
@@ -108,7 +103,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
 
   void _shakeIt() {
     if (_flying != null) return;
-    HapticFeedback.mediumImpact();
+    Haptics.tap();
     _shake.forward(from: 0);
   }
 
@@ -124,11 +119,12 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
     }
 
     final total = widget.tools.length;
-    final shown = math.min(total, 3);
+    // 2026-12-08 用户要求：确认一个才出现一个，不要一次把后面几张也摆出来。
+    // 张数仍由父级列表决定；这里始终只渲染最上面一张，剩下的用圆点提示。
+    const shown = 1;
 
-    return Positioned.fill(
-      child: Stack(
-        children: [
+    return Stack(
+      children: [
           // 灰层：点它就抖一下卡片，不关闭 —— 用户要么做决定，要么点「知道了」。
           Positioned.fill(
             child: GestureDetector(
@@ -164,8 +160,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
               },
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -175,8 +170,8 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
       children: [
         SizedBox(
           width: 300,
-          // 3 张牌，最下面那张往上错开 40px，还要留旋转的余量。
-          height: 372,
+          // 只渲染一张牌；高度留够拖动旋转的余量（转动后上下各多约 16px）。
+          height: 340,
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -191,16 +186,16 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
           mainAxisSize: MainAxisSize.min,
           children: [
             _choiceCard(
-              label: '不启用',
-              hint: '先放着',
+              label: S.tr('不启用'),
+              hint: S.tr('先放着'),
               icon: Icons.visibility_off_rounded,
               onTap: () => _decide(false),
               isDark: isDark,
             ),
             const SizedBox(width: 12),
             _choiceCard(
-              label: '启用',
-              hint: '加到服务页',
+              label: S.tr('启用'),
+              hint: S.tr('加到服务页'),
               icon: Icons.check_rounded,
               onTap: () => _decide(true),
               isDark: isDark,
@@ -208,9 +203,25 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _flying == null ? widget.onAcceptAll : null,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white,
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.30)),
+            minimumSize: const Size(0, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            textStyle: const TextStyle(fontSize: AppTheme.fontSmall),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+            ),
+          ),
+          icon: const Icon(Icons.done_all_rounded, size: 17),
+          label: Text(S.trArgs('一键加入全部（{n}）', {'n': total})),
+        ),
         const SizedBox(height: 10),
         Text(
-          '也可以直接把卡片往左 / 往右滑',
+          S.tr('也可以直接把卡片往左 / 往右滑'),
           style: TextStyle(
             fontSize: AppTheme.fontCaption,
             color: Colors.white.withValues(alpha: 0.62),
@@ -304,7 +315,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
               ),
               const Spacer(),
               Text(
-                dropping ? '不启用' : (enabling ? '启用' : '新功能'),
+                dropping ? S.tr('不启用') : (enabling ? S.tr('启用') : S.tr('新功能')),
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w600,
@@ -327,7 +338,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
           ),
           const SizedBox(height: 6),
           Text(
-            ServiceGroup.titleOf(tool.group),
+            S.tr(ServiceGroup.titleOf(tool.group)),
             style: TextStyle(
               fontSize: AppTheme.fontCaption,
               color: context.textTertiary,
@@ -351,7 +362,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '向左滑动启用 · 向右滑动不启用',
+                  S.tr('向左滑动启用 · 向右滑动不启用'),
                   style: TextStyle(
                     fontSize: AppTheme.fontCaption,
                     color: context.textTertiary,
@@ -368,6 +379,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
 
     return GestureDetector(
       onPanUpdate: (d) => setState(() => _drag += d.delta),
+      onPanCancel: () => setState(() => _drag = Offset.zero),
       onPanEnd: (_) {
         final dx = _drag.dx;
         if (dx.abs() > 96) {
@@ -380,19 +392,28 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
     );
   }
 
-  /// 卡片上的一句话说明。优先用分组说明，其次按「要不要联网」给个中性描述。
   String _descOf(ToolModel tool) {
+    const details = {
+      'grade_push': '按学期查成绩，查看每门课的学分和绩点。',
+      'exam_query': '查看考试时间、考场和倒计时，也能自己添加或修改考试安排。',
+      'empty_classroom': '选好时间和教学楼，看看哪些教室可以自习。',
+      'my_study': '对照培养方案，看看已修多少学分、还缺哪些课。',
+      'student_evaluation': '给课程排序，生成评价，核对后再提交。',
+      'library': '按课程查找资料，下载到手机，或分享自己的文件。',
+      'xyl_calendar': '查看教学周和假期，点日期就能添加当天的待办。',
+      'textbook': '按学期查看每门课用哪本教材。',
+      'campus_map': '搜索教学楼、宿舍和食堂，选择起终点查看校内步行路线。不开定位也能手动选点。',
+      'student_handbook': '查阅校规和办事指南，用关键词找到相关条款。',
+      'notebook': '记下课堂要点，插入图片，再按课程整理笔记。',
+      'chaoxing_sync': '把学习通作业同步到待办，考试同步到考试安排。',
+      'cprint_scan': '上传要打印的文件，查看图书馆的打印记录和扫描件。',
+      'gomoku': '和电脑或同学下棋，结束后可以逐手复盘。',
+      'doudizhu': '和电脑练习出牌，或邀请同学一起玩。',
+      'timetable_library': '同学的课表可以直接导入，不用一门门加。',
+    };
+    if (details[tool.id] case final text?) return S.tr(text);
     final hint = ServiceGroup.hintOf(tool.group);
-    if (tool.id == 'cprint_scan') {
-      return '图书馆那台打印机，手机上就能传文件、看扫描件。';
-    }
-    if (tool.id == 'chaoxing_sync') {
-      return '把学习通的作业和考试拉进来，别漏交。';
-    }
-    if (tool.id == 'timetable_library') {
-      return '同学的课表可以直接导入，不用一门门加。';
-    }
-    return hint ?? (tool.needsNetwork ? '联网后可以用。' : '不需要联网。');
+    return hint ?? (tool.needsNetwork ? S.tr('联网后可以用。') : S.tr('不需要联网。'));
   }
 
   Widget _dots(int total) {
@@ -415,7 +436,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
         if (total > 6) ...[
           const SizedBox(width: 8),
           Text(
-            '共 $total 个',
+            S.trArgs('共 {n} 个', {'n': total}),
             style: TextStyle(
               fontSize: AppTheme.fontCaption,
               color: Colors.white.withValues(alpha: 0.72),
@@ -446,9 +467,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
         decoration: BoxDecoration(
           color: strong
               ? Colors.white
-              : (isDark
-                  ? Colors.white.withValues(alpha: 0.10)
-                  : Colors.white.withValues(alpha: 0.92)),
+              : (isDark ? const Color(0xFF262629) : Colors.white),
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(
             color: strong
@@ -495,5 +514,4 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
       ),
     );
   }
-
 }

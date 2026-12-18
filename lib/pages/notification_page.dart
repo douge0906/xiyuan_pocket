@@ -1,10 +1,21 @@
+import '../widgets/lilac_bento_chrome.dart';
+import '../widgets/liquid_chrome.dart';
+import '../widgets/stub_club_chrome.dart';
+import '../widgets/action_panel.dart';
+import '../services/inbox_prefs.dart';
+import '../services/sources/control_announcement_source.dart';
+import '../services/brief_prefs.dart';
+import 'message/inbox_settings.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/daily_weather_brief.dart';
+import '../widgets/daily_updates_card.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/state_views.dart';
 
 import '../models/message.dart';
+import '../services/app_locale.dart';
 import '../services/message_channel_service.dart';
 import '../services/current_tab.dart';
 import '../services/message_repository.dart';
@@ -17,6 +28,7 @@ import 'message/message_detail.dart';
 import 'message/msg_style.dart';
 import 'message_settings_page.dart';
 import '../widgets/coach_tip.dart';
+import '../widgets/style_chrome.dart';
 
 /// 消息页 —— **一个页签 = 一个消息源**，所有源的渲染完全同一套代码。
 ///
@@ -96,8 +108,113 @@ class _NotificationPageState extends State<NotificationPage>
   String _messageStyle = StorageService.kMessageStyleCard;
 
   /// 当前页签（顺序 = 注册顺序 = chip 顺序 = PageView 页序）。
-  List<MessageChannel> get _tabs =>
-      _repo.registeredSources.map((s) => s.channel).toList();
+  InboxPrefs? inbox;
+  String mode = '全部';
+  int? _lastRange;
+  Future<void> _pickMode() async {
+    final next = await pickAction(
+        context,
+        '消息筛选',
+        [
+          panelItem('全部', Icons.inbox_outlined),
+          panelItem('未读', Icons.mark_email_unread_outlined),
+          panelItem('收藏', Icons.star_outline_rounded),
+          panelItem('置顶', Icons.push_pin_outlined),
+          panelItem('关注', Icons.bookmark_outline_rounded),
+          panelItem('阅读与栏目', Icons.tune_rounded)
+        ],
+        selected: mode,
+        groupAt: 5,
+        caption: '长按消息可收藏或置顶');
+    if (!mounted || next == null) return;
+    if (next == '阅读与栏目' ||
+        next == '关注' && inbox?.list('follow').isEmpty == true) {
+      await Navigator.push(
+          context, MaterialPageRoute(builder: (_) => const InboxSettings()));
+      if (!mounted ||
+          next == '阅读与栏目' ||
+          inbox?.list('follow').isEmpty == true) {
+        return;
+      }
+    }
+    setState(() => mode = next);
+    if (next != '全部') {
+      final i = _tabs.indexWhere((t) => t.id == kDailyChannelId);
+      if (i >= 0) {
+        _switchTo(i);
+        if (_tabPageController.hasClients) _tabPageController.jumpToPage(i);
+      }
+    }
+  }
+
+  Future<void> _quick(Message m) async {
+    final prefs = inbox;
+    if (prefs == null || !prefs.current) return;
+    final fav = prefs.saved('fav').contains(m),
+        pin = prefs.saved('pin').contains(m);
+    final choice = await pickAction(context, m.title, [
+      panelItem(fav ? '取消收藏' : '收藏',
+          fav ? Icons.star_rounded : Icons.star_outline_rounded,
+          id: 'fav'),
+      panelItem(pin ? '取消置顶' : '置顶', Icons.push_pin_outlined, id: 'pin'),
+      if (_repo.isUnread(m)) panelItem('标为已读', Icons.done_rounded, id: 'read')
+    ]);
+    if (!mounted || choice == null || !prefs.current) return;
+    if (choice == 'read') {
+      await _repo.markRead(m);
+      return;
+    }
+    await prefs.toggle(choice, m);
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+            content: Text(choice == 'fav'
+                ? (fav ? '已取消收藏' : '已收藏，可在消息筛选中查看')
+                : (pin ? '已取消置顶' : '已置顶'))));
+    }
+  }
+
+  Timer? boundary;
+  List<MessageChannel> get _tabs {
+    final list = _repo.registeredSources.map((s) => s.channel).toList();
+    final order = inbox?.list('order') ?? [];
+    return [
+      for (final id in MessageChannelService.orderedIds(list.map((c) => c.id), order))
+        ...list.where((c) => c.id == id)
+    ];
+  }
+
+  Future<void> updateInbox() async {
+    final v = await InboxPrefs.load();
+    if (!mounted || !v.current) return;
+    final range = v.number('range', 2);
+    final refreshRange = _lastRange != null && _lastRange != range;
+    _lastRange = range;
+    setState(() => inbox = v);
+    final now = DateTime.now();
+    final time = v.brief.boundary(now);
+    boundary?.cancel();
+    if (time != null) boundary = Timer(time.difference(now), updateInbox);
+    if (!_booting) {
+      if (refreshRange) {
+        await _repo.load(kDailyChannelId,
+            mode: FetchMode.archive, silent: true);
+      }
+      if (mounted && _tabPageController.hasClients) {
+        _tabPageController.jumpToPage(_currentTabIndex);
+      }
+    }
+  }
+
+  Future<void> _manualRefresh() async {
+    _noticeWanted = true;
+    try {
+      await _repo.syncAll();
+    } finally {
+      _noticeWanted = false;
+    }
+  }
 
   /// 当前选中的页签下标；找不到时回落 0。
   int get _currentTabIndex {
@@ -111,6 +228,14 @@ class _NotificationPageState extends State<NotificationPage>
   @override
   void initState() {
     super.initState();
+    for (final v in [
+      InboxPrefs.revision,
+      BriefPrefs.revision,
+      StorageService.accountRevision
+    ]) {
+      v.addListener(updateInbox);
+    }
+    updateInbox();
     // 第 9 条 C：只在真正进到消息页且没看过时弹。
     unawaited(StorageService.loadGuideSeen('message_add').then((seen) {
       if (!mounted || seen) return;
@@ -125,6 +250,8 @@ class _NotificationPageState extends State<NotificationPage>
     // 从「我的 → 设置 → 消息设置」改开关时没有本页的 repository，
     // 只能靠信号把「内存镜像过期了」传回来（见 MessageSettingsSignals）。
     MessageSettingsSignals.autoRefreshChanged.addListener(_onAutoRefreshSignal);
+    MessageSettingsSignals.styleChanged.addListener(_loadMessageStyle);
+    MessageSettingsSignals.syncCountChanged.addListener(_onSyncCountChanged);
     _boot();
   }
 
@@ -182,7 +309,10 @@ class _NotificationPageState extends State<NotificationPage>
         .map((e) => '${e.name} ${e.count}')
         .toList(growable: false);
     if (parts.isEmpty) return null;
-    return (headline: '共 $total 条', detail: parts.join(' · '));
+    return (
+      headline: S.trArgs('共 {n} 条', {'n': total}),
+      detail: parts.join(' · '),
+    );
   }
 
   /// 首屏：读设置 → 读已读状态 → 读订阅集合 → 注册源 → **一次性更新全部源**。
@@ -211,18 +341,48 @@ class _NotificationPageState extends State<NotificationPage>
     _repo.setActive(tabs.first.id, loadIfNeeded: false);
     // 预热时**照常加载**：各页预热间隔 400ms，请求天然错开，
     // 不会同时打出去；而切页时内容已经就绪 → 没有「空 → 满」的闪动。
-    unawaited(_refreshFromEntry());
+    unawaited(_refreshWhenEntered(initial: true));
   }
 
   /// 注销「用户进入」监听。
   void Function()? _unsubEntered;
 
-  /// 用户真正切到消息页。
-  ///
-  /// 数据已在预热时加载完，这里**不重复更新**（重复更新会让列表重新排序，
-  //  观感上就是「闪一下」）。
+  bool _refreshingOnEntry = false;
+  FetchMode? _pendingCountRefresh;
+
+  void _onSyncCountChanged() {
+    final change = MessageSettingsSignals.syncCountChanged.value;
+    if (change == null) return;
+    _pendingCountRefresh =
+        change.after > change.before ? FetchMode.full : FetchMode.archive;
+  }
+
   void _onEntered(NavPageRef page) {
-    if (page != NavPageRef.message || !mounted) return;
+    if (page != NavPageRef.message || !mounted || _booting) return;
+    unawaited(_refreshWhenEntered());
+  }
+
+  Future<void> _refreshWhenEntered({bool initial = false}) async {
+    if (_refreshingOnEntry) return;
+    _refreshingOnEntry = true;
+    try {
+      final pending = _pendingCountRefresh;
+      _pendingCountRefresh = null;
+      if (pending == FetchMode.full) {
+        await _repo.refreshAll(mode: FetchMode.full);
+      } else if (pending == FetchMode.archive) {
+        await _repo.primeArchives();
+      } else if (initial || _repo.autoRefresh) {
+        await _refreshFromEntry();
+      }
+    } finally {
+      _refreshingOnEntry = false;
+      if (mounted &&
+          _pendingCountRefresh != null &&
+          CurrentTab.current == NavPageRef.message) {
+        unawaited(_refreshWhenEntered());
+      }
+    }
   }
 
   /// 进页面时的更新。
@@ -238,7 +398,7 @@ class _NotificationPageState extends State<NotificationPage>
   /// 进页面这一趟属于「后台补一次网」：本机档案先原样显示，数字悄悄变新。
   /// 之前传的是非静默，于是每进一次页面就亮更新条、每个源都置 loading，
   /// 列表先被清成骨架再填回来 —— 用户看到的就是「白闪一下 + 重排」。
-  /// 用户主动下拉刷新走 [_buildChannelContent] 的 RefreshIndicator，
+  /// 用户主动下拉刷新走 [_buildChannelBody] 的 RefreshIndicator，
   /// 那里才是非静默（要看到进度、要拿到「共 N 条」的提示）。
   /// [silent] 默认 true（后台补一次网，不动界面）。
   ///
@@ -251,8 +411,18 @@ class _NotificationPageState extends State<NotificationPage>
 
   @override
   void dispose() {
+    boundary?.cancel();
+    for (final v in [
+      InboxPrefs.revision,
+      BriefPrefs.revision,
+      StorageService.accountRevision
+    ]) {
+      v.removeListener(updateInbox);
+    }
     MessageSettingsSignals.autoRefreshChanged
         .removeListener(_onAutoRefreshSignal);
+    MessageSettingsSignals.styleChanged.removeListener(_loadMessageStyle);
+    MessageSettingsSignals.syncCountChanged.removeListener(_onSyncCountChanged);
     _unsubEntered?.call();
     _noticeTimer?.cancel();
     _repo.removeListener(_onRepoChanged);
@@ -266,8 +436,9 @@ class _NotificationPageState extends State<NotificationPage>
 
   Future<void> _loadMessageStyle() async {
     final s = await StorageService.loadMessageStyle();
+    if (!mounted) return;
     MsgStyle.card = s == StorageService.kMessageStyleCard;
-    if (!mounted || s == _messageStyle) return;
+    if (s == _messageStyle) return;
     setState(() => _messageStyle = s);
   }
 
@@ -344,13 +515,34 @@ class _NotificationPageState extends State<NotificationPage>
   void _onSearchChanged(String value) {
     setState(() => _searchQuery = value);
     // 防抖与「只重载当前页签」都在仓库里（搜索是仓库级能力，与具体源无关）。
-    _repo.onQueryChanged(value);
+    if (value.trim().isEmpty) {
+      _repo.clearQuery();
+    } else {
+      _repo.onQueryChanged(value);
+    }
   }
 
   void _clearSearch() {
     _searchController.clear();
     setState(() => _searchQuery = '');
     _repo.clearQuery();
+  }
+
+  /// 是否有任何栏目还有未读（决定「全部已读」按钮是否可用）。
+  bool get _hasUnread {
+    for (final t in _tabs) {
+      final state = _repo.stateOf(t.id);
+      if (state.items.any((m) => _repo.isUnread(m))) return true;
+    }
+    return false;
+  }
+
+  Future<void> _markAllRead() async {
+    await _repo.markAllRead();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(S.tr('已把当前消息标为已读'))),
+    );
   }
 
   // ---------------- 详情 ----------------
@@ -363,7 +555,9 @@ class _NotificationPageState extends State<NotificationPage>
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => MessageDetailPage(
         message: m,
-        sourceName: ch.name,
+        sourceName: _tabs.where((c) => c.id == m.sourceId).firstOrNull?.name ??
+            m.badge ??
+            ch.name,
         loader: _repo.loadDetail,
       ),
     ));
@@ -372,6 +566,30 @@ class _NotificationPageState extends State<NotificationPage>
   // ---------------- 视图 ----------------
 
   Widget _buildHeader() {
+    Widget chrome(String label, IconData icon, VoidCallback? action,
+            {bool solid = false}) =>
+        Padding(
+          padding: const EdgeInsets.all(4),
+          child: LiquidChromeMetalButton(
+            tooltip: label,
+            onTap: action,
+            tone: solid
+                ? LiquidChromeMetalTone.solid
+                : LiquidChromeMetalTone.silver,
+            borderRadius: 999,
+            width: 40,
+            height: 40,
+            padding: EdgeInsets.zero,
+            child: Icon(icon,
+                size: 20,
+                color: solid
+                    ? LiquidChromePalette.rimBright
+                    : (action == null
+                        ? context.textTertiary.withValues(alpha: .4)
+                        : context.tokens.ink)),
+          ),
+        );
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
       child: Row(
@@ -381,45 +599,136 @@ class _NotificationPageState extends State<NotificationPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '消息通知',
-                  style: TextStyle(
-                    fontSize: AppTheme.fontDisplay,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: -0.5,
-                  ),
-                ),
+                FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      mode == '全部' ? S.tr('消息通知') : mode,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: AppTheme.fontDisplay,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: -0.5,
+                      ),
+                    )),
                 const SizedBox(height: 4),
-                Text(
-                  _booting
-                      ? '加载中…'
-                      // 「每日消息」是汇总视图、不是可订阅栏目，不计入栏目数。
-                      : '共 ${_tabs.where((t) => t.id != kDailyChannelId).length} 个栏目',
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    color: context.textTertiary,
+                if (mode != '全部')
+                  InkWell(
+                      onTap: () => setState(() => mode = '全部'),
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text('清除筛选  ×',
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall,
+                                  color: context.actionColor))))
+                else
+                  Text(
+                    _booting
+                        ? S.tr('加载中…')
+                        // 「每日消息」是汇总视图、不是可订阅栏目，不计入栏目数。
+                        : S.trArgs('共 {n} 个栏目', {
+                            'n': _tabs
+                                .where((t) => t.id != kDailyChannelId)
+                                .length
+                          }),
+                    style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textTertiary,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
-          GestureDetector(
-            onTap: _openSettings,
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                border: Border.all(color: context.borderColor),
-              ),
-              child: Icon(
-                Icons.settings_outlined,
-                size: 20,
-                color: context.textSecondary,
+          if (context.tokens.isNativeChrome) ...[
+            chrome(
+                '消息筛选',
+                mode == '全部'
+                    ? Icons.filter_list_rounded
+                    : Icons.filter_alt_rounded,
+                _pickMode,
+                solid: mode != '全部'),
+            chrome(S.tr('全部标为已读'), Icons.done_all_rounded,
+                _hasUnread ? _markAllRead : null),
+            chrome(S.tr('消息设置'), Icons.settings_outlined, _openSettings),
+          ] else ...[
+            IconButton(
+                padding: const EdgeInsets.all(4),
+                tooltip: '消息筛选',
+                onPressed: _pickMode,
+                icon: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                        border: Border.all(color: context.borderColor),
+                        color: mode == '全部'
+                            ? context.cardColor
+                            : context.actionColor),
+                    child: Icon(
+                        mode == '全部'
+                            ? Icons.filter_list_rounded
+                            : Icons.filter_alt_rounded,
+                        size: 20,
+                        color: mode == '全部'
+                            ? context.textSecondary
+                            : AppTheme.foregroundOn(context.actionColor)))),
+            // 「全部已读」：没有未读时置灰。热区 48，视觉仍是 40。
+            Tooltip(
+              message: S.tr('全部标为已读'),
+              child: GestureDetector(
+                onTap: _hasUnread ? _markAllRead : null,
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Center(
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).cardColor,
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                        border: Border.all(color: context.borderColor),
+                      ),
+                      child: Icon(
+                        Icons.done_all_rounded,
+                        size: 20,
+                        color: _hasUnread
+                            ? context.textSecondary
+                            : context.textTertiary.withValues(alpha: 0.4),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: S.tr('消息设置'),
+              child: GestureDetector(
+                onTap: _openSettings,
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Center(
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).cardColor,
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                        border: Border.all(color: context.borderColor),
+                      ),
+                      child: Icon(
+                        Icons.settings_outlined,
+                        size: 20,
+                        color: context.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -440,7 +749,7 @@ class _NotificationPageState extends State<NotificationPage>
           if (index >= tabs.length) return _buildAddChannelButton();
           final t = tabs[index];
           final selected = index == _currentTabIndex;
-          return _chipShell(
+          final chip = _chipShell(
             selected: selected,
             // 点 chip 时也让 PageView 滑过去，两者永远同步
             onTap: () {
@@ -448,7 +757,9 @@ class _NotificationPageState extends State<NotificationPage>
               _switchTo(index, animate: true);
             },
             label: t.name,
-          );
+           );
+           if (t.id != kControlAnnouncementChannelId && t.id != kDailyChannelId) return chip;
+           return _ChannelGlint(key: ValueKey(t.id), child: chip);
         },
       ),
     );
@@ -460,25 +771,62 @@ class _NotificationPageState extends State<NotificationPage>
     required VoidCallback onTap,
     required String label,
   }) {
+    final t = context.tokens;
+    final isStomp = t.style == AppDesignStyle.stompboxGig;
+    final evenChipColor =
+        t.accentPalette[label.hashCode.abs() % t.accentPalette.length];
+    final selBg = switch (t.style) {
+      AppDesignStyle.stompboxGig =>
+        t.isDark ? DesignTokens.stompboxYellow : DesignTokens.stompboxInk,
+      AppDesignStyle.evenKeel => evenChipColor,
+      AppDesignStyle.native => t.ctaFill,
+      AppDesignStyle.bisqueDrip => t.ctaFill,
+      AppDesignStyle.stubClub => StubClubPalette.mustard,
+      AppDesignStyle.lilacBento => LilacBentoPalette.lime,
+      AppDesignStyle.classic => AppTheme.primaryColor,
+    };
+    final selFg = switch (t.style) {
+      AppDesignStyle.stompboxGig =>
+        t.isDark ? DesignTokens.stompboxInk : DesignTokens.stompboxYellow,
+      AppDesignStyle.native => t.ctaForeground,
+      AppDesignStyle.bisqueDrip => t.ctaForeground,
+      AppDesignStyle.stubClub => StubClubPalette.ink,
+      AppDesignStyle.lilacBento => LilacBentoPalette.ink,
+      AppDesignStyle.evenKeel => evenChipColor == const Color(0xFFFFBE1A)
+          ? const Color(0xFF171033)
+          : Colors.white,
+      AppDesignStyle.classic => AppTheme.onPrimaryColor,
+    };
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOut,
       child: FilterChip(
         selected: selected,
         showCheckmark: false,
-        backgroundColor: Theme.of(context).cardColor,
-        selectedColor: AppTheme.primaryColor,
-        side: BorderSide(color: context.borderColor),
+        backgroundColor: context.cardColor,
+        selectedColor: selBg,
+        side: t.style == AppDesignStyle.evenKeel
+            ? BorderSide.none
+            : BorderSide(
+                color: isStomp ? t.cardStrokeColor : context.borderColor,
+                width: isStomp ? 2 : 1,
+              ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+          borderRadius: BorderRadius.circular(
+            isStomp
+                ? 0
+                : (t.style.isClassic ? AppTheme.radiusLg : t.radiusPill),
+          ),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 4),
         label: Text(
           label,
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? Colors.white : context.textPrimary,
+            fontWeight: selected
+                ? (isStomp ? FontWeight.w900 : FontWeight.w600)
+                : FontWeight.w500,
+            color: selected ? selFg : context.textPrimary,
           ),
         ),
         onSelected: (_) => onTap(),
@@ -504,7 +852,8 @@ class _NotificationPageState extends State<NotificationPage>
               shape: BoxShape.circle,
               border: Border.all(color: context.borderColor),
             ),
-            child: Icon(Icons.add_rounded, size: 19, color: context.textSecondary),
+            child:
+                Icon(Icons.add_rounded, size: 19, color: context.textSecondary),
           ),
         ),
       ),
@@ -512,51 +861,111 @@ class _NotificationPageState extends State<NotificationPage>
   }
 
   Widget _buildSearchBox() {
+    final field = TextField(
+      controller: _searchController,
+      onChanged: _onSearchChanged,
+      style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: S.tr('搜索标题'),
+        hintStyle:
+            TextStyle(fontSize: AppTheme.fontBody, color: context.textTertiary),
+        prefixIcon:
+            Icon(Icons.search_rounded, size: 20, color: context.textTertiary),
+        suffixIcon: _searchQuery.isNotEmpty
+            ? IconButton(
+                tooltip: S.tr('清除搜索'),
+                icon: Icon(Icons.close_rounded,
+                    size: 18, color: context.textTertiary),
+                onPressed: _clearSearch,
+              )
+            : null,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-      child: Container(
-        height: 44,
-        decoration: BoxDecoration(
-          color: context.cardColor,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          border: Border.all(color: context.borderColor),
-        ),
-        child: TextField(
-          controller: _searchController,
-          onChanged: _onSearchChanged,
-          style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: '搜索标题',
-            hintStyle: TextStyle(
-                fontSize: AppTheme.fontBody, color: context.textTertiary),
-            prefixIcon:
-                Icon(Icons.search_rounded, size: 20, color: context.textTertiary),
-            suffixIcon: _searchQuery.isNotEmpty
-                ? IconButton(
-                    icon: Icon(Icons.close_rounded,
-                        size: 18, color: context.textTertiary),
-                    onPressed: _clearSearch,
-                  )
-                : null,
-            border: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          ),
-        ),
-      ),
+      child: context.tokens.isNativeChrome
+          ? LiquidChromeSurface(
+              borderRadius: AppTheme.radiusMd,
+              child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: field))
+          : Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              decoration: BoxDecoration(
+                color: context.cardColor,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                border: Border.all(color: context.borderColor),
+              ),
+              child: field,
+            ),
     );
   }
 
-  /// 单个页签的内容区。
-  ///
-  /// 三态严格区分：加载中 / 失败（[ChannelState.error] 非空）/ 空。
-  /// 🔴 **绝不能用 `items.isEmpty` 判断失败** —— 那是本项目发作次数最多的 bug。
+  /// 每日提醒、天气和公告共用列表，窄屏和放大字体时也能一次滑到底。
   Widget _buildChannelContent(MessageChannel ch) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final state = _repo.stateOf(ch.id);
+    final raw = _repo.stateOf(ch.id);
+    final prefs = inbox?.current == true ? inbox : null;
+    final across = ch.id == kDailyChannelId && mode != '全部';
+    final data = across
+        ? [
+            ...raw.items,
+            for (final c in _tabs)
+              if (c.id != ch.id)
+                for (final m in _repo.stateOf(c.id).items)
+                  m.copyWith(badge: c.name)
+          ]
+        : raw.items;
+    final pins = prefs?.saved('pin').toSet() ?? <Message>{};
+    final stars = prefs?.saved('fav').toSet() ?? <Message>{};
+    final state = raw.copyWith(
+        error: raw.error,
+        items: prefs?.filter(data, mode, _repo.isUnread,
+                channel: ch.id, search: _searchQuery) ??
+            raw.items);
+    final daily =
+        mode == '全部' && ch.id == kDailyChannelId && _searchQuery.trim().isEmpty;
+    final header = Padding(
+       padding: EdgeInsets.symmetric(horizontal: MsgStyle.card ? 0 : 14),
+       child: const Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+         DailyUpdatesCard(),
+         DailyWeatherBrief(),
+       ]),
+     );
 
+    if (daily && state.items.isEmpty) {
+      return RefreshIndicator(
+        color: context.actionColor,
+        onRefresh: _manualRefresh,
+        child: ListView(
+          padding: MsgStyle.card ? const EdgeInsets.symmetric(horizontal: 14) : EdgeInsets.zero,
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            header,
+            if (state.loading)
+              const SizedBox(height: 150, child: LoadingState())
+            else if (state.error != null)
+              _channelError(ch, state.error!, isDark)
+            else
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                child: Text('暂无新的订阅消息，下拉可刷新',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: context.textSecondary)),
+              ),
+          ],
+        ),
+      );
+    }
     if (state.loading && state.items.isEmpty) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2.5));
+      return const LoadingState();
     }
     if (state.error != null && state.items.isEmpty) {
       return _channelError(ch, state.error!, isDark);
@@ -565,8 +974,8 @@ class _NotificationPageState extends State<NotificationPage>
       // 空态也要能下拉。原来这里直接返回空态组件、外面没套 RefreshIndicator，
       // 而空态文案写着「下拉可刷新」—— 用户拉半天毫无反应（审查 A5 P1-1）。
       return RefreshIndicator(
-        color: AppTheme.primaryColor,
-        onRefresh: () => _refreshFromEntry(silent: false),
+        color: context.actionColor,
+        onRefresh: _manualRefresh,
         child: LayoutBuilder(
           builder: (ctx, cons) => ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -583,22 +992,12 @@ class _NotificationPageState extends State<NotificationPage>
     }
 
     return RefreshIndicator(
-      color: AppTheme.primaryColor,
+      color: context.actionColor,
       // 下拉刷新 = **更新全部**（不是只更新当前这一个页签）。
       // 理由：更新条只有一条、进度是「N 个源里的第几个」，单刷一个源时
       // 那条进度只会显示 1/1 —— 与「总的更新」这个概念自相矛盾。
       // 另外它**不受「每次进入自动更新」影响** —— 那是用户的明确动作。
-      onRefresh: () async {
-        // 用户明确要求的更新 —— 这一轮跑完要告诉 TA 拿到了多少条。
-        _noticeWanted = true;
-        try {
-          await _repo.syncAll();
-        } finally {
-          // syncAll 抛错时不弹（错误态自己会显示）；顺手清掉闸门，
-          // 免得下一次自动更新捡到这面旗子。
-          _noticeWanted = false;
-        }
-      },
+      onRefresh: _manualRefresh,
       // 🔴 移动端默认**没有**滚动条（MaterialScrollBehavior 只给桌面平台加），
       //    长列表滑到哪儿全靠记忆 —— 这就是「滑动质感缺失」的一大块。
       //    这里显式加一根细滚动条，滑动时右侧淡入、停手后淡出。
@@ -612,36 +1011,45 @@ class _NotificationPageState extends State<NotificationPage>
         radius: const Radius.circular(3),
         notificationPredicate: (n) => n.depth == 1,
         child: ListView.separated(
-        // 内容不足一屏时也要能下拉刷新
-        physics: const AlwaysScrollableScrollPhysics(),
-        // 无缝白底：左右不留页面边距（行内自带 20），分割线贯通到屏幕两侧
-        padding: MsgStyle.card
-            ? const EdgeInsets.fromLTRB(14, 10, 14, 24)
-            : const EdgeInsets.fromLTRB(0, 4, 0, 24),
-        itemCount: state.items.length + 1,
-        separatorBuilder: (_, i) => i < state.items.length - 1
-            ? (MsgStyle.card
-                ? const SizedBox.shrink()
-                : Divider(height: 1, color: context.borderColor))
-            : const SizedBox.shrink(),
-        itemBuilder: (ctx, i) {
-          // 末尾一行：已加载条数（不再有「加载更多」，也就没有分页状态）
-          if (i == state.items.length) {
-            return _loadedCountLabel(state.items.length);
-          }
-          final m = state.items[i];
-          return MessageCard(
-            // 🔴 列表项必须有**稳定 key**：没有 key 时数据更新会按位置
-            //    复用子节点 → 已读红点、标题在滑动中错位串行。
-            key: ValueKey(m.id),
-            message: m,
-            isUnread: _repo.isUnread(m),
-            // 来源小标识：只有「每日消息」这种**跨来源混合列表**才需要，
-            // 单一栏目的列表里来源是显然的（页签写着），再标一次是噪音。
-            showBadge: ch.id == kDailyChannelId,
-            onTap: () => _openDetail(ch, m),
-          );
-        },
+          // 内容不足一屏时也要能下拉刷新
+          physics: const AlwaysScrollableScrollPhysics(),
+          // 无缝白底：左右不留页面边距（行内自带 20），分割线贯通到屏幕两侧
+          padding: MsgStyle.card
+              ? const EdgeInsets.fromLTRB(14, 10, 14, 24)
+              : const EdgeInsets.fromLTRB(0, 4, 0, 24),
+          itemCount: state.items.length + (daily ? 2 : 1),
+          separatorBuilder: (_, i) => (daily
+                  ? i > 0 && i < state.items.length
+                  : i < state.items.length - 1)
+              ? (MsgStyle.card
+                  ? const SizedBox.shrink()
+                  : Divider(height: 1, color: context.borderColor))
+              : const SizedBox.shrink(),
+          itemBuilder: (ctx, index) {
+            if (daily && index == 0) return header;
+            final i = daily ? index - 1 : index;
+            // 末尾一行：已加载条数（不再有「加载更多」，也就没有分页状态）
+            if (i == state.items.length) {
+              return _loadedCountLabel(state.items.length);
+            }
+            final m = state.items[i];
+            return MessageCard(
+              // 🔴 列表项必须有**稳定 key**：没有 key 时数据更新会按位置
+              //    复用子节点 → 已读红点、标题在滑动中错位串行。
+              key: ValueKey(m.key),
+              pinned: pins.contains(m), starred: stars.contains(m),
+              followed: prefs?.matches(m, 'follow') ?? false,
+              onLongPress: () => _quick(m),
+              message: m,
+              isUnread: _repo.isUnread(m) &&
+                  (inbox?.alerts(m) ?? true) &&
+                  inbox?.has('mute', ch.id) != true,
+              // 来源小标识：只有「每日消息」这种**跨来源混合列表**才需要，
+              // 单一栏目的列表里来源是显然的（页签写着），再标一次是噪音。
+              showBadge: ch.id == kDailyChannelId,
+              onTap: () => _openDetail(ch, m),
+            );
+          },
         ),
       ),
     );
@@ -656,7 +1064,7 @@ class _NotificationPageState extends State<NotificationPage>
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Center(
           child: Text(
-            '已加载 $n 条',
+            S.trArgs('已加载 {n} 条', {'n': n}),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall, color: context.textTertiary),
           ),
@@ -668,16 +1076,26 @@ class _NotificationPageState extends State<NotificationPage>
       EmptyState(
         icon: searching ? Icons.search_off_rounded : Icons.inbox_outlined,
         // 搜索无结果 → 放大镜；栏目无内容 → 信封（消息本身的属性）。
-        artVariant:
-            searching ? EmptyArtVariant.search : EmptyArtVariant.inbox,
-        message: searching ? '未找到相关标题' : '暂无${ch.name}内容',
-        hint: searching ? '换个关键词试试' : '下拉可刷新',
+        artVariant: searching ? EmptyArtVariant.search : EmptyArtVariant.inbox,
+        message: searching
+            ? S.tr('未找到相关标题')
+            : mode == '全部'
+                ? S.trArgs('暂无{name}内容', {'name': ch.name})
+                : '暂无$mode消息',
+        hint: searching
+            ? S.tr('换个关键词试试')
+            : switch (mode) {
+                '收藏' || '置顶' => '长按消息即可$mode，切到每日消息查看全部',
+                '关注' => '在「阅读与栏目」设置想关注的关键词',
+                '未读' => '已读完，切回全部查看历史消息',
+                _ => S.tr('下拉可刷新'),
+              },
       );
 
   Widget _channelError(MessageChannel ch, String msg, bool isDark) =>
       ErrorState(
         message: msg,
-        retryLabel: '重新加载',
+        retryLabel: S.tr('重新加载'),
         onRetry: () => _repo.load(ch.id, mode: FetchMode.incremental),
       );
 
@@ -686,12 +1104,12 @@ class _NotificationPageState extends State<NotificationPage>
         icon: Icons.inbox_outlined,
         // 未订阅任何栏目 → 一张「待添加的订阅卡片」。
         artVariant: EmptyArtVariant.subscribe,
-        message: '还没有订阅任何栏目',
-        hint: '点右上角「＋」挑选想看的栏目',
+        message: S.tr('还没有订阅任何栏目'),
+        hint: S.tr('点右上角「＋」挑选想看的栏目'),
         action: ElevatedButton.icon(
           onPressed: _showChannelPicker,
           icon: const Icon(Icons.add_rounded, size: 18),
-          label: const Text('订阅栏目'),
+          label: Text(S.tr('订阅栏目')),
         ),
       );
 
@@ -735,9 +1153,12 @@ class _NotificationPageState extends State<NotificationPage>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final p = _repo.refreshProgress;
     // 没有批量进度（单源加载）→ 不确定进度。total<=0 按跑完画，免得除零。
-    final double? value =
-        p == null ? null : (p.total <= 0 ? 1.0 : (p.done / p.total).clamp(0, 1));
-    final label = p == null ? '更新中' : '更新中 ${p.done}/${p.total}';
+    final double? value = p == null
+        ? null
+        : (p.total <= 0 ? 1.0 : (p.done / p.total).clamp(0, 1));
+    final label = p == null
+        ? S.tr('更新中')
+        : S.trArgs('更新中 {done}/{total}', {'done': p.done, 'total': p.total});
 
     return Container(
       width: 214,
@@ -747,7 +1168,9 @@ class _NotificationPageState extends State<NotificationPage>
         color: isDark ? const Color(0xD91E1E1E) : const Color(0xD9FFFFFF),
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         border: Border.all(
-            color: context.borderColor.withValues(alpha: isDark ? 0.9 : 0.7)),
+            color: isDark
+                ? context.borderColor
+                : context.borderColor.withValues(alpha: 0.7)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.035),
@@ -798,8 +1221,7 @@ class _NotificationPageState extends State<NotificationPage>
                 value: value,
                 minHeight: 3,
                 backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.12),
-                valueColor:
-                    AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
+                valueColor: AlwaysStoppedAnimation<Color>(context.actionColor),
               ),
             ),
           ),
@@ -818,7 +1240,7 @@ class _NotificationPageState extends State<NotificationPage>
         height: size,
         child: CircularProgressIndicator(
           strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
+          valueColor: AlwaysStoppedAnimation<Color>(context.actionColor),
           backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
         ),
       );
@@ -836,7 +1258,7 @@ class _NotificationPageState extends State<NotificationPage>
           strokeWidth: 2,
           value: v,
           strokeCap: StrokeCap.round,
-          valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryColor),
+          valueColor: AlwaysStoppedAnimation<Color>(context.actionColor),
           backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
         ),
       ),
@@ -870,7 +1292,7 @@ class _NotificationPageState extends State<NotificationPage>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.check_rounded, size: 13, color: AppTheme.primaryColor),
+          Icon(Icons.check_rounded, size: 13, color: context.actionColor),
           const SizedBox(width: 5),
           Text(
             data.headline,
@@ -887,7 +1309,8 @@ class _NotificationPageState extends State<NotificationPage>
                 data.detail!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary),
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall, color: context.textTertiary),
               ),
             ),
           ],
@@ -904,52 +1327,86 @@ class _NotificationPageState extends State<NotificationPage>
     return Scaffold(
       // 无缝白底：消息页整体铺白，行与行之间只靠 1px 灰线分隔。
       backgroundColor: context.scaffoldColor,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Column(
-              children: [
-                _buildHeader(),
-                const SizedBox(height: 12),
-                _buildFilterChips(),
-                _buildSearchBox(),
-                const SizedBox(height: 4),
-                Expanded(
-                  child: _booting
-                      ? const Center(
-                          child: CircularProgressIndicator(strokeWidth: 2.5))
-                      : tabs.isEmpty
-                          ? _noChannels(isDark)
-                          : PageView.builder(
-                              controller: _tabPageController,
-                              itemCount: tabs.length,
-                              onPageChanged: (i) => _switchTo(i),
-                              itemBuilder: (ctx, i) =>
-                                  _buildChannelContent(tabs[i]),
-                            ),
-                ),
-              ],
-            ),
-            // 浮层：`IgnorePointer` 保证它绝不抢列表的点击 —— 它只是个状态条，
-            // 更新中也不该挡着用户去点列表。
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 20,
-              child: IgnorePointer(child: _buildStatusBar()),
-            ),
-            if (_showAddTip)
-              CoachTipOverlay(
-                top: MediaQuery.of(context).padding.top + 138,
-                arrowRightInset: 22,
-                title: '栏目可以自己加',
-                message: '点这个 ＋ 能订阅更多栏目：教务处、校园要闻、图书馆、'
-                    '讲座与资助……已订阅的也能在这里取消。',
-                onDismissed: _dismissAddTip,
+      body: StyleAtmosphereBackdrop(
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  _buildHeader(),
+                  const SizedBox(height: 12),
+                  _buildFilterChips(),
+                  _buildSearchBox(),
+                  const SizedBox(height: 4),
+                  Expanded(
+                    child: _booting
+                        ? const Center(
+                            child: CircularProgressIndicator(strokeWidth: 2.5))
+                        : tabs.isEmpty
+                            ? _noChannels(isDark)
+                            : PageView.builder(
+                                controller: _tabPageController,
+                                itemCount: tabs.length,
+                                onPageChanged: (i) => _switchTo(i),
+                                itemBuilder: (ctx, i) =>
+                                    _buildChannelContent(tabs[i]),
+                              ),
+                  ),
+                ],
               ),
-          ],
+              // 浮层：`IgnorePointer` 保证它绝不抢列表的点击 —— 它只是个状态条，
+              // 更新中也不该挡着用户去点列表。
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 20,
+                child: IgnorePointer(child: _buildStatusBar()),
+              ),
+              if (_showAddTip)
+                CoachTipOverlay(
+                  top: MediaQuery.of(context).padding.top + 138,
+                  arrowRightInset: 22,
+                  title: S.tr('栏目可以自己加'),
+                  message: S.tr('点 ＋ 管理栏目，长按消息可收藏或置顶。点筛选图标只看未读、收藏或关注。'),
+                  onDismissed: _dismissAddTip,
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
+
+
+ /// 仅首次可见时闪一下，不使用循环动画，也不改变标签宽度与点击范围。
+ class _ChannelGlint extends StatefulWidget {
+   const _ChannelGlint({super.key, required this.child});
+   final Widget child;
+   @override
+   State<_ChannelGlint> createState() => _ChannelGlintState();
+ }
+
+ class _ChannelGlintState extends State<_ChannelGlint> {
+   bool finished = false;
+   @override
+   Widget build(BuildContext context) {
+     if (finished || !TickerMode.of(context) || MediaQuery.disableAnimationsOf(context)) return widget.child;
+     return Stack(clipBehavior: Clip.none, children: [
+       widget.child,
+       Positioned(right: -3, top: 0, child: IgnorePointer(child: ExcludeSemantics(
+         child: TweenAnimationBuilder<double>(
+           tween: Tween(begin: 0, end: 1),
+           duration: const Duration(milliseconds: 1650),
+           onEnd: () { if (mounted) setState(() => finished = true); },
+           builder: (context, value, child) {
+             final pulse = (1 - (value * 2 - 1).abs());
+             return Transform.rotate(angle: value * 1.6,
+               child: Transform.scale(scale: Curves.easeOut.transform(pulse), child: child));
+           },
+           child: const Icon(Icons.auto_awesome_rounded, size: 16, color: Color(0xffefa91b)),
+         ),
+       ))),
+     ]);
+   }
+ }

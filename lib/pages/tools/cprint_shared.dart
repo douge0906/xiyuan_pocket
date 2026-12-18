@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/cprint_models.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
@@ -91,7 +92,7 @@ class CprintNeedAuthView extends StatelessWidget {
                   Text(
                     // 不叫「需要授权」—— 用户不知道要授权给谁、为什么。
                     // 这一屏唯一要做的事就是「登录一次」，标题直接说这件事。
-                    '登录一次图书馆云打印',
+                    S.tr('登录一次图书馆云打印'),
                     style: TextStyle(
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w600,
@@ -102,7 +103,7 @@ class CprintNeedAuthView extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                message.isEmpty ? '登录状态已失效，请重新授权' : message,
+                message.isEmpty ? S.tr('登录状态已失效，请重新授权') : message,
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   height: 1.55,
@@ -114,13 +115,16 @@ class CprintNeedAuthView extends StatelessWidget {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: busy ? null : () => onLogin(),
-                  child: Text(busy ? '正在登录…' : '用统一认证登录'),
+                  child: Text(
+                      busy ? S.tr('正在登录…') : S.tr('用统一认证登录')),
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                '用你登录掌上锡院的统一认证账号，不用另外注册。'
-                '不在校园网时会自动走学校的 WebVPN。',
+                S.tr(
+                  '用你登录掌上锡院的统一认证账号，不用另外注册。'
+                  '不在校园网时会自动走学校的 WebVPN。',
+                ),
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   height: 1.5,
@@ -184,7 +188,7 @@ class _CprintBootingHintState extends State<CprintBootingHint> {
           ),
           const SizedBox(height: 14),
           Text(
-            '正在登录中$suffix',
+            S.trArgs('正在登录中{dots}', {'dots': suffix}),
             style: TextStyle(
               fontSize: AppTheme.fontSmall,
               color: context.textSecondary,
@@ -192,7 +196,7 @@ class _CprintBootingHintState extends State<CprintBootingHint> {
           ),
           const SizedBox(height: 6),
           Text(
-            '校外会经学校 WebVPN，可能要多等一会儿',
+            S.tr('校外会经学校 WebVPN，可能要多等一会儿'),
             style: TextStyle(
               fontSize: AppTheme.fontCaption,
               color: context.textTertiary,

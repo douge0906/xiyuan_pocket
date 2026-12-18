@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/cprint_models.dart';
 import '../../services/campus/cprint_scan_downloader.dart';
 import '../../services/cancel_token.dart';
@@ -80,7 +81,7 @@ class _CprintProgressDialog extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                '正在下载',
+                S.tr('正在下载'),
                 style: TextStyle(
                   fontSize: AppTheme.fontTitle,
                   fontWeight: FontWeight.w600,
@@ -91,7 +92,7 @@ class _CprintProgressDialog extends StatelessWidget {
             // R8：弹层右上角必须有 ×。进度框不能点外部关，这里的 ×
             // 与底部「取消」是同一个动作 —— 给习惯了点右上角的人一个出口。
             IconButton(
-              tooltip: '取消下载',
+              tooltip: S.tr('取消下载'),
               onPressed: onCancel,
               icon: Icon(Icons.close_rounded,
                   size: 20, color: context.textTertiary),
@@ -129,7 +130,7 @@ class _CprintProgressDialog extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    v <= 0 ? '正在连接…' : '${(v * 100).round()}%',
+                    v <= 0 ? S.tr('正在连接…') : '${(v * 100).round()}%',
                     style: TextStyle(
                       fontSize: AppTheme.fontCaption,
                       color: context.textTertiary,
@@ -144,7 +145,7 @@ class _CprintProgressDialog extends StatelessWidget {
           TextButton(
             onPressed: onCancel,
             child: Text(
-              '取消',
+              S.tr('取消'),
               style: TextStyle(color: context.textSecondary),
             ),
           ),

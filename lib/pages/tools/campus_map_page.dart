@@ -1,40 +1,81 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import 'campus_assets.dart';
+import 'campus_map_loading.dart';
 // 3D 地图实现：WebView 加载 assets 里的单文件 HTML（campus3d_view_io.dart）。
 // webview_flutter 只有 android / ios 实现，本项目只发安卓，因此不再保留
 // Web 端 iframe 方案与占位实现（条件导入已取消）。
 import 'campus3d_view_io.dart';
 
-/// 校园地图（3D 白模，内置离线单文件）。
-///
-/// 页面内容是 `assets/map/campus3d.html` —— 1.8 MB 的完全自包含单文件，
-/// 内联了 45 栋建筑轮廓（量自学校官方总平面图，与地面贴图逐像素对齐）、
-/// 4 个校门与明湖／田径场等地物名。双指缩放、拖动、点楼看详情、按分类筛选
-/// 都在 HTML 内部实现；不联网、不需要定位权限、不调用任何地图 SDK。
-///
-/// 移动端做过这些取舍（源码在 `D:/workdsh/campus3d`，改完 `vite build`
-/// 再把 `dist/index.html` 拷过来即可）：
-/// * 关闭 MSAA（`antialias:false`）、`powerPreference:'high-performance'`；
-/// * 像素总量封顶 ~1.1 M，按设备 DPR 自适应；
-/// * 阴影贴图 1024²，且 `shadowMap.autoUpdate=false` —— 场景完全静态，
-///   每帧重算深度图是纯浪费；只在装配完成后标脏一次；
-/// * 完全静止时跳过 `renderer.render`，标签仅在相机移动时每 2 帧排一次；
-/// * 射线拾取 hover 60ms / 点击 120ms 节流。
-///
-/// 「切换方向」在竖屏 / 横屏之间切换，默认竖屏。
 class CampusMapPage extends StatefulWidget {
-  const CampusMapPage({super.key});
+  const CampusMapPage({super.key, this.initialBuilding});
+
+  final String? initialBuilding;
+
+  static final _teaching = RegExp(
+    r'(勤学|笃学|敏学|思源|思泉|思贤|思齐|尚美|尚诚|尚真|尚善)(?:楼|(?=[-－]?\d))',
+  );
+
+  static String? teachingBuilding(String room) {
+    final names = _teaching
+        .allMatches(room.replaceAll(RegExp(r'\s+'), ''))
+        .map((match) => '${match[1]}楼')
+        .toSet();
+    return names.length == 1 ? names.single : null;
+  }
+
+  /// 只传正规化后的楼名和教室号。多地点、楼层描述或座位号不参与猜测。
+  static String? classroomTarget(String room) {
+    final name = teachingBuilding(room);
+    if (name == null) return null;
+    final compact = room.replaceAll(RegExp(r'\s+'), '');
+    final match =
+        RegExp(r'^(?:[A-Za-z]\d{1,2}[-－]?)?(.+?)楼?[-－]?(\d{3,4})(?:教室|室)?$')
+            .firstMatch(compact);
+    if (match == null || '${match[1]}楼' != name) return name;
+    return '$name${match[2]}';
+  }
 
   @override
   State<CampusMapPage> createState() => _CampusMapPageState();
 }
 
 class _CampusMapPageState extends State<CampusMapPage> {
-  /// 3D 地图资源。WebView 的 loadFlutterAsset 与 Web 的 iframe 用的是同一个
-  /// 相对路径（就是 pubspec.yaml 里 assets 段写的那个）。
-  static const String _map3dAsset = 'assets/map/campus3d.html';
+  int _session = 0;
+  bool _loading = true;
+  bool _failed = false;
+  bool _slow = false;
+  Timer? _timer;
+
+  void _start() {
+    _timer?.cancel();
+    final session = ++_session;
+    _loading = true;
+    _failed = false;
+    _slow = false;
+    // 低性能设备首次初始化 WebGL 可能较慢，保留正在加载的实例及其就绪回调。
+    _timer = Timer(const Duration(seconds: 12), () {
+      if (mounted && session == _session && _loading) {
+        setState(() => _slow = true);
+      }
+    });
+  }
+
+  void _finish(int session, bool success) {
+    if (!mounted || session != _session || _failed || (!_loading && success)) {
+      return;
+    }
+    _timer?.cancel();
+    setState(() {
+      _loading = false;
+      _failed = !success;
+    });
+  }
 
   static const List<DeviceOrientation> _portrait = [
     DeviceOrientation.portraitUp,
@@ -51,12 +92,14 @@ class _CampusMapPageState extends State<CampusMapPage> {
   @override
   void initState() {
     super.initState();
+    _start();
     // 进入页面即锁定为默认竖屏，并显示系统栏。
     _applyOrientation();
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     // 离开页面务必还原竖屏与系统栏，否则会影响其它页面。
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations(_portrait);
@@ -80,23 +123,46 @@ class _CampusMapPageState extends State<CampusMapPage> {
 
   @override
   Widget build(BuildContext context) {
+    final session = _session;
+    final target = widget.initialBuilding;
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: const Text('校园地图',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(target == null ? S.tr('校园地图') : "${S.tr('校园地图')} · $target",
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         actions: [
           IconButton(
             onPressed: _toggleOrientation,
-            tooltip: '切换方向',
+            tooltip: S.tr('切换方向'),
             icon: Icon(_landscape
                 ? Icons.stay_current_portrait_rounded
                 : Icons.stay_current_landscape_rounded),
           ),
         ],
       ),
-      body: buildCampus3DWebView(assetKey: _map3dAsset),
+      body: SafeArea(
+        top: false,
+        child: _failed
+            ? CampusMapFailure(retry: () => setState(_start))
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  KeyedSubtree(
+                    key: ValueKey(session),
+                    child: buildCampus3DWebView(
+                      initialBuilding: target,
+                      onLoaded: (ready) => _finish(session, ready),
+                    ),
+                  ),
+                  if (_loading)
+                    CampusMapLoading(
+                        slow: _slow, retry: () => setState(_start)),
+                ],
+              ),
+      ),
     );
   }
 }

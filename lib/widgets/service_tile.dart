@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
 import '../models/tool_model.dart';
 import '../theme/app_theme.dart';
+import '../services/ui_prefs.dart';
+import 'bisque_drip_chrome.dart';
+import 'lilac_bento_chrome.dart';
+import 'liquid_chrome.dart';
+import 'liquid_glass.dart';
+import 'stub_club_chrome.dart';
+import 'tie_dye_patchwork.dart';
 
 /// 服务页竖列卡片（2.0.1：仿校园 App 格式）——细边框 + 图标 + 名称 + 超小描述 + 右箭头。
 ///
@@ -62,119 +69,301 @@ class _ServiceTileState extends State<ServiceTile>
   Widget build(BuildContext context) {
     final tool = widget.tool;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final t = context.tokens;
+    final motion = MediaQuery.disableAnimationsOf(context) ? 0.0 : UiPrefs.motion;
     final titleColor = context.textPrimary;
-    final subColor = isDark ? Colors.grey.shade500 : const Color(0xFF9CA3AF);
+    final subColor = t.style.isClassic
+        ? (isDark ? Colors.grey.shade500 : const Color(0xFF9CA3AF))
+        : t.inkTertiary;
     final borderColor = context.borderColor;
-    final bgColor = isDark ? const Color(0xFF1A1A1A) : Colors.white;
-    // v2.1.0：图标改为跟随主题色 —— 原来用 textPrimary（正文色），
-    // 导致切主题色时服务页毫无变化，用户感知不到主题生效。
-    final iconColor = AppTheme.primaryColor;
+    final bgColor = t.style.isClassic
+        ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
+        : t.surface;
+    final iconColor = t.style.isClassic ? AppTheme.primaryColor : t.accent;
+    final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
+    final paletteColor = t.accentPalette[
+        tool.id.hashCode.abs() % t.accentPalette.length];
+
+    Widget leadingIcon;
+    if (t.useBareIcons) {
+      // Native 规范：裸 18-20pt 线框图标，不套彩色圆角方块
+      leadingIcon = SizedBox(
+        width: 30,
+        height: 30,
+        child: Center(child: Icon(tool.icon, size: 20, color: t.inkSecondary)),
+      );
+    } else if (t.style == AppDesignStyle.stompboxGig) {
+      leadingIcon = Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: paletteColor,
+          border: Border.all(
+            color: t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk,
+            width: 2,
+          ),
+        ),
+        child: Icon(
+          tool.icon,
+          size: 18,
+          color: paletteColor == DesignTokens.stompboxCobalt
+              ? Colors.white
+              : DesignTokens.stompboxInk,
+        ),
+      );
+    } else if (t.style == AppDesignStyle.evenKeel) {
+      final swatch = TieDyePalette.swatchOf(tool.id.hashCode);
+      leadingIcon = Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [swatch.boldPrimary, swatch.boldAccent],
+          ),
+          borderRadius: BorderRadius.circular(t.radiusSm),
+          boxShadow: [
+            BoxShadow(
+              color: swatch.boldPrimary.withValues(alpha: isDark ? 0.34 : 0.24),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Icon(tool.icon, size: 20, color: Colors.white),
+      );
+    } else if (t.style == AppDesignStyle.bisqueDrip) {
+      final glaze = BisqueGlaze.ofIndex(tool.id.hashCode);
+      leadingIcon = Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [glaze.lite, glaze.base, glaze.deep],
+          ),
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: glaze.deep.withValues(alpha: 0.28),
+              blurRadius: 6,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Icon(tool.icon, size: 18, color: glaze.onGlaze),
+      );
+    } else if (t.style == AppDesignStyle.stubClub) {
+      final swatch = StubClubPalette.swatchOf(tool.id.hashCode);
+      leadingIcon = Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: swatch.fill,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: t.cardStrokeColor, width: 1.5),
+        ),
+        child: Icon(tool.icon, size: 18, color: swatch.onFill),
+      );
+    } else if (t.style == AppDesignStyle.lilacBento) {
+      final fill = LilacBentoPalette.tileColorOf(
+        tool.id.hashCode + 1,
+        isDark: false,
+      );
+      leadingIcon = Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: fill == LilacBentoPalette.cream ? LilacBentoPalette.lime : fill,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: LilacBentoPalette.ink, width: 2.0),
+        ),
+        child: Icon(tool.icon, size: 18, color: LilacBentoPalette.ink),
+      );
+    } else {
+      leadingIcon = Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: iconColor.withValues(alpha: isDark ? 0.20 : 0.10),
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+        ),
+        child: Icon(tool.icon, size: 19, color: iconColor),
+      );
+    }
+
+    final tileRadius = BorderRadius.circular(
+      t.style == AppDesignStyle.stompboxGig ? 0 : AppTheme.radiusMd,
+    );
+
+    final Widget rowContent = Row(
+      children: [
+        AnimatedBuilder(
+          animation: _iconPop,
+          builder: (context, child) {
+            final p = Curves.easeOutBack.transform(_iconPop.value);
+            final bump = p <= 0.5 ? p * 2 : (1 - p) * 2;
+            return Transform.scale(scale: 1 + 0.06 * bump * motion, child: child);
+          },
+          child: leadingIcon,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      tool.name,
+                      style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        fontWeight: t.style == AppDesignStyle.stompboxGig
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                        color: titleColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (tool.badgeText != null && tool.badgeText!.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    AnimatedBuilder(
+                      animation: _badgePop,
+                      builder: (context, child) => Transform.scale(
+                        scale: 1 - 0.14 * (1 - _badgePop.value) * motion,
+                        child: child,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: t.style == AppDesignStyle.stompboxGig
+                              ? DesignTokens.stompboxYellow
+                              : (t.style == AppDesignStyle.evenKeel
+                                  ? TieDyePalette.magenta
+                                  : (t.style.isClassic
+                                      ? const Color(0xFFFFF4E0)
+                                      : t.accentWash)),
+                          borderRadius: BorderRadius.circular(
+                            t.style == AppDesignStyle.stompboxGig
+                                ? 0
+                                : AppTheme.radiusSm,
+                          ),
+                          border: t.style == AppDesignStyle.evenKeel
+                              ? null
+                              : Border.all(
+                                  color: t.style == AppDesignStyle.stompboxGig
+                                      ? DesignTokens.stompboxInk
+                                      : (t.style.isClassic
+                                          ? const Color(0xFFF59E0B)
+                                          : t.accent),
+                                  width: t.style == AppDesignStyle.stompboxGig
+                                      ? 1.5
+                                      : 0.8,
+                                ),
+                        ),
+                        child: Text(
+                          tool.badgeText!,
+                          style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            fontWeight: t.style == AppDesignStyle.stompboxGig
+                                ? FontWeight.w900
+                                : FontWeight.w600,
+                            color: t.style == AppDesignStyle.stompboxGig
+                                ? DesignTokens.stompboxInk
+                                : (t.style == AppDesignStyle.evenKeel
+                                    ? Colors.white
+                                    : (t.style.isClassic
+                                        ? const Color(0xFFB45309)
+                                        : t.accent)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Icon(Icons.chevron_right_rounded, size: 20, color: subColor),
+      ],
+    );
+
+    if (t.isNativeGlass) {
+      return LiquidGlassInteractive(
+        onTap: widget.onTap,
+        growPx: 4,
+        builder: (context, pointer, pressure) => LiquidGlassSurface(
+          borderRadius: t.radiusMd,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          pointerNorm: pointer,
+          pressStrength: pressure,
+          child: rowContent,
+        ),
+      );
+    }
+
+    final Widget tileBody = t.isNativeChrome
+        ? LiquidChromeSurface(
+            borderRadius: AppTheme.radiusMd,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: rowContent,
+          )
+        : (t.style == AppDesignStyle.evenKeel
+            ? TieDyePatchworkCard(
+                radius: AppTheme.radiusMd,
+                patchIndex: tool.id.hashCode,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                child: rowContent,
+              )
+            : Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: t.style.isClassic
+                    ? BoxDecoration(
+                        color: bgColor,
+                        borderRadius: tileRadius,
+                        border: Border.all(color: borderColor, width: 1),
+                      )
+                    : t.cardDecoration(radius: AppTheme.radiusMd),
+                child: rowContent,
+              ));
 
     return AnimatedBuilder(
       animation: _press,
       builder: (context, child) {
-        final pressed = Curves.easeOut.transform(_press.value);
+        final pressed = Curves.easeOut.transform(_press.value) * motion;
+        if (t.useHardShadow) {
+          return Transform.translate(
+            offset: Offset(pressed * 3, pressed * 3),
+            child: child,
+          );
+        }
         return Transform.scale(scale: 1 - 0.015 * pressed, child: child);
       },
-      child: Material(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        child: InkWell(
-          // 涟漪留着（它告诉用户「这里是可点的」），缩放只是补上「按下去」的
-          // 那一下。InkWell 没有 onTapUp，所以在 onTap 里回收。
-          onTap: () {
-            _press.reverse();
-            _iconPop.forward(from: 0);
-            widget.onTap();
-          },
-          onTapDown: _onTapDown,
-          onTapCancel: _onTapCancel,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(color: borderColor, width: 1),
-            ),
-            child: Row(
-              children: [
-                AnimatedBuilder(
-                  animation: _iconPop,
-                  builder: (context, child) {
-                    // 0 → 1.06 → 1：先弹出去再落回，曲线用 easeOutBack。
-                    final t = Curves.easeOutBack.transform(_iconPop.value);
-                    final bump = t <= 0.5 ? t * 2 : (1 - t) * 2;
-                    return Transform.scale(scale: 1 + 0.06 * bump, child: child);
-                  },
-                  child: Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: iconColor.withValues(alpha: isDark ? 0.20 : 0.10),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    ),
-                    child: Icon(tool.icon, size: 19, color: iconColor),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              tool.name,
-                              style: TextStyle(
-                                fontSize: AppTheme.fontBody,
-                                fontWeight: FontWeight.w600,
-                                color: titleColor,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (tool.badgeText != null &&
-                              tool.badgeText!.isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            AnimatedBuilder(
-                              animation: _badgePop,
-                              builder: (context, child) => Transform.scale(
-                                scale: 0.86 + 0.14 * _badgePop.value,
-                                child: child,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFF4E0),
-                                  borderRadius:
-                                      BorderRadius.circular(AppTheme.radiusSm),
-                                  border: Border.all(
-                                      color: const Color(0xFFF59E0B),
-                                      width: 0.8),
-                                ),
-                                child: Text(
-                                  tool.badgeText!,
-                                  style: const TextStyle(
-                                      fontSize: AppTheme.fontCaption,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFFB45309)),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(Icons.chevron_right_rounded, size: 20, color: subColor),
-              ],
-            ),
+      child: Padding(
+        padding: EdgeInsets.only(right: stompOff, bottom: stompOff),
+        child: Material(
+          color: t.style.isClassic ? bgColor : Colors.transparent,
+          borderRadius: tileRadius,
+          child: InkWell(
+            onTap: () {
+              _press.reverse();
+              _iconPop.forward(from: 0);
+              widget.onTap();
+            },
+            onTapDown: _onTapDown,
+            onTapCancel: _onTapCancel,
+            borderRadius: tileRadius,
+            child: tileBody,
           ),
         ),
       ),

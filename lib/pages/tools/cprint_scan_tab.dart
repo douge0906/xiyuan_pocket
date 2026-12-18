@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../services/app_locale.dart';
 import '../../services/campus/cprint_client.dart';
 import '../../services/campus/cprint_models.dart';
 import '../../services/campus/cprint_scan_downloader.dart';
@@ -87,7 +88,7 @@ class _CprintScanTabState extends State<CprintScanTab>
     if (!r.ok) {
       setState(() {
         _state = r.needReauth ? _LoadState.needsAuth : _LoadState.error;
-        _error = r.message.isEmpty ? '读取扫描件列表失败' : r.message;
+        _error = r.message.isEmpty ? S.tr('读取扫描件列表失败') : r.message;
       });
       return;
     }
@@ -125,7 +126,7 @@ class _CprintScanTabState extends State<CprintScanTab>
   Future<void> _download(CprintScanItem item, {bool openAfter = false}) async {
     if (_busy) return;
     if (item.isExpired) {
-      _toast('该文件已过期，不可下载');
+      _toast(S.tr('该文件已过期，不可下载'));
       return;
     }
     setState(() => _busy = true);
@@ -139,7 +140,7 @@ class _CprintScanTabState extends State<CprintScanTab>
       if (openAfter) {
         await _open(item, path);
       } else {
-        _toast('已保存到本机');
+        _toast(S.tr('已保存到本机'));
       }
     } on CprintDownloadFailure catch (e) {
       if (!mounted) return;
@@ -149,7 +150,7 @@ class _CprintScanTabState extends State<CprintScanTab>
       }
     } catch (e) {
       if (!mounted) return;
-      _toast('下载失败：$e');
+      _toast(S.trArgs('下载失败：{error}', {'error': e}));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -188,7 +189,7 @@ class _CprintScanTabState extends State<CprintScanTab>
     final f = File(p);
     if (!await f.exists()) {
       if (!mounted) return;
-      _toast('本机文件不在了，请重新下载');
+      _toast(S.tr('本机文件不在了，请重新下载'));
       return;
     }
     await Share.shareXFiles([XFile(p)], text: item.displayName);
@@ -196,20 +197,20 @@ class _CprintScanTabState extends State<CprintScanTab>
 
   Future<void> _deleteRemote(CprintScanItem item) async {
     final ok = await _confirm(
-      title: '删除这份扫描件？',
-      body: '会从图书馆云打印的账号里删掉，删了就找不回来。本机已下载的文件不受影响。',
-      confirmText: '删除',
+      title: S.tr('删除这份扫描件？'),
+      body: S.tr('会从图书馆云打印的账号里删掉，删了就找不回来。本机已下载的文件不受影响。'),
+      confirmText: S.tr('删除'),
       danger: true,
     );
     if (ok != true) return;
     final r = await CprintClient.delete(item.jobId);
     if (!mounted) return;
     if (!r.ok) {
-      _toast(r.message.isEmpty ? '删除失败，请稍后重试' : r.message);
+      _toast(r.message.isEmpty ? S.tr('删除失败，请稍后重试') : r.message);
       return;
     }
     await CprintScanStorage.remove(item.jobId);
-    _toast('已删除');
+    _toast(S.tr('已删除'));
     await _loadList();
   }
 
@@ -218,7 +219,7 @@ class _CprintScanTabState extends State<CprintScanTab>
     final local = await CprintScanStorage.byJobId();
     if (!mounted) return;
     setState(() => _local = local);
-    _toast('已删除本机文件');
+    _toast(S.tr('已删除本机文件'));
   }
 
   Future<bool?> _confirm({
@@ -249,7 +250,7 @@ class _CprintScanTabState extends State<CprintScanTab>
               ),
             ),
             IconButton(
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
               icon: Icon(Icons.close_rounded,
                   size: 20, color: ctx.textTertiary),
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -267,7 +268,7 @@ class _CprintScanTabState extends State<CprintScanTab>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('取消',
+            child: Text(S.tr('取消'),
                 style: TextStyle(color: ctx.textSecondary)),
           ),
           FilledButton(
@@ -289,7 +290,7 @@ class _CprintScanTabState extends State<CprintScanTab>
     super.build(context);
     if (!widget.authed) {
       return CprintNeedAuthView(
-        message: _error.isEmpty ? '登录后才能看到自己的扫描件。' : _error,
+        message: _error.isEmpty ? S.tr('登录后才能看到自己的扫描件。') : _error,
         onLogin: () async => widget.onNeedAuth(),
       );
     }
@@ -302,10 +303,10 @@ class _CprintScanTabState extends State<CprintScanTab>
   Widget _buildBody() {
     switch (_state) {
       case _LoadState.loading:
-        return const Center(child: CircularProgressIndicator());
+        return const LoadingState();
       case _LoadState.needsAuth:
         return CprintNeedAuthView(
-          message: _error.isEmpty ? '登录后才能看到自己的扫描件。' : _error,
+          message: _error.isEmpty ? S.tr('登录后才能看到自己的扫描件。') : _error,
           onLogin: () async => widget.onNeedAuth(),
         );
       case _LoadState.error:
@@ -315,7 +316,8 @@ class _CprintScanTabState extends State<CprintScanTab>
             SizedBox(
               height: 420,
               child: ErrorState(
-                message: _error.isEmpty ? '读取扫描件列表失败' : _error,
+                message:
+                    _error.isEmpty ? S.tr('读取扫描件列表失败') : _error,
                 onRetry: _retry,
               ),
             ),
@@ -325,12 +327,12 @@ class _CprintScanTabState extends State<CprintScanTab>
         if (_items.isEmpty) {
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            children: const [
+            children: [
               SizedBox(
                 height: 440,
                 child: EmptyState(
-                  message: '暂无扫描件',
-                  hint: '打印店代扫上传的文件会出现在这里',
+                  message: S.tr('暂无扫描件'),
+                  hint: S.tr('打印店代扫上传的文件会出现在这里'),
                   icon: Icons.document_scanner_outlined,
                   artVariant: EmptyArtVariant.box,
                 ),
@@ -354,8 +356,8 @@ class _CprintScanTabState extends State<CprintScanTab>
   Widget _header() {
     final expireCount = _items.where((e) => e.isExpired).length;
     final sub = [
-      '共 ${_items.length} 份',
-      if (expireCount > 0) '$expireCount 份已过期',
+      S.trArgs('共 {n} 份', {'n': _items.length}),
+      if (expireCount > 0) S.trArgs('{n} 份已过期', {'n': expireCount}),
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
@@ -416,11 +418,11 @@ class _CprintScanTabState extends State<CprintScanTab>
                         ),
                         if (expired) ...[
                           const SizedBox(width: 6),
-                          cprintPill('已过期', context.warningColor),
+                          cprintPill(S.tr('已过期'), context.warningColor),
                         ],
                         if (local != null) ...[
                           const SizedBox(width: 6),
-                          cprintPill('已下载', context.successColor),
+                          cprintPill(S.tr('已下载'), context.successColor),
                         ],
                       ],
                     ),
@@ -443,7 +445,7 @@ class _CprintScanTabState extends State<CprintScanTab>
                 )
               else
                 PopupMenuButton<int>(
-                  tooltip: '更多',
+                  tooltip: S.tr('更多'),
                   icon: Icon(Icons.more_horiz_rounded,
                       size: 20, color: context.textTertiary),
                   onSelected: (v) {
@@ -452,20 +454,21 @@ class _CprintScanTabState extends State<CprintScanTab>
                     if (v == 2) unawaited(_deleteRemote(item));
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 0,
                       child: Row(children: [
                         Icon(Icons.file_download_outlined, size: 18),
                         SizedBox(width: 8),
-                        Text('下载并打开', style: TextStyle(fontSize: 14)),
+                        Text(S.tr('下载并打开'),
+                            style: TextStyle(fontSize: 14)),
                       ]),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 1,
                       child: Row(children: [
                         Icon(Icons.ios_share_rounded, size: 18),
                         SizedBox(width: 8),
-                        Text('分享', style: TextStyle(fontSize: 14)),
+                        Text(S.tr('分享'), style: TextStyle(fontSize: 14)),
                       ]),
                     ),
                     PopupMenuItem(
@@ -474,7 +477,7 @@ class _CprintScanTabState extends State<CprintScanTab>
                         Icon(Icons.delete_outline_rounded,
                             size: 18, color: context.dangerColor),
                         const SizedBox(width: 8),
-                        Text('从账号删除',
+                        Text(S.tr('从账号删除'),
                             style: TextStyle(
                                 fontSize: 14, color: context.dangerColor)),
                       ]),
@@ -490,7 +493,7 @@ class _CprintScanTabState extends State<CprintScanTab>
 
   String _fmtDate(CprintScanItem item) {
     final at = item.submittedAt;
-    if (at == null) return '时间未知';
+    if (at == null) return S.tr('时间未知');
     String two(int n) => n.toString().padLeft(2, '0');
     return '${at.year}-${two(at.month)}-${two(at.day)} '
         '${two(at.hour)}:${two(at.minute)}';

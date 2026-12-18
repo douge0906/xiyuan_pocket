@@ -128,7 +128,7 @@
 | **硬编码样式** | `Color(0xFF…)` **337 处 / 49 个文件**；`fontSize:` **711 处** | 别一次性重构（风险高）。**新代码用 `AppTheme`**，老代码改到时顺手收 |
 | **大文件** | `pages/course_table_home_page.dart` **3114 行**、`pages/tools/course_table_settings_page.dart` 1534 行、`services/campus/sygl_client.dart` 1417 行、`services/course_storage.dart` 1278 行 | 改动时优先小步、只动必要部分 |
 | **依赖版本锁死** | `package_info_plus` / `home_widget` / `pointycastle` / 两个 `third_party/` fork | 原因写在 `pubspec.yaml` 注释里，**升级前先读注释**，别直接改版本号 |
-| **法务文本是占位** | `assets/legal/privacy_policy.md`、`user_agreement.md` 都标着「占位版本」 | 定稿后整份替换，别在别处引用其中的条款措辞 |
+| **协议版本** | 应用读取 assets/legal 下的随包文档 | 修订稿与上线核查见 [审阅清单](review/README.md) |
 | **校园资讯部分失效** | 学校官网改版：主站通知公告 404、要闻/快讯与学工处改为 JS 动态渲染，静态抓取拿不到 | 抓取实现集中在 `services/campus/campus_info_crawler.dart`（387 行），改这里 |
 | **`pubspec.yaml` 注释漂移** | 多处注释仍写「本项目 Flutter 3.24.3 / Dart 3.5.3」，实际是 3.29.3 / 3.7.2 | 下次动到那个文件时顺手更，单独改没意义 |
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 
 /// 极简日期选择面板（2026-10-18 新增）。
@@ -117,7 +118,7 @@ class _DatePickPanelState extends State<DatePickPanel> {
         Row(
           children: [
             Text(
-              '选择日期',
+              S.tr('选择日期'),
               style: TextStyle(
                 fontSize: AppTheme.fontTitle,
                 fontWeight: FontWeight.bold,
@@ -129,7 +130,7 @@ class _DatePickPanelState extends State<DatePickPanel> {
               onPressed: widget.onCancel,
               icon: const Icon(Icons.close_rounded, size: 20),
               color: _faint,
-              tooltip: '关闭',
+              tooltip: S.tr('关闭'),
             ),
           ],
         ),
@@ -140,7 +141,8 @@ class _DatePickPanelState extends State<DatePickPanel> {
             Expanded(
               child: Center(
                 child: Text(
-                  '${_month.year} 年 ${_month.month} 月',
+                  S.trArgs('{y} 年 {m} 月',
+                      {'y': _month.year, 'm': _month.month}),
                   style: TextStyle(
                     fontSize: AppTheme.fontBody,
                     fontWeight: FontWeight.w600,
@@ -158,7 +160,7 @@ class _DatePickPanelState extends State<DatePickPanel> {
             for (final w in _weekCn)
               Expanded(
                 child: Center(
-                  child: Text(w, style: TextStyle(fontSize: AppTheme.fontCaption, color: _faint)),
+                  child: Text(S.tr(w), style: TextStyle(fontSize: AppTheme.fontCaption, color: _faint)),
                 ),
               ),
           ],
@@ -177,7 +179,7 @@ class _DatePickPanelState extends State<DatePickPanel> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                 child: Text(
-                  '今天',
+                  S.tr('今天'),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: _faint,
@@ -192,7 +194,7 @@ class _DatePickPanelState extends State<DatePickPanel> {
               child: Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                child: Text('取消',
+                child: Text(S.tr('取消'),
                     style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
               ),
             ),
@@ -207,9 +209,9 @@ class _DatePickPanelState extends State<DatePickPanel> {
                   color: AppTheme.primaryColor,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Text(
-                  '确定',
-                  style: TextStyle(
+                child: Text(
+                  S.tr('确定'),
+                  style: const TextStyle(
                     fontSize: AppTheme.fontSmall,
                     fontWeight: FontWeight.w600,
                     color: Colors.white,
@@ -230,7 +232,7 @@ class _DatePickPanelState extends State<DatePickPanel> {
       color: _faint,
       disabledColor: _faint.withValues(alpha: 0.3),
       visualDensity: VisualDensity.compact,
-      tooltip: icon == Icons.chevron_left_rounded ? '上个月' : '下个月',
+      tooltip: icon == Icons.chevron_left_rounded ? S.tr('上个月') : S.tr('下个月'),
     );
   }
 

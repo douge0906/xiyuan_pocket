@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/style_chrome.dart';
+
+import '../widgets/state_views.dart';
 
 /// 法务文本展示页：读取 assets/legal 下的 Markdown 文本。
 class LegalDocPage extends StatefulWidget {
@@ -34,14 +37,13 @@ class _LegalDocPageState extends State<LegalDocPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
         title: Text(widget.title,
             style: const TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: _text.isEmpty
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
               child: SelectableText(

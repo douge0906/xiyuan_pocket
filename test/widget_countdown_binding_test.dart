@@ -36,6 +36,14 @@ void main() {
     });
   });
 
+  test('无效日历日期不会被自动显示为次月的倒数日', () {
+    CountdownItem? parse(String date) =>
+        CountdownItem.fromJson({'id': 'test', 'title': '考试', 'date': date});
+    expect(parse('2026-02-29'), isNull);
+    expect(parse('2026-04-31'), isNull);
+    expect(parse('2028-02-29')?.daysFrom(DateTime(2028, 2, 28, 23)), 1);
+  });
+
   test('没有绑定记录时返回空列表（跟随默认最近 3 条）', () async {
     expect(await WidgetSyncService.countdownBinding(101), isEmpty);
   });

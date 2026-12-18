@@ -42,6 +42,9 @@
 *.html    text eol=lf
 *.css     text eol=lf
 *.js      text eol=lf
+# 2026-12-11：Android 布局 XML 之前漏了这条，新写的 widget_*.xml 全是 CRLF，
+# 被 `git diff --check` 判成 trailing whitespace。补上并把这批文件转成 LF。
+*.xml     text eol=lf
 
 # ---- 冻结的历史仓库，跳过规范化 ----
 third_party/** -text

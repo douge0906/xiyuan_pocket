@@ -1,8 +1,10 @@
+import 'widget_opacity.dart';
 import 'package:flutter/material.dart';
 
 import '../services/widget_prefs.dart';
 import '../theme/app_theme.dart';
 import 'settings_rows.dart';
+import '../services/app_locale.dart';
 
 /// 「组件外观」编辑块（2026-11-05，用户 m24495 #1）。
 ///
@@ -20,10 +22,14 @@ class WidgetAppearanceEditor extends StatefulWidget {
     required this.kind,
     required this.title,
     required this.onSync,
+    this.opacityKind,
+    this.onOpacityPreview,
   });
 
   /// `schedule` / `exam` / `card` / `countdown`（见 [WidgetPrefs.appearanceKinds]）。
   final String kind;
+  final String? opacityKind;
+  final ValueChanged<int>? onOpacityPreview;
 
   /// 分组标题，例如「课表组件外观」。
   final String title;
@@ -70,7 +76,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
     setState(() => _custom = true);
     // 不 await：设置页要的是即时反馈，组件晚一点重绘无所谓。
     // ignore: discarded_futures
-    widget.onSync();
+    await widget.onSync();
   }
 
   String get _themeLabel => switch (_theme) {
@@ -92,13 +98,16 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           // 浅色 / 深色
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('配色',
+                Text(S.tr('配色'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
-                const Spacer(),
+                const SizedBox(width: 8),
                 _seg('跟随系统', 'system'),
                 _seg('浅色', 'light'),
                 _seg('深色', 'dark'),
@@ -109,13 +118,16 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           // 不再用连续滑杆 —— 用户在设置里能一眼看懂「100%」是什么档位。
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('字号',
+                Text(S.tr('字号'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
-                const Spacer(),
+                const SizedBox(width: 8),
                 _stepper(),
               ],
             ),
@@ -123,17 +135,23 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           // 主题色
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('主题色',
+                Text(S.tr('主题色'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         color: context.textPrimary)),
-                const Spacer(),
+                const SizedBox(width: 8),
                 for (final hex in WidgetPrefs.accentChoices) _swatch(hex),
               ],
             ),
           ),
+          WidgetOpacityControl(widget.opacityKind ?? widget.kind,
+              key: ValueKey(widget.opacityKind ?? widget.kind),
+              onPreview: widget.onOpacityPreview),
           // 跟随全局复位（只在自定义过才显示，避免第一屏多一行没用的东西）
           if (_custom)
             Align(
@@ -143,9 +161,9 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
                   await WidgetPrefs.clearAppearanceFor(widget.kind);
                   await _load();
                   // ignore: discarded_futures
-                  widget.onSync();
+                  await widget.onSync();
                 },
-                child: Text('恢复跟随全局',
+                child: Text(S.tr('恢复跟随全局'),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall,
                         color: context.textTertiary)),
@@ -159,7 +177,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           child: Text(
             _custom
                 ? '当前：$_themeLabel · $_scaleLabel · 仅作用于这个组件'
-                : '跟随全局外观（改任意一项即单独生效）',
+                : '配色和字号跟随全局，背景不透明度单独保存',
             style: TextStyle(
                 fontSize: AppTheme.fontCaption, color: context.textTertiary),
           ),
@@ -173,6 +191,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
   Widget _stepper() {
     final pct = (_fontScale * 100).round();
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Text('$pct%',
             style: TextStyle(
@@ -194,7 +213,8 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
             child: Icon(Icons.remove_rounded,
-                size: 16, color: pct <= 80 ? context.textTertiary : context.textPrimary),
+                size: 16,
+                color: pct <= 80 ? context.textTertiary : context.textPrimary),
           ),
         ),
         const SizedBox(width: 6),
@@ -214,7 +234,8 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
               borderRadius: BorderRadius.circular(AppTheme.radiusSm),
             ),
             child: Icon(Icons.add_rounded,
-                size: 16, color: pct >= 120 ? context.textTertiary : context.textPrimary),
+                size: 16,
+                color: pct >= 120 ? context.textTertiary : context.textPrimary),
           ),
         ),
       ],
@@ -243,7 +264,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
           child: Text(label,
               style: TextStyle(
                 fontSize: AppTheme.fontSmall,
-                color: on ? Colors.white : context.textSecondary,
+                color: on ? AppTheme.onPrimaryColor : context.textSecondary,
               )),
         ),
       ),
@@ -273,7 +294,7 @@ class _WidgetAppearanceEditorState extends State<WidgetAppearanceEditor> {
             ),
           ),
           child: on
-              ? const Icon(Icons.check, size: 14, color: Colors.white)
+              ? Icon(Icons.check, size: 14, color: AppTheme.foregroundOn(color))
               : null,
         ),
       ),

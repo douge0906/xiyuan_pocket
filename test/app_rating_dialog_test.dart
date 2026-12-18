@@ -12,6 +12,20 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  testWidgets('两个入口同时请求评价，关闭一次就回到原页面', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Text('课表'))));
+    final context = tester.element(find.text('课表'));
+    final first = AppRatingDialog.show(context);
+    final second = AppRatingDialog.show(context);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关闭').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppRatingDialog, skipOffstage: false), findsNothing);
+    expect(await first, isFalse);
+    expect(await second, isFalse);
+    expect(find.text('课表'), findsOneWidget);
+  });
+
   testWidgets('五星评价弹窗展示五颗星与推荐入口', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(

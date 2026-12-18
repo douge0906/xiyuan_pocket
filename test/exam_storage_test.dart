@@ -23,6 +23,26 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test('跨日考试持续到实际结束，按进行中优先于当天未开始的考试', () {
+    final rows = <Map<String, dynamic>>[
+      {
+        'name': '学习通考试',
+        'date': '2026-12-11',
+        'start_time': '23:15',
+        'end_date': '2026-12-12',
+        'end_time': '01:20',
+      },
+      {'name': '上午考试', 'date': '2026-12-12', 'start_time': '09:00'},
+    ];
+    final now = DateTime(2026, 12, 12, 0, 30);
+    final result = ExamStorage.upcoming(rows, now);
+    expect(result.map((e) => e.name), ['学习通考试', '上午考试']);
+    expect(result.first.daysLeft, 0);
+    expect(result.first.rank(now), 0);
+    expect(result.first.endsAt, DateTime(2026, 12, 12, 1, 20));
+    expect(ExamStorage.upcoming(rows, result.first.endsAt!).single.name, '上午考试');
+  });
+
   group('ExamStorage 缓存守卫与手动项保护', () {
     test('saveExams 传空 server 列表：清掉教务项，但保留手动项', () async {
       await ExamStorage.saveExams(<Map<String, dynamic>>[

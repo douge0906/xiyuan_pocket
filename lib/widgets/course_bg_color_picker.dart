@@ -1,35 +1,46 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../services/app_locale.dart';
+import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import 'course_background.dart';
+import 'entry_dialog.dart';
 
-/// 课表背景色选择器：8 个预设 + 色相 / 饱和度 / 透明度三条滑杆。
-///
-/// 为什么不是「只有明度滑杆」：明度只改深浅，色相和饱和度不动，
-/// 调出来就是一片灰蒙蒙的脏色（用户原话「很丑很恶心」）。这里给完整 HSV，
-/// 并单独给**透明度** —— 背景色要能透出底下的网格和课块。
+/// 课表底色与双色渐变。拖动即时预览，松手后提交。颜色代码只更换 RGB，保留透明度。
 class CourseBgColorPicker extends StatefulWidget {
   const CourseBgColorPicker({
     super.key,
     required this.initial,
+    this.end,
+    this.onEndChanged,
+    this.onPair,
+    this.gradientStyle = 'vertical',
     required this.onChanged,
+    this.onColorCommitted,
     this.gradient = false,
-    this.onGradientChanged,
     this.gradientStrength = 0.78,
     this.onGradientStrengthChanged,
+    this.onGradientStrengthCommitted,
   });
 
   /// 当前颜色（ARGB），null = 未设置。
   final int? initial;
+  final int? end;
+  final ValueChanged<int>? onEndChanged;
+  final void Function(int start, int? end, bool gradient, bool reset)? onPair;
+  final String gradientStyle;
 
   final ValueChanged<int> onChanged;
+  final VoidCallback? onColorCommitted;
 
-  /// 背景色是否走同色系渐变（上浅下深）。
+  /// 是否按所选样式绘制背景渐变。
   final bool gradient;
-  final ValueChanged<bool>? onGradientChanged;
 
-  /// 渐变强度（0~1）：上沿混多少白。
+  /// 渐变强度（0~1）。
   final double gradientStrength;
   final ValueChanged<double>? onGradientStrengthChanged;
+  final VoidCallback? onGradientStrengthCommitted;
 
   @override
   State<CourseBgColorPicker> createState() => _CourseBgColorPickerState();
@@ -39,31 +50,49 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
   late HSVColor _hsv;
   late double _alpha;
 
-  /// 预设：都是低饱和的浅色，配深色文字不刺眼。
-  static const _presets = <int>[
-    0xFFEAF2FB, // 雾蓝
-    0xFFEFF6EE, // 浅绿
-    0xFFFDF3F0, // 浅杏
-    0xFFF6F0FA, // 淡紫
-    0xFFF0F7F8, // 青白
-    0xFFFBF7EC, // 米黄
-    0xFFF2F2F4, // 中性灰
-    0xFFFFF9E9, // 暖白
+  bool _editingEnd = false;
+  bool get _pair => widget.gradient && widget.end != null;
+  int get _start => widget.initial ?? CourseStorage.mistTop;
+  int get _current => _editingEnd && _pair ? widget.end! : _start;
+  static const _pairs = [
+    ('晴空', CourseStorage.skyTop, CourseStorage.skyBottom),
+    ('雾蓝', CourseStorage.mistTop, CourseStorage.mistBottom),
+    ('樱雪', 0xFFFFF0F2, 0xFFE7D8F4),
+    ('青瓷', 0xFFEAF8F5, 0xFFB7DEDA),
+    ('奶杏', 0xFFFFF7E9, 0xFFF5D5BD),
+    ('暮色', 0xFF283351, 0xFF101827),
   ];
 
   @override
   void initState() {
     super.initState();
-    final c = Color(widget.initial ?? 0xFFF5F7FA);
-    _hsv = HSVColor.fromColor(c).withSaturation(
-      HSVColor.fromColor(c).saturation.clamp(0.0, 0.6),
-    );
-    _alpha = widget.initial == null ? 0.85 : c.a;
+    _readColor();
+  }
+
+  @override
+  void didUpdateWidget(covariant CourseBgColorPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final previous = _editingEnd ? oldWidget.end : oldWidget.initial;
+    if (!_pair) _editingEnd = false;
+    if (previous != _current &&
+        _current != _hsv.withAlpha(_alpha).toColor().toARGB32()) {
+      _readColor();
+    }
+  }
+
+  void _readColor() {
+    final color = Color(_current);
+    _hsv = HSVColor.fromColor(color);
+    _alpha = color.a.clamp(0.1, 1.0);
   }
 
   void _emit() {
     final c = _hsv.withAlpha(_alpha).toColor();
-    widget.onChanged(c.toARGB32());
+    if (_editingEnd && _pair) {
+      widget.onEndChanged?.call(c.toARGB32());
+    } else {
+      widget.onChanged(c.toARGB32());
+    }
   }
 
   @override
@@ -72,28 +101,72 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 预设
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final p in _presets)
-              _swatch(Color(p), cur.toARGB32() == p, () {
-                setState(() {
-                  final h = HSVColor.fromColor(Color(p));
-                  _hsv = h;
-                  _alpha = 1.0;
-                });
-                _emit();
-              }),
-            // 自定义（当前值）
-            _swatch(cur,
-                !_presets.contains(cur.toARGB32()), () {}, dashed: true),
-          ],
-        ),
-        const SizedBox(height: 16),
-
-        // 色相
+        if (widget.onPair != null) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final pair in _pairs) Expanded(child: _pairTile(pair)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final kind in ['纯色', '同色渐变', '双色渐变'])
+              ChoiceChip(
+                label: Text(S.tr(kind),
+                    style: const TextStyle(fontSize: AppTheme.fontSmall)),
+                selected: kind ==
+                    (!widget.gradient
+                        ? '纯色'
+                        : _pair
+                            ? '双色渐变'
+                            : '同色渐变'),
+                onSelected: (_) {
+                  widget.onPair!(
+                      _start,
+                      kind == '双色渐变'
+                          ? (widget.end ?? CourseStorage.mistBottom)
+                          : null,
+                      kind != '纯色',
+                      false);
+                },
+              ),
+          ]),
+          const SizedBox(height: 10),
+          if (_pair)
+            Row(children: [
+              Expanded(child: _endpoint(false)),
+              IconButton(
+                tooltip: S.tr('交换两色'),
+                icon: const Icon(Icons.swap_horiz_rounded),
+                onPressed: () =>
+                    widget.onPair!(widget.end!, _start, true, false),
+              ),
+              Expanded(child: _endpoint(true)),
+            ]),
+        ],
+        Row(children: [
+          Expanded(
+              child: Text(S.tr(_pair ? (_editingEnd ? '结束色' : '起始色') : '底色'),
+                  style: TextStyle(
+                      color: context.textSecondary,
+                      fontSize: AppTheme.fontSmall))),
+          TextButton.icon(
+            key: const ValueKey('course-color-code'),
+            onPressed: _editCode,
+            icon: Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.borderColor),
+                    color: cur)),
+            label: Text('#${_hex(cur)}',
+                style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: context.actionColor,
+                    fontSize: AppTheme.fontBody)),
+          ),
+        ]),
         _label(context, '色相', '${_hsv.hue.round()}°'),
         const SizedBox(height: 6),
         _GradientBar(
@@ -112,6 +185,7 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
             setState(() => _hsv = _hsv.withHue(v * 360));
             _emit();
           },
+          onChangeEnd: widget.onColorCommitted,
         ),
         const SizedBox(height: 12),
 
@@ -120,8 +194,8 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
         const SizedBox(height: 6),
         _GradientBar(
           gradient: LinearGradient(colors: [
-            HSVColor.fromAHSV(1, _hsv.hue, 0, 1).toColor(),
-            HSVColor.fromAHSV(1, _hsv.hue, 1, 1).toColor(),
+            HSVColor.fromAHSV(1, _hsv.hue, 0, _hsv.value).toColor(),
+            HSVColor.fromAHSV(1, _hsv.hue, 1, _hsv.value).toColor(),
           ]),
           value: _hsv.saturation,
           thumbColor: cur,
@@ -129,10 +203,24 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
             setState(() => _hsv = _hsv.withSaturation(v));
             _emit();
           },
+          onChangeEnd: widget.onColorCommitted,
         ),
         const SizedBox(height: 12),
 
         // 透明度
+        _label(context, '明度', '${(_hsv.value * 100).round()}%'),
+        _GradientBar(
+          gradient: LinearGradient(
+              colors: [Colors.black, _hsv.withAlpha(1).withValue(1).toColor()]),
+          value: _hsv.value,
+          thumbColor: cur,
+          onChanged: (v) {
+            setState(() => _hsv = _hsv.withValue(v));
+            _emit();
+          },
+          onChangeEnd: widget.onColorCommitted,
+        ),
+        const SizedBox(height: 8),
         _label(context, '不透明度', '${(_alpha * 100).round()}%'),
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
@@ -146,37 +234,29 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
             max: 1.0,
             // 用**不透明**版本做轨道色：半透明时拉到 10% 轨道几乎看不见，
             // 看起来就像「没有这个滑杆」（2026-10-26 反馈）
-            activeColor: _hsv.withAlpha(1.0).toColor(),
+            activeColor: context.actionColor,
             inactiveColor: context.borderColor,
             onChanged: (v) {
               setState(() => _alpha = v);
               _emit();
             },
+            onChangeEnd: (_) => widget.onColorCommitted?.call(),
           ),
         ),
 
-        // 渐变：同一色相，上沿发白、往下逐渐饱和
-        Row(
-          children: [
-            Text('渐变（上浅下深）',
-                style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
-            const Spacer(),
-            Switch.adaptive(
-              value: widget.gradient,
-              onChanged: widget.onGradientChanged,
-            ),
-          ],
-        ),
         // 渐变强度：开关打开时才给滑杆
         if (widget.gradient) ...[
           Row(
             children: [
-              Text('渐变强度',
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
-              const Spacer(),
+              Expanded(
+                  child: Text(S.tr('渐变强度'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          color: context.textSecondary))),
               Text('${(widget.gradientStrength * 100).round()}%',
-                  style:
-                      TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textTertiary)),
             ],
           ),
           SliderTheme(
@@ -189,9 +269,10 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
               value: widget.gradientStrength.clamp(0.0, 1.0),
               min: 0,
               max: 1,
-              activeColor: _hsv.withAlpha(1.0).toColor(),
+              activeColor: context.actionColor,
               inactiveColor: context.borderColor,
               onChanged: widget.onGradientStrengthChanged,
+              onChangeEnd: (_) => widget.onGradientStrengthCommitted?.call(),
             ),
           ),
         ],
@@ -201,36 +282,170 @@ class _CourseBgColorPickerState extends State<CourseBgColorPicker> {
 
   Widget _label(BuildContext context, String a, String b) => Row(
         children: [
-          Text(a,
-              style:
-                  TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary)),
-          const Spacer(),
+          Expanded(
+              child: Text(S.tr(a),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textSecondary))),
           Text(b,
-              style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall, color: context.textTertiary)),
         ],
       );
 
-  Widget _swatch(Color c, bool selected, VoidCallback onTap,
-      {bool dashed = false}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: c,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? AppTheme.primaryColor : context.borderColor,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: dashed
-            ? Icon(Icons.add, size: 14, color: context.textTertiary)
-            : null,
+  String _hex(Color c) =>
+      (c.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase();
+
+  Widget _endpoint(bool end) {
+    final selected = end == _editingEnd;
+    final color = Color(end ? widget.end! : _start);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: S.tr(end ? '结束色' : '起始色'),
+      child: InkWell(
+        onTap: () => setState(() {
+          _editingEnd = end;
+          _readColor();
+        }),
+        borderRadius: AppTheme.radiusSmAll,
+        child: Container(
+            height: 42,
+            decoration: BoxDecoration(
+                color: color,
+                borderRadius: AppTheme.radiusSmAll,
+                border: Border.all(
+                    width: selected ? 2 : 1,
+                    color:
+                        selected ? context.actionColor : context.borderColor)),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            alignment: Alignment.center,
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(S.tr(end ? '结束色' : '起始色'),
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.foregroundOn(
+                            Color.alphaBlend(color, context.surfaceColor)))))),
       ),
     );
   }
+
+  Widget _pairTile((String, int, int) pair) {
+    final (name, first, last) = pair;
+    final selected = _pair &&
+        first == _start &&
+        last == widget.end &&
+        widget.gradientStyle == 'vertical' &&
+        widget.gradientStrength == 1;
+    return Semantics(
+        button: true,
+        selected: selected,
+        child: InkWell(
+          borderRadius: AppTheme.radiusSmAll,
+          onTap: () {
+            setState(() {
+              _editingEnd = false;
+              _readColor();
+            });
+            widget.onPair!(first, last, true, true);
+          },
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              child: Column(children: [
+                Container(
+                    height: 42,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                        border: Border.all(
+                            width: selected ? 2 : 1,
+                            color: selected
+                                ? context.actionColor
+                                : context.borderColor),
+                        borderRadius: AppTheme.radiusSmAll),
+                    child: ClipRRect(
+                        borderRadius: BorderRadius.circular(5),
+                        child: CourseColorCanvas(
+                            color: Color(first),
+                            endColor: Color(last),
+                            strength: 1,
+                            style: 'vertical',
+                            child: const SizedBox.expand()))),
+                const SizedBox(height: 4),
+                FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(S.tr(name),
+                        style: TextStyle(
+                            color: selected
+                                ? context.actionColor
+                                : context.textSecondary,
+                            fontWeight:
+                                selected ? FontWeight.bold : FontWeight.normal,
+                            fontSize: AppTheme.fontSmall)))
+              ])),
+        ));
+  }
+
+  Future<void> _editCode() async {
+    final value = await showDialog<int>(
+      context: context,
+      builder: (ctx) => _CourseHexDialog(code: _hex(_hsv.toColor())),
+    );
+    if (value == null || !mounted) return;
+    setState(() => _hsv = HSVColor.fromColor(Color(value)));
+    _emit();
+    widget.onColorCommitted?.call();
+  }
+}
+
+class _CourseHexDialog extends StatefulWidget {
+  const _CourseHexDialog({required this.code});
+  final String code;
+  @override
+  State<_CourseHexDialog> createState() => _CourseHexDialogState();
+}
+
+class _CourseHexDialogState extends State<_CourseHexDialog> {
+  late final _controller = TextEditingController(text: widget.code)
+    ..selection =
+        TextSelection(baseOffset: 0, extentOffset: widget.code.length);
+  String? _error;
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _apply() {
+    final digits = _controller.text.trim().replaceFirst(RegExp(r'^#'), '');
+    final color = int.tryParse(digits, radix: 16);
+    if (digits.length != 6 || color == null) {
+      setState(() => _error = S.tr('请输入六位颜色代码'));
+      return;
+    }
+    Navigator.pop(context, 0xff000000 | color);
+  }
+
+  @override
+  Widget build(BuildContext context) => EntryDialog(
+        title: S.tr('颜色代码'),
+        action: S.tr('应用'),
+        onSave: _apply,
+        error: _error,
+        pinActionAboveKeyboard: true,
+        children: [
+          TextField(
+            autofocus: true,
+            controller: _controller,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[#0-9a-fA-F]'))
+            ],
+            onSubmitted: (_) => _apply(),
+            decoration:
+                EntryDialog.field(context, '#E8E8F4', icon: Icons.tag_rounded),
+          )
+        ],
+      );
 }
 
 /// 可拖动的渐变取色条（色相 / 饱和度共用）。
@@ -240,12 +455,14 @@ class _GradientBar extends StatelessWidget {
     required this.value,
     required this.thumbColor,
     required this.onChanged,
+    this.onChangeEnd,
   });
 
   final Gradient gradient;
   final double value; // 0~1
   final Color thumbColor;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -257,7 +474,12 @@ class _GradientBar extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (d) => handle(d.localPosition),
           onHorizontalDragUpdate: (d) => handle(d.localPosition),
-          onTapDown: (d) => handle(d.localPosition),
+          onHorizontalDragEnd: (_) => onChangeEnd?.call(),
+          onHorizontalDragCancel: onChangeEnd,
+          onTapUp: (details) {
+            handle(details.localPosition);
+            onChangeEnd?.call();
+          },
           child: SizedBox(
             height: 26,
             child: Stack(

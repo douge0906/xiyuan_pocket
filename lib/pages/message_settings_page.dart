@@ -1,13 +1,18 @@
+import 'message/inbox_settings.dart';
+import '../widgets/style_chrome.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/app_locale.dart';
 import '../services/message_repository.dart';
 import '../services/message_source.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/app_card.dart';
+import '../widgets/settings_rows.dart';
+
+import '../widgets/state_views.dart';
 
 /// 消息设置的**跨页信号**。
 ///
@@ -20,6 +25,9 @@ class MessageSettingsSignals {
 
   /// 自增即代表「每次进入自动更新」这个开关被改过。
   static final ValueNotifier<int> autoRefreshChanged = ValueNotifier<int>(0);
+  static final styleChanged = ValueNotifier<int>(0);
+  static final syncCountChanged =
+      ValueNotifier<({int before, int after})?>(null);
 }
 
 /// 消息设置（独立页面）。
@@ -96,6 +104,7 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
     if (!mounted) return; // 弹窗期间页面可能已被关闭
     setState(() => _style = picked); // 立即生效，不回读存储 → 选中态不闪
     await StorageService.saveMessageStyle(picked);
+    MessageSettingsSignals.styleChanged.value++;
   }
 
   // ---------------- 最多同步条数 ----------------
@@ -118,14 +127,17 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
     await StorageService.saveMessageSyncCount(picked);
 
     final repo = widget.repository;
-    if (!mounted || repo == null) return;
+    if (repo == null) {
+      MessageSettingsSignals.syncCountChanged.value =
+          (before: old, after: picked);
+      return;
+    }
+    if (!mounted) return;
 
     if (picked <= old) {
       // 调小：**不用联网**。展示条数由设置决定，档案里的多余部分被截掉即可
       // （用户已明确接受「调小会真的丢弃多出来的条目」）。
-      for (final s in repo.registeredSources) {
-        await repo.load(s.channel.id, mode: FetchMode.archive);
-      }
+      await repo.primeArchives();
       if (mounted) Navigator.of(context).maybePop();
       return;
     }
@@ -144,122 +156,58 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('消息设置',
-            style: TextStyle(fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
+        title: Text(S.tr('消息设置'),
+            style: const TextStyle(
+                fontSize: AppTheme.fontHeading, fontWeight: FontWeight.w600)),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+          ? const LoadingState()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
-                _card([
-                  _switchRow(
-                    icon: Icons.sync_rounded,
-                    title: '每次进入自动更新',
-                    value: _autoRefresh,
-                    onChanged: _toggleAutoRefresh,
+                SettingsCard(
+                    children: settingsWithDividers(context, [
+                  Tooltip(
+                    message: '关键词、栏目顺序、提醒与字号',
+                    child: SettingsEntryRow(
+                      icon: Icons.tune,
+                      title: '阅读与栏目',
+                      onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const InboxSettings())),
+                    ),
                   ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
+                  InkWell(
+                    onTap: () => _toggleAutoRefresh(!_autoRefresh),
+                    child: SettingsInlineRow(
+                      icon: Icons.sync_rounded,
+                      title: S.tr('每次进入自动更新'),
+                      trailing: Switch(
+                        value: _autoRefresh,
+                        onChanged: _toggleAutoRefresh,
+                      ),
+                    ),
+                  ),
+                  SettingsEntryRow(
                     icon: Icons.view_agenda_outlined,
-                    title: '栏目样式',
+                    title: S.tr('栏目样式'),
                     value: _style == StorageService.kMessageStyleCard
-                        ? '圆角卡片'
-                        : '纯白列表',
+                        ? S.tr('圆角卡片')
+                        : S.tr('纯白列表'),
                     onTap: _pickStyle,
                   ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
+                  SettingsEntryRow(
                     icon: Icons.download_rounded,
-                    title: '最多同步条数',
-                    value: '$_count 条',
+                    title: S.tr('最多同步条数'),
+                    value: S.trArgs('{n} 条', {'n': _count}),
                     onTap: _pickSyncCount,
                   ),
-                ]),
+                ])),
               ],
             ),
-    );
-  }
-
-  /// 白色圆角卡容器（与其他设置页一致：1px 灰线 + 圆角 20 + 轻阴影）
-  Widget _card(List<Widget> children) => AppCard(
-        radius: AppTheme.radiusLg,
-        clipBehavior: Clip.antiAlias,
-        child: Column(children: children),
-      );
-
-  /// 一行设置：图标 + 标题/副标题 + 当前值 + 箭头（点开是居中弹窗）。
-  Widget _row({
-    required IconData icon,
-    required String title,
-    required String value,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w500,
-                      color: context.textPrimary)),
-            ),
-            const SizedBox(width: 8),
-            Text(value,
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    fontWeight: FontWeight.w500,
-                    color: context.textSecondary)),
-            Icon(Icons.chevron_right_rounded,
-                size: 20, color: Colors.grey.shade400),
-          ],
-        ),
-      ),
-    );
-  }
-  /// 开关行：与 [_row] 同壳，但右侧是 Switch 而非「值 + 箭头」。
-  ///
-  /// 为什么不复用 [_row] 弹窗：开关只有两态，为它再弹一层窗是多余的一次点击。
-  Widget _switchRow({
-    required IconData icon,
-    required String title,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return InkWell(
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w500,
-                      color: context.textPrimary)),
-            ),
-            const SizedBox(width: 8),
-            Switch(
-              // Flutter 3.24 只有 activeColor（更新的 SDK 才叫 activeThumbColor）。
-              value: value,
-              onChanged: onChanged,
-              activeColor: AppTheme.primaryColor,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -281,7 +229,8 @@ class _DialogShell extends StatelessWidget {
     return Dialog(
       backgroundColor: context.cardColor,
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusLg)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Padding(
@@ -329,21 +278,21 @@ class _StyleDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _DialogShell(
-      title: '栏目样式',
+      title: S.tr('栏目样式'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           _option(
             context,
             icon: Icons.view_agenda_outlined,
-            title: '纯白列表',
+            title: S.tr('纯白列表'),
             value: StorageService.kMessageStylePlain,
           ),
           const SizedBox(height: 6),
           _option(
             context,
             icon: Icons.crop_square_rounded,
-            title: '圆角卡片',
+            title: S.tr('圆角卡片'),
             value: StorageService.kMessageStyleCard,
           ),
         ],
@@ -366,12 +315,12 @@ class _StyleDialog extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppTheme.radiusMd),
           border: Border.all(
-            color: on ? AppTheme.primaryColor : context.borderColor,
+            color: on ? context.actionColor : context.borderColor,
           ),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: AppTheme.primaryColor),
+            Icon(icon, size: 20, color: context.actionColor),
             const SizedBox(width: 12),
             Expanded(
               child: Text(title,
@@ -384,7 +333,7 @@ class _StyleDialog extends StatelessWidget {
               width: 24,
               child: on
                   ? Icon(Icons.check_rounded,
-                      size: 20, color: AppTheme.primaryColor)
+                      size: 20, color: context.actionColor)
                   : null,
             ),
           ],
@@ -423,15 +372,17 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
   void _submit() {
     final n = int.tryParse(_ctl.text.trim());
     if (n == null) {
-      setState(() => _error = '请输入数字');
+      setState(() => _error = S.tr('请输入数字'));
       return;
     }
     // 越界就夹到范围内（不是悄悄回默认值 —— 那样用户会以为没生效）。
     final v = StorageService.normalizeMessageSyncCount(n);
     if (v != n) {
       setState(() {
-        _error =
-            '已调整到 ${StorageService.kMessageSyncCountMin}–${StorageService.kMessageSyncCountMax} 之间';
+        _error = S.trArgs('已调整到 {min}–{max} 之间', {
+          'min': StorageService.kMessageSyncCountMin,
+          'max': StorageService.kMessageSyncCountMax,
+        });
         _ctl.text = '$v';
       });
       return;
@@ -442,7 +393,7 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
   @override
   Widget build(BuildContext context) {
     return _DialogShell(
-      title: '最多同步条数',
+      title: S.tr('最多同步条数'),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -463,10 +414,11 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
+            style: TextStyle(
+                fontSize: AppTheme.fontBody, color: context.textPrimary),
             decoration: InputDecoration(
               isDense: true,
-              labelText: '自定义条数',
+              labelText: S.tr('自定义条数'),
               errorText: _error,
               helperText:
                   '${StorageService.kMessageSyncCountMin} – ${StorageService.kMessageSyncCountMax}',
@@ -481,14 +433,12 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
             child: ElevatedButton(
               onPressed: _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                 ),
               ),
-              child: const Text('确定'),
+              child: Text(S.tr('确定')),
             ),
           ),
         ],
@@ -507,18 +457,21 @@ class _SyncCountDialogState extends State<_SyncCountDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: on ? AppTheme.primaryColor : Colors.transparent,
+          color:
+              on ? Theme.of(context).colorScheme.primary : Colors.transparent,
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
           border: Border.all(
-            color: on ? AppTheme.primaryColor : context.borderColor,
+            color: on ? context.actionColor : context.borderColor,
           ),
         ),
         child: Text(
-          '$n 条',
+          S.trArgs('{n} 条', {'n': n}),
           style: TextStyle(
             fontSize: AppTheme.fontSmall,
             fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-            color: on ? Colors.white : Colors.grey.shade700,
+            color: on
+                ? Theme.of(context).colorScheme.onPrimary
+                : context.textSecondary,
           ),
         ),
       ),

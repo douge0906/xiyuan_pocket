@@ -1,7 +1,11 @@
+import 'lesson_overview.dart';
 import 'package:flutter/material.dart';
 import '../../models/course_model.dart';
+import '../tools/campus_map_page.dart';
+import '../../services/app_locale.dart';
 import '../../services/course_storage.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/style_chrome.dart';
 import '../../widgets/course_day_header.dart';
 import '../../widgets/course_grid_widgets.dart';
 import 'course_import_dialogs.dart' show courseField;
@@ -38,6 +42,7 @@ void showCourseFormSheet(
   Course? course,
   int? presetWeekday,
   int? presetStartSlot,
+  int? presetWeek,
   int? presetEndSlot,
   required void Function(Course course) onSave,
   required void Function(Course course) onDelete,
@@ -48,6 +53,7 @@ void showCourseFormSheet(
         course: course,
         presetWeekday: presetWeekday,
         presetStartSlot: presetStartSlot,
+        presetWeek: presetWeek,
         presetEndSlot: presetEndSlot,
         onSave: onSave,
         onDelete: onDelete,
@@ -62,6 +68,7 @@ class _CourseFormPage extends StatefulWidget {
     this.course,
     this.presetWeekday,
     this.presetStartSlot,
+    this.presetWeek,
     this.presetEndSlot,
     required this.onSave,
     required this.onDelete,
@@ -70,6 +77,7 @@ class _CourseFormPage extends StatefulWidget {
   final Course? course;
   final int? presetWeekday;
   final int? presetStartSlot;
+  final int? presetWeek;
   final int? presetEndSlot;
   final void Function(Course course) onSave;
   final void Function(Course course) onDelete;
@@ -131,7 +139,9 @@ class _CourseFormPageState extends State<_CourseFormPage> {
     //    `5-15周(单)` 改成 `1-16周(单)`，17-20 周的课直接凭空消失。
     //    `parseWeeks` 能处理 `(单)/(双)` 后缀（会展开成对应奇偶周），
     //    所以这里统一走它，拿不到才退回 1..16。
-    selectedWeeks = parseWeeks(c?.weeks) ?? {for (int i = 1; i <= 16; i++) i};
+    selectedWeeks = widget.presetWeek != null
+        ? {widget.presetWeek!}
+        : parseWeeks(c?.weeks) ?? {for (int i = 1; i <= 16; i++) i};
     colorValue = c?.colorValue ?? coursePalette[0];
   }
 
@@ -145,74 +155,54 @@ class _CourseFormPageState extends State<_CourseFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        backgroundColor: context.surfaceColor,
+        backgroundColor: context.designStyle.isClassic
+            ? context.scaffoldColor
+            : Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        centerTitle: true,
-        title: Text(
-          widget.course == null ? '添加课程' : '编辑课程',
-          style: TextStyle(
-              fontSize: AppTheme.fontHeading,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : AppTheme.textPrimaryLight),
-        ),
+        scrolledUnderElevation: 0,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
             Text(
-              widget.course == null ? '添加课程' : '编辑课程',
+              widget.course == null ? S.tr('添加课程') : S.tr('编辑课程'),
               style: TextStyle(
                   fontSize: AppTheme.fontHeading,
                   fontWeight: FontWeight.bold,
-                  color: isDark
-                      ? Colors.white
-                      : AppTheme.textPrimaryLight), // 顶层函数无 context
+                  color: context.textPrimary),
             ),
             const SizedBox(height: 12),
             courseField(
-                '课程名称',
+                S.tr('课程名称'),
                 TextField(
                   controller: nameCtl,
-                  decoration: const InputDecoration(hintText: '如：高等数学'),
+                  decoration: InputDecoration(hintText: S.tr('如：高等数学')),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             courseField(
-                '教师',
+                S.tr('教师'),
                 TextField(
                   controller: teacherCtl,
-                  decoration: const InputDecoration(hintText: '选填'),
+                  decoration: InputDecoration(hintText: S.tr('选填')),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             courseField(
-                '教室',
+                S.tr('教室'),
                 TextField(
                   controller: roomCtl,
-                  decoration: const InputDecoration(hintText: '如：尚善楼 201'),
+                  decoration: InputDecoration(hintText: S.tr('如：尚善楼 201')),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             courseField(
-                '星期',
+                S.tr('星期'),
                 DropdownButtonFormField<int>(
                   value: weekday,
                   items: List.generate(
@@ -222,21 +212,19 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                   onChanged: (v) => setState(() => weekday = v ?? weekday),
                   decoration: const InputDecoration(),
                 ),
-                isDark),
+                context),
             const SizedBox(height: 8),
             _expandSection(
               context,
-              title: '节数：第 $startSlot 节 到 第 $endSlot 节',
-              isDark: isDark,
+              title: S.trArgs(
+                  '节数：第 {s} 节 到 第 {e} 节', {'s': startSlot, 'e': endSlot}),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('从第几节开始',
+                  Text(S.tr('从第几节开始'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
-                          color: isDark
-                              ? Colors.grey.shade400
-                              : const Color(0xFF6B7280))),
+                          color: context.textSecondary)),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
@@ -255,12 +243,10 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                     }),
                   ),
                   const SizedBox(height: 8),
-                  Text('到第几节结束',
+                  Text(S.tr('到第几节结束'),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
-                          color: isDark
-                              ? Colors.grey.shade400
-                              : const Color(0xFF6B7280))),
+                          color: context.textSecondary)),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
@@ -282,104 +268,105 @@ class _CourseFormPageState extends State<_CourseFormPage> {
               ),
             ),
             const SizedBox(height: 8),
-            _expandSection(
-              context,
-              title: weekType == CourseWeekType.every
-                  ? (selectedWeeks.isEmpty
-                      ? '请选择上课周数'
-                      : '上课周数：${formatWeeks(selectedWeeks)}')
-                  : '上课周数：${weekType.label}（1-16周）',
-              isDark: isDark,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (weekType != CourseWeekType.every)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Text('选择「单周」或「双周」时，默认覆盖 1-16 周，无需再选具体周数。',
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              color: isDark
-                                  ? Colors.grey.shade500
-                                  : const Color(0xFF9CA3AF))),
-                    )
-                  else
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children:
-                              List.generate(CourseStorage.weekCountCache, (i) {
-                            final w = i + 1;
-                            final on = selectedWeeks.contains(w);
-                            return CourseNumberChip(
-                              label: '$w',
-                              selected: on,
-                              onTap: () => setState(() {
-                                if (on) {
-                                  selectedWeeks.remove(w);
-                                } else {
-                                  selectedWeeks.add(w);
-                                }
-                              }),
-                            );
-                          }),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            TextButton(
-                              onPressed: () => setState(() => selectedWeeks = {
-                                    for (int i = 1;
-                                        i <= CourseStorage.weekCountCache;
-                                        i++)
-                                      i
-                                  }),
-                              child: const Text('全选',
-                                  style:
-                                      TextStyle(fontSize: AppTheme.fontSmall)),
-                            ),
-                            TextButton(
-                              // 🔴 2026-11-04 审查 P0：这里原来是
-                              //    `selectedWeeks.clear()`。清空之后保存，
-                              //    `formatWeeks({})` 返回空串 → `weeks = ''`
-                              //    → `parseWeeks('')` 返回 null → 而 null 在
-                              //    `isActiveOnWeek` 里的语义是「每周都上」。
-                              //    用户操作是「一周都不上」，落库却是「全部周都上」，
-                              //    而且没有任何提示 —— 这门课随后会出现在全部 25 周
-                              //    的课表、提醒、待办和桌面小组件里。
-                              //    改成「重置为第 1 周」：保留一个合法的非空选择，
-                              //    想改周次直接点 chip 即可。
-                              onPressed: () =>
-                                  setState(() => selectedWeeks = {1}),
-                              child: const Text('清空',
-                                  style:
-                                      TextStyle(fontSize: AppTheme.fontSmall)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                ],
+            if (widget.presetWeek != null)
+              Text('仅修改第 ${widget.presetWeek} 周，其他周保持不变')
+            else
+              _expandSection(
+                context,
+                title: weekType == CourseWeekType.every
+                    ? (selectedWeeks.isEmpty
+                        ? S.tr('请选择上课周数')
+                        : S.trArgs('上课周数：{weeks}',
+                            {'weeks': formatWeeks(selectedWeeks)}))
+                    : S.trArgs(
+                        '上课周数：{label}（1-16周）', {'label': S.tr(weekType.label)}),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (weekType != CourseWeekType.every)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(S.tr('选择「单周」或「双周」时，默认覆盖 1-16 周，无需再选具体周数。'),
+                            style: TextStyle(
+                                fontSize: AppTheme.fontSmall,
+                                color: context.textSecondary)),
+                      )
+                    else
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: List.generate(
+                                CourseStorage.weekCountCache, (i) {
+                              final w = i + 1;
+                              final on = selectedWeeks.contains(w);
+                              return CourseNumberChip(
+                                label: '$w',
+                                selected: on,
+                                onTap: () => setState(() {
+                                  if (on) {
+                                    selectedWeeks.remove(w);
+                                  } else {
+                                    selectedWeeks.add(w);
+                                  }
+                                }),
+                              );
+                            }),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              TextButton(
+                                onPressed: () => setState(() =>
+                                    selectedWeeks = {
+                                      for (int i = 1;
+                                          i <= CourseStorage.weekCountCache;
+                                          i++)
+                                        i
+                                    }),
+                                child: Text(S.tr('全选'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontSmall)),
+                              ),
+                              TextButton(
+                                // 🔴 2026-11-04 审查 P0：这里原来是
+                                //    `selectedWeeks.clear()`。清空之后保存，
+                                //    `formatWeeks({})` 返回空串 → `weeks = ''`
+                                //    → `parseWeeks('')` 返回 null → 而 null 在
+                                //    `isActiveOnWeek` 里的语义是「每周都上」。
+                                //    用户操作是「一周都不上」，落库却是「全部周都上」，
+                                //    而且没有任何提示 —— 这门课随后会出现在全部 25 周
+                                //    的课表、提醒、待办和桌面小组件里。
+                                //    改成「重置为第 1 周」：保留一个合法的非空选择，
+                                //    想改周次直接点 chip 即可。
+                                onPressed: () =>
+                                    setState(() => selectedWeeks = {1}),
+                                child: Text(S.tr('清空'),
+                                    style: TextStyle(
+                                        fontSize: AppTheme.fontSmall)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 8),
             _expandSection(
               context,
-              title: '主题色',
-              isDark: isDark,
+              title: S.tr('主题色'),
               leading: Container(
                 width: 20,
                 height: 20,
                 decoration: BoxDecoration(
                   // v1.6.9：跟随课节色块色彩方案，选到的颜色 = 课表里真实看到的颜色
-                  color: courseColorFor(colorValue, CourseStorage.schemeCache),
+                  color: courseColorFor(colorValue, CourseStorage.schemeCache,
+                      chalk: CourseStorage.chalkCardsCache),
                   shape: BoxShape.circle,
-                  border: Border.all(
-                      color:
-                          isDark ? Colors.grey.shade600 : context.borderColor),
+                  border: Border.all(color: context.borderColor),
                 ),
               ),
               child: Wrap(
@@ -387,21 +374,23 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                 runSpacing: 8,
                 children: coursePalette.map((c) {
                   final selected = c == colorValue;
+                  final swatch = courseColorFor(c, CourseStorage.schemeCache,
+                      chalk: CourseStorage.chalkCardsCache);
                   return GestureDetector(
                     onTap: () => setState(() => colorValue = c),
                     child: Container(
                       width: 30,
                       height: 30,
                       decoration: BoxDecoration(
-                        color: courseColorFor(c, CourseStorage.schemeCache),
+                        color: swatch,
                         shape: BoxShape.circle,
                         border: selected
                             ? Border.all(color: context.textPrimary, width: 2.5)
                             : null,
                       ),
                       child: selected
-                          ? const Icon(Icons.check_rounded,
-                              color: Colors.white, size: 18)
+                          ? Icon(Icons.check_rounded,
+                              color: AppTheme.foregroundOn(swatch), size: 18)
                           : null,
                     ),
                   );
@@ -411,7 +400,7 @@ class _CourseFormPageState extends State<_CourseFormPage> {
             const SizedBox(height: 14),
             Row(
               children: [
-                if (widget.course != null)
+                if (widget.course != null && widget.presetWeek == null)
                   Expanded(
                     child: OutlinedButton(
                       // v2.4.0：与课程格长按删除保持一致，删除前二次确认，
@@ -431,17 +420,18 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                         widget.onDelete(course);
                       },
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                        side: const BorderSide(color: Colors.red),
+                        foregroundColor: context.dangerColor,
+                        side: BorderSide(color: context.dangerColor),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius:
                                 BorderRadius.circular(AppTheme.radiusMd)),
                       ),
-                      child: const Text('删除'),
+                      child: Text(S.tr('删除')),
                     ),
                   ),
-                if (widget.course != null) const SizedBox(width: 10),
+                if (widget.course != null && widget.presetWeek == null)
+                  const SizedBox(width: 10),
                 Expanded(
                   flex: 2,
                   child: ElevatedButton(
@@ -449,7 +439,7 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                       final name = nameCtl.text.trim();
                       if (name.isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('请填写课程名称')));
+                            SnackBar(content: Text(S.tr('请填写课程名称'))));
                         return;
                       }
                       // 周次文本（与 parseWeeks 互转）
@@ -473,7 +463,7 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                         //    否则救不回来（界面上看不出哪门课是坏的）。
                         if (selectedWeeks.isEmpty) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('请至少选择一周')));
+                              SnackBar(content: Text(S.tr('请至少选择一周'))));
                           return;
                         }
                         weeksText = formatWeeks(selectedWeeks);
@@ -498,6 +488,8 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                         endSlot: endSlot,
                         weeks: weeksText,
                         colorValue: colorValue,
+                        exceptions: widget.course?.exceptions ?? const [],
+                        moved: widget.course?.moved ?? const [],
                         source: widget.course?.source ?? CourseSource.manual,
                         weekType: weekType,
                         pattern: pattern,
@@ -507,13 +499,14 @@ class _CourseFormPageState extends State<_CourseFormPage> {
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppTheme.onPrimaryColor,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                           borderRadius:
                               BorderRadius.circular(AppTheme.radiusMd)),
                     ),
-                    child: Text(widget.course == null ? '添加' : '保存'),
+                    child:
+                        Text(widget.course == null ? S.tr('添加') : S.tr('保存')),
                   ),
                 ),
               ],
@@ -533,7 +526,6 @@ void showCourseDetailSheet(
   required void Function(Course course) onDelete,
   required void Function(Course course) onEdit,
 }) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
   showDialog<void>(
     context: context,
     builder: (ctx) => Dialog(
@@ -541,8 +533,7 @@ void showCourseDetailSheet(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        side: BorderSide(
-            color: isDark ? Colors.white12 : const Color(0xFFE8E8EE)),
+        side: BorderSide(color: context.borderColor),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420, maxHeight: 560),
@@ -561,7 +552,8 @@ void showCourseDetailSheet(
                     decoration: BoxDecoration(
                       // v1.6.9：详情卡里的小色块同样跟随色彩方案
                       color: courseColorFor(
-                          course.colorValue, CourseStorage.schemeCache),
+                          course.colorValue, CourseStorage.schemeCache,
+                          chalk: CourseStorage.chalkCardsCache),
                       borderRadius: BorderRadius.circular(3),
                     ),
                   ),
@@ -578,11 +570,8 @@ void showCourseDetailSheet(
                   IconButton(
                     onPressed: () => Navigator.of(ctx).pop(),
                     icon: Icon(Icons.close_rounded,
-                        size: 20,
-                        color: isDark
-                            ? Colors.grey.shade500
-                            : const Color(0xFF9CA3AF)),
-                    tooltip: '关闭',
+                        size: 20, color: context.textSecondary),
+                    tooltip: S.tr('关闭'),
                     visualDensity: VisualDensity.compact,
                   ),
                 ],
@@ -596,25 +585,45 @@ void showCourseDetailSheet(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (course.teacher.isNotEmpty)
-                        _detailRow(Icons.person_outline_rounded, '教师',
-                            course.teacher, isDark),
+                        _detailRow(Icons.person_outline_rounded, S.tr('教师'),
+                            course.teacher, context),
                       if (course.className.isNotEmpty)
-                        _detailRow(Icons.groups_outlined, '班级',
-                            course.className, isDark),
+                        _detailRow(Icons.groups_outlined, S.tr('班级'),
+                            course.className, context),
                       if (course.academicYear.isNotEmpty)
                         _detailRow(
                             Icons.school_outlined,
-                            '学年',
+                            S.tr('学年'),
                             '${course.academicYear}'
-                                '${course.academicTerm.isEmpty ? '' : ' ${course.academicTerm}'}',
-                            isDark),
+                            '${course.academicTerm.isEmpty ? '' : ' ${course.academicTerm}'}',
+                            context),
                       if (course.classroom.isNotEmpty)
-                        _detailRow(Icons.place_outlined, '地点', course.classroom,
-                            isDark),
-                      _detailRow(Icons.schedule_rounded, '节次',
-                          '第${course.startSlot}-${course.endSlot}节', isDark),
-                      _detailRow(Icons.date_range_outlined, '周次',
-                          course.weeks.isEmpty ? '全部' : course.weeks, isDark),
+                        _detailRow(Icons.place_outlined, S.tr('地点'),
+                            course.classroom, context),
+                      if (CampusMapPage.classroomTarget(course.classroom)
+                          case final target?)
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(ctx).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  CampusMapPage(initialBuilding: target),
+                            ),
+                          ),
+                          icon: const Icon(Icons.map_outlined, size: 18),
+                          label: Text(S.tr('在地图中查看教室')),
+                        ),
+                      _detailRow(
+                          Icons.schedule_rounded,
+                          S.tr('节次'),
+                          S.trArgs('第{s}-{e}节',
+                              {'s': course.startSlot, 'e': course.endSlot}),
+                          context),
+                      _detailRow(
+                          Icons.date_range_outlined,
+                          S.tr('周次'),
+                          course.weeks.isEmpty ? S.tr('全部') : course.weeks,
+                          context),
+                      TextButton.icon(icon:const Icon(Icons.dashboard_outlined),label:const Text('课程概览 · 课次与笔记'),onPressed:()=>Navigator.push(ctx,MaterialPageRoute(builder:(_)=>LessonOverview(course)))),
                     ],
                   ),
                 ),
@@ -629,14 +638,14 @@ void showCourseDetailSheet(
                         onDelete(course);
                       },
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                        side: const BorderSide(color: Colors.red),
+                        foregroundColor: context.dangerColor,
+                        side: BorderSide(color: context.dangerColor),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius:
                                 BorderRadius.circular(AppTheme.radiusMd)),
                       ),
-                      child: const Text('删除'),
+                      child: Text(S.tr('删除')),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -649,13 +658,13 @@ void showCourseDetailSheet(
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryColor,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppTheme.onPrimaryColor,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius:
                                 BorderRadius.circular(AppTheme.radiusMd)),
                       ),
-                      child: const Text('编辑'),
+                      child: Text(S.tr('编辑')),
                     ),
                   ),
                 ],
@@ -678,15 +687,15 @@ Future<bool> askDeleteCourse(BuildContext context, Course course) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('删除课程'),
-      content: Text('确定要删除「${course.name}」吗？'),
+      title: Text(S.tr('删除课程')),
+      content: Text(S.trArgs('确定要删除「{name}」吗？', {'name': course.name})),
       actions: [
         TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消')),
+            child: Text(S.tr('取消'))),
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text('删除', style: TextStyle(color: Colors.red)),
+          child: Text(S.tr('删除'), style: TextStyle(color: context.dangerColor)),
         ),
       ],
     ),
@@ -704,30 +713,24 @@ Future<void> confirmDeleteCourse(
 }
 
 /// 详情卡里的一行「图标 + 标签 + 值」。
-Widget _detailRow(IconData icon, String label, String value, bool isDark) =>
+Widget _detailRow(
+        IconData icon, String label, String value, BuildContext context) =>
     Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon,
-              size: 18,
-              color: isDark ? Colors.grey.shade500 : const Color(0xFF6B7280)),
+          Icon(icon, size: 18, color: context.textSecondary),
           const SizedBox(width: 10),
           Text(label,
               style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  color:
-                      isDark ? Colors.grey.shade400 : const Color(0xFF6B7280))),
+                  fontSize: AppTheme.fontBody, color: context.textSecondary)),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  color: isDark
-                      ? Colors.white
-                      : AppTheme.textPrimaryLight), // 顶层函数无 context
+                  fontSize: AppTheme.fontBody, color: context.textPrimary),
             ),
           ),
         ],
@@ -739,12 +742,11 @@ Widget _expandSection(
   BuildContext context, {
   required String title,
   required Widget child,
-  required bool isDark,
   Widget? leading,
 }) {
   return Container(
     decoration: BoxDecoration(
-      color: isDark ? Colors.grey.shade900 : Colors.grey.shade50,
+      color: context.surfaceColor,
       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
       border: Border.all(color: context.borderColor),
     ),
@@ -756,12 +758,11 @@ Widget _expandSection(
           style: TextStyle(
               fontSize: AppTheme.fontBody,
               fontWeight: FontWeight.w600,
-              color: isDark ? Colors.grey.shade300 : const Color(0xFF374151)),
+              color: context.textSecondary),
         ),
         leading: leading,
-        iconColor: AppTheme.primaryColor,
-        collapsedIconColor:
-            isDark ? Colors.grey.shade500 : Colors.grey.shade600,
+        iconColor: context.actionColor,
+        collapsedIconColor: context.textSecondary,
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,

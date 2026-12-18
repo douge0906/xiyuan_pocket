@@ -5,6 +5,9 @@ import '../models/course_model.dart';
 import '../services/api_service.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
+import '../services/app_locale.dart';
 
 /// 跨专业自选 · 班级选择页。
 ///
@@ -40,8 +43,6 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
 
   String? _grade; // 年级过滤（null = 全部）
   String? _college; // 学院过滤（null = 全部）
-
-  bool get _dark => Theme.of(context).brightness == Brightness.dark;
 
   @override
   void initState() {
@@ -161,8 +162,8 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
       }
       if (!mounted) return;
       if (courses.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('该班级本学期没有已发布的课表数据')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(S.tr('该班级本学期没有已发布的课表数据'))));
         return;
       }
       final className = (c['bj'] ?? '').toString();
@@ -173,7 +174,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('课表获取失败，请稍后重试')));
+            SnackBar(content: Text(S.tr('课表获取失败，请稍后重试'))));
       }
     } finally {
       if (mounted) setState(() => _loadingBhId = null);
@@ -192,7 +193,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        title: Text('「$className」 ${courses.length} 门课',
+        title: Text(S.trArgs('「{name}」 {n} 门课', {'name': className, 'n': courses.length}),
             style: const TextStyle(fontSize: AppTheme.fontTitle)),
         content: SizedBox(
           width: (MediaQuery.of(context).size.width - 80).clamp(0.0, 340.0).toDouble(),
@@ -207,7 +208,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
                         style: TextStyle(
                             fontSize: AppTheme.fontSmall,
                             fontWeight: FontWeight.w700,
-                            color: AppTheme.primaryColor)),
+                            color: context.actionColor)),
                   ),
                   for (final c in byDay[d]!)
                     Padding(
@@ -234,9 +235,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
                               style: TextStyle(
                                   fontSize: AppTheme.fontSmall,
                                   height: 1.4,
-                                  color: _dark
-                                      ? Colors.grey.shade300
-                                      : const Color(0xFF374151)),
+                                  color: context.textPrimary),
                             ),
                           ),
                         ],
@@ -250,11 +249,11 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            child: Text(S.tr('取消'), style: TextStyle(color: context.textSecondary)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('导入这份课表',
+            child: Text(S.tr('导入这份课表'),
                 style: TextStyle(fontWeight: FontWeight.w600)),
           ),
         ],
@@ -264,13 +263,11 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final surface = _dark ? const Color(0xFF1E1E1E) : Colors.white;
-    final subColor =
-        _dark ? Colors.grey.shade400 : const Color(0xFF6B7280);
-    final line = _dark ? Colors.grey.shade700 : const Color(0xFFE5E7EB);
-    return Scaffold(
-      backgroundColor: _dark ? const Color(0xFF171717) : const Color(0xFFF7F8FA),
-      appBar: AppBar(title: const Text('选择班级', style: TextStyle(fontSize: AppTheme.fontHeading))),
+    final surface = context.surfaceColor;
+    final subColor = context.textSecondary;
+    final line = context.borderColor;
+    return StyledPageScaffold(
+      appBar: AppBar(title: Text(S.tr('选择班级'), style: TextStyle(fontSize: AppTheme.fontHeading))),
       body: Column(
         children: [
           // 搜索框 + 过滤
@@ -281,22 +278,23 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
               TextField(
                 controller: _searchCtl,
                 onChanged: (_) => _applyFilter(),
-                style: TextStyle(fontSize: AppTheme.fontBody, color: _dark ? Colors.white : context.textPrimary),
+                style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
                 decoration: InputDecoration(
-                  hintText: '搜班名 / 专业 / 学院，例如：25安工',
+                  hintText: S.tr('搜班名 / 专业 / 学院，例如：25安工'),
                   hintStyle: TextStyle(fontSize: AppTheme.fontBody, color: subColor),
                   isDense: true,
                   prefixIcon: Icon(Icons.search_rounded, size: 20, color: subColor),
                   suffixIcon: _searchCtl.text.isEmpty
                       ? null
                       : IconButton(
+                          tooltip: S.tr('清除搜索'),
                           icon: Icon(Icons.close_rounded, size: 18, color: subColor),
                           onPressed: () {
                             _searchCtl.clear();
                             _applyFilter();
                           }),
                   filled: true,
-                  fillColor: _dark ? const Color(0xFF2A2A2A) : const Color(0xFFF3F4F6),
+                  fillColor: context.subtleFill,
                   contentPadding: EdgeInsets.zero,
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -307,6 +305,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
               Row(children: [
                 _filterChip(
                     label: _grade ?? '年级',
+                    isGrade: true,
                     active: _grade != null,
                     options: _grades,
                     onSel: (v) {
@@ -330,7 +329,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
           ),
           Divider(height: 1, thickness: 0.5, color: line),
           // 列表
-          Expanded(child: _buildList(surface, subColor, line)),
+          Expanded(child: _buildList(subColor)),
         ],
       ),
     );
@@ -340,33 +339,37 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
     required String label,
     required bool active,
     required List<String> options,
+    bool isGrade = false,
     required ValueChanged<String?> onSel,
   }) {
-    final subColor = _dark ? Colors.grey.shade400 : const Color(0xFF6B7280);
-    return PopupMenuButton<String?>(
-      onSelected: onSel,
+    final subColor = context.textSecondary;
+    // 弹出菜单把 null 当作取消；年级和学院列表已过滤空串，可用它表示“全部”。
+    return PopupMenuButton<String>(
+      onSelected: (value) => onSel(value.isEmpty ? null : value),
       itemBuilder: (_) => [
-        PopupMenuItem<String?>(
-            value: null,
-            child: Text('全部',
+        PopupMenuItem<String>(
+            value: '',
+            child: Text(S.tr('全部'),
                 style: TextStyle(
                     fontSize: AppTheme.fontBody,
-                    color: active ? AppTheme.primaryColor : null))),
+                    color: active ? null : context.actionColor))),
         for (final o in options)
-          PopupMenuItem<String?>(
+          PopupMenuItem<String>(
               value: o,
-              child: Text(label == '年级' ? '$o 级' : o,
-                  style: const TextStyle(fontSize: AppTheme.fontBody))),
+              child: Text(isGrade ? '$o 级' : o,
+                  style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      color: active && label == o ? context.actionColor : null))),
       ],
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
           color: active
-              ? AppTheme.primaryColor.withValues(alpha: 0.08)
-              : (_dark ? const Color(0xFF2A2A2A) : Colors.white),
+              ? context.actionColor.withValues(alpha: 0.08)
+              : context.subtleFill,
           border: Border.all(
               color:
-                  active ? AppTheme.primaryColor : subColor.withValues(alpha: 0.35)),
+                  active ? context.actionColor : subColor.withValues(alpha: 0.35)),
           borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -377,16 +380,16 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
                       color: active
-                          ? AppTheme.primaryColor
+                          ? context.actionColor
                           : subColor))),
           Icon(Icons.keyboard_arrow_down_rounded,
-              size: 16, color: active ? AppTheme.primaryColor : subColor),
+              size: 16, color: active ? context.actionColor : subColor),
         ]),
       ),
     );
   }
 
-  Widget _buildList(Color surface, Color subColor, Color line) {
+  Widget _buildList(Color subColor) {
     if (_loading) {
       return Center(
           child: Column(
@@ -394,7 +397,7 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
               children: [
           const CircularProgressIndicator(strokeWidth: 2.5),
           const SizedBox(height: 14),
-          Text('正在加载班级列表…',
+          Text(S.tr('正在加载班级列表…'),
               style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor)),
         ]));
     }
@@ -406,10 +409,10 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.search_off_rounded, size: 42, color: subColor),
         const SizedBox(height: 12),
-        Text('没有匹配的班级',
+        Text(S.tr('没有匹配的班级'),
             style: TextStyle(fontSize: AppTheme.fontBody, color: subColor)),
         const SizedBox(height: 6),
-        Text('换个关键字，或清掉年级/学院过滤试试',
+        Text(S.tr('换个关键字，或清掉年级/学院过滤试试'),
             style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor.withValues(alpha: 0.8))),
       ]));
     }
@@ -425,68 +428,66 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
             return Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Center(
-                    child: Text('共 ${_shown.length} 个班（数据来自教务，仅供参考）',
+                    child: Text(S.trArgs('共 {n} 个班（数据来自教务，仅供参考）', {'n': _shown.length}),
                         style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor))));
           }
           final c = _shown[i];
           final bhId = (c['bh_id'] ?? '').toString();
           final busy = _loadingBhId == bhId;
-          return InkWell(
-            onTap: busy ? null : () => _pick(c),
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: surface,
-                border: Border.all(color: line),
-                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              ),
-              child: Row(children: [
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text((c['bj'] ?? '').toString(),
+          return AppCard(
+            radius: AppTheme.radiusMd,
+            bordered: true,
+            patchIndex: i,
+            child: InkWell(
+              onTap: busy ? null : () => _pick(c),
+              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text((c['bj'] ?? '').toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontBody,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.textPrimary)),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${(c["zymc"] ?? "").toString()} · ${(c["jgmc"] ?? "").toString()}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: AppTheme.fontBody,
-                                fontWeight: FontWeight.w600,
-                                color: _dark
-                                    ? Colors.white
-                                    : context.textPrimary)),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${(c["zymc"] ?? "").toString()} · ${(c["jgmc"] ?? "").toString()}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor),
-                        ),
-                      ]),
-                ),
-                const SizedBox(width: 10),
-                if (busy)
-                  const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                else ...[
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                    ),
-                    child: Text('${c["xkrs"] ?? "?"} 人',
-                        style: TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primaryColor)),
+                            style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor),
+                          ),
+                        ]),
                   ),
-                  Icon(Icons.chevron_right_rounded, size: 20, color: subColor),
-                ],
-              ]),
+                  const SizedBox(width: 10),
+                  if (busy)
+                    const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                  else ...[
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: context.actionColor.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      ),
+                      child: Text(S.trArgs('{n} 人', {'n': c["xkrs"] ?? "?"}),
+                          style: TextStyle(
+                              fontSize: AppTheme.fontCaption,
+                              fontWeight: FontWeight.w600,
+                              color: context.actionColor)),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: subColor),
+                  ],
+                ]),
+              ),
             ),
           );
         },

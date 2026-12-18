@@ -1,6 +1,15 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xiyuan_pocket/pages/tools/cprint_upload_tab.dart';
 import 'package:xiyuan_pocket/services/campus/cprint_models.dart';
 import 'package:xiyuan_pocket/services/campus/cprint_client.dart';
+import 'package:xiyuan_pocket/services/campus/campus_session.dart';
+import 'package:xiyuan_pocket/services/campus/webvpn.dart';
+import 'package:xiyuan_pocket/services/net_mode.dart';
 
 /// 云打印「打印文档 / 打印点 / 使用记录 / 上传」四块的数据解析回归。
 ///
@@ -12,6 +21,60 @@ import 'package:xiyuan_pocket/services/campus/cprint_client.dart';
 ///
 /// 任何一条解析错都会让用户看到错误的信息（或直接空列表），所以逐条钉住。
 void main() {
+  test('外部浏览器校内打开云打印主页，校外通过 WebVPN 打开同一主页', () {
+    const home = 'http://zzwy.cwxu.edu.cn:9130/client/';
+    expect(CprintClient.webHome(CampusNetMode.direct), Uri.parse(home));
+    final vpn = CprintClient.webHome(CampusNetMode.webvpn);
+    expect(vpn.origin, WebVpn.gateway);
+    expect(vpn.path, '/http-9130/${WebVpn.encryptHost('zzwy.cwxu.edu.cn')}/client/');
+    expect(vpn.hasQuery, isFalse);
+  });
+
+  test('上传不能把没有结果码的响应或错误页当成成功', () {
+    CprintUploadResult result(int status, String body, [String? location]) =>
+        CprintClient.uploadResponse(CampusBytesResponse(
+            statusCode: status,
+            bytes: utf8.encode(body),
+            url: '',
+            location: location));
+    expect(result(200, '{}').ok, isFalse);
+    expect(result(200, '{"code":"invalid"}').ok, isFalse);
+    expect(result(200, '{"code":0,"result":{"dwFee":20}}').feeFen, 20);
+    expect(result(200, '{"code":9,"message":"图片不受支持"}').message, '图片不受支持');
+    expect(result(302, '', 'result.html?code=').ok, isFalse);
+    expect(result(302, '', 'result.html?code=0&fee=20').ok, isTrue);
+    expect(result(413, '').checkQueue, isFalse);
+    expect(result(415, '').checkQueue, isFalse);
+    for (final status in [200, 408, 503]) {
+      expect(result(status, '<html>').checkQueue, isTrue);
+    }
+    expect(result(413, '').message, contains('过大'));
+    expect(result(415, '').message, contains('格式'));
+    expect(result(503, '{"code":0}').message, contains('503'));
+  });
+
+  testWidgets('上传结果不明时可核对队列或打开学校网页，本地文件失败只需重选', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 560));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final actions = <String>[];
+    Future<void> show(CprintHelp help) => tester.pumpWidget(
+        MaterialApp(theme: ThemeData.dark(), home: Scaffold(body: help)));
+    await show(CprintHelp(
+      message: '超时',
+      checkQueue: true,
+      onCheck: () => actions.add('jobs'),
+      onOpenWeb: () => actions.add('web'),
+    ));
+    expect(find.textContaining('同名任务'), findsOneWidget);
+    await tester.tap(find.text('查看打印文档'));
+    await tester.tap(find.text('打开学校打印网页'));
+    await show(CprintHelp(message: '文件为空', onPick: () => actions.add('pick')));
+    expect(find.textContaining('同名任务'), findsNothing);
+    expect(find.text('打开学校打印网页'), findsNothing);
+    await tester.tap(find.text('重新选择文件'));
+    expect(actions, ['jobs', 'web', 'pick']);
+    expect(tester.takeException(), isNull);
+  });
 
   group('上传回跳地址（2026-11-26 线上 500 事故）', () {
     test('BackURL 必须是绝对地址，且指向 printDoc', () {
@@ -43,6 +106,59 @@ void main() {
     });
   });
   group('打印文档', () {
+    for (final (label, code, attribute) in [
+      ('单面', '1', 'single,'),
+      ('双面长边', '2', 'color,vdup,'),
+      ('双面短边', '3', 'hdup,color'),
+    ]) {
+      test('PDF：$label 的上传表单与队列一致', () {
+        final mode = CprintDuplex.values.singleWhere((item) => item.label == label);
+        final fields = CprintClient.uploadFields(
+          color: attribute.contains('color'),
+          paperId: 9,
+          duplex: mode,
+          copies: 2,
+        );
+        expect(fields['dwDuplex'], code);
+        final job = CprintPrintJob.fromJson({
+          'dwJobId': 42,
+          'szJobName': 'duplex.pdf',
+          'szAttribe': attribute,
+        })!;
+        expect(job.duplexLabel, label);
+      });
+    }
+
+    testWidgets('PDF：切换长短边及单面时，选项和上传摘要一致', (tester) async {
+      FilePickerIO.registerWith();
+      const channel = MethodChannel(
+        'miguelruivo.flutter.plugins.filepicker',
+        JSONMethodCodec(),
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => [
+            {'name': 'duplex.pdf', 'path': '/duplex.pdf', 'size': 1024},
+          ]);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: CprintUploadTab())),
+      );
+      expect(find.text('建议优先使用 PDF，上传成功率通常更高。'), findsOneWidget);
+      await tester.tap(find.text('选择文件'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('转成图片'), findsNothing);
+      expect(find.textContaining('经常传不上去'), findsNothing);
+      expect(find.text('黑白 · 不指定 · 单面 · 1 份'), findsOneWidget);
+      for (final label in ['双面长边', '双面短边', '单面']) {
+        final choice = find.widgetWithText(ChoiceChip, label);
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChoiceChip>(choice).selected, isTrue);
+        expect(find.text('黑白 · 不指定 · $label · 1 份'), findsOneWidget);
+      }
+    });
+
     test('真实返回样本：文件名、时间、纸型、单双面', () {
       // 2026-11-25 实测该账号队列里的那一条，字段一字未改。
       final jobs = CprintPrintJob.parseList({

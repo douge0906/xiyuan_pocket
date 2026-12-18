@@ -1,47 +1,51 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/academic_term.dart';
+import 'storage_service.dart';
 
-/// 教材本地缓存：把「我的教材」查询结果存进 SharedPreferences，
-/// 供下次进入页面先显示（离线也能看），再后台刷新。
+/// 数据、学期和时间组成同一份快照。旧设备级教材没有归属，不能猜给当前账号。
 class TextbookStorage {
-  static const String _kBooks = 'textbook_cache_list';
-  static const String _kSemester = 'textbook_cache_semester';
-  static const String _kUpdatedAt = 'textbook_cache_updated_at';
+  static String _key(SharedPreferences p, String? year, String? term) {
+    final now = currentAcademicTerm();
+    return StorageService.scopedKey(
+        p, 'books_v2_${year ?? now.xnm}_${term ?? now.xqm}');
+  }
 
-  /// 保存教材列表（原样保存查询返回的 Map 列表）。
-  /// ⚠️ 空列表不写：抓取失败时若照写会把已有内容覆盖成空。
-  static Future<void> saveBooks(
-    List<Map<String, dynamic>> books, {
-    String? semester,
-  }) async {
+  static Future<void> saveBooks(List<Map<String, dynamic>> books,
+      {String? semester, String? year, String? term, int? revision}) async {
     if (books.isEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kBooks, jsonEncode(books));
-    if (semester != null) await prefs.setString(_kSemester, semester);
-    await prefs.setString(_kUpdatedAt, DateTime.now().toIso8601String());
-  }
-
-  static Future<List<Map<String, dynamic>>> loadBooks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kBooks);
-    if (raw == null || raw.isEmpty || raw == '[]') return [];
-    try {
-      final list = jsonDecode(raw) as List;
-      return list.map((e) => (e as Map).cast<String, dynamic>()).toList();
-    } catch (_) {
-      return [];
+    final p = await SharedPreferences.getInstance();
+    if (revision != null && revision != StorageService.accountRevision.value) {
+      return;
     }
+    await p.setString(
+        _key(p, year, term),
+        jsonEncode({
+          'books': books,
+          'semester': semester,
+          'at': DateTime.now().toIso8601String()
+        }));
   }
 
-  static Future<String?> loadSemester() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kSemester);
+  static Future<Map> _read(String? year, String? term) async {
+    final p = await SharedPreferences.getInstance();
+    try {
+      final value = jsonDecode(p.getString(_key(p, year, term)) ?? '{}');
+      if (value is Map) return value;
+    } on FormatException {
+      return {};
+    }
+    return {};
   }
 
-  static Future<DateTime?> loadUpdatedAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kUpdatedAt);
-    if (raw == null || raw.isEmpty) return null;
-    return DateTime.tryParse(raw);
+  static Future<List<Map<String, dynamic>>> loadBooks(
+      {String? year, String? term}) async {
+    final rows = (await _read(year, term))['books'];
+    return rows is List ? rows.whereType<Map<String, dynamic>>().toList() : [];
   }
+
+  static Future<String?> loadSemester({String? year, String? term}) async =>
+      (await _read(year, term))['semester']?.toString();
+  static Future<DateTime?> loadUpdatedAt({String? year, String? term}) async =>
+      DateTime.tryParse((await _read(year, term))['at'].toString());
 }

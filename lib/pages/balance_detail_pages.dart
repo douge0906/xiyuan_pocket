@@ -1,12 +1,18 @@
+import '../services/brief_prefs.dart';
+import '../services/daily_updates.dart';
+import '../services/storage_service.dart';
 import 'package:flutter/material.dart';
 
 import '../services/dorm_service.dart';
 import '../services/elec_unit.dart';
 import '../services/net_mode.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
+import '../widgets/style_chrome.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/card_spending_chart.dart';
 import 'recharge_webview_page.dart';
+import '../services/app_locale.dart';
 
 /// 今天 / 昨天 / MM-DD。
 String dayTagOf(DateTime t) {
@@ -37,6 +43,7 @@ class CardBalancePage extends StatefulWidget {
 }
 
 class _CardBalancePageState extends State<CardBalancePage> {
+  final _revision = StorageService.accountRevision.value;
   static const int _pageSize = 20;
   /// 一次「查看更多」最多连取几页，省得反复点。
   static const int _moreBatch = 3;
@@ -64,15 +71,16 @@ class _CardBalancePageState extends State<CardBalancePage> {
   }
 
   Future<void> _init() async {
-    // 详情页也可能在切网后打开：先确认直连/网关路径，再拉流水。
+    // 缓存先显示，网络探测只阻塞远端刷新。
     final ensureFresh = DormService.debugEnsureNetworkFresh ?? NetMode.ensureFresh;
-    await ensureFresh();
     final cached = await DormService.loadTurnoverCache();
+    if (!mounted || _revision != StorageService.accountRevision.value) return;
     if (cached != null && mounted) {
       setState(() {
         _items
           ..clear()
           ..addAll(_dedupe(cached.items));
+        _total = cached.total;
         _page = cached.current;
         _pages = cached.pages;
         _loading = false;
@@ -82,6 +90,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
     // 缓存的 current 已在上面同步到 _page，避免随后请求下一页时再次追加首页。
     // 有缓存时它包含此前已加载的多页记录，必须把第一页当「刷新」而非
     // 普通请求处理；否则 refresh=false 且 page=1 会清空缓存并覆盖列表。
+    await ensureFresh();
+    if (!mounted || _revision != StorageService.accountRevision.value) return;
     await _fetch(refresh: true);
   }
 
@@ -91,7 +101,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
     // `await loadTurnoverCache()` 之间有几秒的异步间隙，用户在这期间按返回
     // 就会让下面的 setState 落在已 dispose 的 State 上
     // （`setState() called after dispose()`）。
-    if (!mounted) return false;
+    if (!mounted || _revision != StorageService.accountRevision.value) return false;
     if (refresh) {
       setState(() {
         _loading = true;
@@ -101,7 +111,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
       });
     }
     final res = await DormService.fetchTurnover(page: _page, size: _pageSize);
-    if (!mounted) return false;
+    if (!mounted || _revision != StorageService.accountRevision.value) return false;
     if (res == null) {
       setState(() {
         _loading = false;
@@ -180,10 +190,9 @@ class _CardBalancePageState extends State<CardBalancePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('一卡通余额',
+        title: Text(S.tr('一卡通余额'),
             style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
       ),
       body: RefreshIndicator(
@@ -192,17 +201,19 @@ class _CardBalancePageState extends State<CardBalancePage> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             _balanceCard(context),
+            const SizedBox(height: 12),
+            _rechargeReminder(context),
             // 消费趋势（明细不足两天时组件自己隐藏，不占位）
             if (_items.isNotEmpty) ...[
               const SizedBox(height: 16),
-              CardSpendingChart(items: _items),
+              CardSpendingChart(items: _items, hasMore: _page < _pages || _items.length < _total),
             ],
             const SizedBox(height: 18),
             Padding(
               padding: const EdgeInsets.only(left: 2, bottom: 8),
               child: Row(
                 children: [
-                  Text('交易明细',
+                  Text(S.tr('交易明细'),
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
                           fontWeight: FontWeight.w600,
@@ -216,43 +227,71 @@ class _CardBalancePageState extends State<CardBalancePage> {
               ),
             ),
             _historyCard(context),
-            const SizedBox(height: 12),
-            Text('校园网微弱情况下卡顿属于正常状态',
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall, color: context.textTertiary)),
           ],
         ),
       ),
     );
   }
 
-  Widget _balanceCard(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
+  Widget _rechargeReminder(BuildContext context) {
+    final body = TextStyle(
+      fontSize: AppTheme.fontSmall,
+      height: 1.5,
+      color: context.textSecondary,
+    );
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.info_outline_rounded, size: 17, color: context.textSecondary),
+            const SizedBox(width: 6),
+            Text(S.tr('友情提醒'),
+                style: TextStyle(
+                    fontSize: AppTheme.fontBody,
+                    fontWeight: FontWeight.w600,
+                    color: context.textPrimary)),
+          ]),
+          const SizedBox(height: 6),
+          Text(S.tr('页面卡顿时，可退出并重新打开 App。'), style: body),
+          const SizedBox(height: 4),
+          Text(S.tr('若提示充值失败或未显示结果，请先重新打开 App，点「手动更新」核对余额和交易明细。已扣款但未到账时，请勿重复充值。'),
+              style: body),
+        ],
       ),
+    );
+  }
+
+  Widget _balanceCard(BuildContext context) {
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('电子钱包余额',
+                Text(S.tr('电子钱包余额'),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall, color: context.textTertiary)),
                 const SizedBox(height: 8),
-                Text(
-                  _balance == null
-                      ? '¥ --'
-                      : '¥ ${_balance!.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
-                    color: context.textPrimary,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    _balance == null
+                        ? '¥ --'
+                        : '¥ ${_balance!.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                      color: context.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -265,14 +304,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
               FilledButton(
                 onPressed:
                     _openingRecharge ? null : () => _rechargeCard(context),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF111111),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(72, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                ),
+                style: _rechargeStyle(context),
                 child: Text(_openingRecharge ? '打开中…' : '充值',
                     style: const TextStyle(fontSize: AppTheme.fontBody)),
               ),
@@ -286,28 +318,27 @@ class _CardBalancePageState extends State<CardBalancePage> {
   }
 
   Widget _historyCard(BuildContext context) {
-    final base = BoxDecoration(
-      color: Theme.of(context).cardColor,
-      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-      border: Border.all(color: context.borderColor),
-    );
+    Widget history(Widget child) => AppCard(
+          radius: AppTheme.radiusLg,
+          bordered: true,
+          patchIndex: 1,
+          child: child,
+        );
 
     if (_loading) {
-      return Container(
+      return history(const SizedBox(
         height: 120,
-        alignment: Alignment.center,
-        decoration: base,
-        child: const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
+        child: Center(
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
         ),
-      );
+      ));
     }
     if (_items.isEmpty) {
       // 空态也用手绘插画，与全 App 的空状态观感统一。
-      return Container(
-        decoration: base,
+      return history(Padding(
         padding: const EdgeInsets.symmetric(vertical: 18),
         child: AppEmptyState(
           variant: _failed ? EmptyArtVariant.offline : EmptyArtVariant.wallet,
@@ -315,7 +346,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
           subtitle: _failed ? '检查网络后重试' : '有过消费记录后会显示在这里',
           compact: true,
         ),
-      );
+      ));
     }
 
     final children = <Widget>[];
@@ -327,10 +358,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
       children.add(_historyRow(context, _items[i]));
     }
 
-    return Container(
-      decoration: base,
-      child: Column(children: [...children, _moreFooter(context)]),
-    );
+    return history(Column(children: [...children, _moreFooter(context)]));
   }
 
   /// 底部：还有更多 → 按钮（带剩余条数 / 失败可重试）；到底 → 一行灰字。
@@ -360,8 +388,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   color: _moreFailed
-                      ? const Color(0xFFC0392B)
-                      : AppTheme.primaryColor,
+                      ? context.dangerColor
+                      : context.actionColor,
                 ),
               ),
             ),
@@ -372,7 +400,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
     if (_items.length >= _pageSize) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text('没有更多了',
+        child: Text(S.tr('没有更多了'),
             style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
       );
     }
@@ -387,7 +415,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
 
   Widget _historyRow(BuildContext context, CardTxn t) {
     final sign = t.isIncome ? '+' : '-';
-    final color = t.isIncome ? const Color(0xFFC0392B) : context.textPrimary;
+    final color = t.isIncome ? context.dangerColor : context.textPrimary;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
@@ -442,7 +470,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
               ),
               if (t.balanceYuan != null) ...[
                 const SizedBox(height: 1),
-                Text('余额 ${t.balanceYuan!.toStringAsFixed(2)}',
+                Text(S.trArgs('余额 {n}', {'n': t.balanceYuan!.toStringAsFixed(2)}),
                     style: TextStyle(
                         fontSize: 10, color: context.textTertiary)),
               ],
@@ -482,6 +510,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
   /// 注意 [_fetch] 只刷交易明细、不碰余额 —— 余额要在这里单独查，
   /// 否则点了按钮只有列表在动、数字纹丝不动（2026-10-26 用户反馈）。
   Future<void> _manualUpdate() async {
+    final account = StorageService.accountRevision.value;
     if (_updating) return;
     setState(() => _updating = true);
     try {
@@ -501,7 +530,9 @@ class _CardBalancePageState extends State<CardBalancePage> {
       }
       if (!mounted) return;
       if (res.balance != null) {
+        if (account != StorageService.accountRevision.value) return;
         await DormService.saveCardCache(res.balance!);
+        if (account != StorageService.accountRevision.value) return;
         if (!mounted) return;
         setState(() => _balance = res.balance);
       } else {
@@ -527,28 +558,9 @@ class _CardBalancePageState extends State<CardBalancePage> {
     if (_openingRecharge) return;
     setState(() => _openingRecharge = true);
     try {
-      // 先确认当前路径，再取一张新的平台票。充值预热和余额刷新共用
-      // DormService 的认证锁，不会互相顶掉 TGT / 会话。
-      await NetMode.ensureFresh();
-      final warmup = await DormService.cardBagLoginUrl();
-      final url = DormService.cardBagRechargeUrl();
-      if (!context.mounted) return;
-      if (warmup == null || url == null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(NetMode.current == CampusNetMode.offline
-                ? '网络不可用，请连接校园网或检查网络后重试'
-                : (DormService.lastLoginError.isEmpty
-                    ? '充值页准备失败，请稍后重试'
-                    : DormService.lastLoginError))));
-        return;
-      }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => RechargeWebViewPage(
-            url: url,
-            warmupUrl: warmup,
-            title: '一卡通充值',
-          ),
+          builder: (_) => const RechargeWebViewPage.card(),
         ),
       );
     } finally {
@@ -559,7 +571,14 @@ class _CardBalancePageState extends State<CardBalancePage> {
 
 /// 电费详情：余额 + 剩余电量，支持「元 / 度」切换（先做展示切换）。
 class ElectricityPage extends StatefulWidget {
-  const ElectricityPage({super.key, required this.info, required this.dorm});
+  const ElectricityPage({
+    super.key,
+    required this.info,
+    required this.dorm,
+    this.refreshOnOpen = false,
+  });
+
+  final bool refreshOnOpen;
 
   final ElectricityInfo? info;
   final DormInfo dorm;
@@ -591,23 +610,32 @@ class _ElectricityPageState extends State<ElectricityPage> {
       if (!mounted) return;
       setState(() => _showKwh = ElecUnitStore.unit.value == ElecUnit.kwh);
     });
-    DormService.loadElecPoints(dorm: _dorm).then((v) {
-      if (!mounted) return;
+    final initialDorm = _dorm;
+    final account = StorageService.accountRevision.value;
+    DormService.loadElecPoints(dorm: initialDorm).then((v) {
+      if (!mounted || initialDorm != _dorm || _updating ||
+          account != StorageService.accountRevision.value) {
+        return;
+      }
       setState(() => _points = v);
+      if (widget.refreshOnOpen) _manualUpdate();
     });
   }
 
   /// 手动更新：重探内网路径 → 重查电费 → 补一条查询记录 → 重读记录列表。
   Future<void> _manualUpdate() async {
+    final account = StorageService.accountRevision.value;
     if (_updating) return;
     setState(() => _updating = true);
     try {
       // 先重读宿舍：用户可能刚在「我的」页改过，这里必须跟上
       final latest = await DormStore.load();
+      if (!mounted || account != StorageService.accountRevision.value) return;
       if (latest != null && latest.display != _dorm.display) {
         if (!mounted) return;
         setState(() {
           _dorm = latest;
+          _points = const [];
           _info = null; // 换房间后旧数据立即作废
         });
       }
@@ -619,13 +647,16 @@ class _ElectricityPageState extends State<ElectricityPage> {
       if (fresh == null) {
         // 可能是网络模式刚变（如从校外回到校园网），重探一次再试
         await NetMode.probe(force: true);
+        if (!mounted || account != StorageService.accountRevision.value) return;
         fresh = await DormService.query(_dorm).timeout(
           const Duration(seconds: 30),
           onTimeout: () => null,
         );
       }
+      if (account != StorageService.accountRevision.value) return;
       if (fresh != null) {
         await DormService.saveElecCache(fresh, _dorm);
+        if (account != StorageService.accountRevision.value) return;
         if (fresh.balance != null) {
           await DormService.saveElecPoint(fresh.balance!,
               kwh: fresh.kwh, dorm: _dorm);
@@ -640,7 +671,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
         );
       }
       final pts = await DormService.loadElecPoints(dorm: _dorm);
-      if (!mounted) return;
+      if (!mounted || account != StorageService.accountRevision.value) return;
       setState(() {
         if (fresh != null) _info = fresh;
         _points = pts;
@@ -656,22 +687,18 @@ class _ElectricityPageState extends State<ElectricityPage> {
     final value = _showKwh ? info?.kwh : info?.balance;
     final unit = _showKwh ? '度' : '元';
 
-    return Scaffold(
-      backgroundColor: context.scaffoldColor,
+    return StyledPageScaffold(
       appBar: AppBar(
-        title: const Text('电费余额',
+        title: Text(S.tr('电费余额'),
             style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Container(
+          AppCard(
+            radius: AppTheme.radiusLg,
+            bordered: true,
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              border: Border.all(color: context.borderColor),
-            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -687,15 +714,18 @@ class _ElectricityPageState extends State<ElectricityPage> {
                             fontSize: AppTheme.fontSmall, color: context.textTertiary),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        value == null
-                            ? '--'
-                            : '${value.toStringAsFixed(2)} $unit',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                          color: context.textPrimary,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value == null
+                              ? '--'
+                              : '${value.toStringAsFixed(2)} $unit',
+                          style: TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: context.textPrimary,
+                          ),
                         ),
                       ),
                       if (info != null) ...[
@@ -724,14 +754,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
                   children: [
                     FilledButton(
                       onPressed: _openingRecharge ? null : _recharge,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF111111),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(72, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
+                      style: _rechargeStyle(context),
                       child: Text(_openingRecharge ? '打开中…' : '充值',
                           style: const TextStyle(fontSize: AppTheme.fontBody)),
                     ),
@@ -743,10 +766,27 @@ class _ElectricityPageState extends State<ElectricityPage> {
               ],
             ),
           ),
+          const SizedBox(height: 10),
+          Text(S.tr('缴费后没看到结果？先点「手动更新」核对电费余额，再查看支付记录。已扣款请勿重复缴费。'),
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall, height: 1.5, color: context.textSecondary)),
           const SizedBox(height: 16),
           _section(context, [
             _unitRow(context),
           ]),
+          if (ElectricityEstimate.from(_points, DateTime.now()) case final estimate?) ...[
+            const SizedBox(height: 12),
+            FutureBuilder<BriefPrefs>(future:BriefPrefs.load(),builder:(context,snap){
+              final n=snap.data?['elec']??0;
+              final low=n>0&&estimate.point.balance<=n;
+              return Text([
+              if (low) '电费余额偏低（≤$n 元）',
+              estimate.forecast,
+              '截至 ${updateTime(estimate.point.time)}',
+            ].join(' · '), style: TextStyle(
+              color: low ? context.dangerColor : context.textSecondary,
+              height: 1.5, fontSize: AppTheme.fontSmall));}),
+          ],
           if (_points.length >= 2) ...[
             const SizedBox(height: 16),
             _trendCard(context),
@@ -755,9 +795,6 @@ class _ElectricityPageState extends State<ElectricityPage> {
             const SizedBox(height: 16),
             _recordsCard(context),
           ],
-          const SizedBox(height: 12),
-          Text('校园网微弱情况下卡顿属于正常状态',
-              style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
         ],
       ),
     );
@@ -779,12 +816,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
       rows.add(_recordRow(context, shown[i]));
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
-      ),
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      patchIndex: 3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -792,13 +827,13 @@ class _ElectricityPageState extends State<ElectricityPage> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
             child: Row(
               children: [
-                Text('查询记录',
+                Text(S.tr('查询记录'),
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
                         color: context.textPrimary)),
                 const Spacer(),
-                Text('共 ${all.length} 次',
+                Text(S.trArgs('共 {n} 次', {'n': all.length}),
                     style: TextStyle(
                         fontSize: AppTheme.fontSmall, color: context.textTertiary)),
               ],
@@ -816,7 +851,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
                   _recordsExpanded
                       ? '收起'
                       : '查看更多（还有 ${all.length - 8} 条）',
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: AppTheme.primaryColor),
+                  style: TextStyle(fontSize: AppTheme.fontSmall, color: context.actionColor),
                 ),
               ),
             ),
@@ -888,7 +923,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
       deltaColor = context.textTertiary;
     } else if (d > 0) {
       deltaText = '+${d.toStringAsFixed(2)}';
-      deltaColor = const Color(0xFFC0392B);
+      deltaColor = context.dangerColor;
     } else {
       deltaText = d.toStringAsFixed(2);
       deltaColor = context.textPrimary;
@@ -940,22 +975,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
     if (_openingRecharge) return;
     setState(() => _openingRecharge = true);
     try {
-      // 与电费刷新/一卡通刷新共用认证锁，避免同时登录把票据顶掉。
-      await NetMode.ensureFresh();
-      final url = await DormService.rechargeUrlFor(_dorm.feeitemid);
-      if (!mounted) return;
-      if (url == null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(NetMode.current == CampusNetMode.offline
-                ? '网络不可用，请连接校园网或检查网络后重试'
-                : (DormService.lastLoginError.isEmpty
-                    ? '充值页准备失败，请稍后重试'
-                    : DormService.lastLoginError))));
-        return;
-      }
+      final feeitemid = _dorm.feeitemid;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => RechargeWebViewPage(url: url, title: '电费充值'),
+          builder: (_) => RechargeWebViewPage.electricity(feeitemid: feeitemid),
         ),
       );
     } finally {
@@ -978,9 +1001,9 @@ class _ElectricityPageState extends State<ElectricityPage> {
           child: Row(
             children: [
               Icon(Icons.straighten_rounded,
-                  size: 20, color: AppTheme.primaryColor),
+                  size: 20, color: context.actionColor),
               const SizedBox(width: 12),
-              Text('显示单位',
+              Text(S.tr('显示单位'),
                   style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary)),
               const Spacer(),
               Text(_showKwh ? '度' : '元',
@@ -996,12 +1019,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
 }
 
 Widget _section(BuildContext context, List<Widget> children) {
-  return Container(
-    decoration: BoxDecoration(
-      color: Theme.of(context).cardColor,
-      borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-      border: Border.all(color: context.borderColor),
-    ),
+  return AppCard(
+    radius: AppTheme.radiusLg,
+    bordered: true,
+    patchIndex: 1,
     child: Column(children: children),
   );
 }
@@ -1023,6 +1044,20 @@ class _ElecRecord {
   final double? delta;
 }
 
+ButtonStyle _rechargeStyle(BuildContext context) {
+  // 经典模式保留黑色按钮，其他套件沿用各自主题的前景、底色和形状。
+  final classic = context.designStyle.isClassic;
+  return FilledButton.styleFrom(
+    backgroundColor: classic ? const Color(0xFF111111) : null,
+    foregroundColor: classic ? Colors.white : null,
+    minimumSize: const Size(72, 36),
+    padding: const EdgeInsets.symmetric(horizontal: 18),
+    shape: classic
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
+        : null,
+  );
+}
+
 /// 充值按钮下方的「手动更新」次要按钮（两个详情页共用）。
 ///
 /// 描边样式，不抢充值的主视觉；更新中禁用并显示「更新中」。
@@ -1038,12 +1073,15 @@ Widget manualUpdateButton(
       onPressed: busy ? null : onTap,
       style: OutlinedButton.styleFrom(
         padding: EdgeInsets.zero,
-        foregroundColor: AppTheme.primaryColor,
+        foregroundColor: context.actionColor,
         side: BorderSide(color: context.borderColor),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
-      child: Text(busy ? '更新中' : '手动更新',
-          style: const TextStyle(fontSize: AppTheme.fontSmall)),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(busy ? '更新中' : '手动更新',
+            style: const TextStyle(fontSize: AppTheme.fontSmall)),
+      ),
     ),
   );
 }
@@ -1128,25 +1166,23 @@ extension on _ElectricityPageState {
     final minV = values.reduce((a, b) => a < b ? a : b);
     final maxV = values.reduce((a, b) => a > b ? a : b);
 
-    return Container(
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      bordered: true,
+      patchIndex: 2,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        border: Border.all(color: context.borderColor),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text('余额趋势',
+              Text(S.tr('余额趋势'),
                   style: TextStyle(
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600,
                       color: context.textPrimary)),
               const Spacer(),
-              Text('近 ${pts.length} 次',
+              Text(S.trArgs('近 {n} 次', {'n': pts.length}),
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall, color: context.textTertiary)),
             ],
@@ -1158,22 +1194,27 @@ extension on _ElectricityPageState {
             child: CustomPaint(
               painter: _TrendCardPainter(
                 values: values,
-                color: AppTheme.primaryColor,
+                color: context.actionColor,
               ),
             ),
           ),
           const SizedBox(height: 6),
-          Row(
-            children: [
-              Text('${_md(pts.first.time)} - ${_md(pts.last.time)}',
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption, color: context.textTertiary)),
-              const Spacer(),
-              Text(
-                  '最低 ¥${minV.toStringAsFixed(2)} · 最高 ¥${maxV.toStringAsFixed(2)}',
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption, color: context.textTertiary)),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                Text('${_md(pts.first.time)} - ${_md(pts.last.time)}',
+                    style: TextStyle(
+                        fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+                Text(
+                    '最低 ¥${minV.toStringAsFixed(2)} · 最高 ¥${maxV.toStringAsFixed(2)}',
+                    style: TextStyle(
+                        fontSize: AppTheme.fontCaption, color: context.textTertiary)),
+              ],
+            ),
           ),
         ],
       ),

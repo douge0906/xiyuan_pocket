@@ -59,6 +59,9 @@ class ControlConfig {
   static const String pathConfigVersions = '/api/v1/config/versions';
   static const String pathAppRelease = '/api/v1/app/release';
   static const String pathMessages = '/api/v1/messages';
+  static const String pathContributors = '/api/v1/contributors';
+  static const String pathSponsors = '/api/v1/sponsors';
+  static const String pathWeather = '/api/v2/weather/campus';
   static const String pathSchoolCalendar = '/api/v1/school-calendar';
   static const String pathExamPapers = '/api/v1/exam-papers/folders';
   static const String pathResources = '/api/v1/resources';

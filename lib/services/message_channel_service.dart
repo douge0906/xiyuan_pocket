@@ -63,10 +63,8 @@ class MessageChannelService {
   };
 
   /// 校园资讯栏目（顺序即展示顺序）。
-  static List<MessageChannel> get campusChannels => _campusDescs.entries
-      .map(_toChannel)
-      .whereType<MessageChannel>()
-      .toList();
+  static List<MessageChannel> get campusChannels =>
+      _campusDescs.entries.map(_toChannel).whereType<MessageChannel>().toList();
 
   /// 把「说明文案」条目补全成完整栏目（名称与可用性取自抓取器）。
   ///
@@ -81,7 +79,23 @@ class MessageChannelService {
       name: col.name,
       desc: e.value,
       badge: col.name,
+      defaultSubscribed: const {'xgc', 'library', 'nic'}.contains(col.id),
     );
+  }
+
+  /// 仅在用户未指定顺序时前置公告，已取消订阅的栏目不会被自动加回。
+  static List<String> orderedIds(Iterable<String> ids, List<String> custom) {
+    final available = ids.toSet();
+    final saved = custom.where(available.contains).toList();
+    return <String>{
+      if (available.contains(kDailyChannelId)) kDailyChannelId,
+      ...saved,
+      if (available.contains(kControlAnnouncementChannelId))
+        kControlAnnouncementChannelId,
+      for (final channel in allChannels)
+        if (available.contains(channel.id)) channel.id,
+      ...available,
+    }.toList();
   }
 
   /// 全部可订阅栏目：教务处 + 控制台公告 + 校园资讯栏目。
@@ -93,8 +107,6 @@ class MessageChannelService {
 
   /// 默认订阅集合 = 所有 [MessageChannel.defaultSubscribed] 的栏目。
   ///
-  /// 目前只有教务处 —— 用户口径是「所有栏目都是可选项，只不过默认把教务处
-  /// 那个放到台面上来」。其余栏目在订阅面板里一勾即出现。
   static Set<String> get defaultSubscribedIds => {
         for (final c in allChannels)
           if (c.defaultSubscribed) c.id,

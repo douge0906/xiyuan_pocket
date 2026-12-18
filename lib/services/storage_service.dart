@@ -1,9 +1,11 @@
+import 'package:pointycastle/digests/sha256.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../theme/app_theme.dart';
+import 'daily_updates.dart';
 
 /// 统一用户配置：ShowDoc 链接、统一认证账密、游客/登录状态、主题、最后版本。
 class UserConfig {
@@ -45,6 +47,11 @@ class UserConfig {
 
 /// 本地存储服务：用 SharedPreferences 持久化用户配置
 class StorageService {
+  static final accountRevision = ValueNotifier<int>(0);
+  static final gradeRevision = ValueNotifier<int>(0);
+  static String scopedKey(SharedPreferences prefs, String key) =>
+      '${key}_${accountKey(prefs) ?? 'guest'}';
+
   static const String _kShowdoc = 'user_showdoc_url';
   static const String _kUsername = 'user_username';
   static const String _kPassword = 'user_password';
@@ -97,11 +104,10 @@ class StorageService {
           password = legacy;
         }
       }
-      // 清除可能残留的明文密码，杜绝双重存储（仅 remember=true 分支内执行；
-      // 关掉"记住密码"时历史明文残留不会被清掉 —— 已知缺口，见审查报告）
-      await prefs.remove(_kPassword);
-      await prefs.remove(_kOldPassword);
     }
+    // 配置里关闭了记住密码时，也要清除旧版残留的明文。
+    if (prefs.containsKey(_kPassword)) await prefs.remove(_kPassword);
+    if (prefs.containsKey(_kOldPassword)) await prefs.remove(_kOldPassword);
 
     return UserConfig(
       showdocUrl: showdoc,
@@ -113,10 +119,35 @@ class StorageService {
     );
   }
 
+  /// 只清「账号与会话」：用户名、记住密码、安全存储里的密码、待回填邀请码、
+  /// 学生姓名缓存。
+  ///
+  /// 与 [DataWipe.wipeAll] 的区别：课表、待办、成绩、消息已读、订阅、
+  /// 教程标记和外观设置都保留。用户只是想换个账号，不该连带丢掉本机资料。
+  static Future<void> clearCredentials() async {
+    final prefs = await SharedPreferences.getInstance();
+    await preserveLocalExams(prefs);
+    await prefs.remove(_kUsername);
+    await prefs.remove(_kOldUsername);
+    accountRevision.value++;
+    await prefs.remove(_kRemember);
+    await prefs.remove(_kOldRemember);
+    await prefs.remove(_kPassword);
+    await prefs.remove(_kOldPassword);
+    await prefs.remove(_kInvitePendingCode);
+    await prefs.remove(_kStudentName);
+    await _secure.delete(key: _kSecurePassword);
+  }
+
   static Future<void> saveUserConfig(UserConfig config) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kShowdoc, config.showdocUrl);
+    await preserveLocalExams(prefs);
+    final previous = accountKey(prefs);
     await prefs.setString(_kUsername, config.username);
+    if (previous != accountKey(prefs)) {
+      accountRevision.value++;
+    }
     await prefs.setBool(_kRemember, config.rememberPassword);
     await prefs.setString(_kThemeMode, config.themeMode.name);
     await prefs.setInt(_kPrimaryColor, config.primaryColor);
@@ -259,9 +290,11 @@ class StorageService {
     return prefs.getBool('$_kGuidePrefix$key') ?? false;
   }
 
-  static Future<void> saveGuideSeen(String key) async {
+  static Future<void> saveGuideSeen(String key) => setGuideSeen(key, true);
+
+  static Future<void> setGuideSeen(String key, bool seen) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('$_kGuidePrefix$key', true);
+    await prefs.setBool('$_kGuidePrefix$key', seen);
   }
 
   // 2026-11-27 第二轮：key 升到 v2 —— v1 那一版把「老服务」预置成了已处理，
@@ -292,7 +325,8 @@ class StorageService {
 
   static Future<Set<String>> loadServiceIntroSeen() async {
     final prefs = await SharedPreferences.getInstance();
-    return (prefs.getStringList(_kServiceIntroSeen) ?? const <String>[]).toSet();
+    return (prefs.getStringList(_kServiceIntroSeen) ?? const <String>[])
+        .toSet();
   }
 
   static Future<void> saveServiceIntroSeen(Set<String> ids) async {
@@ -308,7 +342,8 @@ class StorageService {
 
   static Future<void> saveServiceSortMode(String mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kServiceSortMode, mode == 'usage' ? 'usage' : 'manual');
+    await prefs.setString(
+        _kServiceSortMode, mode == 'usage' ? 'usage' : 'manual');
   }
 
   // ---------------- 服务页是否分组（2026-11-25） ----------------
@@ -327,15 +362,93 @@ class StorageService {
     await prefs.setBool(_kServicesGrouped, value);
   }
 
+  /// 是否已经在首次进入服务页时选过展示样式。
+  static const String _kServiceLayoutChosen = 'service_layout_chosen_v1';
+
+  static Future<bool> loadServiceLayoutChosen() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kServiceLayoutChosen) ?? false;
+  }
+
+  static Future<void> saveServiceLayoutChosen() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kServiceLayoutChosen, true);
+  }
+
   // ---- 我的成绩（本地缓存，仅在推送时更新） ----
 
-  static const String _kGradeCache = 'grade_cache_v1';
+  // 旧缓存未携带可信的账号归属，绝不将它分配给下一位登录者。
+  static String? accountKey(SharedPreferences prefs) {
+    final user =
+        (prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '')
+            .trim();
+    if (user.isEmpty) return null;
+    final digest = SHA256Digest().process(utf8.encode('academic|$user'));
+    return base64Url.encode(digest);
+  }
+
+  static String? _gradeKey(SharedPreferences prefs) {
+    final id = accountKey(prefs);
+    return id == null ? null : 'grade_cache_v2_$id';
+  }
+
+  // 升级时保留已有账号手工录入的考试。无法确认归属的旧教务记录只保留原件，
+  // 不用于任何账号的日历导出。写入新格式后不再重复导入。
+  static Future<void> preserveLocalExams(SharedPreferences prefs) async {
+    final owner = accountKey(prefs);
+    const old = 'exam_cache_list';
+    if (owner == null || !prefs.containsKey(old)) return;
+    final key = '${old}_$owner';
+    if (!prefs.containsKey(key)) {
+      try {
+        final rows = (jsonDecode(prefs.getString(old)!) as List)
+            .whereType<Map>()
+            .where((e) => e['source'] == 'manual')
+            .toList();
+        if (rows.isNotEmpty && !await prefs.setString(key, jsonEncode(rows))) {
+          return;
+        }
+      } catch (_) {
+        return;
+      }
+    }
+    if (!await prefs.setString('exam_cache_legacy', prefs.getString(old)!)) {
+      return;
+    }
+    await prefs.remove(old);
+    await prefs.remove('exam_cache_semester');
+    await prefs.remove('exam_cache_updated_at');
+  }
+
+  static Future<bool> matchesUser(String username) async {
+    final prefs = await SharedPreferences.getInstance();
+    return username.trim().isNotEmpty &&
+        username.trim() ==
+            (prefs.getString(_kUsername) ??
+                    prefs.getString(_kOldUsername) ??
+                    '')
+                .trim();
+  }
+
+  static Future<String?> accountOwner() async =>
+      accountKey(await SharedPreferences.getInstance());
+
+  static Future<String?> gradeOwner() async =>
+      _gradeKey(await SharedPreferences.getInstance());
 
   /// 保存成绩缓存（semesters/summary/saved_at），不遗漏任何学期。
-  static Future<void> saveGradeCache(Map<String, dynamic> data) async {
+  static Future<void> saveGradeCache(Map<String, dynamic> data,
+      {String? expectedOwner}) async {
     final prefs = await SharedPreferences.getInstance();
+    final key = _gradeKey(prefs);
+    if (key == null || (expectedOwner != null && key != expectedOwner)) return;
     try {
-      await prefs.setString(_kGradeCache, jsonEncode(data));
+      final snapshot =
+          GradeNotice.withNotice(prefs.getString(key), data, DateTime.now());
+      if (await prefs.setString(key, jsonEncode(snapshot)) &&
+          key == _gradeKey(prefs)) {
+        gradeRevision.value++;
+      }
     } catch (_) {
       // 序列化异常时忽略，不阻断主流程
     }
@@ -344,7 +457,9 @@ class StorageService {
   /// 读取成绩缓存；无则返回 null。
   static Future<Map<String, dynamic>?> loadGradeCache() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kGradeCache);
+    final key = _gradeKey(prefs);
+    if (key == null) return null;
+    final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) return null;
     try {
       return Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -364,7 +479,7 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     try {
       await prefs.setString(
-        _kCardBalanceCache,
+        scopedKey(prefs, _kCardBalanceCache),
         jsonEncode({
           'balance': balance,
           'saved_at': DateTime.now().toIso8601String(),
@@ -379,7 +494,7 @@ class StorageService {
   static Future<({double balance, DateTime savedAt})?>
       loadCardBalanceCache() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kCardBalanceCache);
+    final raw = prefs.getString(scopedKey(prefs, _kCardBalanceCache));
     if (raw == null || raw.isEmpty) return null;
     try {
       final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -395,7 +510,7 @@ class StorageService {
   /// 清除一卡通余额缓存（解除绑定、切换账号时调用，避免残留上个账号的金额）。
   static Future<void> clearCardBalanceCache() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kCardBalanceCache);
+    await prefs.remove(scopedKey(prefs, _kCardBalanceCache));
   }
 
   // ---------------- 全局外观：圆角缩放（2026-10-13） ----------------
@@ -445,12 +560,12 @@ class StorageService {
   static const String _kUiTextScale = 'ui_text_scale';
   static const String _kUiMotion = 'ui_motion';
 
-  /// 字体缩放（0.85~1.30）；没调过 → 1.0。
+  /// 字体缩放（0.85~2.00）；没调过 → 1.1（比标准字号大 10%）。
   static Future<double> loadUiTextScale() async {
     final prefs = await SharedPreferences.getInstance();
     final v = prefs.getDouble(_kUiTextScale);
-    if (v == null || v <= 0) return 1.0;
-    return v.clamp(0.85, 1.30);
+    if (v == null || v <= 0) return 1.1;
+    return v.clamp(0.85, 2.00);
   }
 
   static Future<void> saveUiTextScale(double v) async {
@@ -471,49 +586,36 @@ class StorageService {
     await prefs.setDouble(_kUiMotion, v);
   }
 
-  static const String _kUiHaptics = 'ui_haptics';
+  static const String _kUiHapticLevel = 'ui_haptic_level_v2';
 
-  /// 振动反馈开关；没调过 → 开。
-  ///
-  /// 2026-11-03（1.0.9）：开关升级成四档强度（关闭/轻/强/极强），
-  /// 新键 [_kUiHapticLevel]。这里保留旧键是为了**老用户迁移**：
-  /// 老版本关过振动的人，升级后不该突然开始震。
-  static Future<bool> loadUiHaptics() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_kUiHaptics) ?? true;
-  }
-
-  static Future<void> saveUiHaptics(bool v) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kUiHaptics, v);
-  }
-
-  static const String _kUiHapticLevel = 'ui_haptic_level';
-
-  /// 振动强度档位（0 关闭 / 1 轻 / 2 强 / 3 极强）。
-  ///
-  /// 迁移规则：如果新键还没写过，就看旧开关 —— 明确关过的读成 0，
-  /// 其余一律默认 2（「强」）。
+  /// 老版本先有开关、后有四档。新加「中」后原来强、极强的编号各后移一位。
+  /// 使用独立键，避免每次启动时把已迁移的「中」误读成旧「强」。
   static Future<int> loadUiHapticLevel() async {
     final prefs = await SharedPreferences.getInstance();
-    final v = prefs.getInt(_kUiHapticLevel);
-    if (v != null) return v.clamp(0, 3);
-    final legacy = prefs.getBool(_kUiHaptics);
-    return legacy == false ? 0 : 2;
+    final current = prefs.getInt(_kUiHapticLevel);
+    if (current != null) return current.clamp(0, 4);
+    final previous = prefs.getInt('ui_haptic_level');
+    final enabled = prefs.getBool('ui_haptics');
+    if (previous == null && enabled == null) return 2;
+    final level = previous == null
+        ? (enabled == false ? 0 : 2)
+        : const [0, 1, 3, 4][previous.clamp(0, 3)];
+    await prefs.setInt(_kUiHapticLevel, level);
+    return level;
   }
 
   static Future<void> saveUiHapticLevel(int v) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kUiHapticLevel, v.clamp(0, 3));
+    await prefs.setInt(_kUiHapticLevel, v.clamp(0, 4));
   }
 
   // ---------------- 字体族（2026-11-03，设置页「字体设置」） ----------------
   static const String _kUiFontFamily = 'ui_font_family';
 
-  /// 全局字体族；空串 = 跟随系统默认。
+  /// 全局字体族；没调过 → 宋体（serif）。
   static Future<String> loadUiFontFamily() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_kUiFontFamily) ?? '';
+    return prefs.getString(_kUiFontFamily) ?? 'serif';
   }
 
   static Future<void> saveUiFontFamily(String v) async {
@@ -588,6 +690,52 @@ class StorageService {
   static Future<void> saveHandDrawnBackground(String id) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHandDrawnBackground, id);
+  }
+
+  /// 外观读写仅使用偏好设置，避免启动或重置主题时依赖账号存储。
+  static Future<({ThemeMode themeMode, int primaryColor})>
+      loadThemePreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    final mode = prefs.get(_kThemeMode);
+    final color = prefs.get(_kPrimaryColor);
+    return (
+      themeMode: parseThemeMode(mode is String ? mode : null),
+      primaryColor: color is int ? color : 0,
+    );
+  }
+
+  static Future<void> saveThemePreferences(
+      {ThemeMode? mode, int? primaryColor}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mode != null) await prefs.setString(_kThemeMode, mode.name);
+    if (primaryColor != null) await prefs.setInt(_kPrimaryColor, primaryColor);
+  }
+
+  // ---------------- 界面风格和 Native 材质 ----------------
+  static const String _kNativeFinish = 'ui_native_finish_v1';
+
+  static Future<String?> loadNativeFinish() async {
+    final raw = (await SharedPreferences.getInstance()).get(_kNativeFinish);
+    return raw is String ? raw : null;
+  }
+
+  static Future<void> saveNativeFinish(String id) async {
+    await (await SharedPreferences.getInstance()).setString(_kNativeFinish, id);
+  }
+
+  static const String _kDesignStyle = 'ui_design_style_v1';
+  static const String kDesignStyleClassic = 'classic';
+
+  static Future<String> loadDesignStyle() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.get(_kDesignStyle);
+    if (v is! String || v.isEmpty) return kDesignStyleClassic;
+    return v;
+  }
+
+  static Future<void> saveDesignStyle(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDesignStyle, id);
   }
 
   // ---------------- 消息页栏目样式（v1.1.0） ----------------

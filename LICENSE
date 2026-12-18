@@ -672,3 +672,8 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
+
+Additional terms under GNU GPL v3 section 7:
+本许可不授予使用「掌上锡院」名称、图标及 icu.wxxydouge.wxxy_pocket 包名的权利。
+二次分发请使用不同名称与包名，并注明非官方版本。
