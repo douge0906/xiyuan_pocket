@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 
 import '../services/ui_prefs.dart';
+import 'native_atmosphere_cache.dart';
 
 /// iOS 26 Liquid Glass GPU 着色器缓存（参考 0kzh/glisse 光学模型）。
 ///
@@ -167,6 +168,7 @@ class LiquidGlassSurface extends StatefulWidget {
     this.pointerNorm = const Offset(0.5, 0.5),
     this.pressStrength = 0.0,
     this.clipBehavior = Clip.antiAlias,
+    this.preferAtmosphereCache,
   });
 
   final Widget child;
@@ -182,6 +184,13 @@ class LiquidGlassSurface extends StatefulWidget {
   final Offset pointerNorm;
   final double pressStrength;
   final Clip clipBehavior;
+
+  /// 是否允许直接采样“预模糊的 Native 氛围底图”。
+  ///
+  /// `null`（默认）：仅 regular 卡片在 Native 液态玻璃氛围页内启用；
+  /// `true`：确认该表面只盖在氛围底图上（如首页 Hero 概览、提问胶囊）；
+  /// `false`：始终实时 BackdropFilter（悬浮在滚动内容之上的按钮/底栏）。
+  final bool? preferAtmosphereCache;
 
   @override
   State<LiquidGlassSurface> createState() => _LiquidGlassSurfaceState();
@@ -248,6 +257,15 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
     }
 
     // 透明着色叠在实时背景上。透镜只作用于背景，文字和触控区域不缩放。
+    final preferCache = widget.preferAtmosphereCache ??
+        (widget.variant == LiquidGlassVariant.regular);
+    final atmosphereScope =
+        preferCache ? NativeAtmosphereScope.maybeOf(context) : null;
+    final atmosphereImage = atmosphereScope?.assets.image(
+      logical: atmosphereScope.logicalSize,
+      dpr: atmosphereScope.dpr,
+      sigma: spec.blur,
+    );
     final local = ClipRRect(
       borderRadius: radiusObj,
       clipBehavior: widget.clipBehavior == Clip.none
@@ -257,22 +275,42 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
         fit: StackFit.passthrough,
         children: [
           Positioned.fill(
-            child: _LocalGlassLens(
-              spec: spec,
-              scale: widget.refractionScale,
-              pointer: widget.pointerNorm,
-              pressure: widget.pressStrength,
-            ),
+            child: atmosphereImage != null && !_useScreenShader
+                ? LiquidGlassCachedLens._(
+                    image: atmosphereImage,
+                    viewport: atmosphereScope!.logicalSize,
+                    hostKey: atmosphereScope.hostKey,
+                    spec: spec,
+                    scale: widget.refractionScale,
+                    pointer: widget.pointerNorm,
+                    pressure: widget.pressStrength,
+                    zoomBackdrop: widget.variant != LiquidGlassVariant.regular,
+                  )
+                : _LocalGlassLens(
+                    spec: spec,
+                    scale: widget.refractionScale,
+                    pointer: widget.pointerNorm,
+                    pressure: widget.pressStrength,
+                    zoomBackdrop: widget.variant != LiquidGlassVariant.regular,
+                  ),
           ),
           CustomPaint(
-            foregroundPainter: _LiquidGlassFallbackPainter(
-              borderRadius: widget.borderRadius,
-              isDark: isDark,
-              alongRim: spec.rimMode > 0.5,
-              rimShine: isDark ? spec.rimShineDark : spec.rimShineLight,
-              pointerNorm: widget.pointerNorm,
-              pressStrength: widget.pressStrength,
-            ),
+            foregroundPainter: widget.pressStrength > 0.001
+                ? _LiquidGlassFallbackPainter(
+                    borderRadius: widget.borderRadius,
+                    isDark: isDark,
+                    alongRim: spec.rimMode > 0.5,
+                    rimShine: isDark ? spec.rimShineDark : spec.rimShineLight,
+                    pointerNorm: widget.pointerNorm,
+                    pressStrength: widget.pressStrength,
+                  )
+                : _CachedGlassRimPainter(
+                    borderRadius: widget.borderRadius,
+                    isDark: isDark,
+                    alongRim: spec.rimMode > 0.5,
+                    rimShine: isDark ? spec.rimShineDark : spec.rimShineLight,
+                    dpr: dpr,
+                  ),
             child: ColoredBox(color: effectiveTint, child: inner),
           ),
         ],
@@ -320,42 +358,258 @@ class _LocalGlassLens extends StatelessWidget {
     required this.scale,
     required this.pointer,
     required this.pressure,
+    required this.zoomBackdrop,
   });
 
   final _GlassOpticsSpec spec;
   final double scale;
   final Offset pointer;
   final double pressure;
+  final bool zoomBackdrop;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (_, bounds) {
       final size = bounds.biggest;
       if (size.isEmpty) return const SizedBox.shrink();
-      final touch = pressure.clamp(0.0, 1.0);
-      final zoom = 1 + (spec.zoom - 1) * scale.clamp(0.0, 1.5) * (1 + touch);
-      final focus = Offset(
-        size.width * (0.5 + (pointer.dx - 0.5) * touch),
-        size.height * (0.5 + (pointer.dy - 0.5) * touch),
+      final blur = ui.ImageFilter.blur(
+        sigmaX: spec.blur,
+        sigmaY: spec.blur,
+        tileMode: ui.TileMode.clamp,
       );
-      final lens = Matrix4.identity()
-        ..translate((1 - zoom) * focus.dx, (1 - zoom) * focus.dy)
-        ..scale(zoom);
+      ui.ImageFilter filter = blur;
+      if (zoomBackdrop) {
+        final touch = pressure.clamp(0.0, 1.0);
+        final zoom = 1 + (spec.zoom - 1) * scale.clamp(0.0, 1.5) * (1 + touch);
+        final focus = Offset(
+          size.width * (0.5 + (pointer.dx - 0.5) * touch),
+          size.height * (0.5 + (pointer.dy - 0.5) * touch),
+        );
+        final lens = Matrix4.identity()
+          ..translate((1 - zoom) * focus.dx, (1 - zoom) * focus.dy)
+          ..scale(zoom);
+        filter = ui.ImageFilter.compose(
+          inner: blur,
+          outer: ui.ImageFilter.matrix(lens.storage,
+              filterQuality: FilterQuality.low),
+        );
+      }
       return RepaintBoundary(
-        child: BackdropFilter(
-          filter: ui.ImageFilter.compose(
-            inner: ui.ImageFilter.blur(
-              sigmaX: spec.blur,
-              sigmaY: spec.blur,
-              tileMode: ui.TileMode.clamp,
-            ),
-            outer: ui.ImageFilter.matrix(lens.storage,
-                filterQuality: FilterQuality.low),
-          ),
+        child: BackdropFilter.grouped(
+          filter: filter,
           child: const SizedBox.expand(),
         ),
       );
     });
+  }
+}
+
+/// 采样预模糊氛围底图的透镜：与 [_LocalGlassLens] 相同的居中缩放/按压焦点光学，
+/// 采样预模糊氛围底图的玻璃透镜：与实时透镜相同的光学缩放，
+/// 但不再触发 BackdropFilter 的每帧背景快照与高斯模糊。
+/// 类型公开仅供测试断言玻璃透镜仍在渲染；构造参数保持库私有。
+class LiquidGlassCachedLens extends StatelessWidget {
+  const LiquidGlassCachedLens._({
+    required ui.Image image,
+    required Size viewport,
+    required GlobalKey hostKey,
+    required _GlassOpticsSpec spec,
+    required double scale,
+    required Offset pointer,
+    required double pressure,
+    required bool zoomBackdrop,
+  })  : _image = image,
+        _viewport = viewport,
+        _hostKey = hostKey,
+        _spec = spec,
+        _scale = scale,
+        _pointer = pointer,
+        _pressure = pressure,
+        _zoomBackdrop = zoomBackdrop;
+
+  final ui.Image _image;
+  final Size _viewport;
+  final GlobalKey _hostKey;
+  final _GlassOpticsSpec _spec;
+  final double _scale;
+  final Offset _pointer;
+  final double _pressure;
+  final bool _zoomBackdrop;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (_, bounds) {
+      final size = bounds.biggest;
+      if (size.isEmpty) return const SizedBox.shrink();
+      var zoom = 1.0;
+      var focus = size.center(Offset.zero);
+      if (_zoomBackdrop) {
+        final touch = _pressure.clamp(0.0, 1.0);
+        zoom = 1 + (_spec.zoom - 1) * _scale.clamp(0.0, 1.5) * (1 + touch);
+        focus = Offset(
+          size.width * (0.5 + (_pointer.dx - 0.5) * touch),
+          size.height * (0.5 + (_pointer.dy - 0.5) * touch),
+        );
+      }
+      return _AtmosphereLensRender(
+        image: _image,
+        viewport: _viewport,
+        hostKey: _hostKey,
+        zoom: zoom,
+        focus: focus,
+      );
+    });
+  }
+}
+
+class _AtmosphereLensRender extends LeafRenderObjectWidget {
+  const _AtmosphereLensRender({
+    required this.image,
+    required this.viewport,
+    required this.hostKey,
+    required this.zoom,
+    required this.focus,
+  });
+
+  final ui.Image image;
+  final Size viewport;
+  final GlobalKey hostKey;
+  final double zoom;
+  final Offset focus;
+
+  @override
+  _RenderAtmosphereLens createRenderObject(BuildContext context) =>
+      _RenderAtmosphereLens(
+        image: image,
+        viewport: viewport,
+        hostKey: hostKey,
+        zoom: zoom,
+        focus: focus,
+      );
+
+  @override
+  void updateRenderObject(
+      BuildContext context, covariant _RenderAtmosphereLens renderObject) {
+    renderObject
+      ..image = image
+      ..viewport = viewport
+      ..hostKey = hostKey
+      ..zoom = zoom
+      ..focus = focus;
+  }
+}
+
+class _RenderAtmosphereLens extends RenderBox {
+  _RenderAtmosphereLens({
+    required ui.Image image,
+    required Size viewport,
+    required GlobalKey hostKey,
+    required double zoom,
+    required Offset focus,
+  })  : _image = image,
+        _viewport = viewport,
+        _hostKey = hostKey,
+        _zoom = zoom,
+        _focus = focus;
+
+  ui.Image _image;
+  Size _viewport;
+  GlobalKey _hostKey;
+  double _zoom;
+  Offset _focus;
+
+  set image(ui.Image value) {
+    if (identical(value, _image)) return;
+    _image = value;
+    markNeedsPaint();
+  }
+
+  set viewport(Size value) {
+    if (value == _viewport) return;
+    _viewport = value;
+    markNeedsPaint();
+  }
+
+  set hostKey(GlobalKey value) {
+    if (value == _hostKey) return;
+    _hostKey = value;
+    markNeedsPaint();
+  }
+
+  set zoom(double value) {
+    if (value == _zoom) return;
+    _zoom = value;
+    markNeedsPaint();
+  }
+
+  set focus(Offset value) {
+    if (value == _focus) return;
+    _focus = value;
+    markNeedsPaint();
+  }
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_viewport.isEmpty || _image.width == 0 || _image.height == 0) return;
+    final host = _hostKey.currentContext?.findRenderObject();
+    if (host is! RenderBox || !host.attached) return;
+    final canvas = context.canvas;
+    // 卡片局部 (0,0) 在底图宿主（整页）坐标系里的位置；与所在图层无关。
+    final delta = MatrixUtils.transformPoint(getTransformTo(host), Offset.zero);
+    canvas.save();
+    canvas.translate(offset.dx, offset.dy);
+    if (_zoom != 1.0) {
+      canvas.translate(_focus.dx, _focus.dy);
+      canvas.scale(_zoom);
+      canvas.translate(-_focus.dx, -_focus.dy);
+    }
+    // 缓存图覆盖整个宿主；换算到宿主坐标后整张对齐。
+    canvas.translate(-delta.dx, -delta.dy);
+    // 只绘制卡片可见范围对应的源区域，避免每张卡都光栅化整屏大小的纹理四边形。
+    Rect fRoi;
+    if (_zoom == 1.0) {
+      fRoi = Rect.fromLTWH(delta.dx, delta.dy, size.width, size.height);
+    } else {
+      fRoi = Rect.fromLTRB(
+        delta.dx + _focus.dx + (0 - _focus.dx) / _zoom,
+        delta.dy + _focus.dy + (0 - _focus.dy) / _zoom,
+        delta.dx + _focus.dx + (size.width - _focus.dx) / _zoom,
+        delta.dy + _focus.dy + (size.height - _focus.dy) / _zoom,
+      );
+    }
+    fRoi = fRoi.inflate(1.0).intersect(Offset.zero & _viewport);
+    if (fRoi.isEmpty) {
+      canvas.restore();
+      return;
+    }
+    // 预模糊底图是全物理分辨率：换到图像像素单位后按 1:1 最近邻贴回。
+    // 与实时 BackdropFilter 同分辨率的全像素模糊结果，观感一致且命中快速路径。
+    final inv = _viewport.width / _image.width;
+    final k = _image.width / _viewport.width;
+    final srcRoi = Rect.fromLTRB(
+      fRoi.left * k,
+      fRoi.top * k,
+      fRoi.right * k,
+      fRoi.bottom * k,
+    );
+    canvas.save();
+    canvas.scale(inv, inv);
+    canvas.drawImageRect(
+      _image,
+      srcRoi,
+      srcRoi,
+      Paint()
+        ..filterQuality = FilterQuality.none
+        ..isAntiAlias = false,
+    );
+    canvas.restore();
+    canvas.restore();
   }
 }
 
@@ -899,4 +1153,150 @@ class _LiquidGlassFallbackPainter extends CustomPainter {
       old.rimShine != rimShine ||
       old.pointerNorm != pointerNorm ||
       old.pressStrength != pressStrength;
+}
+
+/// 静息态玻璃描边/高光环的缓存图像画师：
+/// 5 层圆角矩形渐变/描边改为 1 次纹理贴回；按压态仍走实时画师以保留径向高光。
+class _CachedGlassRimPainter extends CustomPainter {
+  _CachedGlassRimPainter({
+    required this.borderRadius,
+    required this.isDark,
+    required this.alongRim,
+    required this.rimShine,
+    required this.dpr,
+  });
+
+  final double borderRadius;
+  final bool isDark;
+  final bool alongRim;
+  final double rimShine;
+  final double dpr;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final image = _GlassRimAssets.instance.image(
+      size: size,
+      dpr: dpr,
+      borderRadius: borderRadius,
+      isDark: isDark,
+      alongRim: alongRim,
+      rimShine: rimShine,
+    );
+    if (image != null) {
+      // 在 1/dpr 的局部坐标里按图像自身像素尺寸贴回（等价物理 1:1）。
+      // 实测只有 drawImageRect(src=整图, dst=图像尺寸) 走 Impeller 快速路径；
+      // canvas.drawImage 或把 dst 直接写成语义尺寸会慢约 5 倍（~6.5ms/帧）。
+      canvas.save();
+      canvas.scale(1 / dpr);
+      final w = image.width.toDouble();
+      final h = image.height.toDouble();
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, w, h),
+        Rect.fromLTWH(0, 0, w, h),
+        Paint()
+          ..filterQuality = FilterQuality.none
+          ..isAntiAlias = false,
+      );
+      canvas.restore();
+      return;
+    }
+    _LiquidGlassFallbackPainter(
+      borderRadius: borderRadius,
+      isDark: isDark,
+      alongRim: alongRim,
+      rimShine: rimShine,
+      pointerNorm: const Offset(0.5, 0.5),
+      pressStrength: 0,
+    ).paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CachedGlassRimPainter old) =>
+      old.borderRadius != borderRadius ||
+      old.isDark != isDark ||
+      old.alongRim != alongRim ||
+      old.rimShine != rimShine ||
+      old.dpr != dpr;
+}
+
+/// 按 (逻辑尺寸, dpr, 圆角, 明暗, 描边样式, 高光强度) 缓存描边覆盖图。
+/// 离屏按物理像素 1:1 渲染，避免卡片区域每帧重复计算多层渐变着色。
+class _GlassRimAssets {
+  _GlassRimAssets._();
+
+  static final _GlassRimAssets instance = _GlassRimAssets._();
+
+  final Map<String, ui.Image> _images = {};
+  static const int _maxImages = 14;
+
+  ui.Image? image({
+    required Size size,
+    required double dpr,
+    required double borderRadius,
+    required bool isDark,
+    required bool alongRim,
+    required double rimShine,
+  }) {
+    if (!size.width.isFinite || !size.height.isFinite || size.isEmpty) {
+      return null;
+    }
+    if (dpr <= 0) return null;
+    final key = '${size.width.toStringAsFixed(2)}x${size.height.toStringAsFixed(2)}'
+        '@${dpr.toStringAsFixed(2)}|r${borderRadius.toStringAsFixed(2)}'
+        '|$isDark|$alongRim|${rimShine.toStringAsFixed(4)}';
+    final cached = _images.remove(key);
+    if (cached != null) {
+      _images[key] = cached;
+      return cached;
+    }
+    final image = _render(
+      size,
+      dpr,
+      borderRadius,
+      isDark,
+      alongRim,
+      rimShine,
+    );
+    if (image == null) return null;
+    _images[key] = image;
+    while (_images.length > _maxImages) {
+      _images.remove(_images.keys.first)?.dispose();
+    }
+    return image;
+  }
+
+  /// 同步生成，首帧即稳定：避免异步就绪后再重绘导致描边跳动。
+  ui.Image? _render(
+    Size size,
+    double dpr,
+    double borderRadius,
+    bool isDark,
+    bool alongRim,
+    double rimShine,
+  ) {
+    final pw = math.max(1, (size.width * dpr).round());
+    final ph = math.max(1, (size.height * dpr).round());
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.scale(pw / size.width, ph / size.height);
+    _LiquidGlassFallbackPainter(
+      borderRadius: borderRadius,
+      isDark: isDark,
+      alongRim: alongRim,
+      rimShine: rimShine,
+      pointerNorm: const Offset(0.5, 0.5),
+      pressStrength: 0,
+    ).paint(canvas, size);
+    final picture = recorder.endRecording();
+    try {
+      return picture.toImageSync(pw, ph);
+    } catch (_) {
+      // 离屏不可用时保持实时描边回退。
+      return null;
+    } finally {
+      picture.dispose();
+    }
+  }
 }

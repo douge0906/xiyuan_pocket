@@ -24,6 +24,7 @@ import 'widgets/tap_haptics.dart';
 import 'services/campus_net_monitor.dart';
 import 'services/net_mode.dart';
 import 'services/background_reschedule.dart' as background;
+import 'services/frame_trace.dart';
 
 // BootReceiver 使用默认根库查找入口，单独在被导入的文件中保留符号无法启动。
 @pragma('vm:entry-point')
@@ -39,6 +40,7 @@ final RouteObserver<ModalRoute> routeObserver = RouteObserver<ModalRoute>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FrameTrace.install();
   // 本地通知初始化（时区数据库 / 通知渠道）。
   // 🔴 2026-11-22 审查 P0：启动链上原来所有 await 都没有 try，
   //    任一环节抛异常都会让 runApp 永远执行不到 —— App 永久停在启动图。

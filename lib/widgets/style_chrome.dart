@@ -8,6 +8,7 @@ import 'hand_drawn_backgrounds.dart';
 import 'bisque_drip_chrome.dart';
 import 'lilac_bento_chrome.dart';
 import 'liquid_chrome.dart';
+import 'native_atmosphere_cache.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
@@ -80,6 +81,16 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    if (enabled &&
+        t.hasAtmosphereBackdrop &&
+        t.style == AppDesignStyle.native &&
+        t.isNativeGlass) {
+      return NativeAtmosphereHost(
+        isDark: t.isDark,
+        scenic: scenic,
+        child: child,
+      );
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -115,144 +126,12 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
         TieDyeBackdropPainter(isDark: t.isDark, scenic: scenic),
       AppDesignStyle.bisqueDrip =>
         BisqueSpeckleBackdropPainter(isDark: t.isDark, scenic: scenic),
-      AppDesignStyle.native when t.isNativeGlass =>
-        _NativeAtmospherePainter(tokens: t, scenic: scenic),
       _ => LiquidChromeBackdropPainter(isDark: t.isDark, scenic: scenic),
     };
     return RepaintBoundary(
       child: ClipRect(child: CustomPaint(painter: painter)),
     );
   }
-}
-
-class _NativeAtmospherePainter extends CustomPainter {
-  const _NativeAtmospherePainter({
-    required this.tokens,
-    required this.scenic,
-  });
-
-  final DesignTokens tokens;
-  final bool scenic;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final dark = tokens.isDark;
-
-    // 1. iOS 26 Sky / Midnight 液态渐变底布（提供足够丰富的色相梯度供液态玻璃折射提饱和）
-    final basePaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: dark
-            ? const [
-                Color(0xFF0A1428),
-                Color(0xFF0B0F1F),
-                Color(0xFF080C15),
-              ]
-            : const [
-                Color(0xFFD6EAFF),
-                Color(0xFFEDF2FC),
-                Color(0xFFF3F6FB),
-              ],
-        stops: const [0.0, 0.48, 1.0],
-      ).createShader(rect);
-    canvas.drawRect(rect, basePaint);
-
-    // 2. 顶部天光天青色流体光带（让顶部导航按钮与 Hero 玻璃卡折射出清晰天际线）
-    void drawOrb(Offset center, double radius, Color color, double alpha) {
-      final p = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            color.withValues(alpha: alpha),
-            color.withValues(alpha: alpha * 0.36),
-            color.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.46, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius));
-      canvas.drawCircle(center, radius, p);
-    }
-
-    final w = size.width;
-    final h = size.height;
-
-    if (dark) {
-      drawOrb(
-        Offset(w * 0.16, scenic ? 115 : 80),
-        w * (scenic ? 0.72 : 0.56),
-        const Color(0xFF1D6BFF),
-        scenic ? 0.44 : 0.30,
-      );
-      drawOrb(
-        Offset(w * 0.86, scenic ? 185 : 130),
-        w * 0.62,
-        const Color(0xFF6D4AFF),
-        scenic ? 0.36 : 0.24,
-      );
-      drawOrb(
-        Offset(w * 0.78, h * 0.56),
-        w * 0.55,
-        const Color(0xFF0EA5E9),
-        0.22,
-      );
-      // 底部微光色带，让悬浮 LiquidGlassTabBar 下方始终有可折射的极光色彩
-      drawOrb(
-        Offset(w * 0.26, h * 0.90),
-        w * 0.58,
-        const Color(0xFF2563EB),
-        0.26,
-      );
-      drawOrb(
-        Offset(w * 0.78, h * 0.92),
-        w * 0.48,
-        const Color(0xFF7C3AED),
-        0.22,
-      );
-    } else {
-      // 浅色 iOS 26 Glacial Sky + Periwinkle + Sunlit Apricot 流体网格光斑
-      drawOrb(
-        Offset(w * 0.14, scenic ? 105 : 70),
-        w * (scenic ? 0.76 : 0.60),
-        const Color(0xFF5EB8FF),
-        scenic ? 0.42 : 0.28,
-      );
-      drawOrb(
-        Offset(w * 0.88, scenic ? 145 : 100),
-        w * (scenic ? 0.62 : 0.50),
-        const Color(0xFFFFC278),
-        scenic ? 0.46 : 0.30,
-      );
-      drawOrb(
-        Offset(w * 0.54, scenic ? 290 : 230),
-        w * 0.66,
-        const Color(0xFF9FB4FF),
-        scenic ? 0.30 : 0.20,
-      );
-      // 中下段轻柔青蓝与薰衣草光晕，保证列表卡片与底部悬浮液态玻璃栏持续折射色彩
-      drawOrb(
-        Offset(w * 0.18, h * 0.64),
-        w * 0.58,
-        const Color(0xFF7DD3FC),
-        0.24,
-      );
-      drawOrb(
-        Offset(w * 0.82, h * 0.84),
-        w * 0.62,
-        const Color(0xFFA5B4FC),
-        0.28,
-      );
-      drawOrb(
-        Offset(w * 0.32, h * 0.94),
-        w * 0.52,
-        const Color(0xFF60A5FA),
-        0.22,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _NativeAtmospherePainter oldDelegate) =>
-      oldDelegate.tokens != tokens || oldDelegate.scenic != scenic;
 }
 
 /// Stompbox Gig 招牌倾斜贴纸（2.5pt 粗黑边 + 4pt 实黑硬投影 + 旋转 -6°..+7°）。
@@ -520,7 +399,8 @@ class DesignStyleMiniPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = DesignTokens.of(style, isDark: isDark, nativeFinish: AppTheme.nativeFinish);
+    final t = DesignTokens.of(style,
+        isDark: isDark, nativeFinish: AppTheme.nativeFinish);
     return ClipRRect(
       borderRadius:
           BorderRadius.circular(style == AppDesignStyle.stompboxGig ? 2 : 10),
@@ -532,7 +412,9 @@ class DesignStyleMiniPreview extends StatelessWidget {
           children: [
             if (t.isNativeGlass)
               Positioned.fill(
-                child: CustomPaint(painter: _NativeAtmospherePainter(tokens: t, scenic: true)),
+                child: CustomPaint(
+                    painter:
+                        NativeAtmospherePainter(isDark: isDark, scenic: true)),
               )
             else if (style == AppDesignStyle.native)
               Positioned.fill(

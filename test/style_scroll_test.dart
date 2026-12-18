@@ -12,6 +12,7 @@ import 'package:xiyuan_pocket/services/service_catalog.dart';
 import 'package:xiyuan_pocket/widgets/service_tile.dart';
 import 'package:xiyuan_pocket/widgets/liquid_chrome.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass.dart';
+import 'package:xiyuan_pocket/widgets/native_atmosphere_cache.dart';
 import 'package:xiyuan_pocket/theme/app_theme.dart';
 import 'package:xiyuan_pocket/widgets/app_card.dart';
 import 'package:xiyuan_pocket/widgets/course_background.dart';
@@ -21,6 +22,27 @@ import 'package:xiyuan_pocket/widgets/style_chrome.dart';
 double contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
   return (math.max(x, y) + .05) / (math.min(x, y) + .05);
+}
+
+/// 等待 Native 氛围底图与预模糊图在测试引擎中就绪：
+/// 采样前让缓存稳定，避免把“实时回退 → 缓存实现”的切换误判为滚动掉色。
+Future<void> _settleNativeAtmosphereCaches(WidgetTester tester) async {
+  var quiet = 0;
+  for (var i = 0; i < 50 && quiet < 2; i++) {
+    final scopes = find.byType(NativeAtmosphereScope);
+    if (scopes.evaluate().isEmpty) break;
+    final assets = tester.widget<NativeAtmosphereScope>(scopes.first).assets;
+    if (assets.hasPendingRenders) {
+      quiet = 0;
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)));
+      await tester.pump();
+    } else {
+      quiet++;
+      await tester.pumpAndSettle();
+    }
+  }
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -87,6 +109,7 @@ void main() {
                               alignment: Alignment.centerLeft,
                               child: Text(' $i')))),
                 ))))));
+        await _settleNativeAtmosphereCaches(tester);
         Future<List<int>> sample() async {
           final boundary =
               key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -126,8 +149,14 @@ void main() {
           await tester.pumpAndSettle();
           final frame = await sample();
           if (offset == 0) expect(frame, orderedEquals(first));
-          expect(find.byType(BackdropFilter),
-              style == AppDesignStyle.native ? findsWidgets : findsNothing);
+          if (glass) {
+            // 原生液态玻璃页面：常规卡片由预模糊底图的缓存透镜绘制。
+            expect(find.byType(LiquidGlassCachedLens), findsWidgets);
+          } else {
+            expect(find.byType(LiquidGlassCachedLens), findsNothing);
+            expect(find.byType(BackdropFilter),
+                style == AppDesignStyle.native ? findsWidgets : findsNothing);
+          }
           expect(tester.takeException(), isNull);
         }
         await tester.fling(find.byType(ListView), const Offset(0, -380), 2700);
@@ -175,10 +204,14 @@ void main() {
               ],
             ))),
           ));
-          await tester.pumpAndSettle();
+          await _settleNativeAtmosphereCaches(tester);
           expect(find.byType(glass ? LiquidGlassSurface : LiquidChromeSurface),
               findsNWidgets(4));
-          expect(find.byType(BackdropFilter), findsNWidgets(4));
+          if (glass) {
+            expect(find.byType(LiquidGlassCachedLens), findsNWidgets(4));
+          } else {
+            expect(find.byType(BackdropFilter), findsNWidgets(4));
+          }
           for (final target in [
             glass
                 ? find.byType(ServiceTile)

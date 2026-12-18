@@ -208,6 +208,7 @@ class HomeTodayOverview extends StatelessWidget {
         enableStretch: false,
         builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
           variant: LiquidGlassVariant.clear,
+          preferAtmosphereCache: true,
           borderRadius: t.radiusHero,
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
           pointerNorm: pointerNorm,
