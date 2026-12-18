@@ -11,7 +11,7 @@ import 'native_atmosphere_cache.dart';
 
 /// iOS 26 Liquid Glass GPU 着色器缓存（参考 0kzh/glisse 光学模型）。
 ///
-/// 固定 iOS 导航使用屏幕空间着色器，滚动卡片使用局部透镜与实时背景模糊。
+/// 固定 iOS 导航使用屏幕空间着色器，滚动卡片优先使用局部透镜采样预模糊氛围图。
 class LiquidGlassShader {
   LiquidGlassShader._();
 
@@ -259,8 +259,9 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
     // 透明着色叠在实时背景上。透镜只作用于背景，文字和触控区域不缩放。
     final preferCache = widget.preferAtmosphereCache ??
         (widget.variant == LiquidGlassVariant.regular);
-    final atmosphereScope =
-        preferCache ? NativeAtmosphereScope.maybeOf(context) : null;
+    final atmosphereScope = preferCache
+        ? NativeAtmosphereScope.maybeOf(context, NativeAtmosphereMaterial.glass)
+        : null;
     final atmosphereImage = atmosphereScope?.assets.image(
       logical: atmosphereScope.logicalSize,
       dpr: atmosphereScope.dpr,
@@ -293,22 +294,15 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
                   ),
           ),
           CustomPaint(
-            foregroundPainter: widget.pressStrength > 0.001
-                ? _LiquidGlassFallbackPainter(
-                    borderRadius: widget.borderRadius,
-                    isDark: isDark,
-                    alongRim: spec.rimMode > 0.5,
-                    rimShine: isDark ? spec.rimShineDark : spec.rimShineLight,
-                    pointerNorm: widget.pointerNorm,
-                    pressStrength: widget.pressStrength,
-                  )
-                : _CachedGlassRimPainter(
-                    borderRadius: widget.borderRadius,
-                    isDark: isDark,
-                    alongRim: spec.rimMode > 0.5,
-                    rimShine: isDark ? spec.rimShineDark : spec.rimShineLight,
-                    dpr: dpr,
-                  ),
+            foregroundPainter: _CachedGlassEdgePainter(
+              borderRadius: widget.borderRadius,
+              isDark: isDark,
+              alongRim: spec.rimMode > 0.5,
+              rimShine: isDark ? spec.rimShineDark : spec.rimShineLight,
+              dpr: dpr,
+              pointerNorm: widget.pointerNorm,
+              pressStrength: widget.pressStrength,
+            ),
             child: ColoredBox(color: effectiveTint, child: inner),
           ),
         ],
@@ -437,7 +431,7 @@ class LiquidGlassCachedLens extends StatelessWidget {
         size.width * (0.5 + (_pointer.dx - 0.5) * touch),
         size.height * (0.5 + (_pointer.dy - 0.5) * touch),
       );
-      return _AtmosphereLensRender(
+      return NativeAtmosphereSample(
         image: _image,
         viewport: _viewport,
         hostKey: _hostKey,
@@ -445,157 +439,6 @@ class LiquidGlassCachedLens extends StatelessWidget {
         focus: focus,
       );
     });
-  }
-}
-
-class _AtmosphereLensRender extends LeafRenderObjectWidget {
-  const _AtmosphereLensRender({
-    required this.image,
-    required this.viewport,
-    required this.hostKey,
-    required this.zoom,
-    required this.focus,
-  });
-
-  final ui.Image image;
-  final Size viewport;
-  final GlobalKey hostKey;
-  final double zoom;
-  final Offset focus;
-
-  @override
-  _RenderAtmosphereLens createRenderObject(BuildContext context) =>
-      _RenderAtmosphereLens(
-        image: image,
-        viewport: viewport,
-        hostKey: hostKey,
-        zoom: zoom,
-        focus: focus,
-      );
-
-  @override
-  void updateRenderObject(
-      BuildContext context, covariant _RenderAtmosphereLens renderObject) {
-    renderObject
-      ..image = image
-      ..viewport = viewport
-      ..hostKey = hostKey
-      ..zoom = zoom
-      ..focus = focus;
-  }
-}
-
-class _RenderAtmosphereLens extends RenderBox {
-  _RenderAtmosphereLens({
-    required ui.Image image,
-    required Size viewport,
-    required GlobalKey hostKey,
-    required double zoom,
-    required Offset focus,
-  })  : _image = image,
-        _viewport = viewport,
-        _hostKey = hostKey,
-        _zoom = zoom,
-        _focus = focus;
-
-  ui.Image _image;
-  Size _viewport;
-  GlobalKey _hostKey;
-  double _zoom;
-  Offset _focus;
-
-  set image(ui.Image value) {
-    if (identical(value, _image)) return;
-    _image = value;
-    markNeedsPaint();
-  }
-
-  set viewport(Size value) {
-    if (value == _viewport) return;
-    _viewport = value;
-    markNeedsPaint();
-  }
-
-  set hostKey(GlobalKey value) {
-    if (value == _hostKey) return;
-    _hostKey = value;
-    markNeedsPaint();
-  }
-
-  set zoom(double value) {
-    if (value == _zoom) return;
-    _zoom = value;
-    markNeedsPaint();
-  }
-
-  set focus(Offset value) {
-    if (value == _focus) return;
-    _focus = value;
-    markNeedsPaint();
-  }
-
-  @override
-  bool get sizedByParent => true;
-
-  @override
-  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (_viewport.isEmpty || _image.width == 0 || _image.height == 0) return;
-    final host = _hostKey.currentContext?.findRenderObject();
-    if (host is! RenderBox || !host.attached) return;
-    final canvas = context.canvas;
-    // 卡片局部 (0,0) 在底图宿主（整页）坐标系里的位置；与所在图层无关。
-    final delta = MatrixUtils.transformPoint(getTransformTo(host), Offset.zero);
-    canvas.save();
-    canvas.translate(offset.dx, offset.dy);
-    if (_zoom != 1.0) {
-      canvas.translate(_focus.dx, _focus.dy);
-      canvas.scale(_zoom);
-      canvas.translate(-_focus.dx, -_focus.dy);
-    }
-    // 缓存图覆盖整个宿主；换算到宿主坐标后整张对齐。
-    canvas.translate(-delta.dx, -delta.dy);
-    // 只绘制卡片可见范围对应的源区域，避免每张卡都光栅化整屏大小的纹理四边形。
-    Rect fRoi;
-    if (_zoom == 1.0) {
-      fRoi = Rect.fromLTWH(delta.dx, delta.dy, size.width, size.height);
-    } else {
-      fRoi = Rect.fromLTRB(
-        delta.dx + _focus.dx + (0 - _focus.dx) / _zoom,
-        delta.dy + _focus.dy + (0 - _focus.dy) / _zoom,
-        delta.dx + _focus.dx + (size.width - _focus.dx) / _zoom,
-        delta.dy + _focus.dy + (size.height - _focus.dy) / _zoom,
-      );
-    }
-    fRoi = fRoi.inflate(1.0).intersect(Offset.zero & _viewport);
-    if (fRoi.isEmpty) {
-      canvas.restore();
-      return;
-    }
-    // 预模糊底图是全物理分辨率：换到图像像素单位后贴回；缩放时用双线性，
-    // 与实时 ImageFilter.matrix(filterQuality: low) 的光学采样一致。
-    final inv = _viewport.width / _image.width;
-    final k = _image.width / _viewport.width;
-    final srcRoi = Rect.fromLTRB(
-      fRoi.left * k,
-      fRoi.top * k,
-      fRoi.right * k,
-      fRoi.bottom * k,
-    );
-    canvas.save();
-    canvas.scale(inv, inv);
-    canvas.drawImageRect(
-      _image,
-      srcRoi,
-      srcRoi,
-      Paint()
-        ..filterQuality = FilterQuality.low
-        ..isAntiAlias = false,
-    );
-    canvas.restore();
-    canvas.restore();
   }
 }
 
@@ -842,6 +685,10 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
   Offset _dragDelta = Offset.zero;
   Offset? _downLocal;
   Size _boxSize = const Size(48, 48);
+  final ValueNotifier<Offset> _pointerNotifier =
+      ValueNotifier<Offset>(const Offset(0.5, 0.5));
+  final ValueNotifier<Offset> _dragNotifier =
+      ValueNotifier<Offset>(Offset.zero);
 
   static const _pressSpring = SpringDescription(
     mass: 1.0,
@@ -870,6 +717,8 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
   void dispose() {
     _scaleCtrl.dispose();
     _glowCtrl.dispose();
+    _pointerNotifier.dispose();
+    _dragNotifier.dispose();
     super.dispose();
   }
 
@@ -880,7 +729,15 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
       target,
       _scaleCtrl.velocity,
     );
-    _scaleCtrl.animateWith(sim);
+    if (target == 0.0) {
+      // 弹簧按容差停止时会残留极小偏移；不精确归零会让外层 Transform 永久留在
+      // 合成树里，手势结束后每一帧仍按非整数比例重采样整张卡片。
+      _scaleCtrl.animateWith(sim).whenComplete(() {
+        if (mounted && _downLocal == null) _scaleCtrl.value = 0.0;
+      });
+    } else {
+      _scaleCtrl.animateWith(sim);
+    }
   }
 
   void _updatePointer(Offset local) {
@@ -890,23 +747,23 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
     }
     final w = math.max(_boxSize.width, 1.0);
     final h = math.max(_boxSize.height, 1.0);
-    setState(() {
-      _pointerNorm = Offset(
-        (local.dx / w).clamp(0.0, 1.0),
-        (local.dy / h).clamp(0.0, 1.0),
-      );
-      if (widget.enableStretch && _downLocal != null) {
-        final raw = local - _downLocal!;
-        final dist = raw.distance;
-        if (dist > 0.1) {
-          final rubber = 1.0 - 1.0 / (1.0 + dist / (h * 3.5));
-          _dragDelta = Offset(
-            (raw.dx / dist) * 5.0 * rubber,
-            (raw.dy / dist) * 5.0 * rubber,
-          );
-        }
+    _pointerNorm = Offset(
+      (local.dx / w).clamp(0.0, 1.0),
+      (local.dy / h).clamp(0.0, 1.0),
+    );
+    if (widget.enableStretch && _downLocal != null) {
+      final raw = local - _downLocal!;
+      final dist = raw.distance;
+      if (dist > 0.1) {
+        final rubber = 1.0 - 1.0 / (1.0 + dist / (h * 3.5));
+        _dragDelta = Offset(
+          (raw.dx / dist) * 5.0 * rubber,
+          (raw.dy / dist) * 5.0 * rubber,
+        );
       }
-    });
+    }
+    _pointerNotifier.value = _pointerNorm;
+    _dragNotifier.value = _dragDelta;
   }
 
   void _handleDown(PointerDownEvent e) {
@@ -924,7 +781,8 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
   void _handleRelease() {
     _downLocal = null;
     if (_dragDelta != Offset.zero) {
-      setState(() => _dragDelta = Offset.zero);
+      _dragDelta = Offset.zero;
+      _dragNotifier.value = _dragDelta;
     }
     _springTo(0.0, _releaseSpring);
     _glowCtrl.reverse();
@@ -940,20 +798,38 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
       onPointerUp: motion == 0 ? null : (_) => _handleRelease(),
       onPointerCancel: motion == 0 ? null : (_) => _handleRelease(),
       child: AnimatedBuilder(
-        animation: Listenable.merge([_scaleCtrl, _glowCtrl]),
-        builder: (context, _) {
+        // 缩放弹簧只重建外层 Transform；内容子树作为 child 复用，
+        // 不再每帧重建整张液态玻璃表面。
+        animation: Listenable.merge([_scaleCtrl, _dragNotifier]),
+        child: ValueListenableBuilder<Offset>(
+          valueListenable: _pointerNotifier,
+          builder: (context, pointerNorm, _) => AnimatedBuilder(
+            animation: _glowCtrl,
+            builder: (context, _) => widget.builder(
+              context,
+              pointerNorm,
+              _glowCtrl.value * motion,
+            ),
+          ),
+        ),
+        builder: (context, child) {
           final longest =
               math.max(_boxSize.width, _boxSize.height).clamp(32.0, 600.0);
           final growFactor = (widget.growPx / longest).clamp(0.015, 0.18);
           final s =
               (1.0 + _scaleCtrl.value * growFactor * motion).clamp(0.92, 1.24);
+          final drag = _dragNotifier.value;
+          final dx = drag.dx * motion;
+          final dy = drag.dy * motion;
+          if ((s - 1.0).abs() < 1e-6 && dx.abs() < 1e-6 && dy.abs() < 1e-6) {
+            return child!;
+          }
           return Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()
-              ..translate(_dragDelta.dx * motion, _dragDelta.dy * motion)
+              ..translate(dx, dy)
               ..scale(s, s),
-            child:
-                widget.builder(context, _pointerNorm, _glowCtrl.value * motion),
+            child: child,
           );
         },
       ),
@@ -1141,15 +1017,18 @@ class _LiquidGlassFallbackPainter extends CustomPainter {
       old.pressStrength != pressStrength;
 }
 
-/// 静息态玻璃描边/高光环的缓存图像画师：
-/// 5 层圆角矩形渐变/描边改为 1 次纹理贴回；按压态仍走实时画师以保留径向高光。
-class _CachedGlassRimPainter extends CustomPainter {
-  _CachedGlassRimPainter({
+/// 玻璃描边/高光环的缓存图像画师：
+/// 5 层圆角矩形渐变/描边改为 1 次纹理贴回；按压时复用同一贴回结果，
+/// 仅叠加一张纹理化径向高光，不再切回实时渐变画师。
+class _CachedGlassEdgePainter extends CustomPainter {
+  _CachedGlassEdgePainter({
     required this.borderRadius,
     required this.isDark,
     required this.alongRim,
     required this.rimShine,
     required this.dpr,
+    required this.pointerNorm,
+    required this.pressStrength,
   });
 
   final double borderRadius;
@@ -1157,6 +1036,8 @@ class _CachedGlassRimPainter extends CustomPainter {
   final bool alongRim;
   final double rimShine;
   final double dpr;
+  final Offset pointerNorm;
+  final double pressStrength;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1186,25 +1067,99 @@ class _CachedGlassRimPainter extends CustomPainter {
           ..isAntiAlias = false,
       );
       canvas.restore();
-      return;
+    } else {
+      _LiquidGlassFallbackPainter(
+        borderRadius: borderRadius,
+        isDark: isDark,
+        alongRim: alongRim,
+        rimShine: rimShine,
+        pointerNorm: const Offset(0.5, 0.5),
+        pressStrength: 0,
+      ).paint(canvas, size);
     }
-    _LiquidGlassFallbackPainter(
-      borderRadius: borderRadius,
-      isDark: isDark,
-      alongRim: alongRim,
-      rimShine: rimShine,
-      pointerNorm: const Offset(0.5, 0.5),
-      pressStrength: 0,
-    ).paint(canvas, size);
+    // 按压只叠加随手指移动的径向高光；静态描边仍贴缓存图，避免按压动画期间
+    // 每帧重画五层渐变描边。
+    if (pressStrength > 0.001) {
+      final center = Offset(
+        pointerNorm.dx * size.width,
+        pointerNorm.dy * size.height,
+      );
+      final spotR = math.max(math.min(size.width, size.height) * 1.1, 72.0);
+      final glow = _GlassGlowAssets.instance.image;
+      if (glow != null) {
+        canvas.drawImageRect(
+          glow,
+          Rect.fromLTWH(0, 0, glow.width.toDouble(), glow.height.toDouble()),
+          Rect.fromCircle(center: center, radius: spotR),
+          Paint()
+            ..filterQuality = FilterQuality.low
+            ..isAntiAlias = false
+            ..colorFilter = ColorFilter.mode(
+              Colors.white.withValues(
+                alpha: (isDark ? 0.20 : 0.28) * pressStrength,
+              ),
+              BlendMode.modulate,
+            ),
+        );
+        return;
+      }
+      final spotPaint = Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white
+                .withValues(alpha: (isDark ? 0.20 : 0.28) * pressStrength),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: spotR));
+      // 外层的 ClipRRect 已把整个表面裁到圆角内，这里无需再次 clipRRect：
+      // 省掉按压动画里每帧额外的一次圆角裁剪合成。
+      canvas.drawCircle(center, spotR, spotPaint);
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _CachedGlassRimPainter old) =>
+  bool shouldRepaint(covariant _CachedGlassEdgePainter old) =>
       old.borderRadius != borderRadius ||
       old.isDark != isDark ||
       old.alongRim != alongRim ||
       old.rimShine != rimShine ||
-      old.dpr != dpr;
+      old.dpr != dpr ||
+      old.pressStrength != pressStrength ||
+      (pressStrength > 0.001 && old.pointerNorm != pointerNorm);
+}
+
+/// 按压径向高光只随位置/强度变化，预渲染一张白→透明的径向纹理，
+/// 每帧改为一次快速纹理贴回，避免大圆面积每帧运行径向渐变着色器。
+class _GlassGlowAssets {
+  _GlassGlowAssets._();
+
+  static final _GlassGlowAssets instance = _GlassGlowAssets._();
+  static const int _side = 512;
+  ui.Image? _image;
+
+  ui.Image? get image {
+    final existing = _image;
+    if (existing != null) return existing;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final rect = Rect.fromLTWH(0, 0, _side.toDouble(), _side.toDouble());
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          colors: const [Colors.white, Color(0x00FFFFFF)],
+        ).createShader(rect),
+    );
+    final picture = recorder.endRecording();
+    try {
+      _image = picture.toImageSync(_side, _side);
+    } catch (_) {
+      return null;
+    } finally {
+      picture.dispose();
+    }
+    return _image;
+  }
 }
 
 /// 按 (逻辑尺寸, dpr, 圆角, 明暗, 描边样式, 高光强度) 缓存描边覆盖图。
@@ -1229,7 +1184,8 @@ class _GlassRimAssets {
       return null;
     }
     if (dpr <= 0) return null;
-    final key = '${size.width.toStringAsFixed(2)}x${size.height.toStringAsFixed(2)}'
+    final key =
+        '${size.width.toStringAsFixed(2)}x${size.height.toStringAsFixed(2)}'
         '@${dpr.toStringAsFixed(2)}|r${borderRadius.toStringAsFixed(2)}'
         '|$isDark|$alongRim|${rimShine.toStringAsFixed(4)}';
     final cached = _images.remove(key);

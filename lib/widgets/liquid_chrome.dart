@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import '../services/ui_prefs.dart';
+import 'native_atmosphere_cache.dart';
 
 import '../services/app_locale.dart';
 import '../services/nav_prefs.dart';
@@ -1085,8 +1087,8 @@ class _LiquidChromeMetalPainter extends CustomPainter {
 
 /// 高斯模糊磨砂玻璃背景板（用于 Native 风格下的全部卡片、面板、底栏与列表容器）。
 ///
-/// 采用真实 `BackdropFilter(ImageFilter.blur)` 高斯模糊折射后方液态铬画布光晕，
-/// 叠合半透明冰晶玻璃渐变、顶部 Fresnel 折光线与柔和悬浮投影。
+/// 普通表面采样宿主预模糊的液态铬氛围图并复用缓存外阴影；仅缓存未就绪、
+/// 显式要求实时或悬浮在滚动内容之上的表面使用 `BackdropFilter(ImageFilter.blur)`。
 class LiquidChromeSurface extends StatelessWidget {
   const LiquidChromeSurface({
     super.key,
@@ -1098,6 +1100,8 @@ class LiquidChromeSurface extends StatelessWidget {
     this.elevated = false,
     this.blurSigma,
     this.clipBehavior = Clip.antiAlias,
+    this.preferAtmosphereCache,
+    this.backdropOverlay,
   });
 
   final Widget child;
@@ -1108,6 +1112,14 @@ class LiquidChromeSurface extends StatelessWidget {
   final bool elevated;
   final double? blurSigma;
   final Clip clipBehavior;
+
+  /// `null`（默认）：非 elevated 表面在 Native 液态铬氛围页内启用缓存背景；
+  /// `true`：确认只盖在静态铬氛围底图上；`false`：始终实时模糊（如底栏/浮层）。
+  final bool? preferAtmosphereCache;
+
+  /// 位于缓存底图/实时模糊之上、玻璃渐变与文字内容之下的可选叠层，
+  /// 用来承载按压水波纹，避免遮挡文字同时不退回逐卡实时模糊。
+  final Widget? backdropOverlay;
 
   @override
   Widget build(BuildContext context) {
@@ -1137,116 +1149,161 @@ class LiquidChromeSurface extends StatelessWidget {
               ),
           ];
 
-    return Container(
-      margin: margin,
-      child: Stack(clipBehavior: Clip.none, children: [
-        Positioned.fill(
-            child: ClipPath(
-                clipper: _OutsideGlass(radiusObj),
-                child: DecoratedBox(
-                    decoration: BoxDecoration(
-                  borderRadius: radiusObj,
-                  boxShadow: [
-                    BoxShadow(
-                      color: (isDark ? Colors.black : const Color(0xFF182236))
-                          .withValues(
-                              alpha: isDark ? 0.42 : (elevated ? 0.13 : 0.08)),
-                      blurRadius: elevated ? 26 : 18,
-                      spreadRadius: -3,
-                      offset: Offset(0, elevated ? 10 : 6),
-                    ),
-                    BoxShadow(
-                      color: (isDark ? LiquidChromePalette.steel : Colors.white)
-                          .withValues(alpha: isDark ? 0.10 : 0.40),
-                      blurRadius: 6,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                )))),
-        ClipRRect(
-          borderRadius: radiusObj,
-          clipBehavior: clipBehavior,
-          child: BackdropFilter(
+    // 页面静态氛围上的常规铬面用预模糊底图采样替代逐帧 BackdropFilter；
+    // 悬浮在滚动内容或其他背景上的铬面（如底栏 elevated）保持实时模糊。
+    final preferCache = preferAtmosphereCache ?? !elevated;
+    final atmosphereScope = preferCache
+        ? NativeAtmosphereScope.maybeOf(
+            context, NativeAtmosphereMaterial.chrome)
+        : null;
+    final cachedBackdrop = atmosphereScope?.assets.image(
+      logical: atmosphereScope.logicalSize,
+      dpr: atmosphereScope.dpr,
+      sigma: sigma,
+    );
+    final Widget content = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: effectiveColors,
+          stops: const [0.0, 0.52, 1.0],
+        ),
+        borderRadius: radiusObj,
+        border: Border.all(
+          color: isDark
+              ? LiquidChromePalette.rimBright.withValues(alpha: 0.24)
+              : Colors.white.withValues(alpha: 0.90),
+          width: 1.05,
+        ),
+      ),
+      child: Stack(
+        children: [
+          // 顶部玻璃折光高光线
+          Positioned(
+            top: 0,
+            left: 16,
+            right: 16,
+            height: 1.3,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.transparent,
+                      (isDark ? LiquidChromePalette.rimBright : Colors.white)
+                          .withValues(alpha: isDark ? 0.44 : 0.98),
+                      LiquidChromePalette.peach
+                          .withValues(alpha: isDark ? 0.26 : 0.34),
+                      LiquidChromePalette.steel
+                          .withValues(alpha: isDark ? 0.32 : 0.28),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: padding ?? EdgeInsets.zero,
+            child: child,
+          ),
+        ],
+      ),
+    );
+    final overlay = backdropOverlay;
+    final Widget body = overlay == null
+        ? content
+        : Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(child: IgnorePointer(child: overlay)),
+              content,
+            ],
+          );
+    final Widget backdrop = cachedBackdrop != null && atmosphereScope != null
+        ? NativeAtmosphereSampleBox(
+            image: cachedBackdrop,
+            viewport: atmosphereScope.logicalSize,
+            hostKey: atmosphereScope.hostKey,
+            child: body,
+          )
+        : BackdropFilter(
             filter: ui.ImageFilter.blur(
               sigmaX: sigma,
               sigmaY: sigma,
               tileMode: TileMode.clamp,
             ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: effectiveColors,
-                  stops: const [0.0, 0.52, 1.0],
+            child: body,
+          );
+    return Container(
+      margin: margin,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _OutsideChromeShadowPainter(
+              radius: radiusObj,
+              shadows: [
+                BoxShadow(
+                  color: (isDark ? Colors.black : const Color(0xFF182236))
+                      .withValues(
+                          alpha: isDark ? 0.42 : (elevated ? 0.13 : 0.08)),
+                  blurRadius: elevated ? 26 : 18,
+                  spreadRadius: -3,
+                  offset: Offset(0, elevated ? 10 : 6),
                 ),
-                borderRadius: radiusObj,
-                border: Border.all(
-                  color: isDark
-                      ? LiquidChromePalette.rimBright.withValues(alpha: 0.24)
-                      : Colors.white.withValues(alpha: 0.90),
-                  width: 1.05,
+                BoxShadow(
+                  color: (isDark ? LiquidChromePalette.steel : Colors.white)
+                      .withValues(alpha: isDark ? 0.10 : 0.40),
+                  blurRadius: 6,
+                  offset: const Offset(0, 1),
                 ),
-              ),
-              child: Stack(
-                children: [
-                  // 顶部玻璃折光高光线
-                  Positioned(
-                    top: 0,
-                    left: 16,
-                    right: 16,
-                    height: 1.3,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.transparent,
-                              (isDark
-                                      ? LiquidChromePalette.rimBright
-                                      : Colors.white)
-                                  .withValues(alpha: isDark ? 0.44 : 0.98),
-                              LiquidChromePalette.peach
-                                  .withValues(alpha: isDark ? 0.26 : 0.34),
-                              LiquidChromePalette.steel
-                                  .withValues(alpha: isDark ? 0.32 : 0.28),
-                              Colors.transparent,
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: padding ?? EdgeInsets.zero,
-                    child: child,
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
+        ),
+        ClipRRect(
+          borderRadius: radiusObj,
+          clipBehavior: clipBehavior,
+          child: backdrop,
         ),
       ]),
     );
   }
 }
 
-// 阴影只画在玻璃外面，模糊层不再把卡片自己的投影当成背景。
-class _OutsideGlass extends CustomClipper<Path> {
-  const _OutsideGlass(this.radius);
+/// 只把铬面投影画在圆角外：ClipPath 每一层都由 Impeller 单独合成，
+/// 列表滚动时逐卡裁剪明显拖慢光栅化；改成一个画师内 save/clipPath/drawRRect，
+/// 绘制指令、模糊参数与裁剪形状保持一致，不改变任何像素效果。
+class _OutsideChromeShadowPainter extends CustomPainter {
+  const _OutsideChromeShadowPainter({
+    required this.radius,
+    required this.shadows,
+  });
+
   final BorderRadius radius;
+  final List<BoxShadow> shadows;
 
   @override
-  Path getClip(Size size) {
+  void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    return Path()
+    final rrect = radius.toRRect(rect);
+    final outside = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(rect.inflate(64))
-      ..addRRect(radius.toRRect(rect));
+      ..addRRect(rrect);
+    canvas.save();
+    canvas.clipPath(outside);
+    for (final shadow in shadows) {
+      final bounds = rect.shift(shadow.offset).inflate(shadow.spreadRadius);
+      canvas.drawRRect(radius.toRRect(bounds), shadow.toPaint());
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldReclip(_OutsideGlass oldClipper) => radius != oldClipper.radius;
+  bool shouldRepaint(covariant _OutsideChromeShadowPainter oldDelegate) =>
+      oldDelegate.radius != radius || !listEquals(oldDelegate.shadows, shadows);
 }
 
 /// 液态铬金属画布氛围绘制器（高透光感珠光白 / 黑铬暗室 + 钢蓝、蜜桃与银雾柔和光斑，

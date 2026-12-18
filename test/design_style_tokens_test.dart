@@ -18,6 +18,7 @@ import 'package:xiyuan_pocket/widgets/ink_drop_theme_flip.dart';
 import 'package:xiyuan_pocket/widgets/liquid_chrome.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass_tab_bar.dart';
+import 'package:xiyuan_pocket/widgets/native_atmosphere_cache.dart';
 import 'package:xiyuan_pocket/widgets/service_tile.dart';
 import 'package:xiyuan_pocket/widgets/style_chrome.dart';
 
@@ -581,7 +582,9 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 80));
 
-        expect(find.byType(BackdropFilter), findsWidgets);
+        // 原生铬面背景板使用预模糊氛围缓存，不得退回逐帧高斯模糊。
+        expect(find.byType(NativeAtmosphereSampleBox), findsWidgets);
+        expect(find.byType(BackdropFilter), findsNothing);
         await tester.tap(find.text('Elevated'));
         await tester.tap(find.text('Filled'));
         await tester.tap(find.text('Outlined'));

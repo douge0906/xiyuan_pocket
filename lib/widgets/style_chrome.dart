@@ -12,6 +12,11 @@ import 'native_atmosphere_cache.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
+const NativeAtmospherePainterBuilder _nativeGlassBackdropPainter =
+    NativeAtmospherePainter.new;
+const NativeAtmospherePainterBuilder _nativeChromeBackdropPainter =
+    LiquidChromeBackdropPainter.new;
+
 extension StyledAppBarColor on BuildContext {
   /// 经典版保留实体标题栏，其他风格沿用页面画布。
   Color get styledBarColor =>
@@ -81,16 +86,23 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final useNativeCache = enabled &&
-        t.hasAtmosphereBackdrop &&
-        t.style == AppDesignStyle.native &&
-        t.isNativeGlass;
+    final useNativeCache =
+        enabled && t.hasAtmosphereBackdrop && t.style == AppDesignStyle.native;
+    final chrome = t.isNativeChrome;
+    final look = NativeAtmosphereStandardLook(
+      material: chrome
+          ? NativeAtmosphereMaterial.chrome
+          : NativeAtmosphereMaterial.glass,
+      isDark: t.isDark,
+      scenic: scenic,
+      painterBuilder:
+          chrome ? _nativeChromeBackdropPainter : _nativeGlassBackdropPainter,
+    );
     // 根节点与背景槽位在所有风格/材质下保持同一结构：切换风格或玻璃↔铬时
     // 只替换背景内容，页面子树（滚动位置、表单 State）不会被卸载重建。
     return NativeAtmosphereHost(
       enabled: useNativeCache,
-      isDark: t.isDark,
-      scenic: scenic,
+      look: look,
       fallbackBackground: useNativeCache ? null : _background(t),
       child: child,
     );

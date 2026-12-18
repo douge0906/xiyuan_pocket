@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/course_storage.dart';
 import '../theme/app_theme.dart';
 import 'style_chrome.dart';
+import 'native_atmosphere_cache.dart';
 
 /// 课表和实时预览共用的背景层。原始颜色和透明度始终保留在设置中。
 class CourseBackground extends StatelessWidget {
@@ -43,56 +44,147 @@ class CourseBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final imageFile = image;
-    final argb = CourseStorage.backgroundColorCache;
-    final fallback = fallbackColor ?? context.scaffoldColor;
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: argb != null
-                ? RepaintBoundary(
-                    child: CourseColorCanvas(
-                      color: Color(argb),
-                      endColor: CourseStorage.gradientEndCache == null
-                          ? null
-                          : Color(CourseStorage.gradientEndCache!),
-                      strength: CourseStorage.bgGradientCache
-                          ? CourseStorage.bgGradientStrengthCache
-                          : 0,
-                      style: CourseStorage.bgGradientStyleCache,
-                    ),
-                  )
-                : ColoredBox(
-                    color: fallback,
-                    child: StyleAtmosphereBackdrop(
-                      enabled: imageFile == null,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-          ),
-        ),
-        if (imageFile != null) ...[
+    return LayoutBuilder(builder: (context, constraints) {
+      // 列表项里的课表预览高度无界，不能把整页氛围缓存挂到它上面；
+      // 仅整页有界画布才由外层宿主统一承载缓存，局部预览沿用原局部背景。
+      final pageAreaBounded =
+          constraints.hasBoundedWidth && constraints.hasBoundedHeight;
+      final imageFile = image;
+      final argb = CourseStorage.backgroundColorCache;
+      final fallback = fallbackColor ?? context.scaffoldColor;
+      final tokens = context.tokens;
+      final defaultNativeBackdrop = pageAreaBounded &&
+          argb == null &&
+          imageFile == null &&
+          tokens.style == AppDesignStyle.native &&
+          tokens.hasAtmosphereBackdrop;
+      final stack = Stack(
+        fit: StackFit.passthrough,
+        children: [
           Positioned.fill(
-            child: Image.file(imageFile,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-          ),
-          Positioned.fill(
-            child: ColoredBox(
-              color: context.surfaceColor.withValues(
-                alpha: (CourseStorage.backgroundDimCache +
-                        (context.isDark ? 0.06 : 0))
-                    .clamp(0.0, 0.95),
-              ),
+            child: IgnorePointer(
+              child: argb != null
+                  ? RepaintBoundary(
+                      child: CourseColorCanvas(
+                        color: Color(argb),
+                        endColor: CourseStorage.gradientEndCache == null
+                            ? null
+                            : Color(CourseStorage.gradientEndCache!),
+                        strength: CourseStorage.bgGradientCache
+                            ? CourseStorage.bgGradientStrengthCache
+                            : 0,
+                        style: CourseStorage.bgGradientStyleCache,
+                      ),
+                    )
+                  : defaultNativeBackdrop
+                      ? const SizedBox.expand()
+                      : ColoredBox(
+                          color: fallback,
+                          child: StyleAtmosphereBackdrop(
+                            enabled: imageFile == null,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
             ),
           ),
+          if (imageFile != null) ...[
+            Positioned.fill(
+              child: Image.file(imageFile,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+            ),
+            Positioned.fill(
+              child: ColoredBox(
+                color: context.surfaceColor.withValues(
+                  alpha: (CourseStorage.backgroundDimCache +
+                          (context.isDark ? 0.06 : 0))
+                      .clamp(0.0, 0.95),
+                ),
+              ),
+            ),
+          ],
+          child,
         ],
-        child,
-      ],
-    );
+      );
+      if (imageFile != null || tokens.style != AppDesignStyle.native) {
+        return stack;
+      }
+      if (argb != null) {
+        // 自定义纯色/渐变底图也是静态背景：让 Native 玻璃/铬卡片采样这张
+        // 底图预模糊后的缓存，而不是每张卡片每帧实时 BackdropFilter。
+        final source = Color(argb);
+        final base = CourseBackground.displayColor(context, source);
+        final endCache = CourseStorage.gradientEndCache;
+        final end = endCache == null
+            ? null
+            : CourseBackground.displayColor(context, Color(endCache));
+        final rawStrength = CourseStorage.bgGradientCache
+            ? CourseStorage.bgGradientStrengthCache
+            : 0.0;
+        final strength =
+            rawStrength.clamp(0.0, 1.0) * (end == null ? source.a : 1.0);
+        final styleId = CourseStorage.bgGradientStyleCache;
+        if (!pageAreaBounded) return stack;
+        return NativeAtmosphereHost(
+          enabled: true,
+          look: _CourseBackdropLook(
+            material: tokens.isNativeChrome
+                ? NativeAtmosphereMaterial.chrome
+                : NativeAtmosphereMaterial.glass,
+            isDark: context.isDark,
+            base: base,
+            end: end,
+            strength: strength,
+            style: styleId,
+          ),
+          child: stack,
+        );
+      }
+      if (defaultNativeBackdrop) {
+        return StyleAtmosphereBackdrop(scenic: false, child: stack);
+      }
+      return stack;
+    });
   }
+}
+
+/// 课表自定义底色/渐变的值语义 Look；与底图渲染参数一一对应。
+final class _CourseBackdropLook extends NativeAtmosphereLook {
+  const _CourseBackdropLook({
+    required this.material,
+    required this.isDark,
+    required this.base,
+    required this.end,
+    required this.strength,
+    required this.style,
+  });
+
+  @override
+  final NativeAtmosphereMaterial material;
+  @override
+  final bool isDark;
+  @override
+  bool get scenic => false;
+  final Color base;
+  final Color? end;
+  final double strength;
+  final String style;
+
+  @override
+  CustomPainter createPainter() => _CourseWash(base, strength, style, end);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _CourseBackdropLook &&
+      other.material == material &&
+      other.isDark == isDark &&
+      other.base == base &&
+      other.end == end &&
+      other.strength == strength &&
+      other.style == style;
+
+  @override
+  int get hashCode => Object.hash(material, isDark, base, end, strength, style);
 }
 
 /// 实际课表、缩略图和方案示例共用这张画布，缩略图只改变尺寸。

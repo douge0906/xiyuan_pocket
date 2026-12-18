@@ -87,8 +87,7 @@ void main() {
     (AppDesignStyle.native, true)
   ]) {
     for (final dark in [false, true]) {
-      final label =
-          '${glass ? 'Glass ' : ''}${style.id} ${dark ? '夜间' : '日间'}';
+      final label = '${glass ? 'Glass ' : ''}${style.id} ${dark ? '夜间' : '日间'}';
       void theme() {
         AppTheme.setNativeFinish(
             glass ? NativeFinish.glass : NativeFinish.chrome);
@@ -199,38 +198,42 @@ void main() {
           theme();
           final date = DateTime(2026, 12, 13);
           var taps = 0;
+          final rootKey = GlobalKey();
           await tester.pumpWidget(MaterialApp(
             theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
             home: Scaffold(
-                body: StyleAtmosphereBackdrop(
-                    child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                ServiceTile(tool: mainServices.first, onTap: () => taps++),
-                MessageCard(
-                    message: const Message(
-                        id: '1',
-                        sourceId: 'school',
-                        title: 'notice',
-                        date: '12-13',
-                        url: ''),
-                    onTap: () => taps++),
-                for (final compact in [false, true])
-                  TodoTimelineItem(
-                    date: date,
-                    todo: Todo(
-                        id: 'todo-$compact',
-                        title: 'task-$compact',
-                        date: date),
-                    isFirst: !compact,
-                    isLast: compact,
-                    compact: compact,
-                    onToggle: () => taps++,
-                    onEdit: () {},
-                    onDelete: () {},
-                  ),
-              ],
-            ))),
+                body: RepaintBoundary(
+                    key: rootKey,
+                    child: StyleAtmosphereBackdrop(
+                        child: ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        ServiceTile(
+                            tool: mainServices.first, onTap: () => taps++),
+                        MessageCard(
+                            message: const Message(
+                                id: '1',
+                                sourceId: 'school',
+                                title: 'notice',
+                                date: '12-13',
+                                url: ''),
+                            onTap: () => taps++),
+                        for (final compact in [false, true])
+                          TodoTimelineItem(
+                            date: date,
+                            todo: Todo(
+                                id: 'todo-$compact',
+                                title: 'task-$compact',
+                                date: date),
+                            isFirst: !compact,
+                            isLast: compact,
+                            compact: compact,
+                            onToggle: () => taps++,
+                            onEdit: () {},
+                            onDelete: () {},
+                          ),
+                      ],
+                    )))),
           ));
           await _settleNativeAtmosphereCaches(tester);
           expect(find.byType(glass ? LiquidGlassSurface : LiquidChromeSurface),
@@ -238,16 +241,91 @@ void main() {
           if (glass) {
             expect(find.byType(LiquidGlassCachedLens), findsNWidgets(4));
           } else {
-            expect(find.byType(BackdropFilter), findsNWidgets(4));
+            // Native 液态铬在静态铬氛围页内同样由预模糊底图采样绘制铬面。
+            expect(find.byType(NativeAtmosphereSampleBox), findsNWidgets(4));
+          }
+          // 原生铬服务卡用原始指针判定点击：拖滑取消不能误触，按压缩放要复原。
+          if (!glass) {
+            final tile = find.byType(ServiceTile);
+            Finder tileScale() =>
+                find.descendant(of: tile, matching: find.byType(Transform));
+            final drag = await tester.startGesture(tester.getCenter(tile));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 80));
+            Future<List<int>> pixelAt(Offset global) async {
+              final values = await tester.runAsync(() async {
+                final boundary = rootKey.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+                final image = await boundary.toImage(pixelRatio: 1);
+                try {
+                  final local = boundary.globalToLocal(global);
+                  final data = await image.toByteData(
+                      format: ui.ImageByteFormat.rawRgba);
+                  final i =
+                      4 * (local.dy.round() * image.width + local.dx.round());
+                  return [
+                    data!.getUint8(i),
+                    data.getUint8(i + 1),
+                    data.getUint8(i + 2)
+                  ];
+                } finally {
+                  image.dispose();
+                }
+              });
+              return values!;
+            }
+
+            expect(
+                tester
+                    .widget<Transform>(tileScale().first)
+                    .transform
+                    .entry(0, 0),
+                closeTo(1.0, 1e-6),
+                reason: '快速拖滑在触摸超时前起手，不应留下按压反馈');
+            await drag.moveBy(const Offset(0, -90));
+            await tester.pump(const Duration(milliseconds: 120));
+            await drag.up();
+            await tester.pumpAndSettle();
+            expect(taps, 0, reason: '拖滑取消不得触发服务卡点击');
+            expect(
+                tester
+                    .widget<Transform>(tileScale().first)
+                    .transform
+                    .entry(0, 0),
+                closeTo(1.0, 1e-3));
+            // 长按超过 kPressTimeout 后拖走：原版水波纹与缩放都出现，再完整撤销。
+            final resting = await pixelAt(tester.getCenter(tile));
+            final hold = await tester.startGesture(tester.getCenter(tile));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 150));
+            await tester.pump(const Duration(milliseconds: 50));
+            // InkSparkle 的片元程序首次使用需异步编译，完成后再推几帧水波纹。
+            await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 200)));
+            await tester.pump(const Duration(milliseconds: 40));
+            final highlighted = await pixelAt(tester.getCenter(tile));
+            expect(highlighted, isNot(equals(resting)),
+                reason: '卡片中心在缩放下不动，像素变化只能来自可见的按压水波纹/高亮');
+            expect(
+                tester
+                    .widget<Transform>(tileScale().first)
+                    .transform
+                    .entry(0, 0),
+                lessThan(0.999));
+            await hold.moveBy(const Offset(0, -90));
+            await tester.pump(const Duration(milliseconds: 80));
+            await hold.up();
+            await tester.pumpAndSettle();
+            expect(taps, 0);
+            expect(
+                tester
+                    .widget<Transform>(tileScale().first)
+                    .transform
+                    .entry(0, 0),
+                closeTo(1.0, 1e-3));
           }
           for (final target in [
-            glass
-                ? find.byType(ServiceTile)
-                : find
-                    .descendant(
-                        of: find.byType(ServiceTile),
-                        matching: find.byType(InkWell))
-                    .first,
+            find.byType(ServiceTile),
             find.text('notice'),
             find.text('task-false'),
             find.text('task-true')
@@ -256,6 +334,17 @@ void main() {
             await tester.pumpAndSettle();
           }
           expect(taps, 4);
+          if (!glass) {
+            // 活动水波纹期间直接切换/移除页面也不能留下悬空 Ticker。
+            final active = await tester
+                .startGesture(tester.getCenter(find.byType(ServiceTile)));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 150));
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump(const Duration(milliseconds: 700));
+            await active.cancel();
+          }
           expect(tester.takeException(), isNull);
         });
 
@@ -323,6 +412,227 @@ void main() {
             await tester.pump();
             final changed = await sampleRed();
             expect(changed.last - changed.first, greaterThan(40));
+          });
+        }
+
+        testWidgets('$label 课表自定义底色缓存按材质与配置签名隔离', (tester) async {
+          theme();
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(360, 640);
+          addTearDown(tester.view.reset);
+          addTearDown(() {
+            CourseStorage.bgGradientCache = true;
+            CourseStorage.gradientEndCache = null;
+            CourseStorage.bgGradientStrengthCache = 0.78;
+            CourseStorage.bgGradientStyleCache = 'vertical';
+          });
+          final material = glass
+              ? NativeAtmosphereMaterial.glass
+              : NativeAtmosphereMaterial.chrome;
+          final cachedSurface = glass
+              ? find.byType(LiquidGlassCachedLens)
+              : find.byType(NativeAtmosphereSampleBox);
+          final rootKey = GlobalKey();
+          Widget build() => MaterialApp(
+                theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+                home: RepaintBoundary(
+                    key: rootKey,
+                    child: Scaffold(
+                      body: CourseBackground(
+                        fallbackColor: const Color(0xFFFF0000),
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: AppCard(
+                            radius: 22,
+                            child: const SizedBox(
+                              height: 110,
+                              width: 220,
+                              child: Text('课表缓存探针'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )),
+              );
+          final seenAssets = <NativeAtmosphereAssets>{};
+          Future<void> expectCachedConfig(String reason) async {
+            await tester.pumpWidget(build());
+            await _settleNativeAtmosphereCaches(tester);
+            final scopes = find.byType(NativeAtmosphereScope);
+            expect(scopes, findsOneWidget, reason: reason);
+            final scope = tester.widget<NativeAtmosphereScope>(scopes);
+            expect(scope.active, isTrue, reason: reason);
+            expect(scope.material, material, reason: reason);
+            expect(seenAssets.add(scope.assets), isTrue, reason: reason);
+            expect(find.byType(BackdropFilter), findsNothing, reason: reason);
+            expect(
+              find.descendant(
+                  of: find.byType(AppCard), matching: cachedSurface),
+              findsOneWidget,
+              reason: reason,
+            );
+          }
+
+          // 默认氛围背景、自定义纯色、双色渐变和强度变化是四份不同底图。
+          CourseStorage.backgroundColorCache = null;
+          CourseStorage.gradientEndCache = null;
+          await expectCachedConfig('默认氛围背景');
+          // 回归：外层宿主绘制了氛围图，但 stack 内若仍保留不透明底色会把它整屏
+          // 遮住；测试必须读最终像素，不能只检查缓存类型与引用。
+          final rendered = await tester.runAsync(() async {
+            final boundary = rootKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 1);
+            try {
+              final data =
+                  await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+              return [
+                for (final (x, y) in [(8, 8), (180, 320), (350, 630)])
+                  [
+                    data!.getUint8(4 * (y * image.width + x)),
+                    data.getUint8(4 * (y * image.width + x) + 1),
+                    data.getUint8(4 * (y * image.width + x) + 2),
+                  ]
+              ];
+            } finally {
+              image.dispose();
+            }
+          });
+          for (final pixel in rendered!) {
+            expect(pixel[1] + pixel[2], greaterThan(10),
+                reason: '原生默认氛围底图必须可见，不能被红色 fallback 盖住: $pixel');
+          }
+
+          CourseStorage.backgroundColorCache = 0xffc6ddf7;
+          await expectCachedConfig('自定义纯色底图');
+
+          CourseStorage.gradientEndCache = 0xffffe0b2;
+          CourseStorage.bgGradientStrengthCache = 0.78;
+          CourseStorage.bgGradientStyleCache = 'vertical';
+          await expectCachedConfig('同底色的双色渐变');
+
+          CourseStorage.bgGradientStrengthCache = 0.42;
+          CourseStorage.bgGradientStyleCache = 'glow';
+          await expectCachedConfig('渐变强度与样式变化');
+          expect(tester.takeException(), isNull);
+        });
+
+        if (glass) {
+          testWidgets('$label 玻璃按压有缩放与高光，释放后弹簧归零移除 Transform', (tester) async {
+            theme();
+            tester.view.devicePixelRatio = 1;
+            tester.view.physicalSize = const Size(360, 640);
+            addTearDown(tester.view.reset);
+            await tester.pumpWidget(MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: Scaffold(
+                body: StyleAtmosphereBackdrop(
+                  child: Center(
+                    child: LiquidGlassInteractive(
+                      builder: (context, pointerNorm, pressStrength) =>
+                          LiquidGlassSurface(
+                        variant: LiquidGlassVariant.clear,
+                        borderRadius: 24,
+                        padding: const EdgeInsets.all(16),
+                        pointerNorm: pointerNorm,
+                        pressStrength: pressStrength,
+                        child: const Text('按压探针'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ));
+            await _settleNativeAtmosphereCaches(tester);
+            final interactive = find.byType(LiquidGlassInteractive);
+            final surface = find.byType(LiquidGlassSurface);
+            Finder transformInShell() => find.descendant(
+                of: interactive, matching: find.byType(Transform));
+
+            expect(transformInShell(), findsNothing);
+            expect(tester.widget<LiquidGlassSurface>(surface).pressStrength, 0);
+
+            final gesture =
+                await tester.startGesture(tester.getCenter(find.text('按压探针')));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 80));
+            expect(tester.widget<LiquidGlassSurface>(surface).pressStrength,
+                greaterThan(0));
+            expect(transformInShell(), findsOneWidget);
+            final pressed = tester.widget<Transform>(transformInShell());
+            expect(pressed.transform.getMaxScaleOnAxis(), greaterThan(1.001));
+
+            await gesture.cancel();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 1400));
+            await tester.pump();
+            expect(tester.widget<LiquidGlassSurface>(surface).pressStrength,
+                lessThan(0.001));
+            expect(transformInShell(), findsNothing,
+                reason: '弹簧按容差停止后仍需精确归零，否则卡片永久带缩放合成层');
+            expect(tester.takeException(), isNull);
+          });
+        } else {
+          testWidgets('$label 液态铬金属按钮连续按压与拖动取消后归位', (tester) async {
+            theme();
+            tester.view.devicePixelRatio = 1;
+            tester.view.physicalSize = const Size(360, 640);
+            addTearDown(tester.view.reset);
+            var taps = 0;
+            await tester.pumpWidget(MaterialApp(
+              theme: AppTheme.lightTheme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: false),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: TickerMode(
+                    enabled: true,
+                    child: StyleAtmosphereBackdrop(
+                      child: Center(
+                        child: LiquidChromeMetalButton(
+                          tone: LiquidChromeMetalTone.solid,
+                          onTap: () => taps++,
+                          child: const Text('铬按压探针'),
+                        ),
+                      ),
+                    )),
+              ),
+            ));
+            await _settleNativeAtmosphereCaches(tester);
+            final button = find.byType(LiquidChromeMetalButton);
+            Finder pressScale() =>
+                find.descendant(of: button, matching: find.byType(Transform));
+            double scale() =>
+                tester.widget<Transform>(pressScale()).transform.entry(0, 0);
+            expect(scale(), closeTo(1.0, 1e-6));
+            final center = tester.getCenter(find.text('铬按压探针'));
+            for (var round = 0; round < 3; round++) {
+              final gesture = await tester.startGesture(center);
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 100));
+              // GestureDetector 的 onTapDown 在 100ms 截止帧才触发；下一帧
+              // Ticker 才实际推进按压收缩。
+              await tester.pump(const Duration(milliseconds: 80));
+              expect(scale(), lessThan(0.999), reason: '第 $round 次按下应收缩');
+              if (round == 1) {
+                await gesture.moveBy(const Offset(0, 180));
+                await tester.pump(const Duration(milliseconds: 32));
+              }
+              await gesture.cancel();
+              await tester.pump();
+              for (var i = 0; i < 150; i++) {
+                await tester.pump(const Duration(milliseconds: 16));
+              }
+              expect(scale(), closeTo(1.0, 1e-4),
+                  reason: '取消/拖出后按钮必须回到静息缩放，不残留按压层');
+            }
+            expect(taps, 0, reason: '取消手势不能误触点击');
+            final scope = tester.widget<NativeAtmosphereScope>(
+                find.byType(NativeAtmosphereScope));
+            expect(scope.active, isTrue);
+            expect(scope.material, NativeAtmosphereMaterial.chrome);
+            expect(tester.takeException(), isNull);
           });
         }
       }
