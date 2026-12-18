@@ -23,7 +23,7 @@ const String kIcpUrl = 'https://beian.miit.gov.cn/';
 class LegalConsentService {
   LegalConsentService._();
 
-  static const String consentVersion = '2026-12-07';
+  static const String consentVersion = '2026-12-18';
   static const String _key = 'privacy_consent_version';
 
   static Future<bool> isAccepted() async {
@@ -53,6 +53,7 @@ class LegalConsentService {
               const Text(
                 '使用掌上锡院前，请阅读并同意《隐私政策》和《用户协议》。\n\n'
                 'App 会在你主动使用时，使用学校统一认证账号查询课表、成绩、考试、余额等数据，并保存在本机。\n\n'
+                '校园地图定位可选，仅在手动开启后使用，不上传坐标。\n\n'
                 '不同意将无法进入 App。',
                 style: TextStyle(fontSize: AppTheme.fontBody, height: 1.55),
               ),

@@ -171,7 +171,6 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                   : box.maxWidth >= 660
                       ? 3
                       : 2;
-              final width = (box.maxWidth - 12 * (columns - 1)) / columns;
               final cards = [
                 (
                   WidgetComponent.schedule,
@@ -223,11 +222,12 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                   const WeatherSettingsPage()
                 ),
               ];
-              return Wrap(spacing: 12, runSpacing: 12, children: [
-                for (final (kind, title, size, icon, page) in cards)
-                  SizedBox(
-                      width: width,
-                      child: Material(
+              return Column(spacing: 12, children: [
+                for (var i = 0; i < cards.length; i += columns)
+                  SettingsPreviewRow(columns: columns, children: [
+                    for (final (kind, title, size, icon, page)
+                        in cards.skip(i).take(columns))
+                      Material(
                         color: context.cardColor,
                         shape: RoundedRectangleBorder(
                             borderRadius: AppTheme.radiusLgAll,
@@ -252,6 +252,7 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                                         size: 18),
                                   ]),
                                   const SizedBox(height: 4),
+                                  const Spacer(),
                                   Row(children: [
                                     Text(size,
                                         style: TextStyle(
@@ -269,7 +270,8 @@ class _WidgetHubPageState extends State<WidgetHubPage>
                                 ]),
                           ),
                         ),
-                      )),
+                      ),
+                  ]),
               ]);
             }),
             const SizedBox(height: 16),

@@ -76,22 +76,40 @@ class DeerPortrait extends StatelessWidget {
   }
 }
 
+/// 与应用图标共用锡小鹿的轮廓，在胸前捧一颗心。
+class DeerHug extends StatelessWidget {
+  const DeerHug({super.key});
+
+  @override
+  Widget build(BuildContext context) => const ExcludeSemantics(
+        child:
+            CustomPaint(size: Size(106, 106), painter: _DeerPainter(hug: true)),
+      );
+}
+
 class _DeerPainter extends CustomPainter {
-  const _DeerPainter();
+  const _DeerPainter({this.hug = false});
+  final bool hug;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 192, size.height / 192);
     const rect = Rect.fromLTWH(0, 0, 192, 192);
-    canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
-            colors: [Color(0xffd4d0f9), Color(0xffe1d9ff)],
-          ).createShader(rect));
+    if (hug) {
+      canvas.translate(0, -17);
+      canvas.clipRRect(RRect.fromRectAndRadius(
+          const Rect.fromLTWH(0, 18, 192, 192), const Radius.circular(74)));
+    } else {
+      canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: [Color(0xffd4d0f9), Color(0xffe1d9ff)],
+            ).createShader(rect));
+    }
     final purple = Paint()..color = const Color(0xff5b22e4);
     canvas.drawPath(
         Path()
@@ -129,9 +147,29 @@ class _DeerPainter extends CustomPainter {
       ..color = const Color(0xffddd6fc);
     canvas.drawLine(const Offset(62, 136), const Offset(63, 145), eyes);
     canvas.drawLine(const Offset(124, 127), const Offset(126, 136), eyes);
+    if (hug) {
+      final heart = Path()
+        ..moveTo(99, 206)
+        ..cubicTo(80, 194, 57, 174, 65, 159)
+        ..cubicTo(71, 145, 91, 146, 99, 158)
+        ..cubicTo(107, 144, 126, 144, 133, 158)
+        ..cubicTo(142, 175, 116, 195, 99, 206);
+      canvas.drawPath(heart, Paint()..color = const Color(0xffff7896));
+      for (final sign in [-1, 1]) {
+        canvas.drawLine(
+            Offset(99 + sign * 43, 173),
+            Offset(99 + sign * 28, 183),
+            Paint()
+              ..color = const Color(0xff926aff)
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = 19);
+      }
+      canvas.drawCircle(
+          const Offset(80, 160), 4, Paint()..color = const Color(0xffffd4de));
+    }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_DeerPainter oldDelegate) => false;
+  bool shouldRepaint(_DeerPainter oldDelegate) => oldDelegate.hug != hug;
 }

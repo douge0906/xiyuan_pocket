@@ -1,7 +1,7 @@
 name: xiyuan_pocket
 description: "掌上锡院 —— 无锡学院校园生活助手"
 publish_to: 'none'
-version: 1.1.0+74
+version: 1.2.0+88
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -96,7 +96,8 @@ flutter:
     # 锡院学生手册（2026 版·完全版，见 pages/tools/handbook_page.dart）
     - assets/seed/handbook_2026.json
     # 校园地图（3D 白模单文件，离线自包含，见 pages/tools/campus_map_page.dart）
-    - assets/map/campus3d.html
+    - assets/map/campus-navigation.html
+    - assets/map/campus-host.js
     # 法务文本（隐私政策 / 用户协议）
     - assets/legal/privacy_policy.md
     - assets/legal/data_and_permissions.md
@@ -104,3 +105,4 @@ flutter:
     # 实验室 → 标准教室对照表（来源：无锡学院实验室_机器可读.csv）
     - assets/data/lab_rooms.json
     - assets/images/app_icon.png
+    - assets/sponsors/wechat_reward.png

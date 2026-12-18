@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import 'ink_drop_theme_flip.dart';
 import 'style_chrome.dart';
+import 'settings_rows.dart';
 
 /// 引导和设置共享同一组预览。只有缩略图固定比例，风格名称跟随系统字号。
 class DesignStylePicker extends StatelessWidget {
@@ -24,25 +25,19 @@ class DesignStylePicker extends StatelessWidget {
               final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
               final columns =
                   constraints.maxWidth >= 260 && scale <= 1.35 ? 2 : 1;
-              final width =
-                  (constraints.maxWidth - (columns - 1) * 12) / columns;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final style in AppDesignStyle.values) ...[
-                    SizedBox(
-                      width: width,
-                      child: _tile(context, style, english),
-                    ),
-                    if (style == AppDesignStyle.native && selected == style)
-                      SizedBox(
-                        width: constraints.maxWidth,
-                        child: _nativeOptions(context, finish, columns == 1),
-                      ),
-                  ],
-                ],
-              );
+              final rows = <Widget>[];
+              const styles = AppDesignStyle.values;
+              for (var i = 0; i < styles.length; i += columns) {
+                final group = styles.skip(i).take(columns);
+                rows.add(SettingsPreviewRow(columns: columns, children: [
+                  for (final style in group) _tile(context, style, english),
+                ]));
+                if (selected == AppDesignStyle.native &&
+                    group.contains(selected)) {
+                  rows.add(_nativeOptions(context, finish, columns == 1));
+                }
+              }
+              return Column(spacing: 12, children: rows);
             }));
   }
 

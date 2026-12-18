@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../widgets/deer_state.dart';
 
 import '../services/app_locale.dart';
+import '../services/campus_location.dart';
 import '../services/haptics.dart';
 import '../services/legal_consent.dart';
 import '../services/nav_prefs.dart';
@@ -19,7 +20,7 @@ import 'legal_doc_page.dart';
 /// 首次启动的「快速开始」。
 ///
 /// 七步：欢迎 → 五个 Tab 是干什么的 → 默认 / 极简二选一 →
-/// 界面风格 → 语言 → 通知权限 → 隐私同意并去登录。
+/// 界面风格 → 语言 → 可选权限 → 隐私同意并去登录。
 ///
 /// 设计上刻意和 App 内一致：墨黑主色、白卡、1px 淡描边、20 圆角；
 /// 每屏只做一件事，正文不超过一行 —— 首屏引导最怕小字堆成说明书。
@@ -32,7 +33,7 @@ class OnboardingPage extends StatefulWidget {
 }
 
 class _OnboardingPageState extends State<OnboardingPage>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const int _stepCount = 7;
 
   final PageController _pager = PageController();
@@ -48,6 +49,9 @@ class _OnboardingPageState extends State<OnboardingPage>
   bool _notifAsked = false;
   bool _notifGranted = false;
   bool _notifBusy = false;
+  bool _locationBusy = false;
+  bool _locationAsked = false;
+  String _location = 'denied';
 
   late final AnimationController _enter = AnimationController(
     vsync: this,
@@ -62,6 +66,8 @@ class _OnboardingPageState extends State<OnboardingPage>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_checkLocation());
     // 已经给过通知权限的用户，开关直接显示为开。
     unawaited(NotificationService.notificationsEnabled().then((on) {
       if (!mounted || !on) return;
@@ -74,6 +80,7 @@ class _OnboardingPageState extends State<OnboardingPage>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pager.dispose();
     _enter.dispose();
     _shake.dispose();
@@ -122,9 +129,8 @@ class _OnboardingPageState extends State<OnboardingPage>
     // 极简模式 = 首页 / 消息 / 服务三页都隐藏，只留课表 + 我的。
     // 走预设而不是直接改隐藏项：预设会记录当前模式，之后在设置里
     // 关掉极简时才能正确恢复，而不是硬写回默认四页。
-    await NavPrefs.applyPreset(_mode == OnboardingMode.minimal
-        ? NavPreset.minimal
-        : NavPreset.full);
+    await NavPrefs.applyPreset(
+        _mode == OnboardingMode.minimal ? NavPreset.minimal : NavPreset.full);
     if (!mounted) return;
     // 收尾：让「同意并去登录」有一个落地的瞬间，而不是一点就黑屏切走。
     final overlay = Overlay.of(context);
@@ -193,9 +199,7 @@ class _OnboardingPageState extends State<OnboardingPage>
               width: i == _step ? 20 : 6,
               height: 6,
               decoration: BoxDecoration(
-                color: i <= _step
-                    ? context.actionColor
-                    : context.borderColor,
+                color: i <= _step ? context.actionColor : context.borderColor,
                 borderRadius: BorderRadius.circular(3),
               ),
             ),
@@ -205,7 +209,9 @@ class _OnboardingPageState extends State<OnboardingPage>
               onPressed: _skip,
               style: TextButton.styleFrom(
                 foregroundColor: context.textTertiary,
-                textStyle: TextStyle(fontFamily: Theme.of(context).textTheme.labelLarge?.fontFamily,
+                textStyle: TextStyle(
+                  fontFamily:
+                      Theme.of(context).textTheme.labelLarge?.fontFamily,
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w500,
                 ),
@@ -418,28 +424,28 @@ class _OnboardingPageState extends State<OnboardingPage>
               children: [
                 Expanded(
                   child: _Reveal(
-                  animation: _enter,
-                  from: 0.12,
-                  to: 0.65,
-                  offset: const Offset(-34, 0),
-                  child: _ModeCard(
-                    title: S.tr('默认模式'),
-                    desc: S.tr('五个入口都在 · 推荐'),
-                    icons: const [
-                      Icons.home_rounded,
-                      Icons.inbox_rounded,
-                      Icons.calendar_month_rounded,
-                      Icons.apps_rounded,
-                      Icons.person_rounded,
-                    ],
-                    selected: _mode == OnboardingMode.full,
-                    onTap: () {
-                      Haptics.tap();
-                      setState(() => _mode = OnboardingMode.full);
-                    },
+                    animation: _enter,
+                    from: 0.12,
+                    to: 0.65,
+                    offset: const Offset(-34, 0),
+                    child: _ModeCard(
+                      title: S.tr('默认模式'),
+                      desc: S.tr('五个入口都在 · 推荐'),
+                      icons: const [
+                        Icons.home_rounded,
+                        Icons.inbox_rounded,
+                        Icons.calendar_month_rounded,
+                        Icons.apps_rounded,
+                        Icons.person_rounded,
+                      ],
+                      selected: _mode == OnboardingMode.full,
+                      onTap: () {
+                        Haptics.tap();
+                        setState(() => _mode = OnboardingMode.full);
+                      },
+                    ),
                   ),
                 ),
-              ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: _Reveal(
@@ -558,9 +564,7 @@ class _OnboardingPageState extends State<OnboardingPage>
                 children: [
                   Icon(icon,
                       size: 22,
-                      color: on
-                          ? context.actionColor
-                          : context.textSecondary),
+                      color: on ? context.actionColor : context.textSecondary),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -611,32 +615,32 @@ class _OnboardingPageState extends State<OnboardingPage>
                 to: 0.45,
                 child: Text(
                   S.tr('用什么语言？'),
-              style: TextStyle(
-                fontSize: AppTheme.fontDisplay,
-                fontWeight: FontWeight.w700,
-                color: context.textPrimary,
+                  style: TextStyle(
+                    fontSize: AppTheme.fontDisplay,
+                    fontWeight: FontWeight.w700,
+                    color: context.textPrimary,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _Reveal(
-            animation: _enter,
-            from: 0.10,
-            to: 0.55,
-            child: Text(
-              S.tr('之后可以在「设置 → 外观与个性化」里改'),
-              style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                color: context.textTertiary,
+              const SizedBox(height: 8),
+              _Reveal(
+                animation: _enter,
+                from: 0.10,
+                to: 0.55,
+                child: Text(
+                  S.tr('之后可以在「设置 → 外观与个性化」里改'),
+                  style: TextStyle(
+                    fontSize: AppTheme.fontSmall,
+                    color: context.textTertiary,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(height: 26),
+              option(AppLanguage.zh, '简体中文', Icons.translate_rounded),
+              option(AppLanguage.en, 'English', Icons.language_rounded),
+            ],
           ),
-          const SizedBox(height: 26),
-          option(AppLanguage.zh, '简体中文', Icons.translate_rounded),
-          option(AppLanguage.en, 'English', Icons.language_rounded),
-        ],
-      ),
-    ),
+        ),
         if (_langSwitching != null)
           Positioned.fill(child: _langOverlay(context)),
       ],
@@ -674,7 +678,7 @@ class _OnboardingPageState extends State<OnboardingPage>
 
   // ---------------------------------------------------------------- 第六步
 
-  /// 通知权限：只申请通知，不在这里拉「精确闹钟」设置页。
+  /// 通知与定位分别授权。进入引导页时不申请权限或读取位置。
   /// 用户可以什么都不点直接继续，真正的提醒权限在设置页里还能补。
   Widget _buildPermission(BuildContext context) {
     return SingleChildScrollView(
@@ -687,7 +691,7 @@ class _OnboardingPageState extends State<OnboardingPage>
             from: 0.00,
             to: 0.45,
             child: Text(
-              S.tr('把提醒打开'),
+              S.tr('按需开启权限'),
               style: TextStyle(
                 fontSize: AppTheme.fontDisplay,
                 fontWeight: FontWeight.w700,
@@ -701,7 +705,7 @@ class _OnboardingPageState extends State<OnboardingPage>
             from: 0.10,
             to: 0.55,
             child: Text(
-              S.tr('不给权限也能用，只是上课和待办提醒不会响'),
+              S.tr('这些选项都可以跳过，之后需要时再开启。'),
               style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 color: context.textTertiary,
@@ -724,17 +728,15 @@ class _OnboardingPageState extends State<OnboardingPage>
                 children: [
                   _permissionTile(
                     icon: Icons.notifications_active_rounded,
-                    title: S.tr('通知提醒'),
-                    desc: S.tr('上课提醒、待办和成绩变动'),
+                    title: S.tr('通知'),
+                    desc: S.tr('课程、待办与成绩提醒'),
                     value: _notifGranted,
                     status: _notifBusy
                         ? S.tr('正在申请…')
-                        : _notifGranted
-                            ? S.tr('已开启')
-                            : _notifAsked
-                                ? S.tr('未开启，可稍后在设置里打开')
-                                : null,
-                    onChanged: _notifBusy || _notifGranted
+                        : _notifAsked && !_notifGranted
+                            ? S.tr('未开启，可稍后设置')
+                            : null,
+                    onChanged: _notifBusy || _locationBusy || _notifGranted
                         ? null
                         : (_) => _askNotification(),
                   ),
@@ -744,15 +746,31 @@ class _OnboardingPageState extends State<OnboardingPage>
                       endIndent: 16,
                       color: context.borderColor),
                   _permissionTile(
+                    icon: Icons.my_location_rounded,
+                    title: S.tr('位置信息'),
+                    desc: S.tr('导航时使用精确位置'),
+                    value: _location == 'granted',
+                    status: _locationStatus,
+                    onChanged:
+                        _notifBusy || _locationBusy || _location == 'granted'
+                            ? null
+                            : (_) => _askLocation(),
+                  ),
+                  Divider(
+                      height: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: context.borderColor),
+                  _permissionTile(
                     icon: Icons.vibration_rounded,
                     title: S.tr('触感反馈'),
-                    desc: S.tr('点按和操作时的轻微震动'),
+                    desc: S.tr('点按时轻微振动'),
                     value: UiPrefs.haptics,
                     onChanged: (v) {
                       UiPrefs.setHaptics(v);
                       if (v) Haptics.fire(UiPrefs.hapticLevel);
-                      unawaited(
-                          StorageService.saveUiHapticLevel(UiPrefs.hapticLevel));
+                      unawaited(StorageService.saveUiHapticLevel(
+                          UiPrefs.hapticLevel));
                       setState(() {});
                     },
                   ),
@@ -760,26 +778,62 @@ class _OnboardingPageState extends State<OnboardingPage>
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          const SizedBox(height: 12),
-          Text(
-            S.tr('现在不想开也可以直接点「继续」。'),
-            style: TextStyle(
-              fontSize: AppTheme.fontCaption,
-              color: context.textTertiary,
-            ),
-          ),
         ],
       ),
     );
+  }
+
+  String? get _locationStatus {
+    if (_locationBusy) return S.tr('正在申请…');
+    return switch (_location) {
+      'granted' => null,
+      'off' => S.tr('点此开启系统定位'),
+      'approximate' => S.tr('点此允许精确位置'),
+      'blocked' => S.tr('点此前往设置授权'),
+      'unavailable' when _locationAsked => S.tr('暂不可用，可手动选点'),
+      _ => _locationAsked ? S.tr('未开启，可稍后设置') : null,
+    };
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_locationBusy) {
+      unawaited(_checkLocation());
+    }
+  }
+
+  Future<void> _checkLocation() async {
+    final status = await CampusLocation.check();
+    if (!mounted || _locationBusy) return;
+    if (status == 'denied' && _location == 'blocked') return;
+    setState(() => _location = status);
+  }
+
+  Future<void> _askLocation() async {
+    if (_locationBusy || _notifBusy) return;
+    setState(() {
+      _locationBusy = true;
+      _locationAsked = true;
+    });
+    var status = _location;
+    if (const {'blocked', 'approximate', 'off'}.contains(status)) {
+      if (!await CampusLocation.settings(status)) status = 'unavailable';
+    } else {
+      status = await CampusLocation.check(request: true);
+    }
+    if (!mounted) return;
+    setState(() {
+      _locationBusy = false;
+      _location = status;
+    });
   }
 
   Future<void> _askNotification() async {
     if (_notifBusy) return;
     setState(() => _notifBusy = true);
     // 只申请通知；精确闹钟权限会让系统跳到设置页，留到提醒设置里再要。
-    final granted = await NotificationService.requestPermission(
-        exactAlarms: false);
+    final granted =
+        await NotificationService.requestPermission(exactAlarms: false);
     if (!mounted) return;
     setState(() {
       _notifBusy = false;
@@ -797,50 +851,55 @@ class _OnboardingPageState extends State<OnboardingPage>
     required ValueChanged<bool>? onChanged,
     String? status,
   }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: context.actionColor
-                  .withValues(alpha: context.isDark ? 0.20 : 0.10),
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            ),
-            child: Icon(icon, size: 20, color: context.actionColor),
+    return MergeSemantics(
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged(!value),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 76),
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: context.actionColor
+                      .withValues(alpha: context.isDark ? 0.20 : 0.10),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: Icon(icon, size: 20, color: context.actionColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          height: 1.4,
+                          fontSize: AppTheme.fontTitle,
+                          fontWeight: FontWeight.w600,
+                          color: context.textPrimary,
+                        )),
+                    const SizedBox(height: 2),
+                    Text(status ?? desc,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          height: 1.4,
+                          color: context.textSecondary,
+                        )),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Switch(value: value, onChanged: onChanged),
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontTitle,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary,
-                    )),
-                const SizedBox(height: 2),
-                Text(desc,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: context.textTertiary,
-                    )),
-                if (status != null) ...[
-                  const SizedBox(height: 2),
-                  Text(status,
-                      style: TextStyle(
-                        fontSize: AppTheme.fontCaption,
-                        color: context.textSecondary,
-                      )),
-                ],
-              ],
-            ),
-          ),
-          Switch(value: value, onChanged: onChanged),
-        ],
+        ),
       ),
     );
   }
@@ -888,9 +947,8 @@ class _OnboardingPageState extends State<OnboardingPage>
             animation: _shake,
             builder: (context, child) {
               final p = _shake.value;
-              final dx = (p == 0 || p == 1)
-                  ? 0.0
-                  : (p * 18 - 9) * (1 - p) * 1.6;
+              final dx =
+                  (p == 0 || p == 1) ? 0.0 : (p * 18 - 9) * (1 - p) * 1.6;
               return Transform.translate(offset: Offset(dx, 0), child: child);
             },
             child: _buildAgreeRow(context),
@@ -955,9 +1013,8 @@ class _OnboardingPageState extends State<OnboardingPage>
                     color: _agreed ? AppTheme.primaryColor : Colors.transparent,
                     borderRadius: BorderRadius.circular(7),
                     border: Border.all(
-                      color: _agreed
-                          ? AppTheme.primaryColor
-                          : context.borderColor,
+                      color:
+                          _agreed ? AppTheme.primaryColor : context.borderColor,
                       width: 1.5,
                     ),
                   ),
@@ -1040,7 +1097,10 @@ class _OnboardingPageState extends State<OnboardingPage>
                 label: Text(S.tr('上一步')),
                 style: TextButton.styleFrom(
                   foregroundColor: context.textSecondary,
-                  textStyle: TextStyle(fontFamily: Theme.of(context).textTheme.labelLarge?.fontFamily,fontSize: AppTheme.fontSmall),
+                  textStyle: TextStyle(
+                      fontFamily:
+                          Theme.of(context).textTheme.labelLarge?.fontFamily,
+                      fontSize: AppTheme.fontSmall),
                 ),
               ),
             ),
@@ -1053,14 +1113,20 @@ class _OnboardingPageState extends State<OnboardingPage>
                 child: FilledButton(
                   onPressed: _finishing ? null : _next,
                   style: FilledButton.styleFrom(
-                    backgroundColor: context.designStyle.isClassic ? AppTheme.primaryColor : context.tokens.ctaFill,
+                    backgroundColor: context.designStyle.isClassic
+                        ? AppTheme.primaryColor
+                        : context.tokens.ctaFill,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    foregroundColor: context.designStyle.isClassic ? Colors.white : context.tokens.ctaForeground,
+                    foregroundColor: context.designStyle.isClassic
+                        ? Colors.white
+                        : context.tokens.ctaForeground,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
                     ),
-                    textStyle: TextStyle(fontFamily: Theme.of(context).textTheme.labelLarge?.fontFamily,
+                    textStyle: TextStyle(
+                      fontFamily:
+                          Theme.of(context).textTheme.labelLarge?.fontFamily,
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1191,11 +1257,13 @@ class _Typewriter extends StatefulWidget {
 
 class _TypewriterState extends State<_Typewriter>
     // 两个 controller：打字一个、光标闪一个。只给单 ticker 会直接抛。
-    with TickerProviderStateMixin {
+    with
+        TickerProviderStateMixin {
   late final AnimationController _type = AnimationController(
     vsync: this,
     duration: Duration(
-        milliseconds: _Typewriter.delay + widget.text.length * _Typewriter.msPerChar),
+        milliseconds:
+            _Typewriter.delay + widget.text.length * _Typewriter.msPerChar),
   );
   late final AnimationController _caret = AnimationController(
     vsync: this,
@@ -1226,7 +1294,8 @@ class _TypewriterState extends State<_Typewriter>
 
   @override
   Widget build(BuildContext context) {
-    final total = _Typewriter.delay + widget.text.length * _Typewriter.msPerChar;
+    final total =
+        _Typewriter.delay + widget.text.length * _Typewriter.msPerChar;
     return SizedBox(
       height: widget.style.fontSize! * 1.5,
       child: AnimatedBuilder(
@@ -1237,33 +1306,35 @@ class _TypewriterState extends State<_Typewriter>
               ? 0
               : ((elapsed - _Typewriter.delay) / _Typewriter.msPerChar).floor();
           final n = typed.clamp(0, widget.text.length);
-          return FittedBox(fit: BoxFit.scaleDown, child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text(
-                widget.text.substring(0, n),
-                textAlign: TextAlign.center,
-                style: widget.style,
-              ),
-              // 竖线占位固定宽度，不然每多一个字整句会向左跳一下。
-              SizedBox(
-                width: widget.style.fontSize! * 0.16,
-                child: _showCaret && _caret.value < 0.6
-                    ? Padding(
-                        padding: EdgeInsets.only(
-                            left: widget.style.fontSize! * 0.06),
-                        child: Container(
-                          width: widget.style.fontSize! * 0.09,
-                          height: widget.style.fontSize! * 0.92,
-                          color: context.actionColor,
-                        ),
-                      )
-                    : null,
-              ),
-            ],
-          ));
+          return FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Text(
+                    widget.text.substring(0, n),
+                    textAlign: TextAlign.center,
+                    style: widget.style,
+                  ),
+                  // 竖线占位固定宽度，不然每多一个字整句会向左跳一下。
+                  SizedBox(
+                    width: widget.style.fontSize! * 0.16,
+                    child: _showCaret && _caret.value < 0.6
+                        ? Padding(
+                            padding: EdgeInsets.only(
+                                left: widget.style.fontSize! * 0.06),
+                            child: Container(
+                              width: widget.style.fontSize! * 0.09,
+                              height: widget.style.fontSize! * 0.92,
+                              color: context.actionColor,
+                            ),
+                          )
+                        : null,
+                  ),
+                ],
+              ));
         },
       ),
     );
@@ -1279,8 +1350,7 @@ class _DoneFlash extends StatefulWidget {
   State<_DoneFlash> createState() => _DoneFlashState();
 }
 
-class _DoneFlashState extends State<_DoneFlash>
-    with TickerProviderStateMixin {
+class _DoneFlashState extends State<_DoneFlash> with TickerProviderStateMixin {
   late final AnimationController _pop = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 520),
@@ -1342,8 +1412,8 @@ class _DoneFlashState extends State<_DoneFlash>
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: AppTheme.primaryColor
-                                  .withValues(alpha: 0.30),
+                              color:
+                                  AppTheme.primaryColor.withValues(alpha: 0.30),
                               blurRadius: 26,
                               offset: const Offset(0, 10),
                             ),
@@ -1418,18 +1488,19 @@ class _CheckPainter extends CustomPainter {
     final b = Offset(size.width * 0.45, size.height * 0.68);
     final c = Offset(size.width * 0.72, size.height * 0.36);
     final mid = p < 0.45 ? p / 0.45 : 1.0;
-    canvas.drawLine(a, Offset(a.dx + (b.dx - a.dx) * mid,
-        a.dy + (b.dy - a.dy) * mid), paint);
+    canvas.drawLine(a,
+        Offset(a.dx + (b.dx - a.dx) * mid, a.dy + (b.dy - a.dy) * mid), paint);
     if (p > 0.45) {
       final second = (p - 0.45) / 0.55;
-      canvas.drawLine(b, Offset(b.dx + (c.dx - b.dx) * second,
-          b.dy + (c.dy - b.dy) * second), paint);
+      canvas.drawLine(
+          b,
+          Offset(b.dx + (c.dx - b.dx) * second, b.dy + (c.dy - b.dy) * second),
+          paint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _CheckPainter old) =>
-      old.progress != progress;
+  bool shouldRepaint(covariant _CheckPainter old) => old.progress != progress;
 }
 
 /// 欢迎页的大标志：直接用 App 自己的图标，外面加一层会呼吸的投影。
@@ -1470,8 +1541,8 @@ class _AppIconMarkState extends State<_AppIconMark>
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
-                  color: AppTheme.primaryColor
-                      .withValues(alpha: 0.14 + 0.08 * t),
+                  color:
+                      AppTheme.primaryColor.withValues(alpha: 0.14 + 0.08 * t),
                   blurRadius: 20 + 10 * t,
                   offset: Offset(0, 8 + 4 * t),
                 ),
@@ -1560,8 +1631,10 @@ class _TabsStepState extends State<_TabsStep>
     super.dispose();
   }
 
-  List<NavPage> get _shown =>
-      <NavPage>[for (final p in _order) if (!_hidden.contains(p)) p];
+  List<NavPage> get _shown => <NavPage>[
+        for (final p in _order)
+          if (!_hidden.contains(p)) p
+      ];
 
   void _startCycle() {
     _cycle?.cancel();
@@ -1680,7 +1753,8 @@ class _TabsStepState extends State<_TabsStep>
                 duration: const Duration(milliseconds: 240),
                 child: Text(
                   S.tr(_editing ? '拖动换位置，点标签收起' : info.desc),
-                  key: ValueKey<String>('hint-${_editing ? 1 : 0}-${_active.id}'),
+                  key: ValueKey<String>(
+                      'hint-${_editing ? 1 : 0}-${_active.id}'),
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textTertiary,
@@ -1706,11 +1780,11 @@ class _TabsStepState extends State<_TabsStep>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        _editing
-                            ? Icons.check_rounded
-                            : Icons.tune_rounded,
+                        _editing ? Icons.check_rounded : Icons.tune_rounded,
                         size: 13,
-                        color: _editing ? AppTheme.onPrimaryColor : context.actionColor,
+                        color: _editing
+                            ? AppTheme.onPrimaryColor
+                            : context.actionColor,
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -1718,8 +1792,9 @@ class _TabsStepState extends State<_TabsStep>
                         style: TextStyle(
                           fontSize: AppTheme.fontCaption,
                           fontWeight: FontWeight.w600,
-                          color:
-                              _editing ? AppTheme.onPrimaryColor : context.actionColor,
+                          color: _editing
+                              ? AppTheme.onPrimaryColor
+                              : context.actionColor,
                         ),
                       ),
                     ],
@@ -1855,165 +1930,165 @@ class _PreviewStage extends StatelessWidget {
       child: SizedBox(
         width: double.infinity,
         child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _in(
-          t,
-          0,
-          Row(
-            children: [
-              Text(S.tr('第 12 周 · 周二'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      fontWeight: FontWeight.w600,
-                      color: context.textTertiary)),
-              const Spacer(),
-              Text(S.tr('今天 4 节'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        _in(
-          t,
-          0.10,
-          _card(
-            context,
-            child: Row(
-              children: [
-                _timeColumn(context, '08:00', '09:40'),
-                const SizedBox(width: 10),
-                Container(
-                  width: 3,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF4C6FFF),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(S.tr('高等数学（下）'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              fontWeight: FontWeight.w600,
-                              color: context.textPrimary)),
-                      const SizedBox(height: 3),
-                      Text(S.tr('思贤楼 A203 · 王老师'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontCaption,
-                              color: context.textTertiary)),
-                    ],
-                  ),
-                ),
-              ],
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _in(
+              t,
+              0,
+              Row(
+                children: [
+                  Text(S.tr('第 12 周 · 周二'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          fontWeight: FontWeight.w600,
+                          color: context.textTertiary)),
+                  const Spacer(),
+                  Text(S.tr('今天 4 节'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textTertiary)),
+                ],
+              ),
             ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _in(
-          t,
-          0.22,
-          _card(
-            context,
-            child: Row(
-              children: [
-                _timeColumn(context, '10:10', '11:50'),
-                const SizedBox(width: 10),
-                Container(
-                  width: 3,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF16A34A),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+            const SizedBox(height: 10),
+            _in(
+              t,
+              0.10,
+              _card(
+                context,
+                child: Row(
+                  children: [
+                    _timeColumn(context, '08:00', '09:40'),
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 3,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF4C6FFF),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(S.tr('高等数学（下）'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.textPrimary)),
+                          const SizedBox(height: 3),
+                          Text(S.tr('思贤楼 A203 · 王老师'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontCaption,
+                                  color: context.textTertiary)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(S.tr('大学物理实验'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              fontWeight: FontWeight.w600,
-                              color: context.textPrimary)),
-                      const SizedBox(height: 3),
-                      Text(S.tr('实验楼 305 · 李老师'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontCaption,
-                              color: context.textTertiary)),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _in(
-          t,
-          0.34,
-          _card(
-            context,
-            child: Row(
-              children: [
-                _timeColumn(context, '14:00', '15:40'),
-                const SizedBox(width: 10),
-                Container(
-                  width: 3,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+            const SizedBox(height: 8),
+            _in(
+              t,
+              0.22,
+              _card(
+                context,
+                child: Row(
+                  children: [
+                    _timeColumn(context, '10:10', '11:50'),
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 3,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(S.tr('大学物理实验'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.textPrimary)),
+                          const SizedBox(height: 3),
+                          Text(S.tr('实验楼 305 · 李老师'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontCaption,
+                                  color: context.textTertiary)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(S.tr('数字电路'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              fontWeight: FontWeight.w600,
-                              color: context.textPrimary)),
-                      const SizedBox(height: 3),
-                      Text(S.tr('思贤楼 B108 · 周老师'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontCaption,
-                              color: context.textTertiary)),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+            const SizedBox(height: 8),
+            _in(
+              t,
+              0.34,
+              _card(
+                context,
+                child: Row(
+                  children: [
+                    _timeColumn(context, '14:00', '15:40'),
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 3,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(S.tr('数字电路'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.textPrimary)),
+                          const SizedBox(height: 3),
+                          Text(S.tr('思贤楼 B108 · 周老师'),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontCaption,
+                                  color: context.textTertiary)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _in(
+              t,
+              0.46,
+              Row(
+                children: [
+                  Icon(Icons.notifications_none_rounded,
+                      size: 13, color: context.textTertiary),
+                  const SizedBox(width: 6),
+                  Text(S.tr('还有 1 节：19:00 自习'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textTertiary)),
+                ],
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 10),
-        _in(
-          t,
-          0.46,
-          Row(
-            children: [
-              Icon(Icons.notifications_none_rounded,
-                  size: 13, color: context.textTertiary),
-              const SizedBox(width: 6),
-              Text(S.tr('还有 1 节：19:00 自习'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
-            ],
-          ),
-        ),
-      ],
-    ),
       ),
     );
   }
@@ -2038,10 +2113,7 @@ class _PreviewStage extends StatelessWidget {
   Widget _message(BuildContext context, double t, bool isDark) {
     final rows = <List<String>>[
       <String>[S.tr('教务处'), S.tr('关于 2026-2027 第一学期期末考试安排的通知')],
-      <String>[
-        S.tr('校园要闻'),
-        S.tr('图书馆延长开放时间，考试周通宵自习室开放')
-      ],
+      <String>[S.tr('校园要闻'), S.tr('图书馆延长开放时间，考试周通宵自习室开放')],
       <String>[S.tr('图书馆'), S.tr('你借的三本书将在 3 天后到期')],
     ];
     final colors = <Color>[
@@ -2264,8 +2336,8 @@ class _PreviewStage extends StatelessWidget {
                                     color: Color(blocks[i][3] as int)),
                                 Expanded(
                                   child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        4, 4, 3, 3),
+                                    padding:
+                                        const EdgeInsets.fromLTRB(4, 4, 3, 3),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -2288,8 +2360,7 @@ class _PreviewStage extends StatelessWidget {
                                                 fontSize:
                                                     AppTheme.fontCaption - 3,
                                                 height: 1.1,
-                                                color:
-                                                    context.textTertiary)),
+                                                color: context.textTertiary)),
                                       ],
                                     ),
                                   ),
@@ -2611,7 +2682,9 @@ class _EditableTabBarState extends State<_EditableTabBar> {
                         child: Icon(
                           hidden ? Icons.add_rounded : Icons.remove_rounded,
                           size: 9,
-                          color: hidden ? AppTheme.onPrimaryColor : context.surfaceColor,
+                          color: hidden
+                              ? AppTheme.onPrimaryColor
+                              : context.surfaceColor,
                         ),
                       ),
                     ),

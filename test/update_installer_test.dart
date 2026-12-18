@@ -98,6 +98,51 @@ void main() {
     expect(tmp.listSync(), isEmpty);
   });
 
+  test('服务器卡住时取消，立即断开并清理未下载完的文件', () async {
+    final cancelled = ValueNotifier(false);
+    final progress = ValueNotifier<double>(0);
+    addTearDown(cancelled.dispose);
+    addTearDown(progress.dispose);
+    final server = await serve((req) {
+      req.response.bufferOutput = false;
+      req.response.contentLength = 1024 * 1024;
+      req.response.add(List.filled(128 * 1024, 0));
+      req.response.flush();
+    });
+    addTearDown(() => server.close(force: true));
+    progress.addListener(() => cancelled.value = true);
+    final result = await UpdateInstaller.downloadAndInstall(
+      uri: Uri.parse('http://127.0.0.1:${server.port}/app.apk'),
+      progress: progress,
+      isCancelled: () => cancelled.value,
+      cancellation: cancelled,
+    ).timeout(const Duration(seconds: 4));
+    expect(progress.value, greaterThan(0));
+    expect(result, UpdateInstallResult.cancelled);
+    expect(tmp.listSync(), isEmpty);
+  });
+
+  test('下载只收到部分数据就停止响应，空闲超时后清理残包', () async {
+    final progress = ValueNotifier<double>(0);
+    addTearDown(progress.dispose);
+    final server = await serve((req) {
+      req.response.bufferOutput = false;
+      req.response.contentLength = 1024 * 1024;
+      req.response.add(List.filled(128 * 1024, 0));
+      req.response.flush();
+    });
+    addTearDown(() => server.close(force: true));
+    final result = await UpdateInstaller.downloadAndInstall(
+      uri: Uri.parse('http://127.0.0.1:${server.port}/app.apk'),
+      progress: progress,
+      isCancelled: () => false,
+      idleTimeout: const Duration(seconds: 1),
+    ).timeout(const Duration(seconds: 5));
+    expect(progress.value, greaterThan(0));
+    expect(result, UpdateInstallResult.downloadFailed);
+    expect(tmp.listSync(), isEmpty);
+  });
+
   test('用户一上来就取消 → cancelled，不下载完也不安装', () async {
     var hits = 0;
     final server = await serve((req) {

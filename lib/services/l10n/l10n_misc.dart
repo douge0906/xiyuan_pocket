@@ -366,6 +366,36 @@ const Map<String, String> enMisc = {
   '今天没有预报数据': 'No forecast for today',
   // 贡献者名单（2026-12-09）
   '贡献者': 'Contributors',
+  '三维校园地图': '3D campus map',
+  '搜楼栋、选起终点，查看校内步行路线。不开定位也能手动选点。': 'Find a building and plan a walk on campus. You can pick both points without sharing your location.',
+  '改进记事本、待办和考试安排，修复学分显示精度问题。': 'Improved notes, tasks and exam schedules. Fixed rounding in course credits.',
+  '赞助与致谢': 'Acknowledgements',
+  '赞助者名单': 'Supporters',
+  '赞助者': 'Supporters',
+  '微信赞赏码': 'WeChat tip code',
+  '放大赞赏码': 'Enlarge code',
+  '赞助一下': 'Support us',
+  '支持掌上锡院': 'Support Xiyuan Pocket',
+  '感谢你的喜欢': 'Thank you for your support',
+  '掌上锡院由在校学生独立开发和维护，希望能让大家的校园生活更加方便。':
+      'Xiyuan Pocket is independently built and maintained by students to make campus life easier for everyone.',
+  '如果它恰好帮到了你，也可以请开发者喝一杯奶茶，支持项目继续运行。':
+      'If it helped you, you can buy the developer a milk tea to help keep the project running.',
+  '赞助将用于': 'How your support helps',
+  '服务器及带宽费用': 'Servers and bandwidth',
+  '域名及相关服务费用': 'Domain and related services',
+  '产品开发与日常维护': 'Development and maintenance',
+  '自愿支持': 'Optional support',
+  '量力而行，学生党无需勉强。': 'Only give if you can comfortably afford it.',
+  '是否赞助均不影响任何功能。': 'All features are available either way.',
+  '正在加载校园地图': 'Loading campus map',
+  '截图后，用微信「扫一扫」从相册识别。':
+      'Take a screenshot and select it from your photos in WeChat Scan.',
+  '想公开昵称请备注「上榜：昵称」，开发者核对后手动添加。默认匿名，不公开金额。':
+      'You stay anonymous by default. To be listed, add “上榜：your nickname” in the tip message. The developer verifies and adds names manually. Amounts stay private.',
+  '感谢每一位支持掌上锡院的同学': 'Thank you for supporting Xiyuan Pocket',
+  '暂时无法读取赞助者名单': 'Could not load the supporters list',
+  '暂无公开署名': 'No public names yet',
   '感谢每一位使用、反馈和陪伴的人':
       'Thanks to everyone who uses, reports and stays with us',
   // 字体、振动档位与导航预设（动态 key，静态扫描看不到）

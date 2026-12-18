@@ -402,7 +402,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
       'library': '按课程查找资料，下载到手机，或分享自己的文件。',
       'xyl_calendar': '查看教学周和假期，点日期就能添加当天的待办。',
       'textbook': '按学期查看每门课用哪本教材。',
-      'campus_map': '搜索教学楼和校园设施，在地图上找到位置。',
+      'campus_map': '搜索教学楼、宿舍和食堂，选择起终点查看校内步行路线。不开定位也能手动选点。',
       'student_handbook': '查阅校规和办事指南，用关键词找到相关条款。',
       'notebook': '记下课堂要点，插入图片，再按课程整理笔记。',
       'chaoxing_sync': '把学习通作业同步到待办，考试同步到考试安排。',

@@ -64,10 +64,21 @@ const Map<String, String> enOnboarding = {
   '默认': 'Default',
   'Beta · 部分页面仍是中文': 'Beta · Some pages are still in Chinese',
 
-  // ---- 通知权限 ----
-  '把提醒打开': 'Turn on reminders',
-  '不给权限也能用，只是上课和待办提醒不会响':
-      'The app works without permission, but class and task reminders won\'t ring',
+  // ---- 可选权限 ----
+  '按需开启权限': 'Optional permissions',
+  '这些选项都可以跳过，之后需要时再开启。': 'Skip any option and enable it later.',
+  '位置信息': 'Location',
+  '导航时使用精确位置': 'Precise location for routes',
+  '点此开启系统定位': 'Turn on location',
+  '点此允许精确位置': 'Allow precise location',
+  '点此前往设置授权': 'Allow in Settings',
+  '暂不可用，可手动选点': 'Pick a point manually',
+  '未开启，可稍后设置': 'Off · Set up later',
+  '点按时轻微振动': 'Vibrate on tap',
+  '课程、待办与成绩提醒': 'Classes, tasks and grades',
+  '校园导航需要精确位置，也可手动选点': 'Navigation needs precise location. You can also select a point manually.',
+  '定位权限已关闭，可手动选点': 'Location is off. Select a point manually.',
+  '去设置': 'Settings',
   '通知': 'Notifications',
   '上课提醒、待办和成绩变动': 'Class reminders, tasks and grade changes',
   '正在申请…': 'Requesting…',

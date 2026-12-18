@@ -97,17 +97,15 @@ class _Inbox extends State<InboxSettings> {
                         ('follow', '关注关键词'),
                         ('block', '屏蔽关键词')
                       ])
-                        ListTile(
-                            leading: Icon(
-                                k == 'follow'
-                                    ? Icons.bookmark_outline_rounded
-                                    : Icons.visibility_off_outlined,
-                                color: context.actionColor),
-                            title: Text(name),
-                            subtitle: Text(options.list(k).isEmpty
+                        SettingsEntryRow(
+                            icon: k == 'follow'
+                                ? Icons.bookmark_outline_rounded
+                                : Icons.visibility_off_outlined,
+                            title: name,
+                            preview: options.list(k).isEmpty
                                 ? (k == 'follow' ? '匹配的消息会优先显示' : '隐藏匹配的消息')
-                                : options.list(k).join('、')),
-                            trailing: const Icon(Icons.edit_outlined),
+                                : options.list(k).join('、'),
+                            trailingIcon: Icons.edit_outlined,
                             onTap: () => edit(k, name)),
                     ])),
                     const SettingsSectionLabel('阅读偏好'),
@@ -135,10 +133,9 @@ class _Inbox extends State<InboxSettings> {
                                   ]);
                               if (n != null && mounted) await save(k, n);
                             }),
-                      ListTile(
-                          leading: const Icon(Icons.bedtime_outlined),
-                          title: const Text('消息免打扰'),
-                          trailing: const Icon(Icons.chevron_right),
+                      SettingsEntryRow(
+                          icon: Icons.bedtime_outlined,
+                          title: '消息免打扰',
                           onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute(

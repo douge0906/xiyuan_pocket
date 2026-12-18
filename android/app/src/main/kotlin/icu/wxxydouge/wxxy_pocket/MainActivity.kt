@@ -58,8 +58,18 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
+    private val campusLocation by lazy { CampusLocationPermission(this) }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        if (campusLocation.finish(requestCode)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        campusLocation.register(flutterEngine)
         exports = ResourceExports(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wxxy/game_sound")
             .setMethodCallHandler { call, result ->

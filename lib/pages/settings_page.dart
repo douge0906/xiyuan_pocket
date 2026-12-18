@@ -18,6 +18,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'contributors_page.dart';
+import 'sponsors_page.dart';
 import 'display_settings_page.dart';
 import 'general_settings_page.dart';
 import 'legal_doc_page.dart';
@@ -119,6 +120,7 @@ class _SettingsPageState extends State<SettingsPage> {
       '意见反馈': () => showFeedbackDialog(context),
       if (kLegalContactEmail.isNotEmpty) '联系我们': _contactEmail,
       '贡献者': () => _push(const ContributorsPage()),
+      S.tr('赞助与致谢'): () => _push(const SponsorsPage()),
       '更新公告': () => AppUpdateNotice.show(context),
       '检查更新': _checkUpdate,
       if (widget.signedIn) '退出登录': _confirmLogout,
@@ -150,6 +152,7 @@ class _SettingsPageState extends State<SettingsPage> {
       '更新公告': '更新内容 新功能 更新说明 版本',
       '检查更新': '版本 升级 关于',
       '意见反馈': '建议 bug 问题',
+      S.tr('赞助与致谢'): '赞助者名单 微信赞赏码 打赏 支持掌上锡院 赞助与致谢 sponsor support',
       '退出登录': '注销 登出 账号',
     };
     final results = SettingsIndex.find(_query, actions.keys, aliases);
@@ -381,6 +384,11 @@ class _SettingsPageState extends State<SettingsPage> {
                           icon: Icons.movie_filter_outlined,
                           title: S.tr('贡献者'),
                           onTap: () => _push(const ContributorsPage()),
+                        ),
+                        SettingsEntryRow(
+                          icon: Icons.favorite_border_rounded,
+                          title: S.tr('赞助与致谢'),
+                          onTap: () => _push(const SponsorsPage()),
                         ),
                         SettingsEntryRow(
                             icon: Icons.campaign_outlined,

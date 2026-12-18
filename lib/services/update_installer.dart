@@ -17,10 +17,13 @@ import 'package:path_provider/path_provider.dart';
 enum UpdateInstallResult {
   /// 已经拉起系统安装界面（用户在系统界面里点安装或取消，不归我们管）。
   launched,
+
   /// 用户中途点了取消。
   cancelled,
+
   /// 下载失败：网络异常、状态码不对、文件不像 APK。
   downloadFailed,
+
   /// 系统不给装：没授权「安装未知应用」或没有能处理 APK 的应用。
   installBlocked,
 }
@@ -39,17 +42,29 @@ class UpdateInstaller {
     required Uri uri,
     required ValueNotifier<double> progress,
     required bool Function() isCancelled,
+    Listenable? cancellation,
+    Duration idleTimeout = const Duration(seconds: 30),
   }) async {
+    if (isCancelled()) return UpdateInstallResult.cancelled;
     File? apk;
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    var launched = false;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    void interrupt() {
+      if (isCancelled()) client.close(force: true);
+    }
+
+    cancellation?.addListener(interrupt);
     try {
       final dir = await getTemporaryDirectory();
+      if (isCancelled()) return UpdateInstallResult.cancelled;
       apk = File(
           '${dir.path}/xiyuan_update_${DateTime.now().millisecondsSinceEpoch}.apk');
 
-      final req = await client.getUrl(uri);
+      final req = await client.getUrl(uri).timeout(idleTimeout);
       req.headers.set(HttpHeaders.userAgentHeader, 'xiyuan-pocket');
-      final res = await req.close();
+      final res = await req.close().timeout(idleTimeout);
+      if (isCancelled()) return UpdateInstallResult.cancelled;
       if (res.statusCode != HttpStatus.ok) {
         debugPrint('[update] 下载失败：HTTP ${res.statusCode}');
         return UpdateInstallResult.downloadFailed;
@@ -59,7 +74,7 @@ class UpdateInstaller {
       final sink = apk.openWrite();
       var received = 0;
       try {
-        await for (final chunk in res) {
+        await for (final chunk in res.timeout(idleTimeout)) {
           if (isCancelled()) break;
           sink.add(chunk);
           received += chunk.length;
@@ -68,27 +83,17 @@ class UpdateInstaller {
           }
         }
       } finally {
-        await sink.flush();
         await sink.close();
       }
 
-      if (isCancelled()) {
-        await _tryDelete(apk);
-        return UpdateInstallResult.cancelled;
-      }
-      if (received < _minApkBytes) {
-        // 典型场景：CDN 返回了一个 200 的 HTML 错误页，或者被网关截断。
-        debugPrint('[update] 文件太小，放弃：$received 字节');
-        await _tryDelete(apk);
+      if (isCancelled()) return UpdateInstallResult.cancelled;
+      if ((total >= 0 && received != total) ||
+          received < _minApkBytes ||
+          !await _looksLikeApk(apk)) {
         return UpdateInstallResult.downloadFailed;
       }
-      if (!await _looksLikeApk(apk)) {
-        debugPrint('[update] 文件头不是 PK，不是 APK');
-        await _tryDelete(apk);
-        return UpdateInstallResult.downloadFailed;
-      }
-
       progress.value = 1;
+      if (isCancelled()) return UpdateInstallResult.cancelled;
       final opened = await OpenFilex.open(
         apk.path,
         type: 'application/vnd.android.package-archive',
@@ -96,6 +101,7 @@ class UpdateInstaller {
       debugPrint('[update] 安装器返回：${opened.type} ${opened.message}');
       switch (opened.type) {
         case ResultType.done:
+          launched = true;
           return UpdateInstallResult.launched;
         case ResultType.noAppToOpen:
         case ResultType.permissionDenied:
@@ -104,10 +110,13 @@ class UpdateInstaller {
           return UpdateInstallResult.downloadFailed;
       }
     } catch (e) {
+      if (isCancelled()) return UpdateInstallResult.cancelled;
       debugPrint('[update] 下载异常：$e');
       return UpdateInstallResult.downloadFailed;
     } finally {
+      cancellation?.removeListener(interrupt);
       client.close(force: true);
+      if (!launched && apk != null) await _tryDelete(apk);
     }
   }
 

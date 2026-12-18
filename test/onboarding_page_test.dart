@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -53,6 +54,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
   }
 
+  testWidgets('开屏定位只在点击后单独授权，拒绝后可去设置或跳过', (tester) async {
+    const channel = MethodChannel('wxxy/campus_location');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'settings') return true;
+      return call.method == 'request' ? 'blocked' : 'denied';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await pumpOnboarding(tester);
+    for (final title in ['开始设置', '继续', '就这个', '继续', '继续']) {
+      await tapText(tester, title);
+    }
+    await tester.pumpAndSettle();
+    List<Offset> titlePositions() => [
+          for (final title in ['通知', '位置信息', '触感反馈'])
+            tester.getTopLeft(find.text(title)),
+        ];
+    final before = titlePositions();
+    expect(before.map((p) => p.dx).toSet(), hasLength(1));
+    expect(
+        before[2].dy - before[1].dy, closeTo(before[1].dy - before[0].dy, .1));
+    expect(calls, ['status']);
+    final button = find.byType(Switch).at(1);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(calls, ['status', 'request']);
+    expect(find.text('点此前往设置授权'), findsOneWidget);
+    expect(titlePositions(), before);
+    await tester.tap(find.text('位置信息'));
+    await tester.pumpAndSettle();
+    expect(calls, ['status', 'request', 'settings']);
+    await tapText(tester, '继续');
+    expect(find.text('我已阅读并同意'), findsOneWidget);
+  });
+
   testWidgets('七步能走完，选极简模式会真正隐藏三页', (tester) async {
     await pumpOnboarding(tester);
     expect(find.text('开始设置'), findsOneWidget);
@@ -75,8 +115,9 @@ void main() {
     expect(find.text('用什么语言？'), findsOneWidget);
     await tapText(tester, '继续');
 
-    // 第六步：通知权限（不点也继续）
-    expect(find.text('把提醒打开'), findsOneWidget);
+    // 第六步：可选权限（不点也继续）
+    expect(find.text('按需开启权限'), findsOneWidget);
+    expect(find.text('位置信息'), findsOneWidget);
     await tapText(tester, '继续');
 
     // 第七步：同意
@@ -156,13 +197,13 @@ void main() {
     await tester.tap(find.text('English').first);
     await tester.pump();
     expect(find.text('Which language?'), findsOneWidget);
-    expect(find.text('Turn on reminders'), findsNothing);
+    expect(find.text('Optional permissions'), findsNothing);
     // 切换遮罩约 420ms 后消失；等它走完，避免留下未完成的计时器。
     await tester.pump(const Duration(milliseconds: 450));
 
     // 只有点「Continue」才进入下一步。
     await tapText(tester, 'Continue');
-    expect(find.text('Turn on reminders'), findsOneWidget);
+    expect(find.text('Optional permissions'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

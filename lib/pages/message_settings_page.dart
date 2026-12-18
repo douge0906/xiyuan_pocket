@@ -10,7 +10,7 @@ import '../services/message_repository.dart';
 import '../services/message_source.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/app_card.dart';
+import '../widgets/settings_rows.dart';
 
 import '../widgets/state_views.dart';
 
@@ -167,24 +167,31 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
-                ListTile(
-                    leading: const Icon(Icons.tune),
-                    title: const Text('阅读与栏目'),
-                    subtitle: const Text('关键词、栏目顺序、提醒与字号'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const InboxSettings()))),
-                _card([
-                  _switchRow(
-                    icon: Icons.sync_rounded,
-                    title: S.tr('每次进入自动更新'),
-                    value: _autoRefresh,
-                    onChanged: _toggleAutoRefresh,
+                SettingsCard(
+                    children: settingsWithDividers(context, [
+                  Tooltip(
+                    message: '关键词、栏目顺序、提醒与字号',
+                    child: SettingsEntryRow(
+                      icon: Icons.tune,
+                      title: '阅读与栏目',
+                      onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const InboxSettings())),
+                    ),
                   ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
+                  InkWell(
+                    onTap: () => _toggleAutoRefresh(!_autoRefresh),
+                    child: SettingsInlineRow(
+                      icon: Icons.sync_rounded,
+                      title: S.tr('每次进入自动更新'),
+                      trailing: Switch(
+                        value: _autoRefresh,
+                        onChanged: _toggleAutoRefresh,
+                      ),
+                    ),
+                  ),
+                  SettingsEntryRow(
                     icon: Icons.view_agenda_outlined,
                     title: S.tr('栏目样式'),
                     value: _style == StorageService.kMessageStyleCard
@@ -192,94 +199,15 @@ class _MessageSettingsPageState extends State<MessageSettingsPage> {
                         : S.tr('纯白列表'),
                     onTap: _pickStyle,
                   ),
-                  Divider(height: 1, color: context.borderColor),
-                  _row(
+                  SettingsEntryRow(
                     icon: Icons.download_rounded,
                     title: S.tr('最多同步条数'),
                     value: S.trArgs('{n} 条', {'n': _count}),
                     onTap: _pickSyncCount,
                   ),
-                ]),
+                ])),
               ],
             ),
-    );
-  }
-
-  /// 白色圆角卡容器（与其他设置页一致：1px 灰线 + 圆角 20 + 轻阴影）
-  Widget _card(List<Widget> children) => AppCard(
-        radius: AppTheme.radiusLg,
-        clipBehavior: Clip.antiAlias,
-        child: Column(children: children),
-      );
-
-  /// 一行设置：图标 + 标题/副标题 + 当前值 + 箭头（点开是居中弹窗）。
-  Widget _row({
-    required IconData icon,
-    required String title,
-    required String value,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: context.actionColor),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w500,
-                      color: context.textPrimary)),
-            ),
-            const SizedBox(width: 8),
-            Text(value,
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    fontWeight: FontWeight.w500,
-                    color: context.textSecondary)),
-            Icon(Icons.chevron_right_rounded,
-                size: 20, color: Colors.grey.shade400),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 开关行：与 [_row] 同壳，但右侧是 Switch 而非「值 + 箭头」。
-  ///
-  /// 为什么不复用 [_row] 弹窗：开关只有两态，为它再弹一层窗是多余的一次点击。
-  Widget _switchRow({
-    required IconData icon,
-    required String title,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return InkWell(
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: context.actionColor),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w500,
-                      color: context.textPrimary)),
-            ),
-            const SizedBox(width: 8),
-            Switch(
-              value: value,
-              onChanged: onChanged,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

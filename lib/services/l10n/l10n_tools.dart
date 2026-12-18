@@ -345,6 +345,8 @@ const Map<String, String> enTools = {
   '查询失败，请稍后重试': 'Query failed, please retry later',
   '查询空教室': 'Find Empty Classrooms',
   '校园卡': 'Campus card',
+  '地图仍在加载，首次打开可能需要多等一会儿': 'Still loading the map. The first visit may take longer.',
+  '地图加载失败，请重试': 'Could not load the map. Please try again.',
   '校园地图': 'Campus Map',
   '框选背景图': 'Crop Background Image',
   '楼号': 'Building',

@@ -17,7 +17,7 @@ import 'app_locale.dart';
 /// 只做三件事：
 /// 1. 公共接口查最新版本，不要求登录；
 /// 2. 与本地版本比较，新版本才提示；
-/// 3. 下载地址必须在白名单域名内，用系统浏览器打开。
+/// 3. 下载地址必须在白名单域名内，优先在应用内下载，失败可改用浏览器。
 class AppUpdateService {
   AppUpdateService._();
 
@@ -32,7 +32,7 @@ class AppUpdateService {
     if (latest.isEmpty) return;
 
     final info = await PackageInfo.fromPlatform();
-    if (_compare(latest, info.version) <= 0) return;
+    if (compareVersions(latest, info.version) <= 0) return;
 
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getString(_kPromptedVersion) == latest) return;
@@ -40,7 +40,7 @@ class AppUpdateService {
     final url = (release['downloadUrl'] ?? '').toString().trim();
     final uri = Uri.tryParse(url);
     if (uri == null || uri.host.isEmpty) return;
-    if (uri.scheme != 'https' && uri.scheme != 'http') return;
+    if (uri.scheme != 'https') return;
     if (!ControlConfig.updateDownloadHosts.contains(uri.host)) return;
     if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
 
@@ -51,6 +51,7 @@ class AppUpdateService {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(S.trArgs('发现新版本 v{v}', {'v': latest})),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -130,7 +131,7 @@ class AppUpdateService {
       _toast(context, '无法获取版本信息，请稍后重试');
       return;
     }
-    if (_compare(latest, info.version) <= 0) {
+    if (compareVersions(latest, info.version) <= 0) {
       _toast(context, '已是最新版本 v${info.version}');
       return;
     }
@@ -141,7 +142,7 @@ class AppUpdateService {
       _toast(context, '新版本 v$latest 已发布，但下载地址无效');
       return;
     }
-    if (uri.scheme != 'https' && uri.scheme != 'http') {
+    if (uri.scheme != 'https') {
       _toast(context, '新版本 v$latest 已发布，但下载地址不安全');
       return;
     }
@@ -201,30 +202,33 @@ class AppUpdateService {
       BuildContext context, Uri uri, String latest) async {
     if (!context.mounted) return;
     final progress = ValueNotifier<double>(0);
-    var cancelled = false;
-    var dialogOpen = true;
+    final cancelled = ValueNotifier<bool>(false);
     final navigator = Navigator.of(context, rootNavigator: true);
-
-    unawaited(showDialog<void>(
+    late final DialogRoute<void> route;
+    route = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => _InstallProgressDialog(
         version: latest,
         progress: progress,
         onCancel: () {
-          cancelled = true;
-          dialogOpen = false;
-          Navigator.of(ctx).pop();
+          cancelled.value = true;
+          if (route.isActive) navigator.removeRoute(route);
         },
       ),
-    ));
-
+    );
+    unawaited(navigator.push(route));
     final result = await UpdateInstaller.downloadAndInstall(
       uri: uri,
       progress: progress,
-      isCancelled: () => cancelled,
+      isCancelled: () => cancelled.value,
+      cancellation: cancelled,
     );
-    if (dialogOpen && navigator.canPop()) navigator.pop();
+    // 只移除本次进度框，下载期间可能另有弹窗覆盖它。
+    if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+    await route.completed;
+    cancelled.dispose();
+    progress.dispose();
     if (!context.mounted) return;
 
     switch (result) {
@@ -319,10 +323,11 @@ class AppUpdateService {
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  static int _compare(String a, String b) {
+  @visibleForTesting
+  static int compareVersions(String a, String b) {
     int seg(String s) {
       // 容忍 `v1.0.9` / `V1.0.9` 这类带前缀的写法：原来的正则直接把整段
-      // 判成 0，`_compare('v1.0.9','1.0.8')` 会得 -1（把新版本当旧版本，
+      // 判成 0，`compareVersions('v1.0.9','1.0.8')` 会得 -1（把新版本当旧版本，
       // 静默不提示）。控制台现在返回不带前缀的「1.0.8」，一旦改成
       // 「v1.0.9」就会永久失效。
       final cleaned = s.trim().replaceFirst(RegExp(r'^[vV]'), '');
@@ -339,7 +344,7 @@ class AppUpdateService {
       if (va != vb) return va - vb;
     }
     // 数字段完全相等时，带 `-beta` / `-rc1` 这类后缀的是预发布版，比正式版旧。
-    // 不做这一步的话 `_compare('1.0.9-beta','1.0.9')` 得 0，预发布包与正式包
+    // 不做这一步的话 `compareVersions('1.0.9-beta','1.0.9')` 得 0，预发布包与正式包
     // 被判成同一版本，既有用户收不到正式版提示。
     final preA = a.contains('-');
     final preB = b.contains('-');

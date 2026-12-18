@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:xiyuan_pocket/services/app_update_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +9,19 @@ import 'package:xiyuan_pocket/theme/app_theme.dart';
 import 'package:xiyuan_pocket/widgets/app_update_notice.dart';
 
 void main() {
+  test('正式版、内测版和当前版本的更新判定，公告与包版本一致', () {
+    const version = AppUpdateNotice.version;
+    expect(File('pubspec.yaml').readAsLinesSync(),
+        contains('version: $version+88'));
+    for (final old in ['1.1.0', '1.1.0+74', '1.1.0+86']) {
+      expect(AppUpdateService.compareVersions(version, old), greaterThan(0));
+    }
+    expect(AppUpdateService.compareVersions('v1.2.0', version), 0);
+    expect(AppUpdateService.compareVersions('1.1.0', version), lessThan(0));
+    expect(
+        AppUpdateService.compareVersions('1.2.0', '1.2.0-rc1'), greaterThan(0));
+  });
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
@@ -25,13 +41,13 @@ void main() {
 
   testWidgets('已有用户首次打开显示一次，关闭后仍可在设置中回看', (tester) async {
     SharedPreferences.setMockInitialValues(
-        {'app_update_seen_2026-12-17-1': true});
+        {'app_update_seen_2026-12-17-2': true});
     final context = await mount(tester);
     final first = AppUpdateNotice.onStartup(context);
     AppUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.text('更新公告'), findsOneWidget);
-    expect(find.textContaining('1.1.0'), findsOneWidget);
+    expect(find.textContaining('1.2.0'), findsOneWidget);
     expect(find.textContaining('Native 可选两种材质'), findsOneWidget);
     expect(find.textContaining('单次调课'), findsOneWidget);
     expect(find.text('更多的功能'), findsOneWidget);
@@ -39,6 +55,8 @@ void main() {
     expect(find.textContaining('锡小鹿'), findsNothing);
     expect(find.textContaining('每日消息'), findsNothing);
     expect(find.textContaining('学分显示'), findsOneWidget);
+    expect(find.text('三维校园地图'), findsOneWidget);
+    expect(find.textContaining('不开定位也能手动选点'), findsOneWidget);
     await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
     await first;
@@ -57,11 +75,11 @@ void main() {
   testWidgets('全新安装和覆盖安装均只显示一次', (tester) async {
     final context = await mount(tester);
     final first = AppUpdateNotice.onStartup(context);
-     await tester.pumpAndSettle();
-     expect(find.byType(Dialog), findsOneWidget);
-     await tester.tap(find.byIcon(Icons.close_rounded));
-     await tester.pumpAndSettle();
-     await first;
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    await first;
     AppUpdateNotice.onStartup(context);
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);

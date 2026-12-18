@@ -220,8 +220,8 @@ const Map<String, String> enSettings = {
       'Check term dates or tap a day to add a task.',
   '按学期查看每门课用哪本教材。':
       'See which books you need each term.',
-  '搜索教学楼和校园设施，在地图上找到位置。':
-      'Find buildings and facilities on the map.',
+  '搜索教学楼、宿舍和食堂，选择起终点查看校内步行路线。不开定位也能手动选点。':
+      'Find campus buildings and plan a walk. Pick points manually without sharing your location.',
   '查阅校规和办事指南，用关键词找到相关条款。':
       'Search campus rules and student guides.',
   '记下课堂要点，插入图片，再按课程整理笔记。':

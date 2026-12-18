@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../services/app_locale.dart';
 import '../services/control_service.dart';
@@ -19,6 +20,7 @@ class Contributor {
     Contributor(name: 'dddouge', note: '主要开发'),
     Contributor(name: '盐泡', note: '项目建议与资金支持'),
     Contributor(name: 'JOKER文', note: '三种 UI 风格方案的开发'),
+    Contributor(name: 'ALLIN_Jing', note: '3d校园地图精细化升级'),
   ];
 }
 
@@ -27,7 +29,15 @@ class Contributor {
 /// 名单优先从控制台读取，拿不到时用内置名单；
 /// 只在用户没有关闭动效时自动滚动；拖动可随时接管，松手 3 秒后继续。
 class ContributorsPage extends StatefulWidget {
-  const ContributorsPage({super.key, this.contributors});
+  const ContributorsPage({super.key, this.contributors}) : footer = null;
+
+  /// 两种名单共用片尾样式，赞助者没有内置名单，也不使用贡献者的缓存。
+  const ContributorsPage.sponsors({super.key, required Widget supportButton})
+      : footer = supportButton,
+        contributors = null;
+
+  final Widget? footer;
+  bool get sponsors => footer != null;
 
   /// 测试或调用方可以直接给名单，给出时不再联网。
   final List<Contributor>? contributors;
@@ -39,20 +49,45 @@ class ContributorsPage extends StatefulWidget {
 class _ContributorsPageState extends State<ContributorsPage>
     with SingleTickerProviderStateMixin {
   final ScrollController _scroll = ScrollController();
-  AnimationController? _roll;
+  late final Ticker _roll;
+  Duration _lastFrame = Duration.zero;
   Timer? _resume;
   bool _paused = false;
-  List<Contributor> _people = Contributor.defaults;
+  List<Contributor> _people = const [];
+  bool _loading = false;
+  bool _failed = false;
+
+  String get _title => widget.sponsors ? S.tr('赞助与致谢') : S.tr('贡献者');
 
   @override
   void initState() {
     super.initState();
+    _roll = createTicker(_tick);
     final given = widget.contributors;
     if (given != null) {
       _people = given;
-      _scheduleRoll();
     } else {
+      if (widget.sponsors) {
+        _loading = true;
+      } else {
+        _people = Contributor.defaults;
+      }
       _load();
+    }
+  }
+
+  bool get _reduceMotion =>
+      UiPrefs.motionOff ||
+      MediaQuery.disableAnimationsOf(context) ||
+      MediaQuery.accessibleNavigationOf(context);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_reduceMotion) {
+      _roll.stop();
+    } else {
+      _scheduleRoll();
     }
   }
 
@@ -63,61 +98,75 @@ class _ContributorsPageState extends State<ContributorsPage>
   }
 
   Future<void> _load() async {
+    List<dynamic>? items;
     try {
-      final items = await ControlService.fetchContributors();
-      final people = <Contributor>[
-        for (final item in items ?? const [])
-          if (item is Map)
-            if ((item['name'] as String?)?.trim().isNotEmpty == true)
-              Contributor(
-                name: (item['name'] as String).trim(),
-                note: (item['note'] as String?)?.trim() ?? '',
-              ),
-      ];
-      if (mounted && people.isNotEmpty) setState(() => _people = people);
+      items = widget.sponsors
+          ? await ControlService.fetchSponsors()
+          : await ControlService.fetchContributors();
     } catch (_) {
-      // 离线或接口异常：保留内置名单。
+      // 贡献者离线时保留内置名单，赞助者仅展示服务器明确公开的昵称。
     }
-    if (mounted) _scheduleRoll();
+    if (!mounted) return;
+    final people = <Contributor>[];
+    for (final item in items ?? const []) {
+      if (item is! Map) continue;
+      final name = item['name'], note = item['note'];
+      if (name is! String || name.trim().isEmpty) continue;
+      people.add(Contributor(
+        name: name.trim(),
+        note: note is String ? note.trim() : '',
+      ));
+    }
+    setState(() {
+      _loading = false;
+      _failed = items == null;
+      if (widget.sponsors || people.isNotEmpty) _people = people;
+    });
+    _scheduleRoll();
   }
 
   void _startRoll() {
-    if (!mounted || !_scroll.hasClients) return;
-    final max = _scroll.position.maxScrollExtent;
-    if (max <= 0) return;
-    // 约 26 像素/秒：慢到能读，又不至于让人等太久。
-    final seconds = (max / 26).round().clamp(16, 120);
-    _roll = AnimationController(
-      vsync: this,
-      duration: Duration(seconds: seconds),
-    )
-      ..addListener(_tick)
-      // 单向滚到底就停，像真正的片尾字幕；不循环，避免到底后突然跳回开头。
-      ..forward();
+    if (!mounted ||
+        !_scroll.hasClients ||
+        _paused ||
+        _roll.isActive ||
+        _reduceMotion) {
+      return;
+    }
+    if (_scroll.position.extentAfter <= 0) return;
+    _lastFrame = Duration.zero;
+    _roll.start();
   }
 
-  void _tick() {
-    if (!_scroll.hasClients || _paused) return;
-    final max = _scroll.position.maxScrollExtent;
-    _scroll.jumpTo(max * _roll!.value);
+  // 名单异步返回时滚动范围会变化。按实际位移滚动，避免按百分比跳过新名字。
+  void _tick(Duration elapsed) {
+    final delta = elapsed - _lastFrame;
+    _lastFrame = elapsed;
+    if (!_scroll.hasClients ||
+        delta <= Duration.zero ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    final position = _scroll.position;
+    final step = delta.inMicroseconds.clamp(0, 100000) * 26 / 1000000;
+    if (position.extentAfter <= step) {
+      _roll.stop();
+      if (position.extentAfter > 0) _scroll.jumpTo(position.maxScrollExtent);
+      return;
+    }
+    _scroll.jumpTo(position.pixels + step);
   }
 
   bool _onScroll(ScrollNotification n) {
     if (n is ScrollStartNotification && n.dragDetails != null) {
       _resume?.cancel();
-      if (!_paused) setState(() => _paused = true);
+      _roll.stop();
+      _paused = true;
     } else if (n is ScrollEndNotification && _paused) {
       _resume?.cancel();
       _resume = Timer(const Duration(seconds: 3), () {
-        if (!mounted) return;
-        // 暂停期间控制器仍在走，恢复前先对齐到用户实际看到的位置，
-        // 否则一松手会突然向前跳一大段。
-        final max = _scroll.position.maxScrollExtent;
-        if (max > 0) {
-          _roll!.value = (_scroll.offset / max).clamp(0.0, 1.0);
-          _roll!.forward();
-        }
-        setState(() => _paused = false);
+        _paused = false;
+        _startRoll();
       });
     }
     return false;
@@ -126,7 +175,7 @@ class _ContributorsPageState extends State<ContributorsPage>
   @override
   void dispose() {
     _resume?.cancel();
-    _roll?.dispose();
+    _roll.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -134,17 +183,19 @@ class _ContributorsPageState extends State<ContributorsPage>
   @override
   Widget build(BuildContext context) {
     final h = MediaQuery.sizeOf(context).height;
-    return StyledPageScaffold(
-      appBar: AppBar(
-        title: Text(
-          S.tr('贡献者'),
-          style: const TextStyle(
-              fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600),
-        ),
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
+    final compact = widget.sponsors && _reduceMotion;
+    final appBar = AppBar(
+      title: Text(
+        _title,
+        style: const TextStyle(
+            fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600),
       ),
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+    );
+    return StyledPageScaffold(
+      appBar: appBar,
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: ShaderMask(
@@ -166,7 +217,9 @@ class _ContributorsPageState extends State<ContributorsPage>
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 32),
             children: [
-              SizedBox(height: h * .52),
+              SizedBox(
+                  height:
+                      compact ? h * .13 : h * (widget.sponsors ? .36 : .52)),
               Text(
                 '掌上锡院',
                 textAlign: TextAlign.center,
@@ -181,7 +234,7 @@ class _ContributorsPageState extends State<ContributorsPage>
               _rule(context),
               const SizedBox(height: 44),
               Text(
-                S.tr('贡献者'),
+                widget.sponsors ? S.tr('赞助者') : S.tr('贡献者'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: AppTheme.fontCaption,
@@ -190,12 +243,13 @@ class _ContributorsPageState extends State<ContributorsPage>
                 ),
               ),
               const SizedBox(height: 26),
+              if (widget.sponsors && _people.isEmpty) _sponsorStatus(context),
               for (final person in _people) ...[
                 _name(context, person.name),
                 if (person.note.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    S.tr(person.note),
+                    widget.sponsors ? person.note : S.tr(person.note),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: AppTheme.fontCaption,
@@ -210,7 +264,9 @@ class _ContributorsPageState extends State<ContributorsPage>
               _rule(context),
               const SizedBox(height: 26),
               Text(
-                S.tr('感谢每一位使用、反馈和陪伴的人'),
+                widget.sponsors
+                    ? S.tr('感谢每一位支持掌上锡院的同学')
+                    : S.tr('感谢每一位使用、反馈和陪伴的人'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
@@ -218,22 +274,52 @@ class _ContributorsPageState extends State<ContributorsPage>
                   color: context.textSecondary,
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                '2026',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: AppTheme.fontCaption,
-                  letterSpacing: 3,
-                  color: context.textTertiary,
+              if (widget.sponsors) ...[
+                const SizedBox(height: 26),
+                Center(child: widget.footer),
+              ] else ...[
+                const SizedBox(height: 10),
+                Text(
+                  '2026',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: AppTheme.fontCaption,
+                    letterSpacing: 3,
+                    color: context.textTertiary,
+                  ),
                 ),
-              ),
-              SizedBox(height: h * .52),
+              ],
+              SizedBox(
+                  height:
+                      compact ? h * .15 : h * (widget.sponsors ? .34 : .52)),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Widget _sponsorStatus(BuildContext context) {
+    return Column(children: [
+      Text(
+        _loading
+            ? S.tr('加载中…')
+            : _failed
+                ? S.tr('暂时无法读取赞助者名单')
+                : S.tr('暂无公开署名'),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+            color: context.textSecondary, fontSize: AppTheme.fontBody),
+      ),
+      if (_failed && !_loading)
+        TextButton(
+          onPressed: () {
+            setState(() => _loading = true);
+            _load();
+          },
+          child: Text(S.tr('重试')),
+        ),
+    ]);
   }
 
   Widget _rule(BuildContext context) => Center(

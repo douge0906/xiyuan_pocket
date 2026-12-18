@@ -17,7 +17,7 @@ void main() {
         items);
   });
 
-  testWidgets('贡献者页列出三位贡献者及分工，并自动向上滚动', (tester) async {
+  testWidgets('贡献者页列出四位贡献者及分工，并自动向上滚动', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: ContributorsPage(contributors: Contributor.defaults),
     ));
@@ -33,7 +33,8 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(controller.offset, greaterThan(before));
 
-    for (final label in ['盐泡', '项目建议与资金支持', 'JOKER文', '三种 UI 风格方案的开发']) {
+    for (final label in ['盐泡', '项目建议与资金支持', 'JOKER文', '三种 UI 风格方案的开发',
+        'ALLIN_Jing', '3d校园地图精细化升级']) {
       await tester.scrollUntilVisible(find.text(label), 100);
       expect(find.text(label), findsOneWidget);
     }

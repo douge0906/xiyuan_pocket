@@ -58,6 +58,27 @@ class SettingsCard extends StatelessWidget {
   }
 }
 
+/// 少量外观预览卡片按同行最高的内容排版，单列和最后一行不拉伸卡宽。
+class SettingsPreviewRow extends StatelessWidget {
+  const SettingsPreviewRow(
+      {super.key, required this.columns, required this.children});
+
+  final int columns;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            for (final child in children) Expanded(child: child),
+            for (var i = children.length; i < columns; i++) const Spacer(),
+          ],
+        ),
+      );
+}
+
 /// 卡片内分隔线：第一行之前不加。
 List<Widget> settingsWithDividers(BuildContext context, List<Widget> rows) {
   final t = context.tokens;
@@ -76,74 +97,39 @@ List<Widget> settingsWithDividers(BuildContext context, List<Widget> rows) {
   return out;
 }
 
-/// 跳转型一行：图标 + 标题 + 右侧当前值 + ›。
-///
-/// [value] 是右侧状态文案（「已开启」「12.3 MB」「v1.0.9」）。
-/// 不写灰色小字说明 —— 说明堆多了就是满屏噪音，而「右侧直接给当前值」
-/// 才是用户真正想知道的。
+/// 跳转型一行。当前值靠右，关键词等可编辑内容只显示一行预览。
 class SettingsEntryRow extends StatelessWidget {
   const SettingsEntryRow({
     super.key,
     required this.icon,
     required this.title,
     this.value,
+    this.preview,
+    this.trailingIcon = Icons.chevron_right,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String? value;
+  final String? preview;
+  final IconData trailingIcon;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 52),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 20,
-                color: context.tokens.useBareIcons
-                    ? context.textSecondary
-                    : context.settingsAccent,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody, color: context.textPrimary),
-                ),
-              ),
-              if (value != null && value!.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                    child: Text(value!,
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: AppTheme.fontSmall,
-                            color: context.textTertiary))),
-              ],
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right, size: 20, color: context.textTertiary),
-            ],
-          ),
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: _SettingsRow(
+          icon: icon,
+          title: title,
+          value: value,
+          preview: preview,
+          trailing: Icon(trailingIcon, size: 20, color: context.textTertiary),
         ),
-      ),
-    );
-  }
+      );
 }
 
-/// 就地操作一行：左边图标 + 标题，右边直接放控件（步进器 / 循环按钮）。
-///
-/// 和 [SettingsEntryRow] 的区别：没有 chevron、不跳转，右侧是能立刻改的控件。
+/// 就地操作一行，保留开关、步进器等控件本身的点击范围。
 class SettingsInlineRow extends StatelessWidget {
   const SettingsInlineRow({
     super.key,
@@ -157,11 +143,35 @@ class SettingsInlineRow extends StatelessWidget {
   final Widget trailing;
 
   @override
+  Widget build(BuildContext context) =>
+      _SettingsRow(icon: icon, title: title, trailing: trailing);
+}
+
+/// 标题、图标及分隔线对齐。短值按实际宽度排版，大字体时整行可以长高。
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.icon,
+    required this.title,
+    required this.trailing,
+    this.value,
+    this.preview,
+  });
+
+  final IconData icon;
+  final String title;
+  final Widget trailing;
+  final String? value;
+  final String? preview;
+
+  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+    final label = Text(title,
+        style:
+            TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary));
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
         child: Row(
           children: [
             Icon(
@@ -173,10 +183,39 @@ class SettingsInlineRow extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                    fontSize: AppTheme.fontBody, color: context.textPrimary),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: preview != null
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                            label,
+                            const SizedBox(height: 2),
+                            Text(preview!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: AppTheme.fontSmall,
+                                    color: context.textSecondary)),
+                          ])
+                    : value == null || value!.isEmpty
+                        ? label
+                        : LayoutBuilder(
+                            builder: (context, box) => Row(children: [
+                                  Expanded(child: label),
+                                  const SizedBox(width: 8),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                        maxWidth: box.maxWidth * .48),
+                                    child: Text(value!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontSize: AppTheme.fontSmall,
+                                            color: context.textTertiary)),
+                                  ),
+                                ])),
               ),
             ),
             const SizedBox(width: 8),

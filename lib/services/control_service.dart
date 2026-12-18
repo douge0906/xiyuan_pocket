@@ -452,6 +452,21 @@ class ControlService {
     return contributorItems(res);
   }
 
+  /// 只在用户查看名单时读取公开署名，不带账号、设备令牌，不缓存已撤下的名单。
+  static Future<List<dynamic>?> fetchSponsors() async {
+    final reply = ControlReply();
+    final res = await ControlApi.getJson(
+      ControlConfig.pathSponsors,
+      reply: reply,
+      withDeviceToken: false,
+      requireLogin: false,
+    );
+    // 旧版控制台没有公开名单，按暂无署名展示。网络错误仍保留重试。
+    if (reply.status == 404) return const [];
+    final items = res?['items'];
+    return items is List ? items : null;
+  }
+
   static List<dynamic>? contributorItems(Map<String, dynamic>? res) {
     // 旧版两人名单没有分工。仅跳过这份内容，新的控制台名单仍然优先。
     if (res?['version'] == '4f783f4d') return null;

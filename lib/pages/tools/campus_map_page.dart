@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
+import 'campus_assets.dart';
+import 'campus_map_loading.dart';
 // 3D 地图实现：WebView 加载 assets 里的单文件 HTML（campus3d_view_io.dart）。
 // webview_flutter 只有 android / ios 实现，本项目只发安卓，因此不再保留
 // Web 端 iframe 方案与占位实现（条件导入已取消）。
@@ -31,7 +35,8 @@ class CampusMapPage extends StatefulWidget {
     if (name == null) return null;
     final compact = room.replaceAll(RegExp(r'\s+'), '');
     final match =
-        RegExp(r'^(.+?)楼?[-－]?(\d{3,4})(?:教室|室)?$').firstMatch(compact);
+        RegExp(r'^(?:[A-Za-z]\d{1,2}[-－]?)?(.+?)楼?[-－]?(\d{3,4})(?:教室|室)?$')
+            .firstMatch(compact);
     if (match == null || '${match[1]}楼' != name) return name;
     return '$name${match[2]}';
   }
@@ -41,9 +46,36 @@ class CampusMapPage extends StatefulWidget {
 }
 
 class _CampusMapPageState extends State<CampusMapPage> {
-  /// 3D 地图资源。WebView 的 loadFlutterAsset 与 Web 的 iframe 用的是同一个
-  /// 相对路径（就是 pubspec.yaml 里 assets 段写的那个）。
-  static const String _map3dAsset = 'assets/map/campus3d.html';
+  int _session = 0;
+  bool _loading = true;
+  bool _failed = false;
+  bool _slow = false;
+  Timer? _timer;
+
+  void _start() {
+    _timer?.cancel();
+    final session = ++_session;
+    _loading = true;
+    _failed = false;
+    _slow = false;
+    // 低性能设备首次初始化 WebGL 可能较慢，保留正在加载的实例及其就绪回调。
+    _timer = Timer(const Duration(seconds: 12), () {
+      if (mounted && session == _session && _loading) {
+        setState(() => _slow = true);
+      }
+    });
+  }
+
+  void _finish(int session, bool success) {
+    if (!mounted || session != _session || _failed || (!_loading && success)) {
+      return;
+    }
+    _timer?.cancel();
+    setState(() {
+      _loading = false;
+      _failed = !success;
+    });
+  }
 
   static const List<DeviceOrientation> _portrait = [
     DeviceOrientation.portraitUp,
@@ -60,12 +92,14 @@ class _CampusMapPageState extends State<CampusMapPage> {
   @override
   void initState() {
     super.initState();
+    _start();
     // 进入页面即锁定为默认竖屏，并显示系统栏。
     _applyOrientation();
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     // 离开页面务必还原竖屏与系统栏，否则会影响其它页面。
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations(_portrait);
@@ -89,10 +123,14 @@ class _CampusMapPageState extends State<CampusMapPage> {
 
   @override
   Widget build(BuildContext context) {
+    final session = _session;
+    final target = widget.initialBuilding;
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       appBar: AppBar(
-        title: Text(S.tr('校园地图'),
+        title: Text(target == null ? S.tr('校园地图') : "${S.tr('校园地图')} · $target",
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: context.cardColor,
         actions: [
@@ -105,9 +143,25 @@ class _CampusMapPageState extends State<CampusMapPage> {
           ),
         ],
       ),
-      body: buildCampus3DWebView(
-        assetKey: _map3dAsset,
-        initialBuilding: widget.initialBuilding,
+      body: SafeArea(
+        top: false,
+        child: _failed
+            ? CampusMapFailure(retry: () => setState(_start))
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  KeyedSubtree(
+                    key: ValueKey(session),
+                    child: buildCampus3DWebView(
+                      initialBuilding: target,
+                      onLoaded: (ready) => _finish(session, ready),
+                    ),
+                  ),
+                  if (_loading)
+                    CampusMapLoading(
+                        slow: _slow, retry: () => setState(_start)),
+                ],
+              ),
       ),
     );
   }

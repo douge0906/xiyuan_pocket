@@ -6,12 +6,13 @@ import '../theme/app_theme.dart';
 import 'entry_dialog.dart';
 
 /// 随本地安装包提供，独立于在线版本检查。
-/// 发布新说明时修改日期和条目。同一天再次发布时递增末尾序号。
+/// 每版首次显示一次，日期仅用于展示。
 class AppUpdateNotice {
   AppUpdateNotice._();
 
-  static const date = '2026-12-17';
-  static const _key = 'app_update_seen_$date-2';
+  static const date = '2026-12-18';
+  static const version = '1.2.0';
+  static const _key = 'app_update_seen_$version-1';
   static bool _presenting = false;
 
   static const _items = [
@@ -22,7 +23,8 @@ class AppUpdateNotice {
     ),
     (Icons.event_available_outlined, '课程安排更灵活', '长按课程就能单次调课或停课，查考试、找空教室也更方便。'),
     (Icons.auto_awesome_outlined, '更多的功能', '新增一键教评、五子棋等服务。'),
-    (Icons.build_outlined, '修复多项问题', '优化了学分显示、页面布局和使用引导。'),
+    (Icons.map_outlined, '三维校园地图', '搜楼栋、选起终点，查看校内步行路线。不开定位也能手动选点。'),
+    (Icons.build_outlined, '修复多项问题', '改进记事本、待办和考试安排，修复学分显示精度问题。'),
   ];
 
   /// 完成隐私确认后，新装和覆盖安装共用同一条已读记录。
@@ -61,7 +63,7 @@ class AppUpdateNotice {
           action: S.tr('知道了'),
           onSave: () => Navigator.of(ctx).pop(),
           children: [
-            Text('1.1.0  ·  $date',
+            Text('$version  ·  $date',
                 style: TextStyle(
                     fontSize: AppTheme.fontSmall, color: ctx.textSecondary)),
             for (final (icon, title, detail) in _items)
