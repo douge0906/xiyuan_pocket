@@ -81,27 +81,18 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    if (enabled &&
+    final useNativeCache = enabled &&
         t.hasAtmosphereBackdrop &&
         t.style == AppDesignStyle.native &&
-        t.isNativeGlass) {
-      return NativeAtmosphereHost(
-        isDark: t.isDark,
-        scenic: scenic,
-        child: child,
-      );
-    }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 背景占用固定槽位，切换风格时不重建列表与表单。
-        Positioned.fill(
-          child: IgnorePointer(
-            child: _background(t),
-          ),
-        ),
-        child,
-      ],
+        t.isNativeGlass;
+    // 根节点与背景槽位在所有风格/材质下保持同一结构：切换风格或玻璃↔铬时
+    // 只替换背景内容，页面子树（滚动位置、表单 State）不会被卸载重建。
+    return NativeAtmosphereHost(
+      enabled: useNativeCache,
+      isDark: t.isDark,
+      scenic: scenic,
+      fallbackBackground: useNativeCache ? null : _background(t),
+      child: child,
     );
   }
 

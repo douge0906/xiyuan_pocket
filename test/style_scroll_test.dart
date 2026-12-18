@@ -53,6 +53,34 @@ void main() {
     CourseStorage.backgroundColorCache = null;
   });
 
+  testWidgets('Native 液态玻璃↔铬运行时切换不重建页面子树', (tester) async {
+    AppTheme.setDesignStyle(AppDesignStyle.native);
+    AppTheme.setMode(ThemeMode.light);
+    AppTheme.setNativeFinish(NativeFinish.glass);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: ValueListenableBuilder<NativeFinish>(
+        valueListenable: AppTheme.nativeFinishNotifier,
+        builder: (context, finish, _) => Scaffold(
+          body: StyleAtmosphereBackdrop(
+            scenic: true,
+            child: const _ToggleProbe(),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const ValueKey('persist-probe')));
+    await tester.pump();
+    expect(find.text('taps=1'), findsOneWidget);
+    AppTheme.setNativeFinish(NativeFinish.chrome);
+    await tester.pumpAndSettle();
+    expect(find.text('taps=1'), findsOneWidget);
+    AppTheme.setNativeFinish(NativeFinish.glass);
+    await tester.pumpAndSettle();
+    expect(find.text('taps=1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (style, glass) in [
     for (final style in AppDesignStyle.values.where((s) => !s.isClassic))
       (style, false),
@@ -336,5 +364,28 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  }
+}
+
+class _ToggleProbe extends StatefulWidget {
+  const _ToggleProbe();
+
+  @override
+  State<_ToggleProbe> createState() => _ToggleProbeState();
+}
+
+class _ToggleProbeState extends State<_ToggleProbe> {
+  int taps = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.center,
+      child: TextButton(
+        key: const ValueKey('persist-probe'),
+        onPressed: () => setState(() => taps++),
+        child: Text('taps=$taps'),
+      ),
+    );
   }
 }

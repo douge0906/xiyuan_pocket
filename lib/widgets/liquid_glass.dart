@@ -284,14 +284,12 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
                     scale: widget.refractionScale,
                     pointer: widget.pointerNorm,
                     pressure: widget.pressStrength,
-                    zoomBackdrop: widget.variant != LiquidGlassVariant.regular,
                   )
                 : _LocalGlassLens(
                     spec: spec,
                     scale: widget.refractionScale,
                     pointer: widget.pointerNorm,
                     pressure: widget.pressStrength,
-                    zoomBackdrop: widget.variant != LiquidGlassVariant.regular,
                   ),
           ),
           CustomPaint(
@@ -358,42 +356,37 @@ class _LocalGlassLens extends StatelessWidget {
     required this.scale,
     required this.pointer,
     required this.pressure,
-    required this.zoomBackdrop,
   });
 
   final _GlassOpticsSpec spec;
   final double scale;
   final Offset pointer;
   final double pressure;
-  final bool zoomBackdrop;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (_, bounds) {
       final size = bounds.biggest;
       if (size.isEmpty) return const SizedBox.shrink();
+      final touch = pressure.clamp(0.0, 1.0);
+      final zoom = 1 + (spec.zoom - 1) * scale.clamp(0.0, 1.5) * (1 + touch);
+      final focus = Offset(
+        size.width * (0.5 + (pointer.dx - 0.5) * touch),
+        size.height * (0.5 + (pointer.dy - 0.5) * touch),
+      );
       final blur = ui.ImageFilter.blur(
         sigmaX: spec.blur,
         sigmaY: spec.blur,
         tileMode: ui.TileMode.clamp,
       );
-      ui.ImageFilter filter = blur;
-      if (zoomBackdrop) {
-        final touch = pressure.clamp(0.0, 1.0);
-        final zoom = 1 + (spec.zoom - 1) * scale.clamp(0.0, 1.5) * (1 + touch);
-        final focus = Offset(
-          size.width * (0.5 + (pointer.dx - 0.5) * touch),
-          size.height * (0.5 + (pointer.dy - 0.5) * touch),
-        );
-        final lens = Matrix4.identity()
-          ..translate((1 - zoom) * focus.dx, (1 - zoom) * focus.dy)
-          ..scale(zoom);
-        filter = ui.ImageFilter.compose(
-          inner: blur,
-          outer: ui.ImageFilter.matrix(lens.storage,
-              filterQuality: FilterQuality.low),
-        );
-      }
+      final lens = Matrix4.identity()
+        ..translate((1 - zoom) * focus.dx, (1 - zoom) * focus.dy)
+        ..scale(zoom);
+      final filter = ui.ImageFilter.compose(
+        inner: blur,
+        outer: ui.ImageFilter.matrix(lens.storage,
+            filterQuality: FilterQuality.low),
+      );
       return RepaintBoundary(
         child: BackdropFilter.grouped(
           filter: filter,
@@ -417,15 +410,13 @@ class LiquidGlassCachedLens extends StatelessWidget {
     required double scale,
     required Offset pointer,
     required double pressure,
-    required bool zoomBackdrop,
   })  : _image = image,
         _viewport = viewport,
         _hostKey = hostKey,
         _spec = spec,
         _scale = scale,
         _pointer = pointer,
-        _pressure = pressure,
-        _zoomBackdrop = zoomBackdrop;
+        _pressure = pressure;
 
   final ui.Image _image;
   final Size _viewport;
@@ -434,23 +425,18 @@ class LiquidGlassCachedLens extends StatelessWidget {
   final double _scale;
   final Offset _pointer;
   final double _pressure;
-  final bool _zoomBackdrop;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (_, bounds) {
       final size = bounds.biggest;
       if (size.isEmpty) return const SizedBox.shrink();
-      var zoom = 1.0;
-      var focus = size.center(Offset.zero);
-      if (_zoomBackdrop) {
-        final touch = _pressure.clamp(0.0, 1.0);
-        zoom = 1 + (_spec.zoom - 1) * _scale.clamp(0.0, 1.5) * (1 + touch);
-        focus = Offset(
-          size.width * (0.5 + (_pointer.dx - 0.5) * touch),
-          size.height * (0.5 + (_pointer.dy - 0.5) * touch),
-        );
-      }
+      final touch = _pressure.clamp(0.0, 1.0);
+      final zoom = 1 + (_spec.zoom - 1) * _scale.clamp(0.0, 1.5) * (1 + touch);
+      final focus = Offset(
+        size.width * (0.5 + (_pointer.dx - 0.5) * touch),
+        size.height * (0.5 + (_pointer.dy - 0.5) * touch),
+      );
       return _AtmosphereLensRender(
         image: _image,
         viewport: _viewport,
@@ -588,8 +574,8 @@ class _RenderAtmosphereLens extends RenderBox {
       canvas.restore();
       return;
     }
-    // 预模糊底图是全物理分辨率：换到图像像素单位后按 1:1 最近邻贴回。
-    // 与实时 BackdropFilter 同分辨率的全像素模糊结果，观感一致且命中快速路径。
+    // 预模糊底图是全物理分辨率：换到图像像素单位后贴回；缩放时用双线性，
+    // 与实时 ImageFilter.matrix(filterQuality: low) 的光学采样一致。
     final inv = _viewport.width / _image.width;
     final k = _image.width / _viewport.width;
     final srcRoi = Rect.fromLTRB(
@@ -605,7 +591,7 @@ class _RenderAtmosphereLens extends RenderBox {
       srcRoi,
       srcRoi,
       Paint()
-        ..filterQuality = FilterQuality.none
+        ..filterQuality = FilterQuality.low
         ..isAntiAlias = false,
     );
     canvas.restore();
@@ -1293,7 +1279,7 @@ class _GlassRimAssets {
     try {
       return picture.toImageSync(pw, ph);
     } catch (_) {
-      // 离屏不可用时保持实时描边回退。
+      // 只覆盖同步录制/句柄创建失败；栅格化错误由引擎在绘制时抛出，不在此吞掉。
       return null;
     } finally {
       picture.dispose();

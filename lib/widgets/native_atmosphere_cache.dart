@@ -149,6 +149,7 @@ const double _kCacheScale = 0.5;
 class NativeAtmosphereAssets {
   NativeAtmosphereAssets._(this.isDark, this.scenic);
 
+  // 仅保留在用的明暗/scenic look；不持有图像，图像随宿主 acquire/release。
   static final Map<String, NativeAtmosphereAssets> _byLook = {};
 
   static NativeAtmosphereAssets of(
@@ -164,12 +165,28 @@ class NativeAtmosphereAssets {
   final Map<String, ui.Image> _images = {};
   final Set<String> _pending = {};
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
+  int _refCount = 0;
 
   /// 是否仍有底图/预模糊图在后台生成（测试等待缓存就绪用）。
   bool get hasPendingRenders => _pending.isNotEmpty;
 
-  // 每个明暗/scenic 组合的常用图像：半分辨率底图 + regular/clear 两张
-  // 全物理分辨率预模糊图；旋转/分屏换尺寸时旧图按 LRU 淘汰。
+  /// 宿主启用 Native 氛围缓存时持有；最后一个宿主释放后立刻归还 GPU 图像，
+  /// 避免亮/暗、scenic 各组合与离开的页面长期常驻。
+  void acquire() {
+    _refCount++;
+  }
+
+  void release() {
+    if (_refCount > 0) _refCount--;
+    if (_refCount > 0) return;
+    for (final image in _images.values) {
+      image.dispose();
+    }
+    _images.clear();
+  }
+
+  // 同一 look 的常用图像：半分辨率底图 + regular/clear 两张全物理分辨率
+  // 预模糊图；旋转/分屏换尺寸时旧图按 LRU 淘汰（旋转瞬间最多多留两张）。
   static const int _maxImages = 5;
 
   static String _key(Size logical, double dpr, double sigma) =>
@@ -181,6 +198,7 @@ class NativeAtmosphereAssets {
     required double dpr,
     required double sigma,
   }) {
+    if (_refCount == 0) return null;
     if (!logical.width.isFinite || !logical.height.isFinite) return null;
     if (logical.isEmpty || dpr <= 0) return null;
     final key = _key(logical, dpr, sigma);
@@ -224,14 +242,19 @@ class NativeAtmosphereAssets {
     final picture = recorder.endRecording();
     try {
       final bitmap = await picture.toImage(w, h);
-      _pending.remove(key);
+      if (_refCount == 0) {
+        // 渲染期间最后一个宿主已离开：丢弃结果，不把整屏纹理留在静态表里。
+        bitmap.dispose();
+        return;
+      }
+      _images.remove(key)?.dispose();
       _images[key] = bitmap;
       _trim();
       revision.value++;
     } catch (_) {
       // 离屏图像不可用时保持占位绘制（实时渐变 / BackdropFilter 回退）。
-      _pending.remove(key);
     } finally {
+      _pending.remove(key);
       picture.dispose();
     }
   }
@@ -252,6 +275,7 @@ class NativeAtmosphereAssets {
 class NativeAtmosphereScope extends InheritedWidget {
   const NativeAtmosphereScope({
     super.key,
+    required this.active,
     required this.assets,
     required this.revision,
     required this.logicalSize,
@@ -260,6 +284,8 @@ class NativeAtmosphereScope extends InheritedWidget {
     required super.child,
   });
 
+  /// 当前页面是否启用了 Native 氛围缓存；普通风格/液态铬页保持同一根结构但不向子树提供缓存。
+  final bool active;
   final NativeAtmosphereAssets assets;
   final int revision;
   final Size logicalSize;
@@ -268,11 +294,15 @@ class NativeAtmosphereScope extends InheritedWidget {
   /// 底图宿主 Stack 的 [GlobalKey]：卡片用它换算“页面坐标 → 卡片局部坐标”。
   final GlobalKey hostKey;
 
-  static NativeAtmosphereScope? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<NativeAtmosphereScope>();
+  static NativeAtmosphereScope? maybeOf(BuildContext context) {
+    final scope =
+        context.dependOnInheritedWidgetOfExactType<NativeAtmosphereScope>();
+    return scope != null && scope.active ? scope : null;
+  }
 
   @override
   bool updateShouldNotify(NativeAtmosphereScope oldWidget) =>
+      active != oldWidget.active ||
       assets != oldWidget.assets ||
       revision != oldWidget.revision ||
       logicalSize != oldWidget.logicalSize ||
@@ -290,43 +320,65 @@ class NativeAtmosphereHost extends StatefulWidget {
     required this.isDark,
     required this.scenic,
     required this.child,
+    this.enabled = true,
+    this.fallbackBackground,
   });
 
   final bool isDark;
   final bool scenic;
   final Widget child;
 
+  /// 是否用缓冲的氛围底图替代实时渐变；关闭时在同一背景槽位渲染 [fallbackBackground]。
+  final bool enabled;
+  final Widget? fallbackBackground;
+
   @override
   State<NativeAtmosphereHost> createState() => _NativeAtmosphereHostState();
 }
 
 class _NativeAtmosphereHostState extends State<NativeAtmosphereHost> {
-  NativeAtmosphereAssets? _assets;
+  late NativeAtmosphereAssets _scopeAssets;
+  NativeAtmosphereAssets? _acquired;
   final GlobalKey _hostKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    _bind();
+    _sync();
   }
 
   @override
   void didUpdateWidget(covariant NativeAtmosphereHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isDark != widget.isDark ||
-        oldWidget.scenic != widget.scenic) {
-      _assets?.revision.removeListener(_onRevision);
-      _bind();
+        oldWidget.scenic != widget.scenic ||
+        oldWidget.enabled != widget.enabled) {
+      _sync();
     }
   }
 
-  void _bind() {
-    final assets = NativeAtmosphereAssets.of(
+  void _sync() {
+    _scopeAssets = NativeAtmosphereAssets.of(
       isDark: widget.isDark,
       scenic: widget.scenic,
     );
-    _assets = assets;
-    assets.revision.addListener(_onRevision);
+    if (!widget.enabled) {
+      _release();
+      return;
+    }
+    if (identical(_acquired, _scopeAssets)) return;
+    _release();
+    _scopeAssets.acquire();
+    _scopeAssets.revision.addListener(_onRevision);
+    _acquired = _scopeAssets;
+  }
+
+  void _release() {
+    final acquired = _acquired;
+    if (acquired == null) return;
+    acquired.revision.removeListener(_onRevision);
+    acquired.release();
+    _acquired = null;
   }
 
   void _onRevision() {
@@ -335,32 +387,25 @@ class _NativeAtmosphereHostState extends State<NativeAtmosphereHost> {
 
   @override
   void dispose() {
-    _assets?.revision.removeListener(_onRevision);
+    _release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final assets = _assets!;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final assets = _scopeAssets;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     return LayoutBuilder(builder: (context, constraints) {
-      final fallbackSize = MediaQuery.sizeOf(context);
+      final fallbackSize = MediaQuery.maybeSizeOf(context) ?? Size.zero;
       final logical =
           constraints.hasBoundedWidth && constraints.hasBoundedHeight
               ? constraints.biggest
               : fallbackSize;
-      final base = assets.image(logical: logical, dpr: dpr, sigma: 0);
-      return NativeAtmosphereScope(
-        assets: assets,
-        revision: assets.revision.value,
-        logicalSize: logical,
-        dpr: dpr,
-        hostKey: _hostKey,
-        child: Stack(
-          key: _hostKey,
-          fit: StackFit.expand,
-          children: [
-            RepaintBoundary(
+      final enabled = widget.enabled;
+      final base =
+          enabled ? assets.image(logical: logical, dpr: dpr, sigma: 0) : null;
+      final Widget background = enabled
+          ? RepaintBoundary(
               child: ClipRect(
                 child: base != null
                     ? RawImage(
@@ -374,6 +419,23 @@ class _NativeAtmosphereHostState extends State<NativeAtmosphereHost> {
                           scenic: widget.scenic,
                         ),
                       ),
+              ),
+            )
+          : (widget.fallbackBackground ?? const SizedBox.shrink());
+      return NativeAtmosphereScope(
+        active: enabled,
+        assets: assets,
+        revision: assets.revision.value,
+        logicalSize: logical,
+        dpr: dpr,
+        hostKey: _hostKey,
+        child: Stack(
+          key: _hostKey,
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: background,
               ),
             ),
             widget.child,
