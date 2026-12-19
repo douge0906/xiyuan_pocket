@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import '../models/tool_model.dart';
 import '../theme/app_theme.dart';
 import '../services/ui_prefs.dart';
@@ -54,6 +57,19 @@ class _ServiceTileState extends State<ServiceTile>
   }
 
   @override
+  void deactivate() {
+    // 子树卸载前先释放挂在 Material TickerProvider 上的墨水动画；
+    // 等 State.dispose 时 Material 可能已经先行卸载。
+    _chromeTapTimer?.cancel();
+    _chromeTapTimer = null;
+    _chromeSplash?.dispose();
+    _chromeSplash = null;
+    _chromeHighlight?.dispose();
+    _chromeHighlight = null;
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _press.dispose();
     _iconPop.dispose();
@@ -65,12 +81,157 @@ class _ServiceTileState extends State<ServiceTile>
 
   void _onTapCancel() => _press.reverse();
 
+  void _handleTap() {
+    _press.reverse();
+    _iconPop.forward(from: 0);
+    widget.onTap();
+  }
+
+  int? _chromePointer;
+  Offset? _chromeDownPosition;
+  bool _chromeCancelled = false;
+  bool _chromePressed = false;
+  Timer? _chromeTapTimer;
+  MaterialInkController? _chromeInk;
+  InteractiveInkFeature? _chromeSplash;
+  InkHighlight? _chromeHighlight;
+  final GlobalKey _chromeInkKey = GlobalKey();
+
+  void _beginChromeFeedback() {
+    if (_chromePressed) return;
+    // 新一次按压开始前同步清掉仍在淡出的旧墨水，避免残留 Ticker 或回调串扰。
+    _chromeSplash?.dispose();
+    _chromeSplash = null;
+    _chromeHighlight?.dispose();
+    _chromeHighlight = null;
+    _chromePressed = true;
+    _press.forward();
+    final ink = _chromeInk;
+    final box = _chromeInkKey.currentContext?.findRenderObject();
+    if (ink == null || box is! RenderBox || !box.hasSize) return;
+    final theme = Theme.of(context);
+    final direction = Directionality.of(context);
+    final position = box.globalToLocal(_chromeDownPosition ?? Offset.zero);
+    final radius = BorderRadius.circular(AppTheme.radiusMd);
+    late final InkHighlight highlight;
+    highlight = InkHighlight(
+      controller: ink,
+      referenceBox: box,
+      color: theme.highlightColor,
+      textDirection: direction,
+      borderRadius: radius,
+      onRemoved: () {
+        if (identical(_chromeHighlight, highlight)) _chromeHighlight = null;
+      },
+    );
+    _chromeHighlight = highlight;
+    late final InteractiveInkFeature feature;
+    feature = theme.splashFactory.create(
+      controller: ink,
+      referenceBox: box,
+      position: position,
+      color: theme.splashColor,
+      textDirection: direction,
+      containedInkWell: true,
+      borderRadius: radius,
+      onRemoved: () {
+        if (identical(_chromeSplash, feature)) _chromeSplash = null;
+      },
+    );
+    _chromeSplash = feature;
+  }
+
+  void _endChromeFeedback({required bool confirm}) {
+    _chromeHighlight?.deactivate();
+    final splash = _chromeSplash;
+    if (confirm) {
+      splash?.confirm();
+    } else {
+      splash?.cancel();
+    }
+    if (_chromePressed) {
+      _chromePressed = false;
+      _press.reverse();
+    }
+  }
+
+  void _onChromePointerDown(PointerDownEvent event) {
+    if (!mounted) return;
+    if (_chromePointer != null) return;
+    _chromePointer = event.pointer;
+    _chromeDownPosition = event.position;
+    _chromeCancelled = false;
+    _chromeTapTimer?.cancel();
+    _chromeTapTimer = Timer(kPressTimeout, () {
+      _chromeTapTimer = null;
+      if (!mounted || _chromePointer != event.pointer || _chromeCancelled) {
+        return;
+      }
+      _beginChromeFeedback();
+    });
+  }
+
+  void _onChromePointerMove(PointerMoveEvent event) {
+    if (!mounted) return;
+    if (event.pointer != _chromePointer || _chromeCancelled) return;
+    final down = _chromeDownPosition;
+    if (down != null && (event.position - down).distance > kTouchSlop) {
+      _chromeCancelled = true;
+      _chromeTapTimer?.cancel();
+      _chromeTapTimer = null;
+      _endChromeFeedback(confirm: false);
+    }
+  }
+
+  void _onChromePointerUp(PointerUpEvent event) {
+    if (!mounted) return;
+    if (event.pointer != _chromePointer) return;
+    final cancelled = _chromeCancelled;
+    final size = context.size;
+    _chromeTapTimer?.cancel();
+    _chromeTapTimer = null;
+    _chromePointer = null;
+    _chromeDownPosition = null;
+    _chromeCancelled = false;
+    if (cancelled ||
+        size == null ||
+        !(Offset.zero & size).contains(event.localPosition)) {
+      _endChromeFeedback(confirm: false);
+      return;
+    }
+    // 快速轻点尚未到 kPressTimeout：与原 InkWell 一样先进入按下态再抬起。
+    _beginChromeFeedback();
+    _endChromeFeedback(confirm: true);
+    _handleTap();
+  }
+
+  void _onChromePointerCancel(PointerCancelEvent event) {
+    if (!mounted) return;
+    if (event.pointer != _chromePointer) return;
+    _chromeTapTimer?.cancel();
+    _chromeTapTimer = null;
+    _chromePointer = null;
+    _chromeDownPosition = null;
+    _chromeCancelled = false;
+    _endChromeFeedback(confirm: false);
+  }
+
+  Widget _chromeInkLayer(BorderRadius radius) => Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: Builder(builder: (context) {
+          _chromeInk = Material.of(context);
+          return SizedBox.expand(key: _chromeInkKey);
+        }),
+      );
+
   @override
   Widget build(BuildContext context) {
     final tool = widget.tool;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final t = context.tokens;
-    final motion = MediaQuery.disableAnimationsOf(context) ? 0.0 : UiPrefs.motion;
+    final motion =
+        MediaQuery.disableAnimationsOf(context) ? 0.0 : UiPrefs.motion;
     final titleColor = context.textPrimary;
     final subColor = t.style.isClassic
         ? (isDark ? Colors.grey.shade500 : const Color(0xFF9CA3AF))
@@ -81,8 +242,8 @@ class _ServiceTileState extends State<ServiceTile>
         : t.surface;
     final iconColor = t.style.isClassic ? AppTheme.primaryColor : t.accent;
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
-    final paletteColor = t.accentPalette[
-        tool.id.hashCode.abs() % t.accentPalette.length];
+    final paletteColor =
+        t.accentPalette[tool.id.hashCode.abs() % t.accentPalette.length];
 
     Widget leadingIcon;
     if (t.useBareIcons) {
@@ -99,7 +260,8 @@ class _ServiceTileState extends State<ServiceTile>
         decoration: BoxDecoration(
           color: paletteColor,
           border: Border.all(
-            color: t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk,
+            color:
+                t.isDark ? const Color(0xFFF4F0E4) : DesignTokens.stompboxInk,
             width: 2,
           ),
         ),
@@ -176,7 +338,8 @@ class _ServiceTileState extends State<ServiceTile>
         width: 36,
         height: 36,
         decoration: BoxDecoration(
-          color: fill == LilacBentoPalette.cream ? LilacBentoPalette.lime : fill,
+          color:
+              fill == LilacBentoPalette.cream ? LilacBentoPalette.lime : fill,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: LilacBentoPalette.ink, width: 2.0),
         ),
@@ -205,7 +368,8 @@ class _ServiceTileState extends State<ServiceTile>
           builder: (context, child) {
             final p = Curves.easeOutBack.transform(_iconPop.value);
             final bump = p <= 0.5 ? p * 2 : (1 - p) * 2;
-            return Transform.scale(scale: 1 + 0.06 * bump * motion, child: child);
+            return Transform.scale(
+                scale: 1 + 0.06 * bump * motion, child: child);
           },
           child: leadingIcon,
         ),
@@ -314,6 +478,7 @@ class _ServiceTileState extends State<ServiceTile>
         ? LiquidChromeSurface(
             borderRadius: AppTheme.radiusMd,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            backdropOverlay: _chromeInkLayer(tileRadius),
             child: rowContent,
           )
         : (t.style == AppDesignStyle.evenKeel
@@ -337,6 +502,51 @@ class _ServiceTileState extends State<ServiceTile>
                 child: rowContent,
               ));
 
+    if (t.isNativeChrome) {
+      // 原生铬面用原始指针手动判定点击与按压：手势在拖动超过 slop 后立刻
+      // 撤销反馈，不把整张磨砂铬卡留在一个需要逐帧重采样的手势竞技场里。
+      return Semantics(
+          button: true,
+          onTap: _handleTap,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _onChromePointerDown,
+            onPointerMove: _onChromePointerMove,
+            onPointerUp: _onChromePointerUp,
+            onPointerCancel: _onChromePointerCancel,
+            child: AnimatedBuilder(
+              animation: _press,
+              builder: (context, child) {
+                final pressed = Curves.easeOut.transform(_press.value) * motion;
+                return Transform.scale(
+                  scale: 1 - 0.015 * pressed,
+                  child: child,
+                );
+              },
+              child: Padding(
+                padding: EdgeInsets.only(right: stompOff, bottom: stompOff),
+                child: tileBody,
+              ),
+            ),
+          ));
+    }
+
+    final tileContent = Padding(
+      padding: EdgeInsets.only(right: stompOff, bottom: stompOff),
+      child: Material(
+        color: t.style.isClassic ? bgColor : Colors.transparent,
+        borderRadius: tileRadius,
+        child: InkWell(
+          onTap: () {
+            _handleTap();
+          },
+          onTapDown: _onTapDown,
+          onTapCancel: _onTapCancel,
+          borderRadius: tileRadius,
+          child: tileBody,
+        ),
+      ),
+    );
     return AnimatedBuilder(
       animation: _press,
       builder: (context, child) {
@@ -349,25 +559,7 @@ class _ServiceTileState extends State<ServiceTile>
         }
         return Transform.scale(scale: 1 - 0.015 * pressed, child: child);
       },
-      child: Padding(
-        padding: EdgeInsets.only(right: stompOff, bottom: stompOff),
-        child: Material(
-          color: t.style.isClassic ? bgColor : Colors.transparent,
-          borderRadius: tileRadius,
-          child: InkWell(
-            onTap: () {
-              _press.reverse();
-              _iconPop.forward(from: 0);
-              widget.onTap();
-            },
-            onTapDown: _onTapDown,
-            onTapCancel: _onTapCancel,
-            borderRadius: tileRadius,
-            child: tileBody,
-          ),
-        ),
-      ),
+      child: tileContent,
     );
   }
 }
-

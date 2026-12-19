@@ -65,6 +65,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- 真机帧率：Adreno 730 上 Impeller 的 OpenGLES 后端比默认 Vulkan 后端
+             大幅降低原生液态玻璃（实时底栏 BackdropFilter/纹理采样）的帧耗时；
+             默认 Vulkan 在 120Hz 下持续 Raster 超时。Impeller 渲染效果不变。 -->
+        <meta-data
+            android:name="io.flutter.embedding.android.ImpellerBackend"
+            android:value="opengles" />
         <!-- v2.2.21：恢复 BootReceiver——开机/覆盖安装后重建本地提醒（待办+上课提醒）排程 -->
         <receiver
             android:name=".BootReceiver"

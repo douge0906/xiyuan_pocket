@@ -103,7 +103,7 @@ String _semesterLabel(String xnm, String xqm) {
 final RegExp _kClockRe = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
 
 class CourseTableHomePage extends ConsumerStatefulWidget {
-  const CourseTableHomePage({super.key,this.initialDate});
+  const CourseTableHomePage({super.key, this.initialDate});
   final DateTime? initialDate;
 
   @override
@@ -173,7 +173,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   @override
   void initState() {
     super.initState();
-    unawaited(StorageService.loadGuideSeen('course_long_press_closed').then((seen) {
+    unawaited(
+        StorageService.loadGuideSeen('course_long_press_closed').then((seen) {
       if (mounted && seen) setState(() => _hintDismissed = true);
     }));
     ExamStorage.revision.addListener(_reloadExams);
@@ -375,8 +376,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     if (!mounted) return;
     setState(() {
       _semesterStart = s;
-      _selectedWeek =
-          CourseStorage.teachingWeek(widget.initialDate??DateTime.now(), _effectiveStart);
+      _selectedWeek = CourseStorage.teachingWeek(
+          widget.initialDate ?? DateTime.now(), _effectiveStart);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -533,8 +534,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               ? S.tr('已导入外观设置')
               : (r.appearance
                   ? S.trArgs('已导入 {n} 份课表与外观设置', {'n': r.tables})
-                  : S.trArgs('已导入 {n} 份课表（文件里没有外观设置）',
-                      {'n': r.tables})));
+                  : S.trArgs('已导入 {n} 份课表（文件里没有外观设置）', {'n': r.tables})));
       }
     } catch (err) {
       // CourseTransferException 自带可读文案（「不是掌上锡院的方案文件」等），
@@ -563,8 +563,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           _courses.isEmpty
               ? S.trArgs('解析到 {n} 门课，将写入「{name}」。',
                   {'n': courses.length, 'name': _tableName})
-              : S.trArgs(
-                  '解析到 {n} 门课。\n「{name}」当前的 {m} 门课会被替换掉。', {
+              : S.trArgs('解析到 {n} 门课。\n「{name}」当前的 {m} 门课会被替换掉。', {
                   'n': courses.length,
                   'name': _tableName,
                   'm': _courses.length,
@@ -740,10 +739,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       unawaited(CourseReminderService.rescheduleAll());
       final parts = <String>[
         if (added > 0) S.trArgs('已添加 {n} 门实验课', {'n': added}),
-        if (updated > 0)
-          S.trArgs('已更新 {n} 门实验课的教室', {'n': updated}),
-        if (removed > 0)
-          S.trArgs('已清理 {n} 门已移除的实验课', {'n': removed}),
+        if (updated > 0) S.trArgs('已更新 {n} 门实验课的教室', {'n': updated}),
+        if (removed > 0) S.trArgs('已清理 {n} 门已移除的实验课', {'n': removed}),
       ];
       _toast(S.trArgs('{parts}，原有课程保留', {'parts': parts.join('，')}));
       await showDialog<void>(
@@ -904,8 +901,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       }
       if (added == 0 && replaced == 0) {
         _toast(skipped > 0
-            ? S.trArgs('有 {n} 门课程缺少星期/节次/周次，请编辑补全后再导入',
-                {'n': skipped})
+            ? S.trArgs('有 {n} 门课程缺少星期/节次/周次，请编辑补全后再导入', {'n': skipped})
             : S.tr('选中的课程都已在课表里，无需重复导入'));
         return;
       }
@@ -917,11 +913,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       final updatedPart =
           replaced > 0 ? S.trArgs('、更新 {n} 门', {'n': replaced}) : '';
       _toast(skipped > 0
-          ? S.trArgs(
-              '已添加 {a} 门课程{u}，另有 {s} 门因时间不完整未导入；原有课程保留',
+          ? S.trArgs('已添加 {a} 门课程{u}，另有 {s} 门因时间不完整未导入；原有课程保留',
               {'a': added, 'u': updatedPart, 's': skipped})
-          : S.trArgs('已添加 {a} 门课程{u}，原有课程保留',
-              {'a': added, 'u': updatedPart}));
+          : S.trArgs('已添加 {a} 门课程{u}，原有课程保留', {'a': added, 'u': updatedPart}));
     } catch (e) {
       debugPrint('[import] 图片识别失败: $e');
       if (mounted) {
@@ -1264,8 +1258,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                           'g': groups.length,
                           'u': uniqueIds.length,
                           'del': pendingDelete > 0
-                              ? S.trArgs(
-                                  ' · 将删除 {n} 门', {'n': pendingDelete})
+                              ? S.trArgs(' · 将删除 {n} 门', {'n': pendingDelete})
                               : '',
                         }),
                         style: TextStyle(
@@ -1286,8 +1279,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       _conflictQuickAction(
                         icon: Icons.event_available_rounded,
                         label: weekFirstGroups > 0
-                            ? S.trArgs('本周优先（{n} 组）',
-                                {'n': weekFirstGroups})
+                            ? S.trArgs('本周优先（{n} 组）', {'n': weekFirstGroups})
                             : S.tr('本周优先'),
                         onTap: weekFirstGroups == 0
                             ? null
@@ -1523,8 +1515,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       children: [
         // 组内各门课的节次可能不同（1-2 / 1-4 / 3-4），组头不能只写第一门
         // 的节次，否则用户会以为整组都是同一个长度。具体节次放到每张卡上。
-        Text(S.trArgs('第 {i} 组 · {n} 门课',
-            {'i': index + 1, 'n': group.length}),
+        Text(S.trArgs('第 {i} 组 · {n} 门课', {'i': index + 1, 'n': group.length}),
             style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 fontWeight: FontWeight.w600,
@@ -1682,7 +1673,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         onEditTime: _showTimeEditDialog,
         onSyncTodos: () => _syncTodayCoursesToTodos(manual: true),
         onClearAll: _clearAll,
-        onTablesChanged: ()async{await ref.read(courseProvider.notifier).load();if(mounted)await _load();},
+        onTablesChanged: () async {
+          await ref.read(courseProvider.notifier).load();
+          if (mounted) await _load();
+        },
       ),
     ));
     await _loadDisplaySettings();
@@ -1692,7 +1686,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
   int _loadEpoch = 0;
 
   Future<void> _load() async {
-     // 🔴 epoch 守卫：快速切表时多个 _load 并发在飞，
+    // 🔴 epoch 守卫：快速切表时多个 _load 并发在飞，
     //    **后发先至**会让旧结果覆盖新表（表名与课程来自不同快照）。
     //    只接受最新一次的结果。
     final epoch = ++_loadEpoch;
@@ -1712,7 +1706,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     //    `_loadSemesterStart` / `_changeSemesterStart` 都重算并跳页，这里漏了。
     final startChanged = _semesterStart != snap.semesterStart;
     final newWeek = CourseStorage.teachingWeek(
-        widget.initialDate??DateTime.now(),
+        widget.initialDate ?? DateTime.now(),
         snap.semesterStart ??
             CourseStorage.defaultSemesterStart(DateTime.now()));
 
@@ -1843,8 +1837,11 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     }
     if (_countedThisVisit) return;
     _countedThisVisit = true;
-    unawaited(StorageService.loadGuideSeen('course_long_press_closed').then((seen) {
-      if (mounted && seen != _hintDismissed) setState(() => _hintDismissed = seen);
+    unawaited(
+        StorageService.loadGuideSeen('course_long_press_closed').then((seen) {
+      if (mounted && seen != _hintDismissed) {
+        setState(() => _hintDismissed = seen);
+      }
     }));
     unawaited(_onEnterCoursePage());
     // 应用设置也可直接改外观，切回已缓存的课表时重建网格。
@@ -1926,8 +1923,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                  S.tr('修改每节课的开始 / 结束时间（如 08:00 / 09:40），将作用于整个课表。'),
+              Text(S.tr('修改每节课的开始 / 结束时间（如 08:00 / 09:40），将作用于整个课表。'),
                   style: const TextStyle(
                       fontSize: AppTheme.fontSmall, color: Colors.grey)),
               const SizedBox(height: 12),
@@ -1938,8 +1934,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       child: TextField(
                         controller: startCtls[i],
                         decoration: InputDecoration(
-                          labelText: S.trArgs('第{label}节 开始',
-                              {'label': _blocks[i].label}),
+                          labelText: S.trArgs(
+                              '第{label}节 开始', {'label': _blocks[i].label}),
                           hintText: '08:00',
                           isDense: true,
                         ),
@@ -1983,8 +1979,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 final s = startCtls[i].text.trim();
                 final e = endCtls[i].text.trim();
                 if (!_kClockRe.hasMatch(s) || !_kClockRe.hasMatch(e)) {
-                  bad.add(S.trArgs(
-                      '第{label}节', {'label': _blocks[i].label}));
+                  bad.add(S.trArgs('第{label}节', {'label': _blocks[i].label}));
                   continue;
                 }
                 updated.add(CourseBlock(
@@ -1996,8 +1991,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 ));
               }
               if (bad.isNotEmpty) {
-                _toast(S.trArgs('{parts}的时间格式不对，请按 08:00 填写',
-                    {'parts': bad.join('、')}));
+                _toast(S.trArgs(
+                    '{parts}的时间格式不对，请按 08:00 填写', {'parts': bad.join('、')}));
                 return;
               }
               Navigator.of(ctx).pop();
@@ -2041,8 +2036,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               style: TextStyle(
                   fontSize: AppTheme.fontTitle, fontWeight: FontWeight.bold)),
           content: Text(
-            S.trArgs(
-                '「{a}」与「{b}」（{slot}）时间重叠{more}。\n仍然保存吗？', {
+            S.trArgs('「{a}」与「{b}」（{slot}）时间重叠{more}。\n仍然保存吗？', {
               'a': course.name,
               'b': other.name,
               'slot': _slotLabel(other),
@@ -2053,12 +2047,10 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text(S.tr('返回修改'),
-                  style: TextStyle(color: Colors.grey)),
+              child: Text(S.tr('返回修改'), style: TextStyle(color: Colors.grey)),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-
               child: Text(S.tr('仍然保存')),
             ),
           ],
@@ -2079,8 +2071,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       -1 => S.tr('工作日'),
       _ => S.trArgs('周{n}', {'n': c.weekday}),
     };
-    return S.trArgs(
-        '{wd} 第{s}-{e}节', {'wd': wd, 's': c.startSlot, 'e': c.endSlot});
+    return S
+        .trArgs('{wd} 第{s}-{e}节', {'wd': wd, 's': c.startSlot, 'e': c.endSlot});
   }
 
   Future<void> _deleteCourse(Course course) async {
@@ -2230,18 +2222,14 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             for (var i = 0; i < _tables.length; i++) ...[
               _buildTableRow(_tables[i], sub),
               if (i != _tables.length - 1)
-                Divider(
-                    height: 1,
-                    thickness: 0.5,
-                    color: context.borderColor),
+                Divider(height: 1, thickness: 0.5, color: context.borderColor),
             ],
-            Divider(
-                height: 10, thickness: 0.5, color: context.borderColor),
+            Divider(height: 10, thickness: 0.5, color: context.borderColor),
             InkWell(
               onTap: _showNewTableImportDialog,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 9),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 child: Row(
                   children: [
                     Icon(Icons.add_rounded,
@@ -2271,25 +2259,27 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   child: panelContent(),
                 )
-          : t.isNativeChrome
-              ? LiquidChromeSurface(
-                  borderRadius: t.radiusMd,
-                  margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: panelContent(),
-                )
-              : Container(
-                  margin: EdgeInsets.fromLTRB(10, 0, 10 + stompOff, 6 + stompOff),
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  decoration: t.style.isClassic
-                      ? BoxDecoration(
-                          border: Border.all(color: context.borderColor),
-                          color: _topPanelColor(surfaceColor),
-                          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                        )
-                      : t.cardDecoration(radius: AppTheme.radiusMd),
-                  child: panelContent(),
-                ),
+              : t.isNativeChrome
+                  ? LiquidChromeSurface(
+                      borderRadius: t.radiusMd,
+                      margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: panelContent(),
+                    )
+                  : Container(
+                      margin: EdgeInsets.fromLTRB(
+                          10, 0, 10 + stompOff, 6 + stompOff),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      decoration: t.style.isClassic
+                          ? BoxDecoration(
+                              border: Border.all(color: context.borderColor),
+                              color: _topPanelColor(surfaceColor),
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusMd),
+                            )
+                          : t.cardDecoration(radius: AppTheme.radiusMd),
+                      child: panelContent(),
+                    ),
     );
   }
 
@@ -2317,9 +2307,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                 style: TextStyle(
                   fontSize: AppTheme.fontBody,
                   fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                  color: isActive
-                      ? context.actionColor
-                      : context.textPrimary,
+                  color: isActive ? context.actionColor : context.textPrimary,
                 ),
               ),
             ),
@@ -2373,8 +2361,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title:
-            Text(S.tr('重命名课表'), style: const TextStyle(fontSize: AppTheme.fontTitle)),
+        title: Text(S.tr('重命名课表'),
+            style: const TextStyle(fontSize: AppTheme.fontTitle)),
         content: TextField(
           controller: ctl,
           autofocus: true,
@@ -2419,10 +2407,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title:
-            Text(S.tr('删除课表'), style: const TextStyle(fontSize: AppTheme.fontTitle)),
-        content: Text(S.trArgs('「{name}」的课表将被删除，无法恢复。',
-                {'name': t.name}),
+        title: Text(S.tr('删除课表'),
+            style: const TextStyle(fontSize: AppTheme.fontTitle)),
+        content: Text(S.trArgs('「{name}」的课表将被删除，无法恢复。', {'name': t.name}),
             style: const TextStyle(fontSize: AppTheme.fontBody)),
         actions: [
           TextButton(
@@ -2508,8 +2495,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            side: BorderSide(
-                color: context.borderColor),
+            side: BorderSide(color: context.borderColor),
           ),
           titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
           contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
@@ -2528,8 +2514,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: context.subtleFill,
-                    border: Border.all(
-                        color: context.borderColor),
+                    border: Border.all(color: context.borderColor),
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   ),
                   child: Center(
@@ -2538,7 +2523,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       style: TextStyle(fontSize: AppTheme.fontBody, color: fg),
                       decoration: InputDecoration(
                         hintText: S.tr('课表名字，例如：张同学的课表'),
-                        hintStyle: const TextStyle(fontSize: AppTheme.fontSmall),
+                        hintStyle:
+                            const TextStyle(fontSize: AppTheme.fontSmall),
                         isDense: true,
                         contentPadding: EdgeInsets.zero,
                         border: InputBorder.none,
@@ -2655,7 +2641,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             ElevatedButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               style: ElevatedButton.styleFrom(
-
                 elevation: 0,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
@@ -2818,8 +2803,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     style: TextStyle(
                         fontSize: AppTheme.fontBody,
                         fontWeight: FontWeight.w600,
-                        color:
-                            context.textPrimary)),
+                        color: context.textPrimary)),
                 const SizedBox(height: 4),
                 Text(S.tr('首次登录会慢一些，请稍候'),
                     style: TextStyle(
@@ -2943,8 +2927,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         decoration: BoxDecoration(
           color: context.subtleFill,
-          border: Border.all(
-              color: context.borderColor),
+          border: Border.all(color: context.borderColor),
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
         ),
         child: child,
@@ -2969,9 +2952,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               ? context.actionColor.withValues(alpha: 0.04)
               : context.subtleFill,
           border: Border.all(
-            color: selected
-                ? context.actionColor
-                : context.borderColor,
+            color: selected ? context.actionColor : context.borderColor,
             width: 1,
           ),
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -2982,8 +2963,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           Expanded(
             child: Text(title,
                 style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    color: context.textPrimary)),
+                    fontSize: AppTheme.fontBody, color: context.textPrimary)),
           ),
           if (selected)
             Icon(Icons.check_rounded, size: 17, color: context.actionColor),
@@ -3005,8 +2985,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(S.tr('清空'),
-                style: const TextStyle(color: Colors.red)),
+            child: Text(S.tr('清空'), style: const TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -3092,9 +3071,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     Column(children: [
                       _simpleHeader(dates),
                       if (_courses.isNotEmpty && !_hintDismissed)
-                        Align(alignment: Alignment.centerRight, child: Padding(
-                          padding: const EdgeInsets.only(right: 10),
-                          child: _courseHint(courseBackgroundInk(context) ?? context.textPrimary))),
+                        Align(
+                            alignment: Alignment.centerRight,
+                            child: Padding(
+                                padding: const EdgeInsets.only(right: 10),
+                                child: _courseHint(
+                                    courseBackgroundInk(context) ??
+                                        context.textPrimary))),
                     ])
                   else
                     _buildHomeHeader(
@@ -3140,18 +3123,27 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
 
   /// 构建某一教学周的课表网格。
   /// 课程卡片作为绝对定位的 overlay，支持连续多节合并成一块。
-  Widget _courseHint(Color ink) => Row(mainAxisSize: MainAxisSize.min, children: [
-    Flexible(child: Tooltip(
-      message: '长按课程可调课、停课或添加待办',
-      child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.touch_app_outlined, size: 14, color: ink),
-        const SizedBox(width: 3),
-        Text('长按课程', style: TextStyle(fontSize: 12, color: ink)),
-      ])),
-    )),
-    SizedBox.square(dimension: 36, child: IconButton(tooltip: '关闭长按提示', padding: EdgeInsets.zero,
-      onPressed: _dismissCourseHint, icon: Icon(Icons.close_rounded, color: ink, size: 16))),
-  ]);
+  Widget _courseHint(Color ink) =>
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(
+            child: Tooltip(
+          message: '长按课程可调课、停课或添加待办',
+          child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.touch_app_outlined, size: 14, color: ink),
+                const SizedBox(width: 3),
+                Text('长按课程', style: TextStyle(fontSize: 12, color: ink)),
+              ])),
+        )),
+        SizedBox.square(
+            dimension: 36,
+            child: IconButton(
+                tooltip: '关闭长按提示',
+                padding: EdgeInsets.zero,
+                onPressed: _dismissCourseHint,
+                icon: Icon(Icons.close_rounded, color: ink, size: 16))),
+      ]);
 
   Widget _simpleHeader(CourseDayHeader dates) {
     final date = CourseStorage.firstVisibleDay(
@@ -3267,12 +3259,13 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           if (!mounted) return;
           await ref.read(courseProvider.notifier).load();
           if (mounted) await _load();
-        },blocks:_blocks, exams:_examRows,table:_activeTableId);
+        }, blocks: _blocks, exams: _examRows, table: _activeTableId);
       },
-      onSuspended:(rows,w,d)=>restoreSuspended(context,rows,w,d,_activeTableId,()async{
-        if(!mounted)return;
+      onSuspended: (rows, w, d) =>
+          restoreSuspended(context, rows, w, d, _activeTableId, () async {
+        if (!mounted) return;
         await ref.read(courseProvider.notifier).load();
-        if(mounted)await _load();
+        if (mounted) await _load();
       }),
       onOpenDetail: (course) => byId.containsKey(course.id)
           ? WeekExam.show(context, [byId[course.id]!])
@@ -3322,9 +3315,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final t = context.tokens;
     // 深色面板上的默认主题色也是深灰，前景需单独校正，不改用户配色。
     final primary = context.actionColor;
-    final headerInk = isDark
-        ? t.ink
-        : (primary.computeLuminance() > .38 ? t.ink : primary);
+    final headerInk =
+        isDark ? t.ink : (primary.computeLuminance() > .38 ? t.ink : primary);
     final isStomp = t.style == AppDesignStyle.stompboxGig;
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
     final hasBgImg = CourseBackground.image != null;
@@ -3380,14 +3372,17 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
           ),
         );
       }
-      return SizedBox.square(dimension: 42, child: IconButton(
-         key: key,
-         style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-        padding:EdgeInsets.zero,
-        icon: icon,
-        tooltip: tooltip,
-        onPressed: onPressed,
-      ));
+      return SizedBox.square(
+          dimension: 42,
+          child: IconButton(
+            key: key,
+            style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            padding: EdgeInsets.zero,
+            icon: icon,
+            tooltip: tooltip,
+            onPressed: onPressed,
+          ));
     }
 
     final BoxDecoration headerDecoration = t.style.isClassic
@@ -3495,64 +3490,60 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             angleDegrees: -2.5,
             fontSize: 9.5,
           )
-else if (t.style == AppDesignStyle.lilacBento)
-                      LilacBentoPill(
-                        label: S.trArgs('今日 {n} 门', {'n': todayCount}),
-                        fillColor: LilacBentoPalette.lime,
-                        height: 22,
-                      )
-                    else if (t.style == AppDesignStyle.stubClub)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: StubClubPalette.mustard,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                              color: StubClubPalette.ink, width: 1.3),
-                        ),
-                        child: Text(
-                          S.trArgs('今日 {n} 门', {'n': todayCount}),
-                          style: const TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            fontWeight: FontWeight.w800,
-                            color: StubClubPalette.ink,
-                          ),
-                        ),
-                      )
-                    else if (t.style == AppDesignStyle.bisqueDrip)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: DesignTokens.bisquePersimmon,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          S.trArgs('今日 {n} 门', {'n': todayCount}),
-                          style: const TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            fontWeight: FontWeight.w700,
-                            color: DesignTokens.bisqueCream,
-                          ),
-                        ),
-                      )
-                    else if (t.isNativeChrome)
-                      LiquidChromeMetalBox(
-                        tone: LiquidChromeMetalTone.solid,
-                        borderRadius: 999,
-                        elevated: false,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 9, vertical: 3),
-                        child: Text(
-                          S.trArgs('今日 {n} 门', {'n': todayCount}),
-                          style: const TextStyle(
-                            fontSize: AppTheme.fontCaption,
-                            fontWeight: FontWeight.w700,
-                            color: LiquidChromePalette.rimBright,
-                          ),
-                        ),
-                      )
+        else if (t.style == AppDesignStyle.lilacBento)
+          LilacBentoPill(
+            label: S.trArgs('今日 {n} 门', {'n': todayCount}),
+            fillColor: LilacBentoPalette.lime,
+            height: 22,
+          )
+        else if (t.style == AppDesignStyle.stubClub)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: StubClubPalette.mustard,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: StubClubPalette.ink, width: 1.3),
+            ),
+            child: Text(
+              S.trArgs('今日 {n} 门', {'n': todayCount}),
+              style: const TextStyle(
+                fontSize: AppTheme.fontCaption,
+                fontWeight: FontWeight.w800,
+                color: StubClubPalette.ink,
+              ),
+            ),
+          )
+        else if (t.style == AppDesignStyle.bisqueDrip)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: DesignTokens.bisquePersimmon,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              S.trArgs('今日 {n} 门', {'n': todayCount}),
+              style: const TextStyle(
+                fontSize: AppTheme.fontCaption,
+                fontWeight: FontWeight.w700,
+                color: DesignTokens.bisqueCream,
+              ),
+            ),
+          )
+        else if (t.isNativeChrome)
+          LiquidChromeMetalBox(
+            tone: LiquidChromeMetalTone.solid,
+            borderRadius: 999,
+            elevated: false,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            child: Text(
+              S.trArgs('今日 {n} 门', {'n': todayCount}),
+              style: const TextStyle(
+                fontSize: AppTheme.fontCaption,
+                fontWeight: FontWeight.w700,
+                color: LiquidChromePalette.rimBright,
+              ),
+            ),
+          )
         else
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -3606,6 +3597,8 @@ else if (t.style == AppDesignStyle.lilacBento)
     if (t.isNativeChrome) {
       return LiquidChromeSurface(
         elevated: true,
+        // 课表头部只悬浮在静态课表底图（或已缓存的氛围底图）上。
+        preferAtmosphereCache: true,
         borderRadius: t.radiusMd,
         margin: const EdgeInsets.fromLTRB(10, 4, 10, 6),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),

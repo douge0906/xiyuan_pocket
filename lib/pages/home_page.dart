@@ -859,7 +859,7 @@ class HomePageState extends ConsumerState<HomePage>
                 padding: EdgeInsets.only(
                     top: MediaQuery.paddingOf(context).top +
                         (headerFirst ? 0 : 48)),
-                child: CustomScrollView(
+                child: BackdropGroup(child: CustomScrollView(
                   slivers: [
                     for (final block in order) ...[
                       if (block == HomePrefs.idHeader)
@@ -1146,13 +1146,14 @@ Material(
                         child: SizedBox(
                             height: 24 + MediaQuery.paddingOf(context).bottom)),
                   ],
-                ),
+                )),
               ),
             ),
             Positioned(
               top: MediaQuery.of(context).padding.top + 2,
               right: 6,
-              child: _homeActions(),
+              // 两个悬浮按钮不重叠、滤镜相同：共享一次背景快照与一次模糊。
+              child: BackdropGroup(child: _homeActions()),
             ),
           ],
         ),

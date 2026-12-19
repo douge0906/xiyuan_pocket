@@ -749,6 +749,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
           growPx: 7.0,
           builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
             variant: LiquidGlassVariant.clear,
+            preferAtmosphereCache: true,
             borderRadius: 999,
             width: 40,
             height: 40,
@@ -815,7 +816,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
 
   /// 默认形态：单列平铺（历史版本的样子）。
   Widget _flatList(List<ToolModel> tools) {
-    return ListView.builder(
+    return BackdropGroup(child: ListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), // v1.7.1 统一页面边距：原 18
       itemCount: tools.length + 1,
       itemBuilder: (context, index) {
@@ -840,7 +841,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
           ),
         );
       },
-    );
+    ));
   }
 
   /// 分组形态：用户自己打开才走这里。四块两列格子。

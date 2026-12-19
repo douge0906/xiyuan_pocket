@@ -7,10 +7,11 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 
 import '../services/ui_prefs.dart';
+import 'native_atmosphere_cache.dart';
 
 /// iOS 26 Liquid Glass GPU 着色器缓存（参考 0kzh/glisse 光学模型）。
 ///
-/// 固定 iOS 导航使用屏幕空间着色器，滚动卡片使用局部透镜与实时背景模糊。
+/// 固定 iOS 导航使用屏幕空间着色器，滚动卡片优先使用局部透镜采样预模糊氛围图。
 class LiquidGlassShader {
   LiquidGlassShader._();
 
@@ -167,6 +168,7 @@ class LiquidGlassSurface extends StatefulWidget {
     this.pointerNorm = const Offset(0.5, 0.5),
     this.pressStrength = 0.0,
     this.clipBehavior = Clip.antiAlias,
+    this.preferAtmosphereCache,
   });
 
   final Widget child;
@@ -182,6 +184,13 @@ class LiquidGlassSurface extends StatefulWidget {
   final Offset pointerNorm;
   final double pressStrength;
   final Clip clipBehavior;
+
+  /// 是否允许直接采样“预模糊的 Native 氛围底图”。
+  ///
+  /// `null`（默认）：仅 regular 卡片在 Native 液态玻璃氛围页内启用；
+  /// `true`：确认该表面只盖在氛围底图上（如首页 Hero 概览、提问胶囊）；
+  /// `false`：始终实时 BackdropFilter（悬浮在滚动内容之上的按钮/底栏）。
+  final bool? preferAtmosphereCache;
 
   @override
   State<LiquidGlassSurface> createState() => _LiquidGlassSurfaceState();
@@ -248,6 +257,17 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
     }
 
     // 透明着色叠在实时背景上。透镜只作用于背景，文字和触控区域不缩放。
+    final preferCache = widget.preferAtmosphereCache ??
+        (widget.variant == LiquidGlassVariant.regular);
+    final atmosphereScope = preferCache
+        ? NativeAtmosphereScope.maybeOf(context, NativeAtmosphereMaterial.glass)
+        : null;
+    final atmosphereImage = atmosphereScope?.assets.image(
+      logical: atmosphereScope.logicalSize,
+      dpr: atmosphereScope.dpr,
+      sigma: spec.blur,
+    );
+    final cachedLens = atmosphereImage != null && !_useScreenShader;
     final local = ClipRRect(
       borderRadius: radiusObj,
       clipBehavior: widget.clipBehavior == Clip.none
@@ -257,19 +277,31 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
         fit: StackFit.passthrough,
         children: [
           Positioned.fill(
-            child: _LocalGlassLens(
-              spec: spec,
-              scale: widget.refractionScale,
-              pointer: widget.pointerNorm,
-              pressure: widget.pressStrength,
-            ),
+            child: cachedLens
+                ? LiquidGlassCachedLens._(
+                    image: atmosphereImage,
+                    viewport: atmosphereScope!.logicalSize,
+                    hostKey: atmosphereScope.hostKey,
+                    spec: spec,
+                    scale: widget.refractionScale,
+                    pointer: widget.pointerNorm,
+                    pressure: widget.pressStrength,
+                    shadows: effectiveShadows,
+                  )
+                : _LocalGlassLens(
+                    spec: spec,
+                    scale: widget.refractionScale,
+                    pointer: widget.pointerNorm,
+                    pressure: widget.pressStrength,
+                  ),
           ),
           CustomPaint(
-            foregroundPainter: _LiquidGlassFallbackPainter(
+            foregroundPainter: _CachedGlassEdgePainter(
               borderRadius: widget.borderRadius,
               isDark: isDark,
               alongRim: spec.rimMode > 0.5,
               rimShine: isDark ? spec.rimShineDark : spec.rimShineLight,
+              dpr: dpr,
               pointerNorm: widget.pointerNorm,
               pressStrength: widget.pressStrength,
             ),
@@ -338,22 +370,79 @@ class _LocalGlassLens extends StatelessWidget {
         size.width * (0.5 + (pointer.dx - 0.5) * touch),
         size.height * (0.5 + (pointer.dy - 0.5) * touch),
       );
+      final blur = ui.ImageFilter.blur(
+        sigmaX: spec.blur,
+        sigmaY: spec.blur,
+        tileMode: ui.TileMode.clamp,
+      );
       final lens = Matrix4.identity()
         ..translate((1 - zoom) * focus.dx, (1 - zoom) * focus.dy)
         ..scale(zoom);
+      final filter = ui.ImageFilter.compose(
+        inner: blur,
+        outer: ui.ImageFilter.matrix(lens.storage,
+            filterQuality: FilterQuality.low),
+      );
       return RepaintBoundary(
-        child: BackdropFilter(
-          filter: ui.ImageFilter.compose(
-            inner: ui.ImageFilter.blur(
-              sigmaX: spec.blur,
-              sigmaY: spec.blur,
-              tileMode: ui.TileMode.clamp,
-            ),
-            outer: ui.ImageFilter.matrix(lens.storage,
-                filterQuality: FilterQuality.low),
-          ),
+        child: BackdropFilter.grouped(
+          filter: filter,
           child: const SizedBox.expand(),
         ),
+      );
+    });
+  }
+}
+
+/// 采样预模糊氛围底图的透镜：与 [_LocalGlassLens] 相同的居中缩放/按压焦点光学，
+/// 采样预模糊氛围底图的玻璃透镜：与实时透镜相同的光学缩放，
+/// 但不再触发 BackdropFilter 的每帧背景快照与高斯模糊。
+/// 类型公开仅供测试断言玻璃透镜仍在渲染；构造参数保持库私有。
+class LiquidGlassCachedLens extends StatelessWidget {
+  const LiquidGlassCachedLens._({
+    required ui.Image image,
+    required Size viewport,
+    required GlobalKey hostKey,
+    required _GlassOpticsSpec spec,
+    required double scale,
+    required Offset pointer,
+    required double pressure,
+    required List<BoxShadow> shadows,
+  })  : _image = image,
+        _viewport = viewport,
+        _hostKey = hostKey,
+        _spec = spec,
+        _scale = scale,
+        _pointer = pointer,
+        _pressure = pressure,
+        _shadows = shadows;
+
+  final ui.Image _image;
+  final Size _viewport;
+  final GlobalKey _hostKey;
+  final _GlassOpticsSpec _spec;
+  final double _scale;
+  final Offset _pointer;
+  final double _pressure;
+  final List<BoxShadow> _shadows;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (_, bounds) {
+      final size = bounds.biggest;
+      if (size.isEmpty) return const SizedBox.shrink();
+      final touch = _pressure.clamp(0.0, 1.0);
+      final zoom = 1 + (_spec.zoom - 1) * _scale.clamp(0.0, 1.5) * (1 + touch);
+      final focus = Offset(
+        size.width * (0.5 + (_pointer.dx - 0.5) * touch),
+        size.height * (0.5 + (_pointer.dy - 0.5) * touch),
+      );
+      return NativeAtmosphereSample(
+        image: _image,
+        viewport: _viewport,
+        hostKey: _hostKey,
+        zoom: zoom,
+        focus: focus,
+        colorFilter: _glassShadowInteriorFilter(_shadows, size),
       );
     });
   }
@@ -602,6 +691,10 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
   Offset _dragDelta = Offset.zero;
   Offset? _downLocal;
   Size _boxSize = const Size(48, 48);
+  final ValueNotifier<Offset> _pointerNotifier =
+      ValueNotifier<Offset>(const Offset(0.5, 0.5));
+  final ValueNotifier<Offset> _dragNotifier =
+      ValueNotifier<Offset>(Offset.zero);
 
   static const _pressSpring = SpringDescription(
     mass: 1.0,
@@ -630,6 +723,8 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
   void dispose() {
     _scaleCtrl.dispose();
     _glowCtrl.dispose();
+    _pointerNotifier.dispose();
+    _dragNotifier.dispose();
     super.dispose();
   }
 
@@ -640,7 +735,15 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
       target,
       _scaleCtrl.velocity,
     );
-    _scaleCtrl.animateWith(sim);
+    if (target == 0.0) {
+      // 弹簧按容差停止时会残留极小偏移；不精确归零会让外层 Transform 永久留在
+      // 合成树里，手势结束后每一帧仍按非整数比例重采样整张卡片。
+      _scaleCtrl.animateWith(sim).whenComplete(() {
+        if (mounted && _downLocal == null) _scaleCtrl.value = 0.0;
+      });
+    } else {
+      _scaleCtrl.animateWith(sim);
+    }
   }
 
   void _updatePointer(Offset local) {
@@ -650,23 +753,23 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
     }
     final w = math.max(_boxSize.width, 1.0);
     final h = math.max(_boxSize.height, 1.0);
-    setState(() {
-      _pointerNorm = Offset(
-        (local.dx / w).clamp(0.0, 1.0),
-        (local.dy / h).clamp(0.0, 1.0),
-      );
-      if (widget.enableStretch && _downLocal != null) {
-        final raw = local - _downLocal!;
-        final dist = raw.distance;
-        if (dist > 0.1) {
-          final rubber = 1.0 - 1.0 / (1.0 + dist / (h * 3.5));
-          _dragDelta = Offset(
-            (raw.dx / dist) * 5.0 * rubber,
-            (raw.dy / dist) * 5.0 * rubber,
-          );
-        }
+    _pointerNorm = Offset(
+      (local.dx / w).clamp(0.0, 1.0),
+      (local.dy / h).clamp(0.0, 1.0),
+    );
+    if (widget.enableStretch && _downLocal != null) {
+      final raw = local - _downLocal!;
+      final dist = raw.distance;
+      if (dist > 0.1) {
+        final rubber = 1.0 - 1.0 / (1.0 + dist / (h * 3.5));
+        _dragDelta = Offset(
+          (raw.dx / dist) * 5.0 * rubber,
+          (raw.dy / dist) * 5.0 * rubber,
+        );
       }
-    });
+    }
+    _pointerNotifier.value = _pointerNorm;
+    _dragNotifier.value = _dragDelta;
   }
 
   void _handleDown(PointerDownEvent e) {
@@ -684,7 +787,8 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
   void _handleRelease() {
     _downLocal = null;
     if (_dragDelta != Offset.zero) {
-      setState(() => _dragDelta = Offset.zero);
+      _dragDelta = Offset.zero;
+      _dragNotifier.value = _dragDelta;
     }
     _springTo(0.0, _releaseSpring);
     _glowCtrl.reverse();
@@ -700,20 +804,38 @@ class _LiquidGlassInteractiveState extends State<LiquidGlassInteractive>
       onPointerUp: motion == 0 ? null : (_) => _handleRelease(),
       onPointerCancel: motion == 0 ? null : (_) => _handleRelease(),
       child: AnimatedBuilder(
-        animation: Listenable.merge([_scaleCtrl, _glowCtrl]),
-        builder: (context, _) {
+        // 缩放弹簧只重建外层 Transform；内容子树作为 child 复用，
+        // 不再每帧重建整张液态玻璃表面。
+        animation: Listenable.merge([_scaleCtrl, _dragNotifier]),
+        child: ValueListenableBuilder<Offset>(
+          valueListenable: _pointerNotifier,
+          builder: (context, pointerNorm, _) => AnimatedBuilder(
+            animation: _glowCtrl,
+            builder: (context, _) => widget.builder(
+              context,
+              pointerNorm,
+              _glowCtrl.value * motion,
+            ),
+          ),
+        ),
+        builder: (context, child) {
           final longest =
               math.max(_boxSize.width, _boxSize.height).clamp(32.0, 600.0);
           final growFactor = (widget.growPx / longest).clamp(0.015, 0.18);
           final s =
               (1.0 + _scaleCtrl.value * growFactor * motion).clamp(0.92, 1.24);
+          final drag = _dragNotifier.value;
+          final dx = drag.dx * motion;
+          final dy = drag.dy * motion;
+          if ((s - 1.0).abs() < 1e-6 && dx.abs() < 1e-6 && dy.abs() < 1e-6) {
+            return child!;
+          }
           return Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()
-              ..translate(_dragDelta.dx * motion, _dragDelta.dy * motion)
+              ..translate(dx, dy)
               ..scale(s, s),
-            child:
-                widget.builder(context, _pointerNorm, _glowCtrl.value * motion),
+            child: child,
           );
         },
       ),
@@ -899,4 +1021,322 @@ class _LiquidGlassFallbackPainter extends CustomPainter {
       old.rimShine != rimShine ||
       old.pointerNorm != pointerNorm ||
       old.pressStrength != pressStrength;
+}
+
+/// 玻璃描边/高光环的缓存图像画师：
+/// 5 层圆角矩形渐变/描边改为 1 次纹理贴回；按压时复用同一贴回结果，
+/// 仅叠加一张纹理化径向高光，不再切回实时渐变画师。
+class _CachedGlassEdgePainter extends CustomPainter {
+  _CachedGlassEdgePainter({
+    required this.borderRadius,
+    required this.isDark,
+    required this.alongRim,
+    required this.rimShine,
+    required this.dpr,
+    required this.pointerNorm,
+    required this.pressStrength,
+  });
+
+  final double borderRadius;
+  final bool isDark;
+  final bool alongRim;
+  final double rimShine;
+  final double dpr;
+  final Offset pointerNorm;
+  final double pressStrength;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final image = _GlassRimAssets.instance.image(
+      size: size,
+      dpr: dpr,
+      borderRadius: borderRadius,
+      isDark: isDark,
+      alongRim: alongRim,
+      rimShine: rimShine,
+    );
+    if (image != null) {
+      // 在 1/dpr 的局部坐标里按图像自身像素尺寸贴回（等价物理 1:1）。
+      // 实测只有 drawImageRect(src=整图, dst=图像尺寸) 走 Impeller 快速路径；
+      // canvas.drawImage 或把 dst 直接写成语义尺寸会慢约 5 倍（~6.5ms/帧）。
+      canvas.save();
+      canvas.scale(1 / dpr);
+      final w = image.width.toDouble();
+      final h = image.height.toDouble();
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, w, h),
+        Rect.fromLTWH(0, 0, w, h),
+        Paint()
+          ..filterQuality = FilterQuality.none
+          ..isAntiAlias = false,
+      );
+      canvas.restore();
+    } else {
+      _LiquidGlassFallbackPainter(
+        borderRadius: borderRadius,
+        isDark: isDark,
+        alongRim: alongRim,
+        rimShine: rimShine,
+        pointerNorm: const Offset(0.5, 0.5),
+        pressStrength: 0,
+      ).paint(canvas, size);
+    }
+    // 按压只叠加随手指移动的径向高光；静态描边仍贴缓存图，避免按压动画期间
+    // 每帧重画五层渐变描边。
+    if (pressStrength > 0.001) {
+      final center = Offset(
+        pointerNorm.dx * size.width,
+        pointerNorm.dy * size.height,
+      );
+      final spotR = math.max(math.min(size.width, size.height) * 1.1, 72.0);
+      final glow = _GlassGlowAssets.instance.image;
+      if (glow != null) {
+        canvas.drawImageRect(
+          glow,
+          Rect.fromLTWH(0, 0, glow.width.toDouble(), glow.height.toDouble()),
+          Rect.fromCircle(center: center, radius: spotR),
+          Paint()
+            ..filterQuality = FilterQuality.low
+            ..isAntiAlias = false
+            ..colorFilter = ColorFilter.mode(
+              Colors.white.withValues(
+                alpha: (isDark ? 0.20 : 0.28) * pressStrength,
+              ),
+              BlendMode.modulate,
+            ),
+        );
+        return;
+      }
+      final spotPaint = Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white
+                .withValues(alpha: (isDark ? 0.20 : 0.28) * pressStrength),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: spotR));
+      // 外层的 ClipRRect 已把整个表面裁到圆角内，这里无需再次 clipRRect：
+      // 省掉按压动画里每帧额外的一次圆角裁剪合成。
+      canvas.drawCircle(center, spotR, spotPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CachedGlassEdgePainter old) =>
+      old.borderRadius != borderRadius ||
+      old.isDark != isDark ||
+      old.alongRim != alongRim ||
+      old.rimShine != rimShine ||
+      old.dpr != dpr ||
+      old.pressStrength != pressStrength ||
+      (pressStrength > 0.001 && old.pointerNorm != pointerNorm);
+}
+
+/// 按压径向高光只随位置/强度变化，预渲染一张白→透明的径向纹理，
+/// 每帧改为一次快速纹理贴回，避免大圆面积每帧运行径向渐变着色器。
+class _GlassGlowAssets {
+  _GlassGlowAssets._();
+
+  static final _GlassGlowAssets instance = _GlassGlowAssets._();
+  static const int _side = 512;
+  ui.Image? _image;
+
+  ui.Image? get image {
+    final existing = _image;
+    if (existing != null) return existing;
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final rect = Rect.fromLTWH(0, 0, _side.toDouble(), _side.toDouble());
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          colors: const [Colors.white, Color(0x00FFFFFF)],
+        ).createShader(rect),
+    );
+    final picture = recorder.endRecording();
+    try {
+      _image = picture.toImageSync(_side, _side);
+    } catch (_) {
+      return null;
+    } finally {
+      picture.dispose();
+    }
+    return _image;
+  }
+}
+
+/// 按 (逻辑尺寸, dpr, 圆角, 明暗, 描边样式, 高光强度) 缓存描边覆盖图。
+/// 离屏按物理像素 1:1 渲染，避免卡片区域每帧重复计算多层渐变着色。
+class _GlassRimAssets {
+  _GlassRimAssets._();
+
+  static final _GlassRimAssets instance = _GlassRimAssets._();
+
+  final Map<String, ui.Image> _images = {};
+  static const int _maxImages = 14;
+
+  ui.Image? image({
+    required Size size,
+    required double dpr,
+    required double borderRadius,
+    required bool isDark,
+    required bool alongRim,
+    required double rimShine,
+  }) {
+    if (!size.width.isFinite || !size.height.isFinite || size.isEmpty) {
+      return null;
+    }
+    if (dpr <= 0) return null;
+    final key =
+        '${size.width.toStringAsFixed(2)}x${size.height.toStringAsFixed(2)}'
+        '@${dpr.toStringAsFixed(2)}|r${borderRadius.toStringAsFixed(2)}'
+        '|$isDark|$alongRim|${rimShine.toStringAsFixed(4)}';
+    final cached = _images.remove(key);
+    if (cached != null) {
+      _images[key] = cached;
+      return cached;
+    }
+    final image = _render(
+      size,
+      dpr,
+      borderRadius,
+      isDark,
+      alongRim,
+      rimShine,
+    );
+    if (image == null) return null;
+    _images[key] = image;
+    while (_images.length > _maxImages) {
+      _images.remove(_images.keys.first)?.dispose();
+    }
+    return image;
+  }
+
+  /// 同步生成，首帧即稳定：避免异步就绪后再重绘导致描边跳动。
+  ui.Image? _render(
+    Size size,
+    double dpr,
+    double borderRadius,
+    bool isDark,
+    bool alongRim,
+    double rimShine,
+  ) {
+    final pw = math.max(1, (size.width * dpr).round());
+    final ph = math.max(1, (size.height * dpr).round());
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.scale(pw / size.width, ph / size.height);
+    _LiquidGlassFallbackPainter(
+      borderRadius: borderRadius,
+      isDark: isDark,
+      alongRim: alongRim,
+      rimShine: rimShine,
+      pointerNorm: const Offset(0.5, 0.5),
+      pressStrength: 0,
+    ).paint(canvas, size);
+    final picture = recorder.endRecording();
+    try {
+      return picture.toImageSync(pw, ph);
+    } catch (_) {
+      // 只覆盖同步录制/句柄创建失败；栅格化错误由引擎在绘制时抛出，不在此吞掉。
+      return null;
+    } finally {
+      picture.dispose();
+    }
+  }
+}
+
+/// 原版实时 BackdropFilter 会采样卡片自身 BoxShadow。缓存路径共享的是未叠阴影的
+/// 预模糊底图，因此在透镜既有的一次取图中用仿射色彩矩阵合成阴影：
+/// B' = S_premultiplied + (1 - S_alpha) * B。覆盖按卡片尺寸取内区平均，
+/// 避免为每张卡增加一次整卡半透明纹理填充。
+ui.ColorFilter? _glassShadowInteriorFilter(List<BoxShadow> shadows, Size size) {
+  if (shadows.isEmpty || size.isEmpty) return null;
+  var alpha = 0.0;
+  var pr = 0.0;
+  var pg = 0.0;
+  var pb = 0.0;
+  for (final shadow in shadows) {
+    final coverage = _shadowInteriorCoverage(shadow, size);
+    if (coverage <= 0.0) continue;
+    final ai = shadow.color.a * coverage;
+    if (ai <= 0.0) continue;
+    final keep = 1.0 - ai;
+    pr = pr * keep + shadow.color.r * 255.0 * ai;
+    pg = pg * keep + shadow.color.g * 255.0 * ai;
+    pb = pb * keep + shadow.color.b * 255.0 * ai;
+    alpha = alpha * keep + ai;
+  }
+  if (alpha <= 0.0) return null;
+  final kb = 1.0 - alpha.clamp(0.0, 1.0);
+  return ui.ColorFilter.matrix(<double>[
+    kb,
+    0,
+    0,
+    0,
+    pr,
+    0,
+    kb,
+    0,
+    0,
+    pg,
+    0,
+    0,
+    kb,
+    0,
+    pb,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+}
+
+/// 高斯模糊圆角矩形的阴影在卡片内部平均覆盖率。两个轴可分离为模糊区间
+/// 覆盖率的乘积；用中点积分近似，矩形的边界空出不靠固定常数硬编码。
+double _shadowInteriorCoverage(BoxShadow shadow, Size size) {
+  if (shadow.blurStyle != BlurStyle.normal) return 0.0;
+  final sigma = shadow.blurSigma;
+  final left = shadow.offset.dx - shadow.spreadRadius;
+  final top = shadow.offset.dy - shadow.spreadRadius;
+  final right = size.width + shadow.offset.dx + shadow.spreadRadius;
+  final bottom = size.height + shadow.offset.dy + shadow.spreadRadius;
+  if (sigma <= 0.001) {
+    final x = (right.clamp(0.0, size.width) - left.clamp(0.0, size.width)) /
+        size.width;
+    final y = (bottom.clamp(0.0, size.height) - top.clamp(0.0, size.height)) /
+        size.height;
+    return (x * y).clamp(0.0, 1.0);
+  }
+  return _axisShadowCoverage(size.width, left, right, sigma) *
+      _axisShadowCoverage(size.height, top, bottom, sigma);
+}
+
+double _axisShadowCoverage(
+    double length, double low, double high, double sigma) {
+  const samples = 12;
+  var sum = 0.0;
+  for (var i = 0; i < samples; i++) {
+    final t = (i + 0.5) / samples * length;
+    sum +=
+        _normalCdf((t - low) / sigma) * (1.0 - _normalCdf((t - high) / sigma));
+  }
+  return sum / samples;
+}
+
+/// Abramowitz–Stegun 7.1.26 正态分布近似，用于阴影边缘模糊覆盖率估算。
+double _normalCdf(double z) {
+  final x = z.abs() / math.sqrt2;
+  final t = 1.0 / (1.0 + 0.3275911 * x);
+  final poly =
+      ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) *
+                  t +
+              0.254829592) *
+          t;
+  final erf = 1.0 - poly * math.exp(-x * x);
+  return z >= 0 ? 0.5 * (1.0 + erf) : 0.5 * (1.0 - erf);
 }

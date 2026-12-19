@@ -562,6 +562,7 @@ class _HomeTodoListState extends State<HomeTodoList>
           growPx: 8.0,
           builder: (context, pointerNorm, pressStrength) => LiquidGlassSurface(
             variant: LiquidGlassVariant.clear,
+            preferAtmosphereCache: true,
             borderRadius: 999,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
             pointerNorm: pointerNorm,
