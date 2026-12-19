@@ -334,6 +334,7 @@ class NativeAtmosphereSample extends LeafRenderObjectWidget {
     required this.hostKey,
     this.zoom = 1.0,
     this.focus = Offset.zero,
+    this.colorFilter,
   });
 
   final ui.Image image;
@@ -341,6 +342,7 @@ class NativeAtmosphereSample extends LeafRenderObjectWidget {
   final GlobalKey hostKey;
   final double zoom;
   final Offset focus;
+  final ui.ColorFilter? colorFilter;
 
   @override
   // ignore: library_private_types_in_public_api
@@ -351,6 +353,7 @@ class NativeAtmosphereSample extends LeafRenderObjectWidget {
         hostKey: hostKey,
         zoom: zoom,
         focus: focus,
+        colorFilter: colorFilter,
       );
 
   @override
@@ -363,7 +366,8 @@ class NativeAtmosphereSample extends LeafRenderObjectWidget {
       ..viewport = viewport
       ..hostKey = hostKey
       ..zoom = zoom
-      ..focus = focus;
+      ..focus = focus
+      ..colorFilter = colorFilter;
   }
 }
 
@@ -374,17 +378,20 @@ class _RenderNativeAtmosphereSample extends RenderBox {
     required GlobalKey hostKey,
     required double zoom,
     required Offset focus,
+    ui.ColorFilter? colorFilter,
   })  : _image = image,
         _viewport = viewport,
         _hostKey = hostKey,
         _zoom = zoom,
-        _focus = focus;
+        _focus = focus,
+        _colorFilter = colorFilter;
 
   ui.Image _image;
   Size _viewport;
   GlobalKey _hostKey;
   double _zoom;
   Offset _focus;
+  ui.ColorFilter? _colorFilter;
 
   set image(ui.Image value) {
     if (identical(value, _image)) return;
@@ -416,6 +423,12 @@ class _RenderNativeAtmosphereSample extends RenderBox {
     markNeedsPaint();
   }
 
+  set colorFilter(ui.ColorFilter? value) {
+    if (value == _colorFilter) return;
+    _colorFilter = value;
+    markNeedsPaint();
+  }
+
   @override
   bool get sizedByParent => true;
 
@@ -434,6 +447,7 @@ class _RenderNativeAtmosphereSample extends RenderBox {
       hostKey: _hostKey,
       zoom: _zoom,
       focus: _focus,
+      colorFilter: _colorFilter,
     );
   }
 }
@@ -561,6 +575,7 @@ void _paintNativeAtmosphereSample({
   required GlobalKey hostKey,
   required double zoom,
   required Offset focus,
+  ui.ColorFilter? colorFilter,
 }) {
   if (viewport.isEmpty || image.width == 0 || image.height == 0) return;
   final host = hostKey.currentContext?.findRenderObject();
@@ -611,7 +626,8 @@ void _paintNativeAtmosphereSample({
     srcRoi,
     Paint()
       ..filterQuality = FilterQuality.low
-      ..isAntiAlias = false,
+      ..isAntiAlias = false
+      ..colorFilter = colorFilter,
   );
   canvas.restore();
   canvas.restore();

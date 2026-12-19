@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xiyuan_pocket/services/course_storage.dart';
@@ -10,6 +11,7 @@ import 'package:xiyuan_pocket/pages/home/home_widgets.dart';
 import 'package:xiyuan_pocket/pages/message/message_cards.dart';
 import 'package:xiyuan_pocket/services/service_catalog.dart';
 import 'package:xiyuan_pocket/widgets/service_tile.dart';
+import 'package:xiyuan_pocket/widgets/service_entry.dart';
 import 'package:xiyuan_pocket/widgets/liquid_chrome.dart';
 import 'package:xiyuan_pocket/widgets/liquid_glass.dart';
 import 'package:xiyuan_pocket/widgets/native_atmosphere_cache.dart';
@@ -414,6 +416,180 @@ void main() {
             expect(changed.last - changed.first, greaterThan(40));
           });
         }
+
+        testWidgets('$label 缓存玻璃采样保留卡片阴影底合成，不额外提亮', (tester) async {
+          if (!glass) return;
+          theme();
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(320, 180);
+          addTearDown(tester.view.reset);
+          final key = GlobalKey();
+          final withShadow = ValueNotifier(true);
+          final useCache = ValueNotifier(true);
+          addTearDown(withShadow.dispose);
+          addTearDown(useCache.dispose);
+          await tester.pumpWidget(MaterialApp(
+            theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+            home: RepaintBoundary(
+              key: key,
+              child: StyleAtmosphereBackdrop(
+                scenic: false,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: withShadow,
+                  builder: (context, shadow, _) => ValueListenableBuilder<bool>(
+                    valueListenable: useCache,
+                    builder: (context, cache, _) => Center(
+                      child: SizedBox(
+                        width: 220,
+                        height: 100,
+                        child: LiquidGlassSurface(
+                          variant: LiquidGlassVariant.regular,
+                          borderRadius: 22,
+                          preferAtmosphereCache: cache,
+                          shadows: shadow ? null : const [],
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ));
+          await _settleNativeAtmosphereCaches(tester);
+          Future<double> centerLuminance() async {
+            final value = await tester.runAsync(() async {
+              final boundary = key.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+              final img = await boundary.toImage();
+              try {
+                final data =
+                    await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+                const offset = 4 * (90 * 320 + 160);
+                return [0, 1, 2]
+                        .map((c) => data!.getUint8(offset + c))
+                        .reduce((a, b) => a + b) /
+                    3;
+              } finally {
+                img.dispose();
+              }
+            });
+            return value!;
+          }
+
+          expect(find.byType(LiquidGlassCachedLens), findsOneWidget);
+          final shadowed = await centerLuminance();
+          withShadow.value = false;
+          await tester.pump();
+          await _settleNativeAtmosphereCaches(tester);
+          final plain = await centerLuminance();
+          expect(plain - shadowed, greaterThan(5),
+              reason: '原版实时底图会采到卡片自身 BoxShadow；缓存版若漏采会明显更亮');
+          withShadow.value = true;
+          useCache.value = false;
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expect(find.byType(BackdropFilter), findsOneWidget);
+          final realtime = await centerLuminance();
+          expect(shadowed - realtime, closeTo(0.0, 3.0),
+              reason:
+                  '缓存透镜含阴影结果须与实时 BackdropFilter 原版一致 cached=$shadowed realtime=$realtime plain=$plain');
+        });
+
+        testWidgets('$label 分组服务格子拖滑取消不误触，轻点触发，长按收藏', (tester) async {
+          if (style != AppDesignStyle.native) return;
+          theme();
+          var taps = 0;
+          var longPresses = 0;
+          await tester.pumpWidget(MaterialApp(
+            theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: ServiceEntry(
+                      tool: mainServices.first,
+                      favorite: false,
+                      onTap: () => taps++,
+                      onLongPress: () => longPresses++,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ));
+          final cell = find.byType(ServiceEntry);
+          final center = tester.getCenter(cell);
+          final haptics = <MethodCall>[];
+          tester.binding.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'HapticFeedback.vibrate') haptics.add(call);
+            return null;
+          });
+          addTearDown(() {
+            tester.binding.defaultBinaryMessenger
+                .setMockMethodCallHandler(SystemChannels.platform, null);
+          });
+          // 超时前快速拖滑：不得先创建水波纹/高亮动画（原 InkWell 会立即起
+          // InkSparkle，导致整张分组卡逐帧重绘）。
+          final quick = await tester.startGesture(center);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 20));
+          expect(tester.binding.transientCallbackCount, 0,
+              reason: '未到 kPressTimeout 且尚未点击，不应启动墨水动画');
+          await quick.moveBy(const Offset(40, 0));
+          await tester.pump();
+          await quick.up();
+          await tester.pumpAndSettle();
+          expect(taps, 0);
+          // 拖滑超 slop：按下超过 kPressTimeout 后也须立刻撤销，不触发点击。
+          final drag = await tester.startGesture(center);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+          await drag.moveBy(const Offset(40, 0));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.binding.transientCallbackCount, 0,
+              reason: '拖滑越过 slop 后须立刻撤销已经出现的按压反馈动画');
+          await drag.up();
+          await tester.pumpAndSettle();
+          expect(taps, 0);
+          expect(longPresses, 0);
+          // 轻点：与 InkWell 同样在未到 press timeout 时触发一次点击。
+          await tester.tap(cell);
+          await tester.pumpAndSettle();
+          expect(taps, 1);
+          // 键盘焦点与 Enter 激活，鼠标指针样式由 FocusableActionDetector 恢复。
+          Focus.of(tester.element(find.text(mainServices.first.name)))
+              .requestFocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(taps, 2);
+          // 长按：只触发收藏切换，不再误触普通点击。
+          final hold = await tester.startGesture(center);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 650));
+          await hold.up();
+          await tester.pumpAndSettle();
+          expect(longPresses, 1);
+          expect(taps, 2);
+          expect(
+              haptics.any((c) =>
+                  c.method == 'HapticFeedback.vibrate' && c.arguments == null),
+              isTrue,
+              reason: '长按收藏必须保留系统长按触感');
+          // 活动水波纹期间卸载页面也不能留下悬空 Material Ticker。
+          final active = await tester.startGesture(center);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 700));
+          await active.cancel();
+          expect(tester.takeException(), isNull);
+        });
 
         testWidgets('$label 课表自定义底色缓存按材质与配置签名隔离', (tester) async {
           theme();

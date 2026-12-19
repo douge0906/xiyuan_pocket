@@ -267,6 +267,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
       dpr: atmosphereScope.dpr,
       sigma: spec.blur,
     );
+    final cachedLens = atmosphereImage != null && !_useScreenShader;
     final local = ClipRRect(
       borderRadius: radiusObj,
       clipBehavior: widget.clipBehavior == Clip.none
@@ -276,7 +277,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
         fit: StackFit.passthrough,
         children: [
           Positioned.fill(
-            child: atmosphereImage != null && !_useScreenShader
+            child: cachedLens
                 ? LiquidGlassCachedLens._(
                     image: atmosphereImage,
                     viewport: atmosphereScope!.logicalSize,
@@ -285,6 +286,7 @@ class _LiquidGlassSurfaceState extends State<LiquidGlassSurface> {
                     scale: widget.refractionScale,
                     pointer: widget.pointerNorm,
                     pressure: widget.pressStrength,
+                    shadows: effectiveShadows,
                   )
                 : _LocalGlassLens(
                     spec: spec,
@@ -404,13 +406,15 @@ class LiquidGlassCachedLens extends StatelessWidget {
     required double scale,
     required Offset pointer,
     required double pressure,
+    required List<BoxShadow> shadows,
   })  : _image = image,
         _viewport = viewport,
         _hostKey = hostKey,
         _spec = spec,
         _scale = scale,
         _pointer = pointer,
-        _pressure = pressure;
+        _pressure = pressure,
+        _shadows = shadows;
 
   final ui.Image _image;
   final Size _viewport;
@@ -419,6 +423,7 @@ class LiquidGlassCachedLens extends StatelessWidget {
   final double _scale;
   final Offset _pointer;
   final double _pressure;
+  final List<BoxShadow> _shadows;
 
   @override
   Widget build(BuildContext context) {
@@ -437,6 +442,7 @@ class LiquidGlassCachedLens extends StatelessWidget {
         hostKey: _hostKey,
         zoom: zoom,
         focus: focus,
+        colorFilter: _glassShadowInteriorFilter(_shadows, size),
       );
     });
   }
@@ -1241,4 +1247,96 @@ class _GlassRimAssets {
       picture.dispose();
     }
   }
+}
+
+/// 原版实时 BackdropFilter 会采样卡片自身 BoxShadow。缓存路径共享的是未叠阴影的
+/// 预模糊底图，因此在透镜既有的一次取图中用仿射色彩矩阵合成阴影：
+/// B' = S_premultiplied + (1 - S_alpha) * B。覆盖按卡片尺寸取内区平均，
+/// 避免为每张卡增加一次整卡半透明纹理填充。
+ui.ColorFilter? _glassShadowInteriorFilter(List<BoxShadow> shadows, Size size) {
+  if (shadows.isEmpty || size.isEmpty) return null;
+  var alpha = 0.0;
+  var pr = 0.0;
+  var pg = 0.0;
+  var pb = 0.0;
+  for (final shadow in shadows) {
+    final coverage = _shadowInteriorCoverage(shadow, size);
+    if (coverage <= 0.0) continue;
+    final ai = shadow.color.a * coverage;
+    if (ai <= 0.0) continue;
+    final keep = 1.0 - ai;
+    pr = pr * keep + shadow.color.r * 255.0 * ai;
+    pg = pg * keep + shadow.color.g * 255.0 * ai;
+    pb = pb * keep + shadow.color.b * 255.0 * ai;
+    alpha = alpha * keep + ai;
+  }
+  if (alpha <= 0.0) return null;
+  final kb = 1.0 - alpha.clamp(0.0, 1.0);
+  return ui.ColorFilter.matrix(<double>[
+    kb,
+    0,
+    0,
+    0,
+    pr,
+    0,
+    kb,
+    0,
+    0,
+    pg,
+    0,
+    0,
+    kb,
+    0,
+    pb,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+}
+
+/// 高斯模糊圆角矩形的阴影在卡片内部平均覆盖率。两个轴可分离为模糊区间
+/// 覆盖率的乘积；用中点积分近似，矩形的边界空出不靠固定常数硬编码。
+double _shadowInteriorCoverage(BoxShadow shadow, Size size) {
+  if (shadow.blurStyle != BlurStyle.normal) return 0.0;
+  final sigma = shadow.blurSigma;
+  final left = shadow.offset.dx - shadow.spreadRadius;
+  final top = shadow.offset.dy - shadow.spreadRadius;
+  final right = size.width + shadow.offset.dx + shadow.spreadRadius;
+  final bottom = size.height + shadow.offset.dy + shadow.spreadRadius;
+  if (sigma <= 0.001) {
+    final x = (right.clamp(0.0, size.width) - left.clamp(0.0, size.width)) /
+        size.width;
+    final y = (bottom.clamp(0.0, size.height) - top.clamp(0.0, size.height)) /
+        size.height;
+    return (x * y).clamp(0.0, 1.0);
+  }
+  return _axisShadowCoverage(size.width, left, right, sigma) *
+      _axisShadowCoverage(size.height, top, bottom, sigma);
+}
+
+double _axisShadowCoverage(
+    double length, double low, double high, double sigma) {
+  const samples = 12;
+  var sum = 0.0;
+  for (var i = 0; i < samples; i++) {
+    final t = (i + 0.5) / samples * length;
+    sum +=
+        _normalCdf((t - low) / sigma) * (1.0 - _normalCdf((t - high) / sigma));
+  }
+  return sum / samples;
+}
+
+/// Abramowitz–Stegun 7.1.26 正态分布近似，用于阴影边缘模糊覆盖率估算。
+double _normalCdf(double z) {
+  final x = z.abs() / math.sqrt2;
+  final t = 1.0 / (1.0 + 0.3275911 * x);
+  final poly =
+      ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) *
+                  t +
+              0.254829592) *
+          t;
+  final erf = 1.0 - poly * math.exp(-x * x);
+  return z >= 0 ? 0.5 * (1.0 + erf) : 0.5 * (1.0 - erf);
 }
