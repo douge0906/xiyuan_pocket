@@ -1238,7 +1238,10 @@ class LiquidChromeSurface extends StatelessWidget {
           );
     return Container(
       margin: margin,
-      child: Stack(clipBehavior: Clip.none, children: [
+      // passthrough：把外层紧约束原样交给圆角铬面，使其铺满给定卡片/格子；
+      // 默认 loose 会放松给内容，背景随短文案收缩，左侧强调条便露出卡片底部。
+      child:
+          Stack(fit: StackFit.passthrough, clipBehavior: Clip.none, children: [
         Positioned.fill(
           child: CustomPaint(
             painter: _OutsideChromeShadowPainter(
