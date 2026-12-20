@@ -137,7 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
       '清理缓存与本机数据': '存储 清空 清除数据 清除缓存 重置 空间',
       '导航栏与布局管理': '底部导航 tab 标签栏 排序 侧边磁吸 灵动条 导航岛',
       '模式选择': '极简模式 普通模式 精简',
-      '界面风格 · 外观与深色模式': '界面与显示 暗色 黑夜 主题 经典 Native 原生 stompbox gig even keel bisque drip stub club lilac bento 液态铬 液态玻璃 材质 chrome glass 粗陶 票根 丁香便当 UI',
+      '界面风格 · 外观与深色模式': '界面与显示 暗色 黑夜 主题 经典 Native 原生 stompbox gig even keel bisque drip stub club lilac bento 液态铬 液态玻璃 材质 chrome glass 粗陶 票根 丁香便当 UI 导航栏 侧边磁吸 灵动条 导航岛',
       '应用背景 · 主题色与手绘背景': '壁纸 背景图 渐变 颜色 自定义',
       '课表背景 · 课程样式': '课程表 课程背景 透明度 行高 配色 wakeup 周次 调课方式 可视化调课 表单调课',
       '首页 · 布局管理': '首页个性化 首页设置 首页卡片 首页排序',

@@ -300,4 +300,72 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('第三步可选择侧边磁吸灵动条并在完成后持久化生效', (tester) async {
+    await pumpOnboarding(tester);
+    await tapText(tester, '开始设置');
+    await tapText(tester, '继续');
+
+    expect(find.text('导航栏形态'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('onboarding-nav-bottom')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('onboarding-nav-edge')),
+        findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('onboarding-nav-edge')));
+    await tester.pump(const Duration(milliseconds: 300));
+    // 未完成引导前不提前写盘
+    expect(NavPrefs.mode, NavBarMode.bottomBar);
+
+    await tapText(tester, '就这个');
+    await tapText(tester, '上一步');
+    // 往返步骤保留选择状态
+    await tapText(tester, '就这个');
+    await tapText(tester, '继续');
+    await tapText(tester, '继续');
+    await tapText(tester, '继续');
+    await tapText(tester, '我已阅读并同意');
+    await tapText(tester, '同意并去登录');
+
+    expect(NavPrefs.mode, NavBarMode.edgeMagneticIsland);
+    expect(NavPrefs.useEdgeMagneticIsland, isTrue);
+
+    // 模拟冷启动重读确认持久化
+    NavPrefs.modeNotifier.value = NavBarMode.bottomBar;
+    await NavPrefs.ensureLoaded();
+    expect(NavPrefs.mode, NavBarMode.edgeMagneticIsland);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('窄屏大字下模式与导航栏形态选择页零溢出', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 690);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(useMaterial3: true),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: const OnboardingPage(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 900));
+    await tapText(tester, '跳过');
+
+    expect(find.text('导航栏形态'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('onboarding-nav-edge')),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+  });
 }

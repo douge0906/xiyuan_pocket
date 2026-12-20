@@ -1592,3 +1592,786 @@ class _EdgeIslandPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _EdgeIslandPainter oldDelegate) => true;
 }
+
+// =============================================================================
+// 常驻底部磁吸灵动导航栏（BottomMagneticNavDock）
+//
+// 完整复刻「侧边磁吸快捷灵动条」的 240 Hz 弹簧物理、凹-凸液态边缘轮廓、
+// 向上高斯隆起（σ = 50pt）、磁吸图标放大（σ = 36pt，1.42x）、相邻磁斥推开
+// （σ = 80pt，15pt）、上方悬浮页名胶囊与触控涟漪，但保持底部常驻显示、无需先点开。
+// =============================================================================
+
+const double _kBottomBarContentH = 48.0;
+const double _kBottomAvatarR = 12.0;
+const List<double> _kBottomShadowW = <double>[2.0, 4.5, 8.0, 12.0];
+
+class _BottomGeo {
+  const _BottomGeo({
+    required this.depth,
+    required this.halfW,
+    required this.bulge,
+    required this.fx,
+    required this.centerX,
+  });
+
+  final double depth;
+  final double halfW;
+  final double bulge;
+  final double fx;
+  final double centerX;
+
+  double base(double e) {
+    if (e <= 0 || depth <= 0) return 0;
+    final rc = math.min(depth * 0.20, 10.0);
+    final rv = math.min(depth * 0.30, 14.0);
+    if (e < rc) {
+      return rc - math.sqrt(math.max(0.0, rc * rc - e * e));
+    }
+    if (e < rc + rv) {
+      final q = rv - (e - rc);
+      return depth - rv + math.sqrt(math.max(0.0, rv * rv - q * q));
+    }
+    return depth;
+  }
+
+  double profile(double x) {
+    final b = base(halfW - (x - centerX).abs());
+    if (b <= 0) return 0;
+    final dx = x - fx;
+    return b +
+        bulge * math.exp((-dx * dx) / (2 * 50 * 50)) * (b / math.max(depth, 1));
+  }
+}
+
+/// 常驻底部磁吸灵动导航栏（随 7 套 UI 风格自动同步材质、边框、阴影与装饰纹饰）。
+class BottomMagneticNavDock extends StatefulWidget {
+  const BottomMagneticNavDock({
+    super.key,
+    required this.visible,
+    required this.current,
+    required this.onSelect,
+    this.translucentBackdrop = false,
+  });
+
+  final List<NavPage> visible;
+  final NavPage current;
+  final ValueChanged<NavPage> onSelect;
+
+  /// 课表页带自定义全屏背景图/背景色时，经典风格允许柔和透底。
+  final bool translucentBackdrop;
+
+  @override
+  State<BottomMagneticNavDock> createState() => _BottomMagneticNavDockState();
+}
+
+class _BottomMagneticNavDockState extends State<BottomMagneticNavDock>
+    with SingleTickerProviderStateMixin {
+  final _Spring _mag = _Spring(320, 26);
+  late final Ticker _ticker;
+  final ValueNotifier<int> _paintTick = ValueNotifier<int>(0);
+  final List<_Ripple> _ripples = <_Ripple>[];
+
+  Duration? _lastTick;
+  double _clock = 0;
+  bool _touching = false;
+  int? _pointer;
+  NavPage? _lastEmitted;
+  double _fx = 0;
+  double _fy = _kBottomBarContentH * 0.5;
+  int _selIndex = 0;
+
+  int get _count => widget.visible.length;
+
+  int _indexOfCurrent() {
+    final idx = widget.visible.indexOf(widget.current);
+    return idx < 0 ? 0 : idx;
+  }
+
+  bool get _reduceMotion =>
+      UiPrefs.motionOff || MediaQuery.disableAnimationsOf(context);
+
+  @override
+  void initState() {
+    super.initState();
+    _selIndex = _indexOfCurrent();
+    _ticker = createTicker(_onTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant BottomMagneticNavDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.visible, widget.visible) ||
+        oldWidget.current != widget.current) {
+      if (!_touching) {
+        _selIndex = _indexOfCurrent();
+      } else if (_selIndex >= _count) {
+        _selIndex = math.max(0, _count - 1);
+      }
+      _paintTick.value++;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _paintTick.dispose();
+    super.dispose();
+  }
+
+  void _ensureTickerRunning() {
+    if (_reduceMotion) {
+      _mag.snapToTarget();
+      _ripples.clear();
+      _paintTick.value++;
+      return;
+    }
+    if (!_ticker.isActive) {
+      _lastTick = null;
+      _ticker.start();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final dtRaw = _lastTick == null
+        ? 1 / 60
+        : (elapsed - _lastTick!).inMicroseconds / 1000000.0;
+    _lastTick = elapsed;
+    if (dtRaw <= 0) return;
+
+    final dt = math.min(dtRaw, 0.05);
+    _clock += dt;
+
+    const subDt = 1 / 240;
+    final steps = math.max(1, (dt / subDt).ceil());
+    final h = dt / steps;
+    for (var i = 0; i < steps; i++) {
+      _mag.step(h);
+    }
+
+    _ripples.removeWhere((r) => _clock - r.t >= 0.55);
+    _paintTick.value++;
+
+    if (!_touching && _mag.isSettled && _ripples.isEmpty) {
+      _mag.snapToTarget();
+      _ticker.stop();
+    }
+  }
+
+  void _addRipple(double x, double y) {
+    if (_reduceMotion) return;
+    _ripples.add(_Ripple(x, y, _clock));
+    if (_ripples.length > 6) _ripples.removeAt(0);
+  }
+
+  double _spacingFor(double w) {
+    if (_count <= 1) return 0;
+    return _clamp((w - 64.0) / _count, 44.0, 62.0);
+  }
+
+  double _baseX(int i, double w) {
+    final midIdx = (_count - 1) / 2.0;
+    return w * 0.5 + (i - midIdx) * _spacingFor(w);
+  }
+
+  int _nearestIndex(double px, double w) {
+    if (_count <= 1) return 0;
+    var best = 0;
+    var bestD = double.infinity;
+    for (var i = 0; i < _count; i++) {
+      final d = (_baseX(i, w) - px).abs();
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  void _emitIndex(int index, double w, {required bool withRipple}) {
+    if (index < 0 || index >= _count) return;
+    _selIndex = index;
+    final page = widget.visible[index];
+    if (_lastEmitted != page) {
+      _lastEmitted = page;
+      Haptics.tap();
+      if (withRipple) {
+        _addRipple(_baseX(index, w), _kBottomBarContentH * 0.42);
+      }
+      widget.onSelect(page);
+    }
+  }
+
+  void _onPointerDown(PointerDownEvent e, double w) {
+    if (_pointer != null || _count == 0 || w <= 0) return;
+    _pointer = e.pointer;
+    _touching = true;
+    _lastEmitted = null;
+    _fx = e.localPosition.dx;
+    _fy = e.localPosition.dy;
+    _mag.target = 1.0;
+    final idx = _nearestIndex(_fx, w);
+    _emitIndex(idx, w, withRipple: true);
+    _ensureTickerRunning();
+  }
+
+  void _onPointerMove(PointerMoveEvent e, double w) {
+    if (_pointer != e.pointer || _count == 0 || w <= 0) return;
+    _fx = e.localPosition.dx;
+    _fy = e.localPosition.dy;
+    final idx = _nearestIndex(_fx, w);
+    if (idx != _selIndex) {
+      _emitIndex(idx, w, withRipple: true);
+    }
+    _ensureTickerRunning();
+  }
+
+  void _onPointerUp(PointerUpEvent e, double w) {
+    if (_pointer != e.pointer) return;
+    _pointer = null;
+    _touching = false;
+    _lastEmitted = null;
+    _mag.target = 0.0;
+    _addRipple(e.localPosition.dx, e.localPosition.dy);
+    _ensureTickerRunning();
+  }
+
+  void _onPointerCancel(PointerCancelEvent e) {
+    if (_pointer != e.pointer) return;
+    _pointer = null;
+    _touching = false;
+    _lastEmitted = null;
+    _mag.target = 0.0;
+    _ensureTickerRunning();
+  }
+
+  _BottomGeo _makeGeo(double w, double totalH) {
+    final itemsSpan = math.max(0, _count - 1) * _spacingFor(w);
+    final halfW = _clamp(itemsSpan * 0.5 + 36.0, 88.0, math.max(88.0, w * 0.5 - 12.0));
+    final pull = _clamp((_kBottomBarContentH * 0.5 - _fy) * 0.36, 0.0, 18.0);
+    return _BottomGeo(
+      depth: totalH,
+      halfW: halfW,
+      bulge: math.max(0.0, _mag.x) * (6.0 + pull),
+      fx: _fx,
+      centerX: w * 0.5,
+    );
+  }
+
+  _ItemState _itemState(_BottomGeo g, int i, double w, double totalH) {
+    final bx = _baseX(i, w);
+    final dx = bx - _fx;
+    final m = _clamp(_mag.x, 0.0, 1.0);
+    final gg = math.exp((-dx * dx) / (2 * 34 * 34));
+    final push = dx == 0
+        ? 0.0
+        : (dx > 0 ? 1.0 : -1.0) * 9.0 * m * math.exp((-dx * dx) / (2 * 76 * 76));
+    final ix = _clamp(bx + push, 22.0, math.max(22.0, w - 22.0));
+    final prof = math.min(g.profile(ix), totalH + 26.0);
+    final crestLift = math.max(0.0, prof - totalH);
+    const baseY = 18.5;
+    final iy = baseY - m * gg * 7.5 - crestLift * 0.30;
+    final scale = 1.0 + 0.26 * m * gg;
+    return _ItemState(
+      x: ix,
+      y: iy,
+      scale: scale,
+      opacity: 1.0,
+      ring: gg * m,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_count == 0) return const SizedBox.shrink();
+    final t = context.tokens;
+    final palette = _IslandPalette.of(t, AppTheme.primaryColor);
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    // 全面屏手势条（<=32dp）收紧底部死区，三键导航（>32dp）完整避让系统栏。
+    final effectiveBottom = bottomInset > 32.0
+        ? bottomInset
+        : math.max(0.0, bottomInset - 12.0);
+    final totalH = _kBottomBarContentH + effectiveBottom;
+    final labels = [
+      for (final p in widget.visible) S.t('nav_${p.id}'),
+    ];
+    final currentIndex = _indexOfCurrent();
+
+    return SizedBox(
+      height: totalH,
+      width: double.infinity,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final size = Size(w, totalH);
+          return Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (e) => _onPointerDown(e, w),
+            onPointerMove: (e) => _onPointerMove(e, w),
+            onPointerUp: (e) => _onPointerUp(e, w),
+            onPointerCancel: _onPointerCancel,
+            child: Stack(
+              clipBehavior: Clip.none,
+              fit: StackFit.expand,
+              children: [
+                IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _paintTick,
+                    builder: (context, _) {
+                      final g = _makeGeo(w, totalH);
+                      final items = [
+                        for (var i = 0; i < _count; i++)
+                          _itemState(g, i, w, totalH),
+                      ];
+                      return CustomPaint(
+                        size: size,
+                        painter: _BottomMagneticDockPainter(
+                          pages: widget.visible,
+                          labels: labels,
+                          currentIndex: currentIndex,
+                          selectedIndex:
+                              _selIndex.clamp(0, math.max(0, _count - 1)),
+                          geo: g,
+                          items: items,
+                          magX: _mag.x,
+                          clock: _clock,
+                          ripples: List<_Ripple>.of(_ripples),
+                          palette: palette,
+                          translucentBackdrop: widget.translucentBackdrop &&
+                              palette.style == AppDesignStyle.classic,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                // 无障碍语义热区（保留完整屏幕阅读器与语义查找兼容）
+                Padding(
+                  padding: EdgeInsets.only(bottom: effectiveBottom),
+                  child: Row(
+                    children: [
+                      for (final p in widget.visible)
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            selected: p == widget.current,
+                            label: S.t('nav_${p.id}'),
+                            excludeSemantics: true,
+                            onTap: () => widget.onSelect(p),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BottomMagneticDockPainter extends CustomPainter {
+  const _BottomMagneticDockPainter({
+    required this.pages,
+    required this.labels,
+    required this.currentIndex,
+    required this.selectedIndex,
+    required this.geo,
+    required this.items,
+    required this.magX,
+    required this.clock,
+    required this.ripples,
+    required this.palette,
+    required this.translucentBackdrop,
+  });
+
+  final List<NavPage> pages;
+  final List<String> labels;
+  final int currentIndex;
+  final int selectedIndex;
+  final _BottomGeo geo;
+  final List<_ItemState> items;
+  final double magX;
+  final double clock;
+  final List<_Ripple> ripples;
+  final _IslandPalette palette;
+  final bool translucentBackdrop;
+
+  Path? _buildDockPath(double w, double h) {
+    if (geo.depth <= 0.3 || w <= 0) return null;
+    final x0 = math.max(-8.0, geo.centerX - geo.halfW);
+    final x1 = math.min(w + 8.0, geo.centerX + geo.halfW);
+    if (x1 <= x0) return null;
+
+    final path = Path()..moveTo(x0, h + 6);
+    const step = 1.5;
+    var x = x0;
+    while (x < x1) {
+      path.lineTo(x, h - geo.profile(x));
+      x += step;
+    }
+    path
+      ..lineTo(x1, h - geo.profile(x1))
+      ..lineTo(x1, h + 6)
+      ..close();
+    return path;
+  }
+
+  void _drawIcon(
+    Canvas canvas,
+    IconData icon,
+    Offset center,
+    double size,
+    Color color,
+  ) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: String.fromCharCode(icon.codePoint),
+        style: TextStyle(
+          fontSize: size,
+          fontFamily: icon.fontFamily,
+          package: icon.fontPackage,
+          color: color,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+  }
+
+  TextPainter _layoutText(
+    String text, {
+    required double size,
+    required FontWeight weight,
+    required Color color,
+  }) {
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: size,
+          fontWeight: weight,
+          color: color,
+          height: 1.1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final m = _clamp(magX, 0.0, 1.0);
+    final fill = Paint()..isAntiAlias = true;
+    final stroke = Paint()
+      ..isAntiAlias = true
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // 1. 液态磁吸底栏轮廓（阴影 + 风格材质填充 + 轮廓描边）
+    final path = _buildDockPath(w, h);
+    if (path != null) {
+      if (!palette.zeroShadow && !translucentBackdrop) {
+        if (palette.useHardShadow) {
+          canvas.save();
+          canvas.translate(0, -3.0);
+          fill.color = palette.shadowColor;
+          canvas.drawPath(path, fill);
+          canvas.restore();
+        } else {
+          canvas.save();
+          canvas.translate(0, -1.5);
+          final per = 1 - math.pow(1 - 0.14, 1 / _kBottomShadowW.length);
+          stroke.color = palette.shadowColor.withValues(alpha: per.toDouble());
+          for (final sw in _kBottomShadowW) {
+            stroke.strokeWidth = sw;
+            canvas.drawPath(path, stroke);
+          }
+          canvas.restore();
+        }
+      }
+
+      if (translucentBackdrop) {
+        fill.color = palette.islandFill.withValues(alpha: 0.78);
+        canvas.drawPath(path, fill);
+      } else if (palette.islandGradient != null) {
+        final gradPaint = Paint()
+          ..isAntiAlias = true
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: palette.islandGradient!,
+          ).createShader(
+            Rect.fromLTRB(
+              math.max(0, geo.centerX - geo.halfW),
+              math.min(0, -geo.bulge),
+              math.min(w, geo.centerX + geo.halfW),
+              h,
+            ),
+          );
+        canvas.drawPath(path, gradPaint);
+      } else {
+        fill.color = palette.islandFill;
+        canvas.drawPath(path, fill);
+      }
+
+      // 顶沿高光 / 硬描边
+      if (palette.useHardShadow || palette.zeroShadow) {
+        stroke
+          ..strokeWidth = palette.borderWidth
+          ..color = palette.borderColor;
+        canvas.drawPath(path, stroke);
+      } else {
+        final rimPaint = Paint()
+          ..isAntiAlias = true
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = palette.borderWidth
+          ..shader = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Colors.transparent,
+              palette.rimTop,
+              palette.rimAccent,
+              palette.rimTop,
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromLTRB(0, -geo.bulge, w, h));
+        canvas.drawPath(path, rimPaint);
+      }
+
+      // 2. 裁剪内部纹饰（液态铬柔雾护目层 / 釉面高光条 / 扎染缝线 / 票根虚线）
+      canvas.save();
+      canvas.clipPath(path);
+
+      if (palette.style == AppDesignStyle.native && !palette.isDark) {
+        final veil = Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.black.withValues(alpha: 0.18),
+              Colors.black.withValues(alpha: 0.34),
+            ],
+          ).createShader(Rect.fromLTRB(0, -geo.bulge, w, h));
+        canvas.drawRect(Rect.fromLTRB(0, -geo.bulge, w, h), veil);
+      }
+
+      if (palette.showGlazeGloss) {
+        final glossRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            geo.centerX - geo.halfW * 0.52,
+            1.8,
+            geo.halfW * 1.04,
+            1.6,
+          ),
+          const Radius.circular(1.2),
+        );
+        fill.color = Colors.white.withValues(alpha: 0.18);
+        canvas.drawRRect(glossRect, fill);
+      } else if (palette.showStitchSeam || palette.showDashedTear) {
+        const seamY = _kBottomBarContentH - 3.5;
+        stroke
+          ..strokeWidth = palette.showDashedTear ? 1.2 : 1.0
+          ..color = (palette.showDashedTear
+                  ? palette.borderColor
+                  : Colors.white)
+              .withValues(alpha: 0.35);
+        var sx = math.max(16.0, geo.centerX - geo.halfW + 24);
+        final endX = math.min(w - 16.0, geo.centerX + geo.halfW - 24);
+        while (sx < endX) {
+          canvas.drawLine(
+            Offset(sx, seamY),
+            Offset(math.min(sx + 5, endX), seamY),
+            stroke,
+          );
+          sx += 10;
+        }
+      }
+
+      // 触控扩散涟漪（裁在液态轮廓内，呈现液面波纹）
+      for (final rp in ripples) {
+        final u = _clamp((clock - rp.t) / 0.55, 0.0, 1.0);
+        final rr = 14 + 34 * (1 - math.pow(1 - u, 3).toDouble());
+        stroke
+          ..strokeWidth = 2.0
+          ..color = palette.accent.withValues(alpha: (1 - u) * 0.52);
+        canvas.drawCircle(Offset(rp.x, rp.y), rr, stroke);
+      }
+
+      canvas.restore();
+    }
+
+    // 3. 磁吸图标球与常驻小标签（按住拖动时图标放大上浮、相邻推开）
+    final restLabelOpacity = _clamp(1.0 - m * 1.6, 0.0, 1.0);
+    for (var i = 0; i < items.length; i++) {
+      final st = items[i];
+      final r = _kBottomAvatarR * st.scale;
+      final isCurrent = i == currentIndex;
+      final isFocused = m > 0.15 && i == selectedIndex;
+
+      // 聚焦外光环
+      if (st.ring > 0.01) {
+        stroke
+          ..strokeWidth = 2.2
+          ..color = palette.accent.withValues(alpha: st.ring * 0.78);
+        if (palette.squareBadges) {
+          canvas.drawRect(
+            Rect.fromCenter(
+              center: Offset(st.x, st.y),
+              width: (r + 3.5) * 2,
+              height: (r + 3.5) * 2,
+            ),
+            stroke,
+          );
+        } else {
+          canvas.drawCircle(Offset(st.x, st.y), r + 3.5, stroke);
+        }
+      }
+
+      final itemFill = palette.itemColors[i % palette.itemColors.length];
+      final highContrastIdle = palette.style == AppDesignStyle.lilacBento ||
+          palette.style == AppDesignStyle.stubClub ||
+          palette.style == AppDesignStyle.stompboxGig;
+      final discColor = (isCurrent || isFocused)
+          ? palette.activeDisc
+          : (highContrastIdle
+              ? itemFill
+              : itemFill.withValues(alpha: 0.22));
+
+      fill.color = discColor;
+      if (palette.squareBadges) {
+        final rect = Rect.fromCenter(
+          center: Offset(st.x, st.y),
+          width: r * 1.9,
+          height: r * 1.9,
+        );
+        canvas.drawRect(rect, fill);
+        stroke
+          ..strokeWidth = 1.8
+          ..color = palette.borderColor;
+        canvas.drawRect(rect, stroke);
+      } else {
+        canvas.drawCircle(Offset(st.x, st.y), r, fill);
+        if (palette.style == AppDesignStyle.lilacBento ||
+            palette.style == AppDesignStyle.stubClub) {
+          stroke
+            ..strokeWidth = palette.style == AppDesignStyle.lilacBento ? 1.8 : 1.3
+            ..color = palette.borderColor;
+          canvas.drawCircle(Offset(st.x, st.y), r, stroke);
+        }
+      }
+
+      final Color iconColor;
+      if (isCurrent || isFocused) {
+        iconColor = palette.activeIcon;
+      } else if (highContrastIdle) {
+        iconColor = discColor.computeLuminance() > 0.42
+            ? const Color(0xFF161320)
+            : Colors.white;
+      } else {
+        iconColor = palette.idleIcon;
+      }
+
+      _drawIcon(
+        canvas,
+        (isCurrent || isFocused) ? pages[i].activeIcon : pages[i].icon,
+        Offset(st.x, st.y),
+        14.0 * st.scale,
+        iconColor,
+      );
+
+      // 静止态常驻页名标签（拖动磁吸浮起时渐隐让位给上方大胶囊）
+      if (restLabelOpacity > 0.04) {
+        final labelColor = (isCurrent
+                ? (palette.style == AppDesignStyle.classic
+                    ? palette.accent
+                    : palette.rowText)
+                : palette.rowSubText)
+            .withValues(alpha: restLabelOpacity);
+        final tp = _layoutText(
+          labels[i],
+          size: 9.5,
+          weight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+          color: labelColor,
+        );
+        tp.paint(
+          canvas,
+          Offset(st.x - tp.width / 2, 33.0),
+        );
+      }
+    }
+
+    // 4. 上方悬浮页面名称胶囊（按住滑动时从图标上方液态弹起）
+    if (m > 0.02 && selectedIndex >= 0 && selectedIndex < items.length) {
+      final st = items[selectedIndex];
+      final r = _kBottomAvatarR * st.scale;
+      final tp = _layoutText(
+        labels[selectedIndex],
+        size: 12.0,
+        weight: FontWeight.w800,
+        color: palette.labelText.withValues(alpha: m),
+      );
+      final lw = tp.width + 18;
+      const lh = 25.0;
+      final cx = _clamp(
+        st.x,
+        lw / 2 + 12.0,
+        math.max(lw / 2 + 12.0, w - lw / 2 - 12.0),
+      );
+      final crestY = h - geo.profile(st.x);
+      final bottomY = math.min(crestY, st.y - r) - 8.0 + (1 - m) * 10.0;
+      final rect = Rect.fromLTWH(cx - lw / 2, bottomY - lh, lw, lh);
+      final labelRadius = palette.squareBadges ? 0.0 : 12.5;
+
+      if (!palette.zeroShadow) {
+        if (palette.useHardShadow) {
+          fill.color = palette.shadowColor.withValues(alpha: m);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              rect.shift(const Offset(3, 3.5)),
+              Radius.circular(labelRadius),
+            ),
+            fill,
+          );
+        } else {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              rect.shift(const Offset(0, 5)),
+              Radius.circular(labelRadius),
+            ),
+            Paint()
+              ..color = palette.shadowColor.withValues(alpha: 0.30 * m)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          );
+        }
+      }
+      fill.color = palette.labelFill.withValues(alpha: m);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(labelRadius)),
+        fill,
+      );
+      if (palette.labelBorder.a > 0) {
+        stroke
+          ..strokeWidth = palette.useHardShadow ? 2.0 : 1.3
+          ..color = palette.labelBorder.withValues(alpha: m);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(labelRadius)),
+          stroke,
+        );
+      }
+      tp.paint(
+        canvas,
+        Offset(rect.left + 9, rect.top + (rect.height - tp.height) / 2),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BottomMagneticDockPainter oldDelegate) => true;
+}

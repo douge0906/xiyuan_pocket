@@ -64,10 +64,14 @@ void main() {
       await tester.pumpAndSettle();
       final field = find.byKey(const ValueKey('background-intensity'));
       expect(field, findsNothing);
+      await tester.ensureVisible(find.text('晴空'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('晴空'));
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsNothing);
       expect(field, findsOneWidget);
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
       final before = AppTheme.backgroundSeed(dark)!;
       expect(before.a, closeTo(.8, .005));
       final gesture = await tester.startGesture(tester.getCenter(field));

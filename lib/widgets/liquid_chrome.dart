@@ -9,6 +9,7 @@ import 'native_atmosphere_cache.dart';
 
 import '../services/app_locale.dart';
 import '../services/nav_prefs.dart';
+import 'edge_magnetic_nav_island.dart';
 
 /// 液态铬金属胶囊着色器加载器（对应 `shaders/liquid_chrome.frag`）。
 ///
@@ -1391,8 +1392,8 @@ class LiquidChromeBackdropPainter extends CustomPainter {
       oldDelegate.isDark != isDark || oldDelegate.scenic != scenic;
 }
 
-/// 液态铬悬浮玻璃底栏（高斯模糊玻璃底板 + 液态铬金属选中胶囊）。
-class LiquidChromeDock extends StatefulWidget {
+/// 液态铬常驻磁吸灵动底栏（保留类名供外部与回归测试定位，底层与侧边磁吸共用同一套 240Hz 弹簧与液态隆起物理引擎）。
+class LiquidChromeDock extends StatelessWidget {
   const LiquidChromeDock({
     super.key,
     required this.visible,
@@ -1405,134 +1406,11 @@ class LiquidChromeDock extends StatefulWidget {
   final ValueChanged<NavPage> onSelect;
 
   @override
-  State<LiquidChromeDock> createState() => _LiquidChromeDockState();
-}
-
-class _LiquidChromeDockState extends State<LiquidChromeDock> {
-  int? _pointer;
-  int _start = 0;
-  NavPage? _last;
-  List<NavPage> get visible => widget.visible;
-  NavPage get current => widget.current;
-
-  // 选中胶囊占两格。一次拖动沿用按下时的格宽，避免重排后反复选中相邻页。
-  void _pick(PointerEvent event, double width) {
-    if (_pointer != event.pointer || visible.isEmpty || width <= 0) return;
-    final x = event.localPosition.dx;
-    final dx = Directionality.of(context) == TextDirection.rtl ? width - x : x;
-    final slot =
-        (dx * (visible.length + 1) / width).floor().clamp(0, visible.length);
-    final page = visible[slot > _start ? slot - 1 : slot];
-    if (_last == page) return;
-    _last = page;
-    widget.onSelect(page);
-  }
-
-  void _release(PointerEvent event) {
-    if (_pointer == event.pointer) {
-      _pointer = null;
-      _last = null;
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bottomInset = MediaQuery.of(context).padding.bottom;
-
-    return SafeArea(
-      top: false,
-      bottom: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(18, 0, 18, bottomInset + 10),
-        child: LiquidChromeSurface(
-          borderRadius: 999,
-          elevated: true,
-          blurSigma: 24,
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-          child: SizedBox(
-            height: 48,
-            child: LayoutBuilder(
-                builder: (context, box) => Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: (event) {
-                      if (_pointer != null) return;
-                      _pointer = event.pointer;
-                      _start = math.max(0, visible.indexOf(current));
-                      _pick(event, box.maxWidth);
-                    },
-                    onPointerMove: (event) => _pick(event, box.maxWidth),
-                    onPointerUp: _release,
-                    onPointerCancel: _release,
-                    child: Row(
-                      children: [
-                        for (final p in visible)
-                          Expanded(
-                            flex: p == current ? 2 : 1,
-                            child: Semantics(
-                              onTap: () => widget.onSelect(p),
-                              button: true,
-                              selected: p == current,
-                              label: S.t('nav_${p.id}'),
-                              excludeSemantics: true,
-                              child: p == current
-                                  ? LiquidChromeMetalBox(
-                                      tone: LiquidChromeMetalTone.solid,
-                                      borderRadius: 999,
-                                      elevated: true,
-                                      child: Center(
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8),
-                                          child: Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const SizedBox(width: 2),
-                                              Icon(
-                                                p.activeIcon,
-                                                size: 18,
-                                                color: LiquidChromePalette
-                                                    .rimBright,
-                                              ),
-                                              const SizedBox(width: 5),
-                                              Flexible(
-                                                child: Text(
-                                                  S.t('nav_${p.id}'),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: LiquidChromePalette
-                                                        .rimBright,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    )
-                                  : Center(
-                                      child: Icon(
-                                        p.icon,
-                                        size: 20,
-                                        color: isDark
-                                            ? LiquidChromePalette.cream
-                                                .withValues(alpha: 0.78)
-                                            : LiquidChromePalette.slate,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                      ],
-                    ))),
-          ),
-        ),
-      ),
+    return BottomMagneticNavDock(
+      visible: visible,
+      current: current,
+      onSelect: onSelect,
     );
   }
 }

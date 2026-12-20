@@ -52,10 +52,14 @@ const Map<String, String> enOnboarding = {
   '你习惯哪种？': 'Which layout do you prefer?',
   '以后在「我的 → 极简模式」里随时能改':
       'You can change this anytime in "Me → Minimal mode"',
+  '以后在「我的 → 极简模式」或「设置 → 界面与显示」里随时能改':
+      'Change anytime in "Me → Minimal mode" or "Settings → Interface & Display"',
   '默认模式': 'Default mode',
   '五个入口都在 · 推荐': 'All five tabs · Recommended',
   '极简模式': 'Minimal mode',
   '只留课表和我的': 'Timetable and Me only',
+  '经典底栏 · 随风格变化': 'Classic dock · Matches style',
+  '右缘滑切 · 不占底部': 'Slide right edge · Full screen',
 
   // ---- 语言 ----
   '用什么语言？': 'Which language?',

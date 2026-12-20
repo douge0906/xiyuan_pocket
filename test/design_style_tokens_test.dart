@@ -250,6 +250,20 @@ void main() {
       expect(AppTheme.designStyle, AppDesignStyle.lilacBento);
       expect(await StorageService.loadDesignStyle(), 'lilac-bento');
 
+      // 界面与显示页可直接切换导航栏形态
+      expect(find.text('导航栏形态'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('display-nav-edge_magnetic_island')),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(NavPrefs.mode, NavBarMode.edgeMagneticIsland);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('display-nav-bottom_bar')),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(NavPrefs.mode, NavBarMode.bottomBar);
+
       expect(tester.takeException(), isNull);
     });
 
@@ -431,6 +445,68 @@ void main() {
 
         expect(current, isNot(NavPage.home), reason: 'style=${style.id}');
         expect(tester.takeException(), isNull, reason: 'style=${style.id}');
+      }
+    });
+
+    testWidgets('BottomMagneticNavDock 常驻显示、全风格明暗零报错、磁吸滑动切页与静置零帧',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      for (final style in AppDesignStyle.values) {
+        for (final isDark in [false, true]) {
+          AppTheme.setDesignStyle(style);
+          AppTheme.setMode(isDark ? ThemeMode.dark : ThemeMode.light);
+          var current = NavPage.home;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey((style, isDark)),
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+              home: StatefulBuilder(
+                builder: (context, setState) => Scaffold(
+                  extendBody: true,
+                  body: Center(child: Text('Tab: ${current.id}')),
+                  bottomNavigationBar: BottomMagneticNavDock(
+                    visible: NavPage.values,
+                    current: current,
+                    onSelect: (p) => setState(() => current = p),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          // 常驻底栏初始静置时不得有常驻调度帧
+          expect(
+            tester.binding.transientCallbackCount,
+            0,
+            reason: 'idle frame leak for style=${style.id}, dark=$isDark',
+          );
+
+          final rect = tester.getRect(find.byType(BottomMagneticNavDock));
+          expect(rect.height, greaterThanOrEqualTo(48));
+          expect(rect.height, lessThanOrEqualTo(56));
+
+          // 按住左侧滑动到右侧并抬手，验证磁吸滑动切页与正常回落静置
+          final g = await tester.startGesture(
+            Offset(rect.left + 48, rect.center.dy),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+          await g.moveTo(Offset(rect.right - 48, rect.center.dy - 12));
+          await tester.pump(const Duration(milliseconds: 100));
+          await g.up();
+          await tester.pumpAndSettle();
+
+          expect(current, NavPage.values.last,
+              reason: 'style=${style.id}, dark=$isDark');
+          expect(tester.binding.transientCallbackCount, 0,
+              reason: 'post-settle frame leak for style=${style.id}');
+          expect(tester.takeException(), isNull,
+              reason: 'style=${style.id}, dark=$isDark');
+        }
       }
     });
 
