@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/message.dart';
 import '../message_archive.dart';
 import '../message_source.dart';
+import '../seed_data.dart';
 import '../storage_service.dart';
 
 /// 🔴 **消息源的列表加载机制基类**（档案读写 / 合并 / 截断 / 串行锁 / 四种 FetchMode 调度）。
@@ -77,8 +78,10 @@ abstract class CachedMessageSource implements MessageSource {
   /// 空的档案读出来也是空的，白占一个异步往返；而 [fetch] 在档案为空时
   /// 会兜底去抓 —— 批量更新里那一步由「联网更新」那趟统一做，
   /// 不必在这里多做一次。
-  Future<bool> hasArchive() async =>
-      (await MessageArchive.load(sourceId)).isNotEmpty;
+  Future<bool> hasArchive() async {
+    await SeedData.waitReady();
+    return (await MessageArchive.load(sourceId)).isNotEmpty;
+  }
 
   /// 后台增量真的写进档案后回调一次 —— 仓库据此刷新界面。
   ///
@@ -92,6 +95,7 @@ abstract class CachedMessageSource implements MessageSource {
     required FetchMode mode,
     String q = '',
   }) async {
+    await SeedData.waitReady();
     final target = await StorageService.loadMessageSyncCount();
     final searching = q.trim().isNotEmpty;
 

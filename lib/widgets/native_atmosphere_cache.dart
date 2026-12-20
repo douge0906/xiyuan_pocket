@@ -707,15 +707,16 @@ class NativeAtmosphereHost extends StatefulWidget {
 }
 
 class _NativeAtmosphereHostState extends State<NativeAtmosphereHost> {
-  late NativeAtmosphereAssets _scopeAssets;
+  NativeAtmosphereAssets? _scopeAssets;
   NativeAtmosphereAssets? _acquired;
   final GlobalKey _hostKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    _scopeAssets = NativeAtmosphereAssets._(widget.look);
     _sync();
+    // 仅在禁用态懒建占位对象，避免启用态 initState 构造一份立即被覆盖的废弃实例。
+    _scopeAssets ??= NativeAtmosphereAssets._(widget.look);
   }
 
   @override
@@ -723,6 +724,7 @@ class _NativeAtmosphereHostState extends State<NativeAtmosphereHost> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.look != widget.look || oldWidget.enabled != widget.enabled) {
       _sync();
+      _scopeAssets ??= NativeAtmosphereAssets._(widget.look);
     }
   }
 
@@ -731,12 +733,13 @@ class _NativeAtmosphereHostState extends State<NativeAtmosphereHost> {
       _release();
       return;
     }
-    _scopeAssets = NativeAtmosphereAssets.of(widget.look);
-    if (identical(_acquired, _scopeAssets)) return;
+    final next = NativeAtmosphereAssets.of(widget.look);
+    _scopeAssets = next;
+    if (identical(_acquired, next)) return;
     _release();
-    _scopeAssets.acquire();
-    _scopeAssets.revision.addListener(_onRevision);
-    _acquired = _scopeAssets;
+    next.acquire();
+    next.revision.addListener(_onRevision);
+    _acquired = next;
   }
 
   void _release() {
@@ -759,7 +762,7 @@ class _NativeAtmosphereHostState extends State<NativeAtmosphereHost> {
 
   @override
   Widget build(BuildContext context) {
-    final assets = _scopeAssets;
+    final assets = _scopeAssets ??= NativeAtmosphereAssets._(widget.look);
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     return LayoutBuilder(builder: (context, constraints) {
       final fallbackSize = MediaQuery.maybeSizeOf(context) ?? Size.zero;

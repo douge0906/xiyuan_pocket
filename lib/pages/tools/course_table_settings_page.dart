@@ -132,7 +132,26 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   bool _colorOpen = false;
 
   int? get _bgColor => (_display['backgroundColor'] as num?)?.toInt();
-  bool get _hasBg => _bgPath.isNotEmpty && File(_bgPath).existsSync();
+
+  String? _checkedBgPath;
+  int _checkedBgRev = -1;
+  bool _checkedBgExists = false;
+
+  bool get _hasBg {
+    final path = _bgPath;
+    if (path.isEmpty) return false;
+    if (path == CourseStorage.backgroundImageCache) {
+      return CourseBackground.image != null;
+    }
+    final rev = CourseStorage.bgRevision.value;
+    if (_checkedBgPath == path && _checkedBgRev == rev) {
+      return _checkedBgExists;
+    }
+    _checkedBgPath = path;
+    _checkedBgRev = rev;
+    _checkedBgExists = File(path).existsSync();
+    return _checkedBgExists;
+  }
 
   /// 「进入 App 自动更新课表」。2026-10-13 起**默认关闭**（用户要求）。
   bool get _autoUpdateOnLaunch => _display['autoUpdateOnLaunch'] == true;
@@ -1627,13 +1646,15 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             fit: BoxFit.scaleDown,
             child: SizedBox(
               width: logicalWidth,
-              child: CourseStylePreview(
-                maxHeight: height * logicalWidth / width,
-                courses: _previewCourses,
-                week: _previewWeek,
-                monday: _previewMonday,
-                todayWeekday: _previewToday,
-                blocks: _previewBlocks,
+              child: RepaintBoundary(
+                child: CourseStylePreview(
+                  maxHeight: height * logicalWidth / width,
+                  courses: _previewCourses,
+                  week: _previewWeek,
+                  monday: _previewMonday,
+                  todayWeekday: _previewToday,
+                  blocks: _previewBlocks,
+                ),
               ),
             ),
           );

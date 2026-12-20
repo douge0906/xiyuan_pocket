@@ -176,13 +176,36 @@ class _NotificationPageState extends State<NotificationPage>
   }
 
   Timer? boundary;
+  List<MessageChannel>? _cachedTabs;
+  int _cachedTabsSourcesHash = 0;
+  int _cachedTabsSourcesLen = -1;
+  int _cachedTabsInboxRev = -1;
+  String? _cachedTabsInboxKey;
+
   List<MessageChannel> get _tabs {
-    final list = _repo.registeredSources.map((s) => s.channel).toList();
-    final order = inbox?.list('order') ?? [];
-    return [
-      for (final id in MessageChannelService.orderedIds(list.map((c) => c.id), order))
-        ...list.where((c) => c.id == id)
+    final sources = _repo.registeredSources;
+    final srcHash = Object.hashAll(sources.map((s) => s.channel.id));
+    final rev = InboxPrefs.revision.value;
+    final key = inbox?.key;
+    if (_cachedTabs != null &&
+        _cachedTabsSourcesLen == sources.length &&
+        _cachedTabsSourcesHash == srcHash &&
+        _cachedTabsInboxRev == rev &&
+        _cachedTabsInboxKey == key) {
+      return _cachedTabs!;
+    }
+    final byId = {for (final s in sources) s.channel.id: s.channel};
+    final order = inbox?.list('order') ?? const <String>[];
+    final ordered = <MessageChannel>[
+      for (final id in MessageChannelService.orderedIds(byId.keys, order))
+        if (byId[id] != null) byId[id]!,
     ];
+    _cachedTabs = ordered;
+    _cachedTabsSourcesLen = sources.length;
+    _cachedTabsSourcesHash = srcHash;
+    _cachedTabsInboxRev = rev;
+    _cachedTabsInboxKey = key;
+    return ordered;
   }
 
   Future<void> updateInbox() async {
@@ -513,7 +536,9 @@ class _NotificationPageState extends State<NotificationPage>
   // ---------------- 搜索 ----------------
 
   void _onSearchChanged(String value) {
-    setState(() => _searchQuery = value);
+    if (value != _searchQuery) {
+      setState(() => _searchQuery = value);
+    }
     // 防抖与「只重载当前页签」都在仓库里（搜索是仓库级能力，与具体源无关）。
     if (value.trim().isEmpty) {
       _repo.clearQuery();
@@ -651,56 +676,61 @@ class _NotificationPageState extends State<NotificationPage>
                 _hasUnread ? _markAllRead : null),
             chrome(S.tr('消息设置'), Icons.settings_outlined, _openSettings),
           ] else ...[
-            IconButton(
-                padding: const EdgeInsets.all(4),
-                tooltip: '消息筛选',
-                onPressed: _pickMode,
-                icon: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                        border: Border.all(color: context.borderColor),
-                        color: mode == '全部'
-                            ? context.cardColor
-                            : context.actionColor),
-                    child: Icon(
-                        mode == '全部'
-                            ? Icons.filter_list_rounded
-                            : Icons.filter_alt_rounded,
-                        size: 20,
-                        color: mode == '全部'
-                            ? context.textSecondary
-                            : AppTheme.foregroundOn(context.actionColor)))),
-            // 「全部已读」：没有未读时置灰。热区 48，视觉仍是 40。
-            Tooltip(
-              message: S.tr('全部标为已读'),
-              child: GestureDetector(
-                onTap: _hasUnread ? _markAllRead : null,
-                child: SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Center(
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).cardColor,
-                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                        border: Border.all(color: context.borderColor),
-                      ),
-                      child: Icon(
-                        Icons.done_all_rounded,
-                        size: 20,
-                        color: _hasUnread
-                            ? context.textSecondary
-                            : context.textTertiary.withValues(alpha: 0.4),
+            Builder(builder: (_) {
+              final hasUnread = _hasUnread;
+              return Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                    padding: const EdgeInsets.all(4),
+                    tooltip: '消息筛选',
+                    onPressed: _pickMode,
+                    icon: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                            border: Border.all(color: context.borderColor),
+                            color: mode == '全部'
+                                ? context.cardColor
+                                : context.actionColor),
+                        child: Icon(
+                            mode == '全部'
+                                ? Icons.filter_list_rounded
+                                : Icons.filter_alt_rounded,
+                            size: 20,
+                            color: mode == '全部'
+                                ? context.textSecondary
+                                : AppTheme.foregroundOn(context.actionColor)))),
+                // 「全部已读」：没有未读时置灰。热区 48，视觉仍是 40。
+                Tooltip(
+                  message: S.tr('全部标为已读'),
+                  child: GestureDetector(
+                    onTap: hasUnread ? _markAllRead : null,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Center(
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).cardColor,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                            border: Border.all(color: context.borderColor),
+                          ),
+                          child: Icon(
+                            Icons.done_all_rounded,
+                            size: 20,
+                            color: hasUnread
+                                ? context.textSecondary
+                                : context.textTertiary.withValues(alpha: 0.4),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
+              ]);
+            }),
             const SizedBox(width: 4),
             Tooltip(
               message: S.tr('消息设置'),
@@ -872,14 +902,17 @@ class _NotificationPageState extends State<NotificationPage>
             TextStyle(fontSize: AppTheme.fontBody, color: context.textTertiary),
         prefixIcon:
             Icon(Icons.search_rounded, size: 20, color: context.textTertiary),
-        suffixIcon: _searchQuery.isNotEmpty
-            ? IconButton(
-                tooltip: S.tr('清除搜索'),
-                icon: Icon(Icons.close_rounded,
-                    size: 18, color: context.textTertiary),
-                onPressed: _clearSearch,
-              )
-            : null,
+        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _searchController,
+          builder: (_, value, __) => value.text.isNotEmpty
+              ? IconButton(
+                  tooltip: S.tr('清除搜索'),
+                  icon: Icon(Icons.close_rounded,
+                      size: 18, color: context.textTertiary),
+                  onPressed: _clearSearch,
+                )
+              : const SizedBox.shrink(),
+        ),
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
@@ -922,8 +955,10 @@ class _NotificationPageState extends State<NotificationPage>
                   m.copyWith(badge: c.name)
           ]
         : raw.items;
-    final pins = prefs?.saved('pin').toSet() ?? <Message>{};
-    final stars = prefs?.saved('fav').toSet() ?? <Message>{};
+    final pinKeys = prefs?.savedKeys('pin') ?? const <String>{};
+    final starKeys = prefs?.savedKeys('fav') ?? const <String>{};
+    final quietNow = inbox?.brief.quiet(DateTime.now()) ?? false;
+    final mutedChannel = inbox?.has('mute', ch.id) == true;
     final state = raw.copyWith(
         error: raw.error,
         items: prefs?.filter(data, mode, _repo.isUnread,
@@ -1037,13 +1072,14 @@ class _NotificationPageState extends State<NotificationPage>
               // 🔴 列表项必须有**稳定 key**：没有 key 时数据更新会按位置
               //    复用子节点 → 已读红点、标题在滑动中错位串行。
               key: ValueKey(m.key),
-              pinned: pins.contains(m), starred: stars.contains(m),
+              pinned: pinKeys.contains(m.key),
+              starred: starKeys.contains(m.key),
               followed: prefs?.matches(m, 'follow') ?? false,
               onLongPress: () => _quick(m),
               message: m,
-              isUnread: _repo.isUnread(m) &&
-                  (inbox?.alerts(m) ?? true) &&
-                  inbox?.has('mute', ch.id) != true,
+              isUnread: !mutedChannel &&
+                  _repo.isUnread(m) &&
+                  (inbox?.alerts(m, quietNow: quietNow) ?? true),
               // 来源小标识：只有「每日消息」这种**跨来源混合列表**才需要，
               // 单一栏目的列表里来源是显然的（页签写着），再标一次是噪音。
               showBadge: ch.id == kDailyChannelId,
@@ -1348,8 +1384,8 @@ class _NotificationPageState extends State<NotificationPage>
                                 controller: _tabPageController,
                                 itemCount: tabs.length,
                                 onPageChanged: (i) => _switchTo(i),
-                                itemBuilder: (ctx, i) =>
-                                    _buildChannelContent(tabs[i]),
+                                itemBuilder: (ctx, i) => RepaintBoundary(
+                                    child: _buildChannelContent(tabs[i])),
                               ),
                   ),
                 ],

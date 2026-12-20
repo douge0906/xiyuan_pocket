@@ -198,26 +198,71 @@ class DeviceIdentity {
     return buffer.toString();
   }
 
-  // ---- 设备令牌（服务端登记后下发）----
+  // ---- 设备令牌（服务端登记后下发，进程内缓存避免频繁 Keystore 解密）----
 
-  static Future<String?> loadToken() => _secure.read(key: _kDeviceToken);
+  static bool _deviceTokenLoaded = false;
+  static String? _deviceTokenCache;
+  static bool _serialLoaded = false;
+  static String? _serialCache;
 
-  static Future<void> saveToken(String token) =>
-      _secure.write(key: _kDeviceToken, value: token);
+  static Future<String?> loadToken() async {
+    if (_deviceTokenLoaded) return _deviceTokenCache;
+    final value = await _secure.read(key: _kDeviceToken);
+    _deviceTokenCache = value;
+    _deviceTokenLoaded = true;
+    return value;
+  }
 
-  static Future<void> clearToken() => _secure.delete(key: _kDeviceToken);
+  static Future<void> saveToken(String token) async {
+    _deviceTokenCache = token;
+    _deviceTokenLoaded = true;
+    await _secure.write(key: _kDeviceToken, value: token);
+  }
 
-  static Future<void> saveSerial(String serial) =>
-      _secure.write(key: _kDeviceSerial, value: serial);
+  static Future<void> clearToken() async {
+    _deviceTokenCache = null;
+    _deviceTokenLoaded = true;
+    await _secure.delete(key: _kDeviceToken);
+  }
 
-  static Future<String?> loadSerial() => _secure.read(key: _kDeviceSerial);
+  static Future<void> saveSerial(String serial) async {
+    _serialCache = serial;
+    _serialLoaded = true;
+    await _secure.write(key: _kDeviceSerial, value: serial);
+  }
+
+  static Future<String?> loadSerial() async {
+    if (_serialLoaded) return _serialCache;
+    final value = await _secure.read(key: _kDeviceSerial);
+    _serialCache = value;
+    _serialLoaded = true;
+    return value;
+  }
 
   // ---- 会话令牌（断言登录后下发）----
 
-  static Future<String?> loadAccessToken() => _secure.read(key: _kAccessToken);
+  static bool _accessTokenLoaded = false;
+  static String? _accessTokenCache;
+  static bool _refreshTokenLoaded = false;
+  static String? _refreshTokenCache;
+  static bool _expiresAtLoaded = false;
+  static int _expiresAtCache = 0;
 
-  static Future<String?> loadRefreshToken() =>
-      _secure.read(key: _kRefreshToken);
+  static Future<String?> loadAccessToken() async {
+    if (_accessTokenLoaded) return _accessTokenCache;
+    final value = await _secure.read(key: _kAccessToken);
+    _accessTokenCache = value;
+    _accessTokenLoaded = true;
+    return value;
+  }
+
+  static Future<String?> loadRefreshToken() async {
+    if (_refreshTokenLoaded) return _refreshTokenCache;
+    final value = await _secure.read(key: _kRefreshToken);
+    _refreshTokenCache = value;
+    _refreshTokenLoaded = true;
+    return value;
+  }
 
   static const _expires = 'control_access_expires_at';
   static int _sessionGeneration = 0;
@@ -225,8 +270,15 @@ class DeviceIdentity {
   static void invalidateSession() => _sessionGeneration++;
 
   static Future<bool> sessionDue() async {
-    final raw = await _secure.read(key: _expires);
-    final expiry = int.tryParse(raw ?? '') ?? 0;
+    int expiry;
+    if (_expiresAtLoaded) {
+      expiry = _expiresAtCache;
+    } else {
+      final raw = await _secure.read(key: _expires);
+      expiry = int.tryParse(raw ?? '') ?? 0;
+      _expiresAtCache = expiry;
+      _expiresAtLoaded = true;
+    }
     return DateTime.now()
             .add(const Duration(minutes: 2))
             .millisecondsSinceEpoch >=
@@ -247,17 +299,29 @@ class DeviceIdentity {
     return _queue(() async {
       if (epoch != sessionGeneration) return;
       final expiresAt = DateTime.now().add(Duration(seconds: expiresIn));
+      final expiryMs = expiresAt.millisecondsSinceEpoch;
+      _accessTokenCache = access;
+      _accessTokenLoaded = true;
+      _refreshTokenCache = refresh;
+      _refreshTokenLoaded = true;
+      _expiresAtCache = expiryMs;
+      _expiresAtLoaded = true;
       await Future.wait([
         _secure.write(key: _kAccessToken, value: access),
         _secure.write(key: _kRefreshToken, value: refresh),
-        _secure.write(
-            key: _expires, value: expiresAt.millisecondsSinceEpoch.toString()),
+        _secure.write(key: _expires, value: expiryMs.toString()),
       ]);
     });
   }
 
   static Future<void> clearSession() {
     invalidateSession();
+    _accessTokenCache = null;
+    _accessTokenLoaded = true;
+    _refreshTokenCache = null;
+    _refreshTokenLoaded = true;
+    _expiresAtCache = 0;
+    _expiresAtLoaded = true;
     return _queue(() async {
       await Future.wait([
         _secure.delete(key: _kAccessToken),
@@ -272,6 +336,10 @@ class DeviceIdentity {
     await _secure.delete(key: _kPrivateKey);
     await _secure.delete(key: _kDeviceToken);
     _cached = null;
+    _deviceTokenCache = null;
+    _deviceTokenLoaded = false;
+    _serialCache = null;
+    _serialLoaded = false;
   }
 
   // ---- 编解码小工具 ----

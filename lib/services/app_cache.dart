@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'message_detail_cache.dart';
+
 /// 缓存统计与清理（2026-11-03）。
 ///
 /// 为什么需要它：设置页原来只有一个**核弹级**的「清除本机数据」——
@@ -58,6 +60,8 @@ class AppCache {
     } catch (_) {
       // 目录拿不到就只清内存缓存
     }
+    // 清空消息正文内存缓存与缓存目录引用，避免目录删掉后内存仍返回旧正文。
+    await MessageDetailCache.clearAll();
     // 内存里的解码图不清掉的话，界面看起来「没变化」，用户会以为清理失败。
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();

@@ -359,17 +359,17 @@ class _HomeTodoListState extends State<HomeTodoList>
     return true;
   }
 
+  static final Animatable<double> _itemCurve =
+      CurveTween(curve: Curves.easeOutCubic);
+
   Widget _item(
     Todo todo,
     Animation<double> animation, {
     bool removing = false,
     required int index,
   }) {
-    final curved = CurvedAnimation(
-      parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
+    // 使用无监听泄漏的 animation.drive(CurveTween)，替代在 builder 内新建未释放的 CurvedAnimation。
+    final curved = animation.drive(_itemCurve);
     return AnimatedSize(
       duration: UiPrefs.dur(const Duration(milliseconds: 240)),
       curve: Curves.easeOutCubic,

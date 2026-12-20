@@ -53,8 +53,11 @@ class UiPrefs {
   /// 默认「中」。
   static int hapticLevel = 2;
 
-  /// 任一项变化都通知（首页/底栏据此重建）。
+  /// 任一项变化都通知（设置页/通用监听据此重建）。
   static final ValueNotifier<int> notifier = ValueNotifier<int>(0);
+
+  /// 仅字号缩放或字体族变化时通知（供 MaterialApp 根树监听，避免改振动/动效触发整树重建）。
+  static final ValueNotifier<int> typographyNotifier = ValueNotifier<int>(0);
 
   /// 字体缩放对应的 TextScaler（MediaQuery 用）。
   static TextScaler get textScaler => TextScaler.linear(textScale);
@@ -80,6 +83,7 @@ class UiPrefs {
     if ((textScale - c).abs() < 0.001) return;
     textScale = c;
     notifier.value++;
+    typographyNotifier.value++;
   }
 
   static void setHaptics(bool v) {
@@ -90,6 +94,7 @@ class UiPrefs {
     if (fontFamily == v) return;
     fontFamily = v;
     notifier.value++;
+    typographyNotifier.value++;
   }
 
   /// 按字号数字设置缩放（`-_18_+` 用）。

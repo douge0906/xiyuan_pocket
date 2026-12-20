@@ -61,8 +61,8 @@ class HomePrefs {
 
   /// 首帧之前读完（在 `main()` 里 await）—— 否则启动会先按默认画一遍再跳，
   /// 隐藏掉的板块会肉眼可见地闪一下。与 [NavPrefs.ensureLoaded] 同一套路。
-  static Future<void> ensureLoaded() async {
-    final p = await SharedPreferences.getInstance();
+  static Future<void> ensureLoaded([SharedPreferences? prefsIn]) async {
+    final p = prefsIn ?? await SharedPreferences.getInstance();
     final saved = p.getStringList(_orderKey) ?? const <String>[];
     _order = List.unmodifiable(<String>{
       ...saved.where(_defaultOrder.contains),

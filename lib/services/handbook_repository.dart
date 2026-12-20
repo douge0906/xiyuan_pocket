@@ -226,6 +226,47 @@ class HandbookData {
     return out.toList();
   }
 
+  List<_HandbookSearchEntry>? _searchIndex;
+
+  List<_HandbookSearchEntry> get _indexedEntries {
+    final cached = _searchIndex;
+    if (cached != null) return cached;
+    final list = <_HandbookSearchEntry>[];
+    for (var ci = 0; ci < chapters.length; ci++) {
+      final chapter = chapters[ci];
+      if (chapter.hidden) continue;
+      final chapterQa = chapter.title.contains('常见问题');
+      for (var si = 0; si < chapter.sections.length; si++) {
+        final section = chapter.sections[si];
+        final lowerTitle = '${section.title} ${chapter.title}'.toLowerCase();
+        final isQa = chapterQa || section.title.contains('快速索引');
+        for (var bi = 0; bi < section.blocks.length; bi++) {
+          final block = section.blocks[bi];
+          final raw = block.kind == 'tbl'
+              ? block.rows.expand((r) => r).join(' ')
+              : block.text;
+          final flat = raw.trim();
+          if (flat.isEmpty) continue;
+          list.add(_HandbookSearchEntry(
+            chapterIndex: ci,
+            sectionIndex: si,
+            blockIndex: bi,
+            chapterTitle: chapter.title,
+            sectionTitle: section.title,
+            flatText: flat,
+            lowerText: flat.toLowerCase(),
+            lowerTitle: lowerTitle,
+            isTable: block.kind == 'tbl',
+            isSource: block.isSource,
+            isQa: isQa,
+          ));
+        }
+      }
+    }
+    _searchIndex = list;
+    return list;
+  }
+
   /// 多路召回 + 加权排序。
   ///
   /// 召回范围：章节标题 / 小节标题 / 正文段落 / 表格单元格 / 来源脚注。
@@ -242,54 +283,40 @@ class HandbookData {
         .split(RegExp(r'\s+'))
         .where((t) => t.isNotEmpty)
         .toList();
+    final numericFlags = [for (final t in terms) _numeric.hasMatch(t)];
 
     final hits = <HandbookHit>[];
-    for (var ci = 0; ci < chapters.length; ci++) {
-      final chapter = chapters[ci];
-      if (chapter.hidden) continue;
-      for (var si = 0; si < chapter.sections.length; si++) {
-        final section = chapter.sections[si];
-        for (var bi = 0; bi < section.blocks.length; bi++) {
-          final block = section.blocks[bi];
-          final raw = block.kind == 'tbl'
-              ? block.rows.expand((r) => r).join(' ')
-              : block.text;
-          final flat = raw.trim();
-          if (flat.isEmpty) continue;
-          final lowerText = flat.toLowerCase();
-          final lowerTitle =
-              '${section.title} ${chapter.title}'.toLowerCase();
-          final isQa = chapter.title.contains('常见问题') ||
-              section.title.contains('快速索引');
-
-          double score = 0;
-          for (final t in terms) {
-            if (lowerTitle.contains(t)) score += 3;
-            if (lowerText.contains(t)) {
-              score += (block.kind == 'tbl' ? 1 : 1.5) * (isQa ? 1.3 : 1);
-              if (_numeric.hasMatch(t)) score += 2;
-            }
-          }
-          if (score <= 0) continue;
-          final matched = tokens
-              .where((t) => lowerTitle.contains(t) || lowerText.contains(t))
-              .length;
-          if (matched > 0) score += matched * 0.5;
-
-          hits.add(HandbookHit(
-            chapterIndex: ci,
-            sectionIndex: si,
-            blockIndex: bi,
-            chapterTitle: chapter.title,
-            sectionTitle: section.title,
-            text: flat,
-            terms: terms,
-            score: score,
-            isTable: block.kind == 'tbl',
-            isSource: block.isSource,
-          ));
+    for (final entry in _indexedEntries) {
+      double score = 0;
+      for (var ti = 0; ti < terms.length; ti++) {
+        final t = terms[ti];
+        if (entry.lowerTitle.contains(t)) score += 3;
+        if (entry.lowerText.contains(t)) {
+          score += (entry.isTable ? 1 : 1.5) * (entry.isQa ? 1.3 : 1);
+          if (numericFlags[ti]) score += 2;
         }
       }
+      if (score <= 0) continue;
+      var matched = 0;
+      for (final t in tokens) {
+        if (entry.lowerTitle.contains(t) || entry.lowerText.contains(t)) {
+          matched++;
+        }
+      }
+      if (matched > 0) score += matched * 0.5;
+
+      hits.add(HandbookHit(
+        chapterIndex: entry.chapterIndex,
+        sectionIndex: entry.sectionIndex,
+        blockIndex: entry.blockIndex,
+        chapterTitle: entry.chapterTitle,
+        sectionTitle: entry.sectionTitle,
+        text: entry.flatText,
+        terms: terms,
+        score: score,
+        isTable: entry.isTable,
+        isSource: entry.isSource,
+      ));
     }
     hits.sort((a, b) {
       final d = b.score.compareTo(a.score);
@@ -301,6 +328,37 @@ class HandbookData {
     return hits;
   }
 }
+
+class _HandbookSearchEntry {
+  const _HandbookSearchEntry({
+    required this.chapterIndex,
+    required this.sectionIndex,
+    required this.blockIndex,
+    required this.chapterTitle,
+    required this.sectionTitle,
+    required this.flatText,
+    required this.lowerText,
+    required this.lowerTitle,
+    required this.isTable,
+    required this.isSource,
+    required this.isQa,
+  });
+
+  final int chapterIndex;
+  final int sectionIndex;
+  final int blockIndex;
+  final String chapterTitle;
+  final String sectionTitle;
+  final String flatText;
+  final String lowerText;
+  final String lowerTitle;
+  final bool isTable;
+  final bool isSource;
+  final bool isQa;
+}
+
+HandbookData _parseHandbookRaw(String raw) =>
+    HandbookRepository.fromJson(jsonDecode(raw) as Map<String, dynamic>);
 
 // ---------------------------------------------------------------------------
 // 仓库：加载 + 解析（纯函数，便于单测）
@@ -327,7 +385,8 @@ class HandbookRepository {
 
   static Future<HandbookData> _read() async {
     final raw = await rootBundle.loadString(asset);
-    return fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    // 134KB 学生手册 JSON 解析移出主 Isolate，避免首次打开手册掉帧。
+    return compute(_parseHandbookRaw, raw);
   }
 
   /// 纯函数解析，单测可直接喂 JSON，不依赖 Flutter asset bundle。

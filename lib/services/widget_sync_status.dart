@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 小组件「Flutter 侧同步」的结果快照（2026-11-03）。
@@ -23,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///  · Dart 侧「成功 N 门」而原生 `rawLength == 0` → 写入通道断了
 ///  · 两边都成功但组件是默认文字 → 是原生渲染抛异常（看原生 `lastError`）
 class WidgetSyncStatus {
+  static const String _kBlob = 'widget_sync_status_v2';
   static const String _kAt = 'widget_sync_at';
   static const String _kOk = 'widget_sync_ok';
   static const String _kWeek = 'widget_sync_week';
@@ -30,7 +33,26 @@ class WidgetSyncStatus {
   static const String _kError = 'widget_sync_error';
   static const String _kTable = 'widget_sync_table';
 
-  /// 记一次成功。
+  static Map<String, dynamic> _readBlobMap(SharedPreferences p) {
+    final raw = p.getString(_kBlob);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) return Map.of(decoded);
+      } catch (_) {}
+    }
+    return <String, dynamic>{
+      if (p.containsKey(_kAt)) 'at': p.getString(_kAt) ?? '',
+      if (p.containsKey(_kOk)) 'ok': p.getBool(_kOk),
+      if (p.containsKey(_kWeek)) 'week': p.getInt(_kWeek) ?? 0,
+      if (p.containsKey(_kCount)) 'count': p.getInt(_kCount) ?? 0,
+      if (p.containsKey(_kTable)) 'table': p.getString(_kTable) ?? '',
+      if (p.containsKey(_kError)) 'error': p.getString(_kError) ?? '',
+      if (p.containsKey(_kInstances)) 'instances': p.getString(_kInstances) ?? '',
+    };
+  }
+
+  /// 记一次成功（合并为单键 JSON 写入，把 6 次 SP XML 重写压到 1 次）。
   static Future<void> recordSuccess({
     required int week,
     required int courseCount,
@@ -38,13 +60,14 @@ class WidgetSyncStatus {
   }) async {
     try {
       final p = await SharedPreferences.getInstance();
-      await p.setString(
-          _kAt, DateTime.now().toIso8601String().substring(0, 19));
-      await p.setBool(_kOk, true);
-      await p.setInt(_kWeek, week);
-      await p.setInt(_kCount, courseCount);
-      await p.setString(_kTable, tableName);
-      await p.remove(_kError);
+      final map = _readBlobMap(p);
+      map['at'] = DateTime.now().toIso8601String().substring(0, 19);
+      map['ok'] = true;
+      map['week'] = week;
+      map['count'] = courseCount;
+      map['table'] = tableName;
+      map.remove('error');
+      await p.setString(_kBlob, jsonEncode(map));
     } catch (_) {
       // 自检写盘失败不能影响同步本身
     }
@@ -54,13 +77,13 @@ class WidgetSyncStatus {
   static Future<void> recordFailure(Object error, [StackTrace? st]) async {
     try {
       final p = await SharedPreferences.getInstance();
-      await p.setString(
-          _kAt, DateTime.now().toIso8601String().substring(0, 19));
-      await p.setBool(_kOk, false);
+      final map = _readBlobMap(p);
+      map['at'] = DateTime.now().toIso8601String().substring(0, 19);
+      map['ok'] = false;
       final detail = st == null ? '$error' : '$error @ ${_firstFrame(st)}';
-      await p.setString(_kError, detail.length > 300
-          ? '${detail.substring(0, 300)}…'
-          : detail);
+      map['error'] =
+          detail.length > 300 ? '${detail.substring(0, 300)}…' : detail;
+      await p.setString(_kBlob, jsonEncode(map));
     } catch (_) {
       // 同上
     }
@@ -78,8 +101,11 @@ class WidgetSyncStatus {
           .where((e) => e.value > 0)
           .map((e) => '${e.key}=${e.value}')
           .join(' ');
-      await p.setString(
-          _kInstances, brief.isEmpty ? '全部为 0（桌面没有组件）' : brief);
+      final next = brief.isEmpty ? '全部为 0（桌面没有组件）' : brief;
+      final map = _readBlobMap(p);
+      if (map['instances'] == next) return;
+      map['instances'] = next;
+      await p.setString(_kBlob, jsonEncode(map));
     } catch (_) {
       // 自检写盘失败不能影响同步
     }
@@ -89,14 +115,15 @@ class WidgetSyncStatus {
   static Future<WidgetSyncSnapshot> read() async {
     try {
       final p = await SharedPreferences.getInstance();
+      final map = _readBlobMap(p);
       return WidgetSyncSnapshot(
-        at: p.getString(_kAt) ?? '',
-        ok: p.getBool(_kOk),
-        week: p.getInt(_kWeek) ?? 0,
-        courseCount: p.getInt(_kCount) ?? 0,
-        tableName: p.getString(_kTable) ?? '',
-        error: p.getString(_kError) ?? '',
-        instances: p.getString(_kInstances) ?? '',
+        at: (map['at'] as String?) ?? '',
+        ok: map['ok'] is bool ? map['ok'] as bool : null,
+        week: (map['week'] as num?)?.toInt() ?? 0,
+        courseCount: (map['count'] as num?)?.toInt() ?? 0,
+        tableName: (map['table'] as String?) ?? '',
+        error: (map['error'] as String?) ?? '',
+        instances: (map['instances'] as String?) ?? '',
       );
     } catch (_) {
       return const WidgetSyncSnapshot(

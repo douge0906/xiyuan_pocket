@@ -14,11 +14,34 @@ class CourseBackground extends StatelessWidget {
   final Widget child;
   final Color? fallbackColor;
 
+  static String? _cachedImgPath;
+  static int _cachedBgRev = -1;
+  static File? _cachedImgFile;
+
+  /// 清空背景图存在性缓存（选图/删图时可显式调用；bgRevision 变更也会自动失效）。
+  static void invalidateImageCache() {
+    _cachedImgPath = null;
+    _cachedBgRev = -1;
+    _cachedImgFile = null;
+  }
+
   static File? get image {
     final path = CourseStorage.backgroundImageCache;
-    if (path.isEmpty) return null;
+    if (path.isEmpty) {
+      _cachedImgPath = null;
+      _cachedImgFile = null;
+      return null;
+    }
+    final rev = CourseStorage.bgRevision.value;
+    if (_cachedImgPath == path && _cachedBgRev == rev) {
+      return _cachedImgFile;
+    }
     final file = File(path);
-    return file.existsSync() ? file : null;
+    final resolved = file.existsSync() ? file : null;
+    _cachedImgPath = path;
+    _cachedBgRev = rev;
+    _cachedImgFile = resolved;
+    return resolved;
   }
 
   /// 透明度只合成一次。夜间让浅色纸面保留自身色相，暗色选色仍按原色显示。
@@ -89,9 +112,17 @@ class CourseBackground extends StatelessWidget {
           ),
           if (imageFile != null) ...[
             Positioned.fill(
-              child: Image.file(imageFile,
+              child: RepaintBoundary(
+                child: Image.file(
+                  imageFile,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                  cacheWidth: (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .round()
+                      .clamp(360, 2160),
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
             ),
             Positioned.fill(
               child: ColoredBox(

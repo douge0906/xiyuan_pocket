@@ -25,12 +25,26 @@ class TodoDatabase {
   static const _keyBak = 'todo_list_bak';
   static const _keyCorruptPrefix = 'todo_list_corrupt_';
 
+  // 原文引用级内存缓存：同一份 SP 字符串不重复 jsonDecode；
+  // 写入/清盘/测试重置 SP 时引用自动失效，零脏缓存风险。
+  String? _cachedRaw;
+  List<Todo>? _cachedTodos;
+
   /// 读取全部待办。
   Future<List<Todo>> readAll() async {
     final prefs = await SharedPreferences.getInstance();
     final primary = prefs.getString(_key);
+    if (primary != null &&
+        identical(primary, _cachedRaw) &&
+        _cachedTodos != null) {
+      return List<Todo>.of(_cachedTodos!);
+    }
     final parsed = _parseList(primary);
-    if (parsed != null) return parsed;
+    if (parsed != null) {
+      _cachedRaw = primary;
+      _cachedTodos = List<Todo>.of(parsed);
+      return parsed;
+    }
 
     // 主数据整串解析失败 → 回退备份。
     final bakRaw = prefs.getString(_keyBak);
@@ -38,12 +52,17 @@ class TodoDatabase {
     if (bak != null && bak.isNotEmpty) {
       debugPrint('待办主数据解析失败，已回退备份（${bak.length} 条）');
       try {
-        await prefs.setString(_key, jsonEncode(bak.map((t) => t.toJson()).toList()));
+        final encoded = jsonEncode(bak.map((t) => t.toJson()).toList());
+        await prefs.setString(_key, encoded);
+        _cachedRaw = encoded;
+        _cachedTodos = List<Todo>.of(bak);
       } catch (_) {}
       return bak;
     }
 
     // 主备都不行：保留现场（另存原始文本），返回空列表，避免静默清空。
+    _cachedRaw = null;
+    _cachedTodos = null;
     if (primary != null && primary.isNotEmpty) {
       debugPrint('待办数据主备均解析失败，已保留现场快照');
       try {
@@ -67,6 +86,8 @@ class TodoDatabase {
       } catch (_) {}
     }
     await prefs.setString(_key, encoded);
+    _cachedRaw = encoded;
+    _cachedTodos = List<Todo>.of(todos);
   }
 
   /// 解析 JSON 列表字符串。

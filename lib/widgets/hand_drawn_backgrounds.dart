@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -56,8 +57,8 @@ final ValueNotifier<HandDrawnBackground> handDrawnBackgroundNotifier =
     ValueNotifier<HandDrawnBackground>(HandDrawnBackground.none);
 
 /// 启动时恢复（在 `main()` 的 `loadAppearance()` 里 await，保证首帧就是对的）。
-Future<void> restoreHandDrawnBackground() async {
-  final id = await StorageService.loadHandDrawnBackground();
+Future<void> restoreHandDrawnBackground([SharedPreferences? prefsIn]) async {
+  final id = await StorageService.loadHandDrawnBackground(prefsIn);
   handDrawnBackgroundNotifier.value = HandDrawnBackground.fromId(id);
 }
 

@@ -22,19 +22,30 @@ import '../models/message.dart';
 /// 这里之前请先确认口径没变。
 class MessageArchive {
   static const String _prefix = 'message_archive_';
+  static final Map<String, ({String raw, List<Message> items})> _cache = {};
 
   static Future<List<Message>> load(String sourceId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString('$_prefix$sourceId');
-      if (raw == null || raw.isEmpty) return const [];
+      if (raw == null || raw.isEmpty) {
+        _cache.remove(sourceId);
+        return const [];
+      }
+      final hit = _cache[sourceId];
+      if (hit != null && identical(hit.raw, raw)) {
+        return List<Message>.of(hit.items);
+      }
       final list = jsonDecode(raw) as List<dynamic>;
-      return list
+      final parsed = list
           .whereType<Map>()
           .map((e) => Message.fromJson(Map<String, dynamic>.from(e)))
           .toList();
+      _cache[sourceId] = (raw: raw, items: List<Message>.of(parsed));
+      return parsed;
     } catch (_) {
       // 档案损坏当空处理：宁可重新抓，也不要卡在解析失败上。
+      _cache.remove(sourceId);
       return const [];
     }
   }
@@ -44,8 +55,9 @@ class MessageArchive {
     if (items.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-          '$_prefix$sourceId', jsonEncode(items.map((e) => e.toJson()).toList()));
+      final encoded = jsonEncode(items.map((e) => e.toJson()).toList());
+      await prefs.setString('$_prefix$sourceId', encoded);
+      _cache[sourceId] = (raw: encoded, items: List<Message>.of(items));
     } catch (_) {
       // 存储失败不影响本次使用
     }
@@ -66,6 +78,7 @@ class MessageArchive {
 
   /// 清空某个源的档案（「清除本机消息缓存」用）。
   static Future<void> clear(String sourceId) async {
+    _cache.remove(sourceId);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('$_prefix$sourceId');

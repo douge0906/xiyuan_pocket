@@ -424,11 +424,27 @@ class ChaoxingSyncService {
     ];
   }
 
+  static String? _cachedSnapshotRaw;
+  static Map<String, dynamic>? _cachedSnapshotMap;
+
   static Future<List<CxTaskRow>> _rawRows(String kind, String legacyKey) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final snapshot = prefs.getString(_snapshot);
-      final cache = snapshot == null ? null : jsonDecode(snapshot);
+      Map<String, dynamic>? cache;
+      if (snapshot != null) {
+        if (identical(snapshot, _cachedSnapshotRaw) &&
+            _cachedSnapshotMap != null) {
+          cache = _cachedSnapshotMap;
+        } else {
+          final parsed = jsonDecode(snapshot);
+          if (parsed is Map<String, dynamic>) {
+            _cachedSnapshotRaw = snapshot;
+            _cachedSnapshotMap = parsed;
+            cache = parsed;
+          }
+        }
+      }
       if (cache != null &&
           cache['owner'] != null &&
           cache['owner'] != LearningPlan._owner(prefs)) {

@@ -177,9 +177,9 @@ class NavPrefs {
   static NavPage get initialPage => visible.first;
 
   /// 启动时读一次（main.dart 里 `await` 过，保证首帧就是用户的布局、不跳变）。
-  static Future<void> ensureLoaded() async {
+  static Future<void> ensureLoaded([SharedPreferences? prefsIn]) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = prefsIn ?? await SharedPreferences.getInstance();
       final rawMode = prefs.getString(_modeKey);
       modeNotifier.value = NavBarMode.fromId(rawMode);
       final raw = prefs.getString(_key);

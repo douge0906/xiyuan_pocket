@@ -223,20 +223,49 @@ class ExamStorage {
         return list;
       });
 
+  static String? _cachedExamsKey;
+  static String? _cachedExamsRaw;
+  static List<Map<String, dynamic>>? _cachedExams;
+
+  static List<Map<String, dynamic>> _cloneExamRows(
+          List<Map<String, dynamic>> rows) =>
+      [
+        for (final row in rows)
+          Map<String, dynamic>.of(row)
+            ..updateAll((k, v) =>
+                v is Map ? Map<String, dynamic>.from(v) : v),
+      ];
+
   /// 读取缓存的考试列表（旧数据规范化补齐来源与 id）。
   static Future<List<Map<String, dynamic>>> loadExams() async {
     final prefs = await SharedPreferences.getInstance();
     await StorageService.preserveLocalExams(prefs);
-    final raw = prefs.getString(_key(prefs, _kExams));
-    if (raw == null || raw.isEmpty) return [];
+    final key = _key(prefs, _kExams);
+    final raw = prefs.getString(key);
+    if (raw == null || raw.isEmpty) {
+      if (_cachedExamsKey == key) {
+        _cachedExamsRaw = null;
+        _cachedExams = null;
+      }
+      return [];
+    }
+    if (_cachedExamsKey == key &&
+        identical(raw, _cachedExamsRaw) &&
+        _cachedExams != null) {
+      return _cloneExamRows(_cachedExams!);
+    }
     try {
       final list = jsonDecode(raw) as List;
       final seen = <String>{};
-      return list
+      final parsed = list
           .whereType<Map>()
           .map((entry) => _normalize(entry.cast<String, dynamic>()))
           .where((entry) => seen.add(jsonEncode(entry)))
           .toList();
+      _cachedExamsKey = key;
+      _cachedExamsRaw = raw;
+      _cachedExams = _cloneExamRows(parsed);
+      return parsed;
     } catch (_) {
       return [];
     }

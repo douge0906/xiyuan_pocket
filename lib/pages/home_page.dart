@@ -27,6 +27,7 @@ import '../services/exam_storage.dart';
 import 'tools/exam_query_page.dart' show ExamSync, ExamQueryPage;
 import '../services/notification_health.dart';
 import '../services/notification_service.dart';
+import '../services/campus_net_monitor.dart';
 import '../services/campus_net_service.dart';
 import '../services/home_prefs.dart';
 import '../theme/app_theme.dart';
@@ -108,8 +109,8 @@ class HomePageState extends ConsumerState<HomePage>
   /// 校园网状态：优先取服务内静态缓存（Tab 切走再切回时 State 重建，
   /// 用上次结果直显而不重新探测），冷启动无缓存则显示「检测中」。
   CampusNetStatus _campusNetStatus =
-      CampusNetService.lastStatus ?? CampusNetStatus.unknown;
-  bool _campusDetecting = false; // 避免并发重测
+      CampusNetService.lastStatus ?? CampusNetMonitor.instance.status.value;
+  static bool _courseHistoryMigrated = false;
   final Map<String, _DaySnapshot> _dayStats = <String, _DaySnapshot>{};
   int _refreshTick = 0;
   DateTime? _semesterStart;
@@ -135,7 +136,9 @@ class HomePageState extends ConsumerState<HomePage>
     // 与 _selectedDate 对齐，避免首帧 key 与后续不一致导致列表重建。
     _dataDay = _selectedDate;
     _courseEndTicker = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && TickerMode.of(context)) {
+      if (mounted &&
+          TickerMode.of(context) &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         _checkDayChange();
         _refreshCourseEndState();
         _checkBoundary();
@@ -150,7 +153,7 @@ class HomePageState extends ConsumerState<HomePage>
     });
     ExamStorage.revision.addListener(_refreshExamDays);
     ChaoxingSyncService.revision.addListener(_refreshLearning);
-    _load();
+    _load(withOverview: true);
     // 整周课程待办一次性预排（内部只读一次课表/待办），之后切任意一天都有数据。
     // 放到首帧之后：不要和首屏的当天加载抢同一把锁，否则首屏要多等 7 天。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -161,7 +164,7 @@ class HomePageState extends ConsumerState<HomePage>
       unawaited(SyncPolicy.refreshLearning());
     });
     _rescheduleAll();
-    _loadOverview();
+    CampusNetMonitor.instance.status.addListener(_onCampusNetChanged);
     _initCampusNet();
     // 监听「点击通知」事件：payload 为被点待办的 id，定位到对应日期并高亮。
     NotificationService.pendingTodoId.addListener(_handleNotificationTap);
@@ -202,8 +205,7 @@ class HomePageState extends ConsumerState<HomePage>
         ? today
         : DateTime(target.date.year, target.date.month, target.date.day);
     setState(() => _selectedDate = jumpTo);
-    await _load();
-    _loadOverview();
+    await _load(withOverview: true);
   }
 
   Future<void> _ensureStats() async {
@@ -319,6 +321,7 @@ class HomePageState extends ConsumerState<HomePage>
     AppLocale.notifier.removeListener(_onLocaleChanged);
     _courseEndTicker?.cancel();
     _selectDebounce?.cancel();
+    CampusNetMonitor.instance.status.removeListener(_onCampusNetChanged);
     NotificationService.pendingTodoId.removeListener(_handleNotificationTap);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -334,7 +337,7 @@ class HomePageState extends ConsumerState<HomePage>
   ///    现在拿回 `(scheduled, failed)`：失败条数记进 [NotificationHealth]，
   ///    由提醒设置页展示，也让「通知自检」能说真话。
   Future<void> _rescheduleAll() async {
-    final r = await TodoRepository.instance.rescheduleAll();
+    final r = await TodoRepository.instance.rescheduleAll(force: false);
     NotificationHealth.instance.report(scheduled: r.scheduled, failed: r.failed);
     if (r.failed > 0) {
       debugPrint('⚠️ 有 ${r.failed} 条待办提醒排程失败（系统拒绝了所有排程模式）');
@@ -401,8 +404,7 @@ class HomePageState extends ConsumerState<HomePage>
     _checkDayChange();
     unawaited(SyncPolicy.refreshLearning());
     setState(() => _refreshTick++);
-    _load(forDay: _selectedDate);
-    _loadOverview();
+    _load(forDay: _selectedDate, withOverview: true);
   }
 
   void _onLocaleChanged() {
@@ -413,27 +415,20 @@ class HomePageState extends ConsumerState<HomePage>
   Future<void> _refreshCourseEndState() async {
     final n = await CourseTodoService.autoCompleteFinishedCourses();
     if (n > 0 && mounted) {
-      await _load();
-      _loadOverview();
+      await _load(withOverview: true);
     }
   }
 
-  Future<void> _load({DateTime? forDay}) async {
+  Future<void> _load({DateTime? forDay, bool withOverview = false}) async {
     final target = forDay ?? _selectedDate;
     // 🔴 请求世代号：同日并发时只允许最后一次生效。
-    // 原来唯一守卫是「目标日 != 当前选中日」，同一天的并发请求全部放行、
-    // 后完成者覆盖先完成者 —— 两个可观察后果：
-    //   ① `_loadingTodos` 被先完成者复位 → 骨架提前消失，露出旧列表；
-    //   ② 删除与自动完成交错时，后写者可短暂让已删项复活。
     final seq = ++_loadSeq;
     try {
-      // 顺序不能颠倒：
-      //   ① 迁移历史脏数据（清理同 id 撞号、回填完成归属日）
-      //   ② 修复脏数据（未来日期却被标完成的课程待办）
-      //   ③ 同步课程待办
-      //   ④ 自动划掉已结束课程
-      // ① 必须最先：撞号没清掉时，②③ 的 (id,日期) 定位仍会命中错的行。
-      await CourseTodoService.migrateCourseTodoHistory();
+      // ① 历史撞号迁移只需每进程执行一次，不必每次切日期/切回前台全表重扫。
+      if (!_courseHistoryMigrated) {
+        await CourseTodoService.migrateCourseTodoHistory();
+        _courseHistoryMigrated = true;
+      }
       await CourseTodoService.repairFutureCompletedCourses();
       await CourseTodoService.syncCoursesForDate(target);
       await CourseTodoService.autoCompleteFinishedCourses();
@@ -441,19 +436,61 @@ class HomePageState extends ConsumerState<HomePage>
       if (!mounted || seq != _loadSeq || !_sameDay(target, _selectedDate)) {
         return;
       }
+      final now = DateTime.now();
       // 🔴 重复待办的 date 只是「起始日」，按它精确匹配会让重复待办
       //    次日就消失（日历页用 occursOn 是对的，两处口径必须一致）。
-      final today = all.where((t) => t.occursOn(target)).toList();
+      final today = all.where((t) => t.occursOn(target, now: now)).toList();
       _sortTodos(today);
-      setState(() {
-        _todos = today;
-        _dataDay = target;
-        _todayTodoTotal = today.length;
-        _todayTodoDone = today.where((task) => task.isDoneOn(target)).length;
-      });
+      final done = today.where((task) => task.isDoneOn(target)).length;
+      if (withOverview) {
+        if (!_dayStats.containsKey(_dayKey(target))) {
+          await _ensureStats();
+        }
+        if (!mounted || seq != _loadSeq || !_sameDay(target, _selectedDate)) {
+          return;
+        }
+        final courseState = ref.read(courseProvider);
+        final snap = _dayStats[_dayKey(target)];
+        final week = CourseStorage.scheduledWeek(
+            target, _semesterStart ?? courseState.semesterStart);
+        final count = snap?.courseCount ??
+            courseState.courses
+                .where((c) => c.occursOn(target.weekday, week))
+                .length;
+        final exams = ExamStorage.upcoming(_examRows, now, selected: target);
+        final exam = exams.firstOrNull;
+        final boundaries = [
+          for (final item in exams) ...[item.startsAt, item.endsAt],
+          for (final task in today)
+            if (task.isLearningWork && !task.completed) task.dueAt,
+        ].whereType<DateTime>().where((time) => time.isAfter(now)).toList()
+          ..sort();
+        setState(() {
+          _todos = today;
+          _dataDay = target;
+          _loadingTodos = false;
+          _todayCourseCount = count;
+          _nextExam = exam;
+          _nextBoundary = boundaries.firstOrNull;
+          _todayTodoTotal = today.length;
+          _todayTodoDone = done;
+          _overviewLoaded = true;
+        });
+      } else {
+        setState(() {
+          _todos = today;
+          _dataDay = target;
+          _loadingTodos = false;
+          _todayTodoTotal = today.length;
+          _todayTodoDone = done;
+        });
+      }
     } finally {
-      // 无论成功失败都要退出加载态，否则异常时骨架会一直挂着。
-      if (mounted && seq == _loadSeq && _sameDay(target, _selectedDate)) {
+      // 无论成功失败都要退出加载态；已非加载态时不再触发多余 setState。
+      if (mounted &&
+          _loadingTodos &&
+          seq == _loadSeq &&
+          _sameDay(target, _selectedDate)) {
         setState(() => _loadingTodos = false);
       }
     }
@@ -522,8 +559,7 @@ class HomePageState extends ConsumerState<HomePage>
       await ChaoxingSyncService.suppress(todo.id, todo.date);
     }
     await TodoRepository.instance.delete(todo);
-    _load(); // 从存储重新加载，确保持久化生效
-    _loadOverview();
+    _load(withOverview: true); // 从存储重新加载，单次刷新列表与概览
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -543,8 +579,7 @@ class HomePageState extends ConsumerState<HomePage>
                 await ChaoxingSyncService.unsuppress(todo.id, todo.date);
               }
               await TodoRepository.instance.add(todo);
-              await _load();
-              _loadOverview();
+              await _load(withOverview: true);
             },
           ),
         ),
@@ -586,8 +621,7 @@ class HomePageState extends ConsumerState<HomePage>
       }
     }
     if (!mounted) return;
-    await _load(forDay: _selectedDate);
-    _loadOverview();
+    await _load(forDay: _selectedDate, withOverview: true);
   }
 
   bool _sameDay(DateTime a, DateTime b) {
@@ -601,8 +635,7 @@ class HomePageState extends ConsumerState<HomePage>
       _loadingTodos = true;
       _todos = [];
     });
-    _load(forDay: d);
-    _loadOverview();
+    _load(forDay: d, withOverview: true);
   }
 
   void _shiftWeek(int delta) {
@@ -617,8 +650,7 @@ class HomePageState extends ConsumerState<HomePage>
     _selectDebounce?.cancel();
     _selectDebounce = Timer(const Duration(milliseconds: 90), () {
       if (!mounted) return;
-      _load(forDay: day);
-      _loadOverview();
+      _load(forDay: day, withOverview: true);
     });
   }
 
@@ -648,8 +680,7 @@ class HomePageState extends ConsumerState<HomePage>
     //    「setState() called after dispose()」。
     if (!mounted) return;
     setState(() => _selectedDate = todo.date);
-    await _load(forDay: todo.date);
-    _loadOverview();
+    await _load(forDay: todo.date, withOverview: true);
   }
 
   /// 用户刚建了一条**带提醒**的待办 —— 这是唯一该问通知权限的时刻。
@@ -686,8 +717,7 @@ class HomePageState extends ConsumerState<HomePage>
         _statsEpoch++;
         _dayStats.clear();
         _ensureStats();
-        _load();
-        _loadOverview();
+        _load(withOverview: true);
       }
     });
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -848,11 +878,10 @@ class HomePageState extends ConsumerState<HomePage>
     final order = HomePrefs.order.where(HomePrefs.isShown);
     final headerFirst = order.firstOrNull == HomePrefs.idHeader;
     final t = context.tokens;
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: StyleAtmosphereBackdrop(
-        scenic: true,
-        child: Stack(
+    // 外层 build() 已包裹 Scaffold，此处直接返回背景与内容层，消除重复嵌套 Scaffold 开销。
+    return StyleAtmosphereBackdrop(
+      scenic: true,
+      child: Stack(
           children: [
             Positioned.fill(
               child: Padding(
@@ -1157,24 +1186,18 @@ Material(
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 
   /// 概览卡的切换过渡：**只做透明度**。
-  ///
-  /// 之前带模糊（ImageFiltered），概览数字一刷新就整卡重新光栅化 → 明显闪一下。
-  /// 现在纯合成层属性，零重绘。
-  Widget _fadeOnly(Widget child, Animation<double> animation) {
-    final t = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-    return AnimatedBuilder(
-      animation: t,
-      builder: (_, __) {
-        final v = t.value.clamp(0.0, 1.0);
-        return Opacity(opacity: v, child: child);
-      },
-    );
-  }
+  /// 使用无状态 CurveTween + FadeTransition，避免每次构建新建未 dispose 的 CurvedAnimation。
+  static final Animatable<double> _fadeCurve =
+      CurveTween(curve: Curves.easeOutCubic);
+
+  Widget _fadeOnly(Widget child, Animation<double> animation) => FadeTransition(
+        opacity: animation.drive(_fadeCurve),
+        child: child,
+      );
 
   String get _weekdayLabel {
     const labels = ['一', '二', '三', '四', '五', '六', '日'];
@@ -1199,41 +1222,39 @@ Material(
     return S.t('greeting_evening');
   }
 
-  /// 初始化校园网状态：仅当无缓存（冷启动）才发起首次检测；
-  /// 此后 Tab 切回只直显缓存，不再重新探测。
-  void _initCampusNet() {
-    if (CampusNetService.lastStatus == null) _refreshCampusNet();
+  void _onCampusNetChanged() {
+    final s = CampusNetMonitor.instance.status.value;
+    if (mounted && s != _campusNetStatus) {
+      setState(() => _campusNetStatus = s);
+    }
   }
 
-  /// 应用回到前台：网络可能已变（如连上/断开校园网），静默重测一次；
-  /// 结果与当前显示一致则不刷新，避免闪屏。
+  /// 初始化校园网状态：复用全局 CampusNetMonitor 探测结果，避免与 main() 重复发起 HTTP。
+  void _initCampusNet() {
+    final cached = CampusNetService.lastStatus;
+    if (cached != null && cached != _campusNetStatus) {
+      _campusNetStatus = cached;
+    } else if (cached == null) {
+      unawaited(CampusNetMonitor.instance.refresh());
+    }
+  }
+
+  /// 应用回到前台：校园网重测已由全局 CampusNetMonitor 统一负责，此处不再发第二份探测。
   /// 同时重新判定「课程是否已结束」并刷新待办列表（下课回来看一眼即自动划掉）。
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkDayChange();
-      _refreshCampusNet();
       unawaited(SyncPolicy.refreshLearning());
       unawaited(ExamSync.refresh());
       _ensureStats();
-      _load();
-      _loadOverview();
+      _load(withOverview: true);
     }
   }
 
-  /// 检测校园网（隐式刷新）：不置「检测中」、不打断显示，
-  /// 结束后仅当结果与当前不同才更新 UI。
-  Future<void> _refreshCampusNet() async {
-    if (_campusDetecting) return;
-    _campusDetecting = true;
-    try {
-      final s = await CampusNetService.detect();
-      if (!mounted) return;
-      if (s != _campusNetStatus) setState(() => _campusNetStatus = s);
-    } finally {
-      _campusDetecting = false;
-    }
-  }
+  /// 手动点击刷新校园网：统一走全局监控器，避免并发双探。
+  Future<void> _refreshCampusNet() =>
+      CampusNetMonitor.instance.refresh(force: true);
 }
 
 /// 待办加载时的骨架：形状照真实卡（62 高、同样圆角与描边），

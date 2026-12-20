@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -7,6 +8,7 @@ import '../models/message.dart';
 import 'message_archive.dart';
 import 'message_channel_service.dart';
 import 'message_detail_cache.dart';
+import 'message_migration.dart';
 import 'message_source.dart';
 import 'sources/jwc_source.dart';
 
@@ -31,6 +33,28 @@ class SeedData {
   static const String _kApplied = 'app_seed_applied_v1';
   static const String _asset = 'assets/seed/app_seed.json';
 
+  static Future<void>? _bgReady;
+
+  /// 在首帧之后后台依次执行「老键迁移 → 种子补齐」，严格保持先后顺序，
+  /// 不阻塞 `runApp()`；消息源读档前通过 [waitReady] 等待本任务结束。
+  static Future<void> startBackground() {
+    final existing = _bgReady;
+    if (existing != null) return existing;
+    final task = () async {
+      try {
+        await MessageMigration.ensureMigrated();
+        await ensureApplied();
+      } catch (_) {
+        // 迁移/种子失败不阻断应用，消息页会退化为首次打开现拉
+      }
+    }();
+    _bgReady = task;
+    return task;
+  }
+
+  /// 等待后台迁移与播种完成；若未启动（如单测直接测源），立即返回。
+  static Future<void> waitReady() => _bgReady ?? Future<void>.value();
+
   /// 该键是否「没有可用内容」：不存在 / 空串 / 空数组都算没有。
   static bool _missing(SharedPreferences prefs, String key) {
     final v = prefs.getString(key);
@@ -52,8 +76,8 @@ class SeedData {
       final raw = await rootBundle.loadString(_asset);
       final j = jsonDecode(raw) as Map<String, dynamic>;
 
-      await _seedJwc(j);
-      await _seedCampus(j);
+      await _seedJwc(j, prefs);
+      await _seedCampus(j, prefs);
 
       await prefs.setBool(_kApplied, true);
     } catch (_) {
@@ -63,7 +87,8 @@ class SeedData {
 
   // ---------------- 教务处 ----------------
 
-  static Future<void> _seedJwc(Map<String, dynamic> j) async {
+  static Future<void> _seedJwc(
+      Map<String, dynamic> j, SharedPreferences prefs) async {
     final notices = j['notices'];
     if (notices is! List || notices.isEmpty) return;
 
@@ -85,7 +110,7 @@ class SeedData {
         badge: kJwcChannel.badge,
       ));
     }
-    await _seedArchive(kJwcChannelId, items);
+    await _seedArchive(kJwcChannelId, items, prefs);
 
     // 详情：快照里**没有 url**（老详情结构如此），从刚建的映射补回来。
     final details = j['notice_details'];
@@ -94,22 +119,26 @@ class SeedData {
       final id = e.key.toString();
       if (e.value is! Map) continue;
       final d = Map<String, dynamic>.from(e.value as Map);
-      await _seedDetail(MessageDetail(
-        id: id,
-        sourceId: kJwcChannelId,
-        title: (d['title'] ?? '').toString(),
-        date: (d['date'] ?? '').toString(),
-        author: (d['author'] ?? '').toString(),
-        url: urlById[id] ?? (d['url'] ?? '').toString(),
-        content: (d['content'] ?? '').toString(),
-        attachments: _attachmentsOf(d),
-      ));
+      await _seedDetail(
+        MessageDetail(
+          id: id,
+          sourceId: kJwcChannelId,
+          title: (d['title'] ?? '').toString(),
+          date: (d['date'] ?? '').toString(),
+          author: (d['author'] ?? '').toString(),
+          url: urlById[id] ?? (d['url'] ?? '').toString(),
+          content: (d['content'] ?? '').toString(),
+          attachments: _attachmentsOf(d),
+        ),
+        prefs,
+      );
     }
   }
 
   // ---------------- 校园资讯 ----------------
 
-  static Future<void> _seedCampus(Map<String, dynamic> j) async {
+  static Future<void> _seedCampus(
+      Map<String, dynamic> j, SharedPreferences prefs) async {
     final nameById = {
       for (final c in MessageChannelService.allChannels) c.id: c.name,
     };
@@ -135,7 +164,7 @@ class SeedData {
             badge: badge,
           ));
         }
-        await _seedArchive(cid, items);
+        await _seedArchive(cid, items, prefs);
       }
     }
 
@@ -150,16 +179,19 @@ class SeedData {
       final cid = key.substring(0, sep);
       final id = key.substring(sep + 1);
       final d = Map<String, dynamic>.from(e.value as Map);
-      await _seedDetail(MessageDetail(
-        id: id,
-        sourceId: cid,
-        title: (d['title'] ?? '').toString(),
-        date: (d['date'] ?? '').toString(),
-        author: (d['author'] ?? '').toString(),
-        url: (d['url'] ?? '').toString(),
-        content: (d['content'] ?? '').toString(),
-        attachments: _attachmentsOf(d),
-      ));
+      await _seedDetail(
+        MessageDetail(
+          id: id,
+          sourceId: cid,
+          title: (d['title'] ?? '').toString(),
+          date: (d['date'] ?? '').toString(),
+          author: (d['author'] ?? '').toString(),
+          url: (d['url'] ?? '').toString(),
+          content: (d['content'] ?? '').toString(),
+          attachments: _attachmentsOf(d),
+        ),
+        prefs,
+      );
     }
   }
 
@@ -170,18 +202,18 @@ class SeedData {
           .toList();
 
   /// 只在档案为空时写入（不覆盖已有的、更新的数据）。
-  static Future<void> _seedArchive(String sourceId, List<Message> items) async {
+  static Future<void> _seedArchive(
+      String sourceId, List<Message> items, SharedPreferences prefs) async {
     if (items.isEmpty) return;
-    if ((await MessageArchive.load(sourceId)).isNotEmpty) return;
+    if (!_missing(prefs, 'message_archive_$sourceId')) return;
     await MessageArchive.save(sourceId, items);
   }
 
   /// 只在详情不存在时写入。
-  static Future<void> _seedDetail(MessageDetail detail) async {
+  static Future<void> _seedDetail(
+      MessageDetail detail, SharedPreferences prefs) async {
     if (detail.id.isEmpty || detail.sourceId.isEmpty) return;
-    if (await MessageDetailCache.load(detail.sourceId, detail.id) != null) {
-      return;
-    }
+    if (await MessageDetailCache.exists(detail.sourceId, detail.id)) return;
     await MessageDetailCache.save(detail);
   }
 }

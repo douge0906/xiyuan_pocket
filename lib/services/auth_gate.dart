@@ -20,10 +20,8 @@ class AuthGate {
   static const String loginRequiredMessage = '请登录后才能使用';
 
   /// 本机是否已登录（存了统一认证账号）。
-  static Future<bool> isLoggedIn() async {
-    final cfg = await StorageService.loadUserConfig();
-    return cfg.username.trim().isNotEmpty;
-  }
+  /// 仅读 SharedPreferences 里的学号字段，不触发 Android Keystore 密码解密。
+  static Future<bool> isLoggedIn() => StorageService.hasSavedUsername();
 
   /// 校验登录态。
   ///

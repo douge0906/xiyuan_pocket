@@ -35,8 +35,8 @@ class AppLocale {
   static AppLanguage current = AppLanguage.zh;
   static final ValueNotifier<int> notifier = ValueNotifier<int>(0);
 
-  static Future<void> ensureLoaded() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<void> ensureLoaded([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final code = prefs.getString(_kKey);
     current = AppLanguage.values.firstWhere(
       (l) => l.code == code,
