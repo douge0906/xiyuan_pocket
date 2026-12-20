@@ -2,10 +2,13 @@ import '../widgets/ink_drop_theme_flip.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_locale.dart';
+import '../services/haptics.dart';
+import '../services/nav_prefs.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/page_tint.dart';
 import '../widgets/color_wheel_picker.dart';
+import '../widgets/liquid_chrome.dart';
 import '../widgets/settings_rows.dart';
 import '../widgets/app_card.dart';
 import '../widgets/hand_drawn_backgrounds.dart';
@@ -458,6 +461,8 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                         fontSize: AppTheme.fontSmall,
                         color: context.textSecondary)),
               ),
+            SettingsSectionLabel(S.tr('导航栏形态')),
+            _navBarModeCard(context),
             if (_designStyle.isClassic) ...[
               SettingsSectionLabel(S.tr('主题与背景')),
               _card([
@@ -544,6 +549,146 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
                       ),
                     ),
                   ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _navBarModeCard(BuildContext context) {
+    return ValueListenableBuilder<NavBarMode>(
+      valueListenable: NavPrefs.modeNotifier,
+      builder: (context, mode, _) => AppCard(
+        radius: AppTheme.radiusLg,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _navModePill(
+                    context,
+                    item: NavBarMode.bottomBar,
+                    selected: mode == NavBarMode.bottomBar,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _navModePill(
+                    context,
+                    item: NavBarMode.edgeMagneticIsland,
+                    selected: mode == NavBarMode.edgeMagneticIsland,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              mode == NavBarMode.edgeMagneticIsland
+                  ? S.tr('右边缘按住上下滑动可磁吸切页，向左拉出可展开完整快捷列表，轻点右缘也可保持展开。')
+                  : S.tr('使用当前 UI 风格专属底部导航栏。'),
+              style: TextStyle(
+                fontSize: AppTheme.fontCaption,
+                color: context.textTertiary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _navModePill(
+    BuildContext context, {
+    required NavBarMode item,
+    required bool selected,
+  }) {
+    final t = context.tokens;
+    final activeBg = t.style.isClassic ? AppTheme.primaryColor : t.ctaFill;
+    final activeFg = t.style.isClassic ? Colors.white : t.ctaForeground;
+    final icon = item == NavBarMode.edgeMagneticIsland
+        ? Icons.swipe_vertical_rounded
+        : Icons.dock_rounded;
+    void pick() {
+      Haptics.tap();
+      NavPrefs.setMode(item);
+    }
+
+    if (t.isNativeChrome) {
+      return LiquidChromeMetalButton(
+        key: ValueKey<String>('display-nav-${item.id}'),
+        onTap: pick,
+        tone: selected
+            ? LiquidChromeMetalTone.solid
+            : LiquidChromeMetalTone.silver,
+        borderRadius: 999,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        elevated: selected,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? LiquidChromePalette.rimBright : t.ink,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                S.tr(item.label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontCaption,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? LiquidChromePalette.rimBright : t.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return GestureDetector(
+      key: ValueKey<String>('display-nav-${item.id}'),
+      onTap: pick,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? activeBg : context.subtleFill,
+          borderRadius: BorderRadius.circular(
+            t.style == AppDesignStyle.stompboxGig ? 0 : AppTheme.radiusMd,
+          ),
+          border: Border.all(
+            color: selected ? activeBg : context.borderColor,
+            width: t.hasCardBorder ? t.smallBorderWidth : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? activeFg : context.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                S.tr(item.label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontCaption,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? activeFg : context.textPrimary,
                 ),
               ),
             ),

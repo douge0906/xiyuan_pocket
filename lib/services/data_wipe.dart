@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/hand_drawn_backgrounds.dart';
 import 'app_cache.dart';
 import 'app_locale.dart';
+import 'message_detail_cache.dart';
 import 'campus/cas_session_center.dart';
 import 'campus/cprint_client.dart';
 import 'campus/cprint_scan_storage.dart';
@@ -95,6 +96,7 @@ class DataWipe {
     } on Exception catch (error) {
       debugPrint('[DataWipe] Documents cleanup: $error');
     }
+    await MessageDetailCache.clearAll();
     await AppCache.clear();
 
     // 外观 8 项：磁盘清了、内存静态值还挂着，用户点完「清除全部数据」看到的

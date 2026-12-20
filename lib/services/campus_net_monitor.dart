@@ -57,7 +57,16 @@ class CampusNetMonitor with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (_started) {
+        _timer ??= Timer.periodic(_interval, (_) => refresh());
+      }
       refresh(force: true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      // 退到后台暂停 60s 周期探测，避免无谓唤醒网络与电量消耗。
+      _timer?.cancel();
+      _timer = null;
     }
   }
 

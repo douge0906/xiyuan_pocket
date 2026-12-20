@@ -39,6 +39,7 @@ class _OnboardingPageState extends State<OnboardingPage>
   final PageController _pager = PageController();
   int _step = 0;
   OnboardingMode _mode = OnboardingMode.full;
+  NavBarMode _navBarMode = NavPrefs.mode;
   AppLanguage _language = AppLocale.current;
   AppLanguage? _langSwitching;
   bool _agreed = false;
@@ -131,6 +132,7 @@ class _OnboardingPageState extends State<OnboardingPage>
     // 关掉极简时才能正确恢复，而不是硬写回默认四页。
     await NavPrefs.applyPreset(
         _mode == OnboardingMode.minimal ? NavPreset.minimal : NavPreset.full);
+    await NavPrefs.setMode(_navBarMode);
     if (!mounted) return;
     // 收尾：让「同意并去登录」有一个落地的瞬间，而不是一点就黑屏切走。
     final overlay = Overlay.of(context);
@@ -384,6 +386,18 @@ class _OnboardingPageState extends State<OnboardingPage>
   // ---------------------------------------------------------------- 第三步
 
   Widget _buildMode(BuildContext context) {
+    final previewIcons = _mode == OnboardingMode.minimal
+        ? const [
+            Icons.calendar_month_rounded,
+            Icons.person_rounded,
+          ]
+        : const [
+            Icons.home_rounded,
+            Icons.inbox_rounded,
+            Icons.calendar_month_rounded,
+            Icons.apps_rounded,
+            Icons.person_rounded,
+          ];
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
       child: Column(
@@ -408,14 +422,14 @@ class _OnboardingPageState extends State<OnboardingPage>
             from: 0.10,
             to: 0.55,
             child: Text(
-              S.tr('以后在「我的 → 极简模式」里随时能改'),
+              S.tr('以后在「我的 → 极简模式」或「设置 → 界面与显示」里随时能改'),
               style: TextStyle(
                 fontSize: AppTheme.fontSmall,
                 color: context.textTertiary,
               ),
             ),
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 22),
           // 两张卡要一样高：stretch 必须套在 IntrinsicHeight 里，
           // 直接放在可滚动区域里会拿到无限高度约束（RenderFlex 断言）。
           IntrinsicHeight(
@@ -464,6 +478,70 @@ class _OnboardingPageState extends State<OnboardingPage>
                       onTap: () {
                         Haptics.tap();
                         setState(() => _mode = OnboardingMode.minimal);
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          _Reveal(
+            animation: _enter,
+            from: 0.28,
+            to: 0.75,
+            child: Text(
+              S.tr('导航栏形态'),
+              style: TextStyle(
+                fontSize: AppTheme.fontTitle,
+                fontWeight: FontWeight.w600,
+                color: context.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _Reveal(
+                    animation: _enter,
+                    from: 0.32,
+                    to: 0.85,
+                    offset: const Offset(-28, 0),
+                    child: _NavBarModeCard(
+                      key: const ValueKey<String>('onboarding-nav-bottom'),
+                      mode: NavBarMode.bottomBar,
+                      title: S.tr('底部导航栏'),
+                      desc: S.tr('经典底栏 · 随风格变化'),
+                      icons: previewIcons,
+                      selected: _navBarMode == NavBarMode.bottomBar,
+                      onTap: () {
+                        Haptics.tap();
+                        setState(() => _navBarMode = NavBarMode.bottomBar);
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: _Reveal(
+                    animation: _enter,
+                    from: 0.40,
+                    to: 0.92,
+                    offset: const Offset(28, 0),
+                    child: _NavBarModeCard(
+                      key: const ValueKey<String>('onboarding-nav-edge'),
+                      mode: NavBarMode.edgeMagneticIsland,
+                      title: S.tr('侧边磁吸灵动条'),
+                      desc: S.tr('右缘滑切 · 不占底部'),
+                      icons: previewIcons,
+                      selected: _navBarMode == NavBarMode.edgeMagneticIsland,
+                      onTap: () {
+                        Haptics.tap();
+                        setState(
+                            () => _navBarMode = NavBarMode.edgeMagneticIsland);
                       },
                     ),
                   ),
@@ -2887,6 +2965,249 @@ class _ModeCard extends StatelessWidget {
                 desc,
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
+                  color: context.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 引导页第三步的导航栏形态卡片：直观对比「底部导航栏」与「侧边磁吸灵动条」。
+class _NavBarModeCard extends StatelessWidget {
+  const _NavBarModeCard({
+    super.key,
+    required this.mode,
+    required this.title,
+    required this.desc,
+    required this.icons,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final NavBarMode mode;
+  final String title;
+  final String desc;
+  final List<IconData> icons;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isEdge = mode == NavBarMode.edgeMagneticIsland;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutBack,
+        scale: selected ? 1.02 : 1,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+          decoration: BoxDecoration(
+            color: context.surfaceColor,
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            border: Border.all(
+              color: selected ? context.actionColor : context.borderColor,
+              width: selected ? 1.6 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 迷你示意：左侧/主体为内容块，右侧或底部为对应导航栏形态。
+              Container(
+                height: 70,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: context.scaffoldColor,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: isEdge
+                    ? Stack(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 8, 26, 8),
+                            child: Column(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: context.surfaceColor,
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Expanded(
+                                  flex: 2,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: context.surfaceColor,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: context.surfaceColor,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          // 右边缘贴边磁吸灵动条示意
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Container(
+                              width: 19,
+                              height: 54,
+                              decoration: BoxDecoration(
+                                color: context.actionColor,
+                                borderRadius: const BorderRadius.horizontal(
+                                  left: Radius.circular(12),
+                                ),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 5),
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
+                                children: [
+                                  for (var i = 0; i < icons.length; i++)
+                                    Container(
+                                      width: i == 0 ? 7 : 4.5,
+                                      height: i == 0 ? 7 : 4.5,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: i == 0
+                                            ? Colors.white
+                                            : Colors.white
+                                                .withValues(alpha: 0.45),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  for (int i = 0; i < 2; i++)
+                                    Expanded(
+                                      child: Container(
+                                        margin: EdgeInsets.only(
+                                            right: i == 0 ? 5 : 0),
+                                        decoration: BoxDecoration(
+                                          color: context.surfaceColor,
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: context.surfaceColor,
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(color: context.borderColor),
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
+                                children: [
+                                  for (var i = 0; i < icons.length; i++)
+                                    Icon(
+                                      icons[i],
+                                      size: 11,
+                                      color: i == 0
+                                          ? context.actionColor
+                                          : context.textTertiary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        fontWeight: FontWeight.w600,
+                        color: context.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected
+                            ? context.actionColor
+                            : context.borderColor,
+                        width: 1.6,
+                      ),
+                    ),
+                    child: selected
+                        ? Center(
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: context.actionColor,
+                              ),
+                            ),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                desc,
+                style: TextStyle(
+                  fontSize: AppTheme.fontCaption,
                   color: context.textTertiary,
                 ),
               ),

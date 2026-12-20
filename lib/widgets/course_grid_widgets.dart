@@ -14,6 +14,8 @@ import 'liquid_glass.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 
+part 'course_grid_cache.dart';
+
 /// 网格线颜色（v1.3.0：连续深浅，0 最淡 → 1 最深）。
 ///
 /// 贯穿竖线与横线共用这一个函数；结构线（格子右边线）不参与。
@@ -468,97 +470,25 @@ class CourseWeekGrid extends StatelessWidget {
         final gridLineColor =
             gridLineColorFor(context, CourseStorage.gridLineDepthCache);
 
+        // 按周次 + 课程/节次快照缓存分组计算，避免每次重建/滚动重复扫描全部课程与冲突分组。
+        final plan = _WeekGridPlan.resolve(
+          courses: courses,
+          blocks: blocks,
+          selectedWeek: selectedWeek,
+          todayWeekday: todayWeekday,
+          activeOnly: activeOnly,
+          examIds: examIds,
+          trackSuspended: onSuspended != null,
+        );
         final overlays = <Widget>[];
-        final suspended = <int, List<Course>>{};
-        // v1.6.0：同一时段多门课不再直接叠放（后面的盖住前面的，看着像 App 出错）
-        // —— 聚成「冲突组」：组内轮播显示 + 点击进解决弹窗。按星期收集后，
-        // 组内按节次区间重叠合并（含完全重叠：同起止的两门）。
-        final byWeekday = <int,
-            List<({Course course, int startIdx, int endIdx, bool active})>>{};
-        for (final course in courses) {
-          // v1.1.0：「显示非本周课程」开启时不再直接跳过非本周课程，改为淡化显示
-          final startIdx =
-              _indexForSlot(blocks, course.startSlot, isEnd: false);
-          final endIdx = _indexForSlot(blocks, course.endSlot, isEnd: true);
-          if (startIdx == -1 || endIdx == -1 || endIdx < startIdx) {
-            // 越界数据不再一声不响地丢掉：调试期打日志，便于定位脏数据来源。
-            assert(() {
-              debugPrint('[course-grid] 丢弃越界课程 ${course.id} '
-                  '${course.name} slot=${course.startSlot}-${course.endSlot}');
-              return true;
-            }());
-            continue;
-          }
+        final byWeekday = plan.byWeekday;
+        final suspended = plan.suspended;
 
-          // 今天排在最后时，同一屏会跨两个教学周。每列用实际日期判断单双周。
-          for (var wd = 1; wd <= 7; wd++) {
-            final week =
-                CourseStorage.weekOfColumn(selectedWeek, wd, todayWeekday);
-            if (selectedWeek > CourseStorage.weekCountCache &&
-                week == selectedWeek) {
-              continue;
-            }
-            if (course.exceptions.contains(week * 10 + wd)) {
-              if (onSuspended != null && week >= 1 && course.isSuspended(wd, week)) {
-                suspended.putIfAbsent(wd, () => []).add(course);
-              }
-              continue;
-            }
-            final active = course.occursOn(wd, week);
-            if (!active) {
-              if (activeOnly || !CourseStorage.showOtherWeeksCache ||
-                  examIds.contains(course.id)) {
-                continue;
-              }
-              final matches = switch (course.pattern) {
-                CoursePattern.fixed => course.weekday == wd,
-                CoursePattern.daily => true,
-                CoursePattern.workday => wd <= 5,
-              };
-              if (!matches) continue;
-            }
-            byWeekday.putIfAbsent(wd, () => []).add((
-              course: course,
-              startIdx: startIdx,
-              endIdx: endIdx,
-              active: active,
-            ));
-          }
-        }
-
-        for (final entry in byWeekday.entries) {
+        for (final entry in plan.groupsByWeekday.entries) {
           final wd = entry.key;
           final cellWeek =
               CourseStorage.weekOfColumn(selectedWeek, wd, todayWeekday);
-          final items = entry.value..sort((a, b) => a.startIdx - b.startIdx);
-          // 🔴 2026-11-04（用户 m20950 #4）：「显示的非本周课程无法触发冲突切换」。
-          //    上一轮为了让非本周课不参与冲突判定，把它们**各自单独成组** →
-          //    与本周课同格时两张卡上下叠死（后面的盖住前面的），既轮播不了
-          //    也点不到下面那张，看起来就是「卡在那里、点不动」。
-          //    现在改为：同一时段的所有课（含非本周）**统一参与分组**，
-          //    同格多门就走 ConflictCell 轮播 —— 用户能逐门切换查看。
-          //    为免误删，冲突弹窗里给非本周课单独打「非本周」标签（见
-          //    `course_table_home_page.dart` 的 `_conflictGroup`）。
-          final groups = <List<
-              ({Course course, int startIdx, int endIdx, bool active})>>[];
-          for (final it in items) {
-            // 合并判据必须用「组内最大 endIdx」，不能用「组内最后一项的 endIdx」：
-            // A(节1-4) C(节2) D(节3) 按 startIdx 排序后是 [A,C]，最后一项 C 的
-            // endIdx=1，于是 D 的 2 <= 1 判为不重叠 → D 另起一组，与 A 实际
-            // 重叠 → 两张卡片上下叠死，且 D 那组漏在冲突弹窗之外。
-            if (groups.isNotEmpty) {
-              var maxEnd = -1;
-              for (final e in groups.last) {
-                if (e.endIdx > maxEnd) maxEnd = e.endIdx;
-              }
-              if (it.startIdx <= maxEnd) {
-                groups.last.add(it);
-                continue;
-              }
-            }
-            groups.add([it]);
-          }
-          for (final g in groups) {
+          for (final g in entry.value) {
             final top = g.first.startIdx * (rowHeight + dividerHeight);
             final maxEnd = g.map((e) => e.endIdx).reduce((a, b) => a > b ? a : b);
             final height = (maxEnd - g.first.startIdx + 1) * rowHeight +
@@ -660,84 +590,71 @@ class CourseWeekGrid extends StatelessWidget {
           }
         }
 
-        // v1.1.0：贯穿竖线—— 每天一条从上到下的完整竖线 + 时间列右边界。
-        // 此前只有「单元格右边线」，被横线打断成一段段，两版观感不一致（用户反馈）。
-        // v1.3.0：粗细与深浅改由连续滑杆控制（与横线同一颜色）。
-        final gridLines = <Widget>[];
-        if (showGridLines) {
-          for (int c = 0; c < 7; c++) {
-            gridLines.add(Positioned(
-              top: 0,
-              bottom: 0,
-              left: timeColW + c * dayWidth - lineW / 2,
-              child: Container(width: lineW, color: gridLineColor),
-            ));
-          }
-        }
-
-        // v1.1.0：课表背景图——图片铺满整表 + 底色薄膜透出，
-        // 薄膜既让背景图能看见，又保证时间列文字 / 空格依然可读。
-        // 🔴 背景已统一提升到**页面层**（course_table_home_page 的 Stack 底层）：
-        // 网格这里必须透明，否则会和页面层叠两层 → 色差 + 滚动错位。
+        // v1.1.0：贯穿竖线合为单一 CustomPaint + RepaintBoundary，减少每页 7 个定位节点。
         final hasFullBg = !context.designStyle.isClassic ||
             CourseStorage.backgroundImageCache.isNotEmpty ||
             CourseStorage.backgroundColorCache != null;
 
-        return Container(
-          color: hasFullBg ? Colors.transparent : surfaceColor,
-          child: Stack(
-            // v1.1.1 关键修复：必须 StackFit.expand。
-            // 默认 StackFit.loose 时 Stack 尺寸按非定位子组件（Column）塌陷，
-            // 导致「背景图只显示一列」+「贯穿竖线完全看不见」两个症状。
-            fit: StackFit.expand,
-            children: [
-
-              Column(
-                children: [
-                  for (int i = 0; i < blocks.length; i++) ...[
-                    // 🔴 v1.6.6 修复：固定行高时**必须用确定高度**。
-                    //    用 Expanded 会被容器高度均分，与课程卡（按 rowHeight 定位）
-                    //    **错位**；容器高度不足时下面的课还会被裁掉 —— 预览里看到
-                    //    的就是「明明调长了，预览反而更短」。
-                    //    自动模式（fixedRow = 0）仍用 Expanded 均分可用高度。
-                    if (fixedRow > 0)
-                      SizedBox(
-                        height: rowHeight,
-                        child: CourseBlockRow(
-                          block: blocks[i],
-                          todayWeekday: todayWeekday,
-                          isDark: isDark,
-                          transparent: hasFullBg,
-                          onOpenAdd: onOpenAdd,
-                          timeColWidth: timeColW,
+        return RepaintBoundary(
+          child: Container(
+            color: hasFullBg ? Colors.transparent : surfaceColor,
+            child: Stack(
+              // v1.1.1 关键修复：必须 StackFit.expand。
+              fit: StackFit.expand,
+              children: [
+                Column(
+                  children: [
+                    for (int i = 0; i < blocks.length; i++) ...[
+                      if (fixedRow > 0)
+                        SizedBox(
+                          height: rowHeight,
+                          child: CourseBlockRow(
+                            block: blocks[i],
+                            todayWeekday: todayWeekday,
+                            isDark: isDark,
+                            transparent: hasFullBg,
+                            onOpenAdd: onOpenAdd,
+                            timeColWidth: timeColW,
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: CourseBlockRow(
+                            block: blocks[i],
+                            todayWeekday: todayWeekday,
+                            isDark: isDark,
+                            transparent: hasFullBg,
+                            onOpenAdd: onOpenAdd,
+                            timeColWidth: timeColW,
+                          ),
                         ),
-                      )
-                    else
-                      Expanded(
-                        child: CourseBlockRow(
-                          block: blocks[i],
-                          todayWeekday: todayWeekday,
-                          isDark: isDark,
-                          transparent: hasFullBg,
-                          onOpenAdd: onOpenAdd,
-                          timeColWidth: timeColW,
+                      if (i != blocks.length - 1 && showGridLines)
+                        Divider(
+                            height: dividerHeight,
+                            thickness: dividerHeight,
+                            color: gridLineColor),
+                    ],
+                  ],
+                ),
+                // v1.1.1 逐字顺序：**gridLines 在 overlays 之前**
+                if (showGridLines)
+                  Positioned.fill(
+                    child: RepaintBoundary(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _VerticalGridLinesPainter(
+                            timeColWidth: timeColW,
+                            dayWidth: dayWidth,
+                            lineWidth: lineW,
+                            color: gridLineColor,
+                          ),
                         ),
                       ),
-                    // v1.1.0：横线也只由「课表设置 → 显示网格线」控制
-                    // （读内存缓存，避免逐层传参）：关 = 完全没有网格线。
-                    if (i != blocks.length - 1 && showGridLines)
-                      Divider(
-                          height: dividerHeight,
-                          thickness: dividerHeight,
-                          color: gridLineColor),
-                  ],
-                ],
-              ),
-              // v1.1.1 逐字顺序：**gridLines 在 overlays 之前**
-              // （_WeekGrid 就是这个顺序，我之前写反了）。
-              ...gridLines,
-              ...overlays,
-            ],
+                    ),
+                  ),
+                ...overlays,
+              ],
+            ),
           ),
         );
       },
@@ -1021,72 +938,32 @@ class CourseCardWidget extends StatelessWidget {
               };
 
               final inherited = DefaultTextStyle.of(ctx);
-              final lineHeights = <String, List<double>>{};
-              for (final key in rendered) {
-                final painter = TextPainter(
-                  text: TextSpan(
-                      text: labels[key],
-                      style: inherited.style.merge(styles[key])),
-                  maxLines: key == 'name'
-                      ? CourseStorage.cardMaxLinesCache
-                      : key == 'teacher'
-                          ? 1
-                          : null,
-                  textDirection: Directionality.of(ctx),
-                  textHeightBehavior: inherited.textHeightBehavior,
-                )..layout(maxWidth: box.maxWidth.isFinite ? box.maxWidth : 180);
-                lineHeights[key] = painter
-                    .computeLineMetrics()
-                    .map((line) => line.height)
-                    .toList();
-                painter.dispose();
-              }
-              var nameLines = lineHeights['name']?.length ?? 0;
-              var teacherLines = lineHeights['teacher']?.length ?? 0;
-              var classroomLines = lineHeights['classroom']?.length ?? 0;
+              final classroomFirst = CourseStorage.classroomFirstOnCardCache;
+              final maxW = box.maxWidth.isFinite ? box.maxWidth : 180.0;
+              final dir = Directionality.of(ctx);
+              final linePlan = _CardLinePlan.resolve(
+                rendered: rendered,
+                labels: labels,
+                styles: styles,
+                inherited: inherited,
+                direction: dir,
+                maxWidth: maxW,
+                availHeight: availH,
+                gap: gap,
+                scale: scale,
+                chalk: chalk,
+                cardMaxLines: CourseStorage.cardMaxLinesCache,
+                classroomFirst: classroomFirst,
+              );
+              final nameLines = linePlan.nameLines;
+              final teacherLines = linePlan.teacherLines;
+              final classroomLines = linePlan.classroomLines;
 
               int linesOf(String key) => switch (key) {
                     'name' => nameLines,
                     'classroom' => classroomLines,
                     _ => teacherLines,
                   };
-
-              double usedHeight() {
-                var total = 0.0;
-                var first = true;
-                for (final key in rendered) {
-                  final lines = linesOf(key);
-                  if (lines <= 0) continue;
-                  if (!first) total += gap;
-                  total += lineHeights[key]!
-                      .take(lines)
-                      .fold<double>(0, (a, b) => a + b);
-                  first = false;
-                }
-                return total;
-              }
-
-              // 保留顺序与展示顺序分开。字段缺失时，只压缩实际存在的字段。
-              final classroomFirst = CourseStorage.classroomFirstOnCardCache;
-              while (usedHeight() > availH) {
-                if (teacherLines > 0) {
-                  teacherLines = 0;
-                } else if (classroomFirst &&
-                    nameLines > 0 &&
-                    classroomLines > 0) {
-                  nameLines--;
-                } else if (!classroomFirst &&
-                    classroomLines > 0 &&
-                    nameLines > 0) {
-                  classroomLines--;
-                } else if (nameLines > 0) {
-                  nameLines--;
-                } else if (classroomLines > 0) {
-                  classroomLines--;
-                } else {
-                  break;
-                }
-              }
 
               final children = <Widget>[];
               for (final key in rendered) {

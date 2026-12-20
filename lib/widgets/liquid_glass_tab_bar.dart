@@ -132,7 +132,7 @@ class _LiquidGlassTabBarState extends State<LiquidGlassTabBar>
       {required bool isMove}) {
     final count = widget.visible.length;
     if (count <= 0 || barWidth <= 0) return;
-    const inset = 4.0;
+    const inset = 3.5;
     final innerW = math.max(barWidth - inset * 2, 1.0);
     final slotW = innerW / count;
     final rel =
@@ -162,13 +162,16 @@ class _LiquidGlassTabBarState extends State<LiquidGlassTabBar>
     final count = widget.visible.length;
     final activeIdx = _currentIndex;
 
-    const double barHeight = 62.0;
-    const double inset = 4.0;
-    const double growX = 14.0;
-    const double growY = 12.0;
+    const double barHeight = 48.0;
+    const double inset = 3.5;
+    const double growX = 10.0;
+    const double growY = 7.0;
+    final effectiveBottom = bottomInset > 32.0
+        ? bottomInset
+        : math.max(0.0, bottomInset - 8.0);
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, bottomInset + 10),
+      padding: EdgeInsets.fromLTRB(22, 0, 22, effectiveBottom + 6),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final barWidth = constraints.maxWidth;
@@ -350,11 +353,11 @@ class _GlassTabItem extends StatelessWidget {
             scale: iconScale,
             child: Icon(
               selected || proximity > 0.55 ? page.activeIcon : page.icon,
-              size: 23,
+              size: 20,
               color: blended,
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 1.5),
           Flexible(
               child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -363,7 +366,7 @@ class _GlassTabItem extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: 9.5,
                       height: 1.1,
                       fontWeight:
                           proximity > 0.5 ? FontWeight.w600 : FontWeight.w500,

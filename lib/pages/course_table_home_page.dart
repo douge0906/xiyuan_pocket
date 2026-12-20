@@ -56,6 +56,7 @@ import '../services/invite_service.dart';
 part 'course_import_sheet.dart';
 part 'course_semester_dialog.dart';
 part 'course_lab_dialog.dart';
+part 'course/course_conflict_dialog.dart';
 
 /// 导入新课表弹窗里「学年学期」滚轮的可选项：`25-26-1` / `25-26-2` / …
 ///
@@ -146,7 +147,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     unawaited(StorageService.saveGuideSeen('course_long_press_closed'));
   }
 
-  late int _selectedWeek;
+  final ValueNotifier<int> _weekNotifier = ValueNotifier<int>(1);
+  int get _selectedWeek => _weekNotifier.value;
+  set _selectedWeek(int w) => _weekNotifier.value = w;
   DateTime? _semesterStart;
 
   /// v2.4.0：改为 getter——原先 `final` 只在 initState 取一次，
@@ -421,6 +424,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     ExamStorage.revision.removeListener(_reloadExams);
     _unsubEntered?.call();
     _pageController.dispose();
+    _weekNotifier.dispose();
     super.dispose();
   }
 
@@ -1166,494 +1170,6 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       groups.add(<Course>[c.server, c.local]);
     }
     return groups;
-  }
-
-  /// 冲突解决弹窗（v1.6.0 重做）—— 两类冲突统一处理：
-  /// 每组（一个冲突时段）列出涉及的多门课程，用户**逐组选择保留哪一门**
-  /// （默认第一门；也可选「都保留」）。被删掉的教务课会记入忽略名单，
-  /// 下次同步不再下发（否则教务一同步它们又回来）。
-  ///
-  /// 「都保留全部」= 我全都要：**除了这次不删，还会清空忽略名单并重新同步一次**，
-  /// 把此前被忽略的课一并恢复（2026-10-16 修复，见下方分支里的说明）。
-  ///
-  /// 触发场景：① 手动同步后（教务内部撞车 / 教务 vs 手动）② 进课表页兜一次
-  /// ③ 用户直接点课表上的冲突格。
-  Future<void> _resolveConflicts(List<List<Course>> groups,
-      {int? forWeek}) async {
-    final activeWeek = forWeek ?? _selectedWeek;
-    if (groups.isEmpty || !mounted) return;
-    final activeId = await CourseStorage.activeTableId();
-    if (!mounted) return;
-
-    // 每组的选择：null = 都保留；否则为保留的课程下标。
-    //
-    // 🔴 2026-10-16：默认值从「0 = 保留第一门」改成 **null = 都保留**。
-    //    用户报告「在已有课程的基础上刷新，虽然提示了冲突，但还是自动忽略了一节」——
-    //    默认预选第一门时，直接点确定就等于把其余门删掉，看起来就是「自动忽略」。
-    //    改成默认都保留后，**必须显式选中某一门**才会删。
-    final picked = List<int?>.filled(groups.length, null);
-    bool? ok;
-    _conflictOpen = true;
-    try {
-      ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(builder: (ctx, setModal) {
-          // 汇总信息与快捷操作都从当前选择实时算出来（setModal 会重建）。
-          final uniqueIds = <String>{};
-          var pendingDelete = 0;
-          for (int g = 0; g < groups.length; g++) {
-            uniqueIds.addAll(groups[g].map((c) => c.id));
-            final keep = picked[g];
-            if (keep != null) pendingDelete += groups[g].length - 1;
-          }
-          final weekFirstGroups = groups
-              .where((grp) =>
-                  grp.where((c) => c.isActiveOnWeek(activeWeek)).length == 1)
-              .length;
-          return AlertDialog(
-            backgroundColor: context.cardColor,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-              side: BorderSide(color: AppTheme.cardStrokeColor(context.isDark)),
-            ),
-            titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-            contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-            actionsPadding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-            title: Row(
-              children: [
-                Icon(Icons.call_split_rounded,
-                    size: 20, color: context.actionColor),
-                const SizedBox(width: 8),
-                Text(S.tr('时间冲突'),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontTitle,
-                        fontWeight: FontWeight.bold)),
-                const Spacer(),
-                if (groups.length > 1)
-                  Text(S.trArgs('{n} 处', {'n': groups.length}),
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          color: context.textTertiary)),
-              ],
-            ),
-            content: SizedBox(
-              // 340 太窄：课程名 + 来源标签 + 选中勾挤在一行必然省略。
-              // 按屏幕宽度自适应，上限 420（再宽在平板上会显得空旷）。
-              width:
-                  (MediaQuery.of(context).size.width - 96).clamp(280.0, 420.0),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(S.tr('同一时段有多门课。点一门＝保留它并移除其余，什么都不点＝全部保留。'),
-                        style: TextStyle(
-                            fontSize: AppTheme.fontSmall,
-                            height: 1.5,
-                            color: context.textTertiary)),
-                    const SizedBox(height: 10),
-                    Text(
-                        S.trArgs('{g} 组冲突 · 共 {u} 门课程{del}', {
-                          'g': groups.length,
-                          'u': uniqueIds.length,
-                          'del': pendingDelete > 0
-                              ? S.trArgs(' · 将删除 {n} 门', {'n': pendingDelete})
-                              : '',
-                        }),
-                        style: TextStyle(
-                            fontSize: AppTheme.fontSmall,
-                            fontWeight: FontWeight.w600,
-                            color: context.textSecondary)),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 6, children: [
-                      _conflictQuickAction(
-                        icon: Icons.done_all_rounded,
-                        label: S.tr('全部保留'),
-                        onTap: () => setModal(() {
-                          for (int g = 0; g < groups.length; g++) {
-                            picked[g] = null;
-                          }
-                        }),
-                      ),
-                      _conflictQuickAction(
-                        icon: Icons.event_available_rounded,
-                        label: weekFirstGroups > 0
-                            ? S.trArgs('本周优先（{n} 组）', {'n': weekFirstGroups})
-                            : S.tr('本周优先'),
-                        onTap: weekFirstGroups == 0
-                            ? null
-                            : () => setModal(() {
-                                  for (int g = 0; g < groups.length; g++) {
-                                    final active = <int>[
-                                      for (int i = 0; i < groups[g].length; i++)
-                                        if (groups[g][i]
-                                            .isActiveOnWeek(activeWeek))
-                                          i,
-                                    ];
-                                    if (active.length == 1) {
-                                      picked[g] = active.first;
-                                    }
-                                  }
-                                }),
-                      ),
-                    ]),
-                    const SizedBox(height: 12),
-                    for (int g = 0; g < groups.length; g++) ...[
-                      if (g > 0) const Divider(height: 26),
-                      _conflictGroup(g, groups[g], picked[g], activeWeek,
-                          (v) => setModal(() => picked[g] = v)),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, null),
-                child: Text(S.tr('取消'),
-                    style: TextStyle(color: context.textSecondary)),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(76, 40),
-                ),
-                child: Text(pendingDelete > 0
-                    ? S.trArgs('确定 · 删除 {n} 门', {'n': pendingDelete})
-                    : S.tr('确定')),
-              ),
-            ],
-          );
-        }),
-      );
-    } finally {
-      _conflictOpen = false;
-    }
-    if (!mounted) return;
-    // 🔴 2026-10-16：不论用户怎么选（删掉某几门 / 都保留 / 直接关掉弹窗），
-    //    这组冲突都算「已经处理过」—— 记下来，之后进课表页不再自动重复提醒。
-    await _ackConflicts(groups);
-    if (ok != true) {
-      // 「都保留全部」只对**本次弹窗里这几组**生效：
-      // 以前这里会调 _keepEverythingAndRestoreIgnored()，它会清空整张忽略名单，
-      // 导致「处理完 A 组后再打开 B 组点确定」把 A 组删掉的课全部恢复
-      // （用户报告：再次点击未选择的冲突课程会重置全部冲突状态）。
-      // 全局恢复仍可在「设置 → 已忽略的冲突课程」里手动做。
-      _toast(S.tr('已保留本次冲突的课程'));
-      return;
-    }
-    // 应用选择：删掉每组里未被选中的；被删的教务课进忽略名单（防同步复活）
-    final toDelete = <Course>[];
-    final dropped = <String>[];
-    for (int g = 0; g < groups.length; g++) {
-      final keep = picked[g];
-      if (keep == null) continue; // 该组保持「都保留」
-      final group = groups[g];
-      for (int i = 0; i < group.length; i++) {
-        if (i == keep) continue;
-        toDelete.add(group[i]);
-        if (group[i].source == CourseSource.server) {
-          dropped.add(CourseStorage.courseConflictKey(group[i]));
-        }
-      }
-    }
-    if (toDelete.isEmpty) {
-      // 本次一组都没改（都停在「都保留」）→ 不动任何历史忽略记录。
-      // 这里以前也会恢复全部忽略课程，等于把之前的处理结果一起推翻。
-      _toast(S.tr('已保留本次冲突的课程'));
-      return;
-    }
-    await ref
-        .read(courseProvider.notifier)
-        .removeManyFrom(activeId, toDelete.map((c) => c.id));
-    if (dropped.isNotEmpty) {
-      final keys = await StorageService.loadDroppedCourseKeys();
-      await StorageService.saveDroppedCourseKeys(<String>[...keys, ...dropped]);
-    }
-    if (!mounted) return;
-    _toast(S.trArgs('已删除 {n} 门冲突课程', {'n': toDelete.length}));
-  }
-
-  /// 记下「这些冲突组用户已经处理过」→ 进课表页不再自动重复提醒。
-  ///
-  /// 为什么要记：「都保留」不删课 ⇒ 冲突依然存在，若只按"有没有冲突"判断，
-  /// 就会每次进课表页都弹一遍（用户报告「重新进入课表页面又会触发冲突提醒」）。
-  /// 冲突格上的轮播 / 圆点标记照旧可见，用户仍能点开重新处理。
-  Future<void> _ackConflicts(List<List<Course>> groups) async {
-    final saved = await StorageService.loadAcknowledgedConflicts();
-    final merged = <String>{
-      ...saved,
-      ...groups.map(CourseStorage.conflictGroupKey),
-    }.toList();
-    await StorageService.saveAcknowledgedConflicts(merged);
-  }
-
-  /// 「我全都要」：不删任何课，并且把**此前进过忽略名单的课也恢复回来**。
-  ///
-  /// 为什么不能只是"这次不删"：被忽略的课在**每次同步**时都会被
-  /// `CourseStorage.dropIgnored()` 静默滤掉，名单不清空它就永远回不来
-  /// （2026-10-16 用户报告：刷新后提示了冲突，保留全部却仍少一门）。
-  /// 所以这里要把名单清空，再同步一次把这些课带回课表。
-  /// 单个冲突时段的选项组：课程 radio 列表 + 「都保留」。
-  /// 冲突弹窗里的一行「可选卡片」。
-  ///
-  /// v1.0.9：原来是 [RadioListTile]（圆点 + 文字），在 340dp 宽的弹窗里课程名
-  /// 被右侧「教务/手动」标签挤到省略号，点击热区也只有圆点附近。用户反馈
-  /// 「冲突这部分 UI 优化一下」—— 改成整块卡片：左侧色条标识课程、选中态用
-  /// 主题色描边 + 淡底、整行可点。
-  Widget _conflictOption({
-    required bool selected,
-    required VoidCallback onTap,
-    required Widget child,
-  }) {
-    final primary = context.actionColor;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
-            decoration: BoxDecoration(
-              color: selected
-                  ? primary.withValues(alpha: 0.08)
-                  : context.subtleFill,
-              borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-              border: Border.all(
-                color: selected ? primary : context.borderColor,
-                width: selected ? 1.4 : 1,
-              ),
-            ),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 来源小标签（教务 / 导入 / 手动）。以前是裸文字，挤占课程名宽度；
-  /// 现在收成一个带底色的胶囊，宽度固定、不与标题抢空间。
-  ///
-  /// 三态：教务同步来的、从 PDF / 实验课导入的、用户手加的 —— 冲突弹窗里
-  /// 用户要靠这个决定「删哪一门」，两态会把「导入的」误显示成「手动」。
-  Widget _sourceTag(CourseSource source) {
-    final isServer = source == CourseSource.server;
-    final color = isServer
-        ? context.actionColor
-        : (source == CourseSource.imported
-            ? const Color(0xFF8B5CF6)
-            : (Theme.of(context).brightness == Brightness.dark
-                ? Colors.grey.shade400
-                : const Color(0xFF6B7280)));
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        switch (source) {
-          CourseSource.server => S.tr('教务'),
-          CourseSource.imported => S.tr('导入'),
-          CourseSource.manual => S.tr('手动'),
-        },
-        style: TextStyle(
-            fontSize: AppTheme.fontCaption, height: 1.1, color: color),
-      ),
-    );
-  }
-
-  /// 「非本周」小标签：冲突弹窗里标出本周并不上的那门课。
-  Widget _weekTag() {
-    final color = Theme.of(context).brightness == Brightness.dark
-        ? Colors.grey.shade400
-        : const Color(0xFF6B7280);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        S.tr('非本周'),
-        style: TextStyle(
-            fontSize: AppTheme.fontCaption, height: 1.1, color: color),
-      ),
-    );
-  }
-
-  /// 冲突弹窗顶部的快捷操作（全部保留 / 本周优先）。
-  Widget _conflictQuickAction({
-    required IconData icon,
-    required String label,
-    required VoidCallback? onTap,
-  }) {
-    return OutlinedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 15),
-      label: Text(label),
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 34),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        visualDensity: VisualDensity.compact,
-        textStyle: const TextStyle(fontSize: AppTheme.fontSmall),
-        foregroundColor: context.actionColor,
-        side: BorderSide(color: context.borderColor),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
-      ),
-    );
-  }
-
-  Widget _conflictGroup(int index, List<Course> group, int? keep,
-      int activeWeek, ValueChanged<int?> onPick) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 组内各门课的节次可能不同（1-2 / 1-4 / 3-4），组头不能只写第一门
-        // 的节次，否则用户会以为整组都是同一个长度。具体节次放到每张卡上。
-        Text(S.trArgs('第 {i} 组 · {n} 门课', {'i': index + 1, 'n': group.length}),
-            style: TextStyle(
-                fontSize: AppTheme.fontSmall,
-                fontWeight: FontWeight.w600,
-                color: context.textSecondary)),
-        const SizedBox(height: 6),
-        for (int i = 0; i < group.length; i++)
-          _conflictOption(
-            selected: keep == i,
-            // 再点一次已选中的那门 = 撤回选择（回到「都保留」）
-            onTap: () => onPick(keep == i ? null : i),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 3,
-                  // 色条高度跟这门课自己的节数走：1 节短、4 节长。
-                  // 固定 30 会让 1 节课和 4 节课看起来一样长。
-                  height: 18.0 +
-                      (group[i].endSlot - group[i].startSlot + 1)
-                              .clamp(1, 6)
-                              .toDouble() *
-                          6.0,
-                  decoration: BoxDecoration(
-                    // v1.6.9：色条跟随课节色块的色彩方案
-                    color: courseColorFor(
-                        group[i].colorValue, CourseStorage.schemeCache,
-                        chalk: CourseStorage.chalkCardsCache),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        group[i].name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight:
-                              keep == i ? FontWeight.w600 : FontWeight.w400,
-                          color: keep == i
-                              ? context.actionColor
-                              : context.textPrimary,
-                        ),
-                      ),
-                      if (group[i].className.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: Text(
-                            group[i].className,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: AppTheme.fontCaption,
-                                color: context.textTertiary),
-                          ),
-                        ),
-                      // 每门课各自的节次：这是冲突弹窗里区分「1-2 节」和
-                      // 「1-4 节」的关键，不能只放在组头。
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Text(
-                          _slotLabel(group[i]),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontCaption,
-                              fontWeight: FontWeight.w500,
-                              color: keep == i
-                                  ? context.actionColor
-                                  : context.textSecondary),
-                        ),
-                      ),
-                      if (group[i].teacher.isNotEmpty ||
-                          group[i].classroom.isNotEmpty) ...[
-                        const SizedBox(height: 1),
-                        Text(
-                          [group[i].teacher, group[i].classroom]
-                              .where((s) => s.isNotEmpty)
-                              .join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: AppTheme.fontCaption,
-                              color: context.textTertiary),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // 2026-11-04（m20950 #4）：非本周课现在也会出现在冲突格与
-                // 这个弹窗里，必须明确标出来 —— 否则用户看到「周一到周三有
-                // 两门课撞了」，删掉的其实是本周根本不上、只是被「显示非本周
-                // 课程」开关画出来的那门。
-                if (!group[i].isActiveOnWeek(activeWeek)) ...[
-                  _weekTag(),
-                  const SizedBox(width: 6),
-                ],
-                _sourceTag(group[i].source),
-                if (keep == i) ...[
-                  const SizedBox(width: 6),
-                  Icon(Icons.check_circle_rounded,
-                      size: 18, color: context.actionColor),
-                ],
-              ],
-            ),
-          ),
-        _conflictOption(
-          selected: keep == null,
-          onTap: () => onPick(null),
-          child: Row(
-            children: [
-              Icon(
-                Icons.done_all_rounded,
-                size: 16,
-                color:
-                    keep == null ? context.actionColor : context.textTertiary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  S.tr('都保留'),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    color: keep == null
-                        ? context.actionColor
-                        : context.textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
   }
 
   /// 打开「课表设置」页（v1.1.0：取代原来的「三个点」菜单）。
@@ -3027,34 +2543,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final surfaceColor = context.surfaceColor;
     final now = DateTime.now();
     final currentWeek = CourseStorage.teachingWeek(now, _effectiveStart);
-    final weekOffset = _selectedWeek - currentWeek;
-    final monday =
-        now.subtract(Duration(days: now.weekday - 1 - weekOffset * 7));
 
-    // 🔴 与网格用**同一个周次**（_selectedWeek）：
-    //    之前用 currentWeek（当前自然周）→ 用户翻到别的周时，
-    //    网格显示第 N 周而「今日 N 门」仍是当前周的门数（静默错值）。
-    final int todayCount =
-        _courses.where((c) => c.occursOn(_todayWeekday, _selectedWeek)).length;
-
-    final dates = CourseDayHeader(
-      selectedWeek: _selectedWeek,
-      todayWeekday: _todayWeekday,
-      semesterStart: _effectiveStart,
-      onSemesterStartChanged: _changeSemesterStart,
-      onWeekChanged: (w) {
-        setState(() => _selectedWeek = w);
-        // 周选择器与下方 PageView 双向同步
-        if (_pageController.hasClients) {
-          _pageController.animateToPage(
-            (w - 1).clamp(0, CourseStorage.weekPageCount(_todayWeekday) - 1),
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-          );
-        }
-      },
-      isDark: isDark,
-    );
     return Scaffold(
       backgroundColor: bgColor,
       // v2.3.9 适配：底部也留安全区，避免课程表最后一行被全面屏手势条遮挡
@@ -3067,25 +2556,63 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
               // 背景延伸到底栏下方，最后一节课仍可滚动到安全区内。
               child: Column(
                 children: [
-                  if (CourseStorage.compactHeaderCache)
-                    Column(children: [
-                      _simpleHeader(dates),
-                      if (_courses.isNotEmpty && !_hintDismissed)
-                        Align(
-                            alignment: Alignment.centerRight,
-                            child: Padding(
-                                padding: const EdgeInsets.only(right: 10),
-                                child: _courseHint(
-                                    courseBackgroundInk(context) ??
-                                        context.textPrimary))),
-                    ])
-                  else
-                    _buildHomeHeader(
-                        context, isDark, surfaceColor, now, monday, todayCount),
-                  // 多课表：头部下方**向下展开**的切换面板（收起时不占高度）
-                  _buildTablePanel(surfaceColor),
-                  WeekExamBar(exams: _visibleExams(_selectedWeek)),
-                  dates,
+                  // 仅顶栏 / 考试条 / 日期条监听周次变化，周次翻页时不重建 PageView 与背景层。
+                  ValueListenableBuilder<int>(
+                    valueListenable: _weekNotifier,
+                    builder: (context, selectedWeek, _) {
+                      final weekOffset = selectedWeek - currentWeek;
+                      final monday = now.subtract(
+                          Duration(days: now.weekday - 1 - weekOffset * 7));
+                      final int todayCount = _courses
+                          .where((c) => c.occursOn(_todayWeekday, selectedWeek))
+                          .length;
+                      final dates = CourseDayHeader(
+                        selectedWeek: selectedWeek,
+                        todayWeekday: _todayWeekday,
+                        semesterStart: _effectiveStart,
+                        onSemesterStartChanged: _changeSemesterStart,
+                        onWeekChanged: (w) {
+                          _selectedWeek = w;
+                          if (_pageController.hasClients) {
+                            _pageController.animateToPage(
+                              (w - 1).clamp(
+                                  0,
+                                  CourseStorage.weekPageCount(_todayWeekday) -
+                                      1),
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeInOut,
+                            );
+                          }
+                        },
+                        isDark: isDark,
+                      );
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (CourseStorage.compactHeaderCache)
+                            Column(children: [
+                              _simpleHeader(dates),
+                              if (_courses.isNotEmpty && !_hintDismissed)
+                                Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 10),
+                                        child: _courseHint(
+                                            courseBackgroundInk(context) ??
+                                                context.textPrimary))),
+                            ])
+                          else
+                            _buildHomeHeader(context, isDark, surfaceColor, now,
+                                monday, todayCount),
+                          // 多课表：头部下方**向下展开**的切换面板（收起时不占高度）
+                          _buildTablePanel(surfaceColor),
+                          WeekExamBar(exams: _visibleExams(selectedWeek)),
+                          dates,
+                        ],
+                      );
+                    },
+                  ),
                   Expanded(
                     child: PageView.builder(
                       controller: _pageController,
@@ -3095,11 +2622,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                       onPageChanged: (i) {
                         final w = i + 1;
                         if (w != _selectedWeek && mounted) {
-                          setState(() => _selectedWeek = w);
+                          _selectedWeek = w;
                         }
                       },
-                      itemBuilder: (ctx, i) =>
-                          _buildWeekGrid(i + 1, isDark, surfaceColor),
+                      itemBuilder: (ctx, i) => RepaintBoundary(
+                        child: _buildWeekGrid(i + 1, isDark, surfaceColor),
+                      ),
                     ),
                   ),
                 ],

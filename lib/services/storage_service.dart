@@ -83,6 +83,14 @@ class StorageService {
   static const String _kOldPassword = 'grade_push_password';
   static const String _kOldRemember = 'grade_push_remember_password';
 
+  /// 轻量检查本机是否已保存学号（仅读 SharedPreferences，不触发 Keystore 解密）。
+  static Future<bool> hasSavedUsername() async {
+    final prefs = await SharedPreferences.getInstance();
+    final username =
+        prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '';
+    return username.trim().isNotEmpty;
+  }
+
   static Future<UserConfig> loadUserConfig() async {
     final prefs = await SharedPreferences.getInstance();
     final remember =
@@ -378,13 +386,22 @@ class StorageService {
   // ---- 我的成绩（本地缓存，仅在推送时更新） ----
 
   // 旧缓存未携带可信的账号归属，绝不将它分配给下一位登录者。
+  static String? _cachedAccountUser;
+  static String? _cachedAccountDigest;
+
   static String? accountKey(SharedPreferences prefs) {
     final user =
         (prefs.getString(_kUsername) ?? prefs.getString(_kOldUsername) ?? '')
             .trim();
     if (user.isEmpty) return null;
+    if (_cachedAccountUser == user && _cachedAccountDigest != null) {
+      return _cachedAccountDigest;
+    }
     final digest = SHA256Digest().process(utf8.encode('academic|$user'));
-    return base64Url.encode(digest);
+    final encoded = base64Url.encode(digest);
+    _cachedAccountUser = user;
+    _cachedAccountDigest = encoded;
+    return encoded;
   }
 
   static String? _gradeKey(SharedPreferences prefs) {
@@ -454,15 +471,34 @@ class StorageService {
     }
   }
 
+  static String? _cachedGradeKey;
+  static String? _cachedGradeRaw;
+  static Map<String, dynamic>? _cachedGradeMap;
+
   /// 读取成绩缓存；无则返回 null。
   static Future<Map<String, dynamic>?> loadGradeCache() async {
     final prefs = await SharedPreferences.getInstance();
     final key = _gradeKey(prefs);
     if (key == null) return null;
     final raw = prefs.getString(key);
-    if (raw == null || raw.isEmpty) return null;
+    if (raw == null || raw.isEmpty) {
+      if (_cachedGradeKey == key) {
+        _cachedGradeRaw = null;
+        _cachedGradeMap = null;
+      }
+      return null;
+    }
+    if (_cachedGradeKey == key &&
+        identical(raw, _cachedGradeRaw) &&
+        _cachedGradeMap != null) {
+      return Map<String, dynamic>.from(_cachedGradeMap!);
+    }
     try {
-      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final parsed = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      _cachedGradeKey = key;
+      _cachedGradeRaw = raw;
+      _cachedGradeMap = Map<String, dynamic>.from(parsed);
+      return parsed;
     } catch (_) {
       return null;
     }
@@ -530,8 +566,8 @@ class StorageService {
   /// 为什么 0.55 可以无脑迁：它既是 2026-10-24 之前的 AppTheme 默认值，
   /// 也是那次「0.2 → 0.55」强制迁移的目标值，停在这个数上的人几乎都不是主动选的。
   /// 真主动调过 0.55 的人重新拨一下只要两秒，而留在 0.55 等于 D1 永远不生效。
-  static Future<double> loadUiRadiusScale() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<double> loadUiRadiusScale([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final v = prefs.getDouble(_kUiRadiusScale);
     if (v == null || v <= 0) return AppTheme.defaultRadiusScale;
 
@@ -561,8 +597,8 @@ class StorageService {
   static const String _kUiMotion = 'ui_motion';
 
   /// 字体缩放（0.85~2.00）；没调过 → 1.1（比标准字号大 10%）。
-  static Future<double> loadUiTextScale() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<double> loadUiTextScale([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final v = prefs.getDouble(_kUiTextScale);
     if (v == null || v <= 0) return 1.1;
     return v.clamp(0.85, 2.00);
@@ -574,8 +610,8 @@ class StorageService {
   }
 
   /// 动效强度（0~1）；没调过 → 1.0。
-  static Future<double> loadUiMotion() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<double> loadUiMotion([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final v = prefs.getDouble(_kUiMotion);
     if (v == null || v < 0) return 1.0;
     return v.clamp(0.0, 1.0);
@@ -590,8 +626,8 @@ class StorageService {
 
   /// 老版本先有开关、后有四档。新加「中」后原来强、极强的编号各后移一位。
   /// 使用独立键，避免每次启动时把已迁移的「中」误读成旧「强」。
-  static Future<int> loadUiHapticLevel() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<int> loadUiHapticLevel([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final current = prefs.getInt(_kUiHapticLevel);
     if (current != null) return current.clamp(0, 4);
     final previous = prefs.getInt('ui_haptic_level');
@@ -613,8 +649,8 @@ class StorageService {
   static const String _kUiFontFamily = 'ui_font_family';
 
   /// 全局字体族；没调过 → 宋体（serif）。
-  static Future<String> loadUiFontFamily() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<String> loadUiFontFamily([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     return prefs.getString(_kUiFontFamily) ?? 'serif';
   }
 
@@ -645,8 +681,8 @@ class StorageService {
   static const String _kUiBackgroundColor = 'ui_bg_color';
 
   /// 页面背景色；null = 默认（跟随 AppTheme.backgroundColor）。存 -1 表示未设置。
-  static Future<Color?> loadUiBackgroundColor() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<Color?> loadUiBackgroundColor([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final v = prefs.getInt(_kUiBackgroundColor);
     if (v == null || v < 0) return null;
     return Color(v);
@@ -662,8 +698,8 @@ class StorageService {
   // 变成「亮底 + 深字」—— 这是原来把该设置项在深色下整行隐藏的原因。
   static const String _kUiBackgroundColorDark = 'ui_bg_color_dark';
 
-  static Future<Color?> loadUiBackgroundColorDark() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<Color?> loadUiBackgroundColorDark([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final v = prefs.getInt(_kUiBackgroundColorDark);
     if (v == null || v < 0) return null;
     return Color(v);
@@ -680,8 +716,8 @@ class StorageService {
   static const String _kHandDrawnBackground = 'hand_drawn_background_v1';
   static const String kHandDrawnBackgroundNone = 'none';
 
-  static Future<String> loadHandDrawnBackground() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<String> loadHandDrawnBackground([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final v = prefs.getString(_kHandDrawnBackground);
     if (v == null || v.isEmpty) return kHandDrawnBackgroundNone;
     return v;
@@ -694,8 +730,8 @@ class StorageService {
 
   /// 外观读写仅使用偏好设置，避免启动或重置主题时依赖账号存储。
   static Future<({ThemeMode themeMode, int primaryColor})>
-      loadThemePreferences() async {
-    final prefs = await SharedPreferences.getInstance();
+      loadThemePreferences([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final mode = prefs.get(_kThemeMode);
     final color = prefs.get(_kPrimaryColor);
     return (
@@ -714,8 +750,9 @@ class StorageService {
   // ---------------- 界面风格和 Native 材质 ----------------
   static const String _kNativeFinish = 'ui_native_finish_v1';
 
-  static Future<String?> loadNativeFinish() async {
-    final raw = (await SharedPreferences.getInstance()).get(_kNativeFinish);
+  static Future<String?> loadNativeFinish([SharedPreferences? prefsIn]) async {
+    final raw =
+        (prefsIn ?? await SharedPreferences.getInstance()).get(_kNativeFinish);
     return raw is String ? raw : null;
   }
 
@@ -726,8 +763,8 @@ class StorageService {
   static const String _kDesignStyle = 'ui_design_style_v1';
   static const String kDesignStyleClassic = 'classic';
 
-  static Future<String> loadDesignStyle() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<String> loadDesignStyle([SharedPreferences? prefsIn]) async {
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
     final v = prefs.get(_kDesignStyle);
     if (v is! String || v.isEmpty) return kDesignStyleClassic;
     return v;

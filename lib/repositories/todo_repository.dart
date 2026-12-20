@@ -463,34 +463,115 @@ class TodoRepository {
   /// 而我们连一句「排程失败」的日志都没有。
   ///
   /// 现在返回 `(scheduled, failed)` 计数，供首页与设置页展示真实数字。
-  Future<({int scheduled, int failed})> rescheduleAll() => _exclusive(() async {
+  static const Duration _rescheduleCooldown = Duration(hours: 6);
+  String? _lastRescheduleFingerprint;
+  DateTime? _lastRescheduleAt;
+  ({int scheduled, int failed}) _lastRescheduleResult = (scheduled: 0, failed: 0);
+
+  String _rescheduleFingerprint(DateTime now, bool todoOn, List<Todo> all) {
+    final sb = StringBuffer()
+      ..write(now.year)
+      ..write('-')
+      ..write(now.month)
+      ..write('-')
+      ..write(now.day)
+      ..write('|')
+      ..write(todoOn ? 1 : 0);
+    if (todoOn) {
+      for (final t in all) {
+        if (t.reminderTime == null) continue;
+        sb
+          ..write(';')
+          ..write(t.id)
+          ..write(',')
+          ..write(t.title)
+          ..write(',')
+          ..write(t.description ?? '')
+          ..write(',')
+          ..write(t.priority)
+          ..write(',')
+          ..write(t.completed ? 1 : 0)
+          ..write(',')
+          ..write(t.reminderTime!.millisecondsSinceEpoch)
+          ..write(',')
+          ..write(t.dueAt?.millisecondsSinceEpoch ?? 0)
+          ..write(',')
+          ..write(t.repeatType ?? '')
+          ..write(',')
+          ..write(t.repeatDays.join('.'))
+          ..write(',')
+          ..write(t.completedDates.join('.'))
+          ..write(',')
+          ..write(t.completedDay ?? '')
+          ..write(',')
+          ..write(t.extraLeads.join('.'));
+      }
+    }
+    return sb.toString();
+  }
+
+  Future<({int scheduled, int failed})> rescheduleAll({bool force = true}) =>
+      _exclusive(() async {
+        final now = DateTime.now();
         final all = await _db.readAll();
+        final todoOn = await todoReminderEnabled();
+        final fingerprint = _rescheduleFingerprint(now, todoOn, all);
+        if (!force &&
+            _lastRescheduleFingerprint == fingerprint &&
+            _lastRescheduleAt != null &&
+            now.difference(_lastRescheduleAt!) < _rescheduleCooldown) {
+          return _lastRescheduleResult;
+        }
         final tracked = await _loadScheduledIds();
         // current 必须展开到「按星期拆出来的那几条」，否则旧的星期通知会被
         // 当成「别人的 id」留下来继续响。
         final currentIds = <int>{
           for (final t in all) ...reminderIdsFor(t),
         };
-        // 先清：上轮残留（tracked）+ 本轮将要重建（current），保证无重复、无幽灵。
-        for (final id in {...tracked, ...currentIds}) {
-          await NotificationService.cancel(id);
+        // 先并发清：上轮残留（tracked）+ 本轮将要重建（current），保证无重复、无幽灵，
+        // 同时避免串行 cancel 阻塞主通道。
+        final toCancel = <int>{...tracked, ...currentIds};
+        if (toCancel.isNotEmpty) {
+          await Future.wait(toCancel.map(NotificationService.cancel));
         }
-        await _saveScheduledIds({});
-        // 再建：仅「未完成且还有下一次提醒」的会被真正排上。
+        // 再建：仅「未完成且还有下一次提醒」的会被真正排上，不再逐条重复 cancel
+        // 也不再逐条反序列化/写盘 _kScheduledIds，最后合并写入一次。
         var scheduled = 0;
         var failed = 0;
-        final todoOn = await todoReminderEnabled();
-        for (final t in all) {
-          final ok = await _syncNotification(t);
-          final wanted = todoOn && planReminders(t, DateTime.now()).isNotEmpty;
-          if (ok) {
-            if (wanted) scheduled++;
-          } else if (wanted) {
-            // 本该有提醒却没排上 —— 这才是真正需要报警的情况。
-            failed++;
+        final nextScheduledIds = <int>{};
+        if (todoOn) {
+          for (final t in all) {
+            final plans = planReminders(t, now);
+            if (plans.isEmpty) continue;
+            var allOk = true;
+            for (final p in plans) {
+              final ok = await NotificationService.schedule(
+                id: p.id,
+                title: '待办提醒：${t.title}',
+                body: t.description ?? '到时间啦',
+                scheduledTime: p.when,
+                payload: t.id,
+                priority: t.priority,
+                matchDateTimeComponents: p.match,
+              );
+              if (!ok) allOk = false;
+              nextScheduledIds.add(p.id);
+            }
+            if (allOk) {
+              scheduled++;
+            } else {
+              failed++;
+            }
           }
         }
-        return (scheduled: scheduled, failed: failed);
+        await _saveScheduledIds(nextScheduledIds);
+        final res = (scheduled: scheduled, failed: failed);
+        if (failed == 0) {
+          _lastRescheduleFingerprint = fingerprint;
+          _lastRescheduleAt = now;
+          _lastRescheduleResult = res;
+        }
+        return res;
       });
 
   /// 申请通知 + 精确闹钟权限，返回通知权限是否授予。

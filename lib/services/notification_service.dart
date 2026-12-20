@@ -5,7 +5,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
-import 'package:timezone/data/latest_all.dart' as tz_data;
 
 /// 纯通知服务：只负责初始化、权限、调度、取消。
 ///
@@ -31,8 +30,8 @@ class NotificationService {
   static Future<void> init() async {
     if (_initialized) return;
     try {
-      tz_data.initializeTimeZones();
-
+      // 全仓仅使用固定偏移 _localWallClock()，不依赖 IANA 全局时区表；
+      // 跳过 tz_data.initializeTimeZones() 可省去冷启动 ~400KB 同步解析。
       const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
       const iosSettings = DarwinInitializationSettings(
         requestAlertPermission: false,
@@ -404,9 +403,17 @@ class NotificationService {
   ///
   /// 这里用 [AndroidNotificationChannelAction.update] 显式写一次，
   /// 保证渠道的震动 / 铃声 / 重要性按当前配置落地。
+  static const String _kChannelsVersion = 'notif_channels_version_v2';
+  static const int _channelsVersion = 2;
+
   static Future<void> _ensureChannels() async {
     if (_channelsReady || !Platform.isAndroid) return;
     try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getInt(_kChannelsVersion) == _channelsVersion) {
+        _channelsReady = true;
+        return;
+      }
       final android = _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
       if (android == null) return;
@@ -483,6 +490,7 @@ class NotificationService {
           // 渠道不存在 / 系统不支持 → 忽略。
         }
       }
+      await prefs.setInt(_kChannelsVersion, _channelsVersion);
       _channelsReady = true;
     } catch (e) {
       // 建渠道失败不致命：插件仍会在发通知时顺带建一个默认渠道。

@@ -17,22 +17,22 @@ class AppTheme {
   static final appearance = Listenable.merge([styleNotifier, nativeFinishNotifier]);
   static NativeFinish get nativeFinish => nativeFinishNotifier.value;
 
-  static void setNativeFinish(NativeFinish finish) {
+  static void setNativeFinish(NativeFinish finish, {bool refreshOverlay = true}) {
     if (nativeFinish == finish) return;
     _lightCache = null;
     _darkCache = null;
     nativeFinishNotifier.value = finish;
-    refreshSystemOverlay();
+    if (refreshOverlay) refreshSystemOverlay();
   }
 
   static AppDesignStyle get designStyle => styleNotifier.value;
 
-  static void setDesignStyle(AppDesignStyle style) {
+  static void setDesignStyle(AppDesignStyle style, {bool refreshOverlay = true}) {
     if (styleNotifier.value == style) return;
     _lightCache = null;
     _darkCache = null;
     styleNotifier.value = style;
-    refreshSystemOverlay();
+    if (refreshOverlay) refreshSystemOverlay();
   }
 
   /// 当前设计风格在指定亮度下的完整令牌。
@@ -100,18 +100,18 @@ class AppTheme {
   static final ValueNotifier<Color?> backgroundDarkNotifier =
       ValueNotifier<Color?>(null);
 
-  static void setBackground(Color? c) {
+  static void setBackground(Color? c, {bool refreshOverlay = true}) {
     if (backgroundNotifier.value != c) {
       backgroundNotifier.value = c;
       // 系统手势条的颜色也跟着背景走，否则页面变了、底部还是老色带。
-      refreshSystemOverlay();
+      if (refreshOverlay) refreshSystemOverlay();
     }
   }
 
-  static void setBackgroundDark(Color? c) {
+  static void setBackgroundDark(Color? c, {bool refreshOverlay = true}) {
     if (backgroundDarkNotifier.value != c) {
       backgroundDarkNotifier.value = c;
-      refreshSystemOverlay();
+      if (refreshOverlay) refreshSystemOverlay();
     }
   }
 
@@ -344,10 +344,10 @@ class AppTheme {
 
   static ThemeMode get currentMode => modeNotifier.value;
 
-  static void setMode(ThemeMode mode) {
+  static void setMode(ThemeMode mode, {bool refreshOverlay = true}) {
     if (modeNotifier.value != mode) {
       modeNotifier.value = mode;
-      _setSystemOverlay(mode);
+      if (refreshOverlay) _setSystemOverlay(mode);
     }
   }
 
@@ -398,12 +398,16 @@ class AppTheme {
   static int get _fontKey => UiPrefs.fontFamily.hashCode & 0xFFFF;
 
   static ThemeData get lightTheme {
-    // 缓存 key 同时含主题色、背景色、字体与 UI 设计风格
+    // 缓存 key 同时含主题色、浅色背景、字体、圆角缩放、设计风格与 Native 材质
     final bg = backgroundNotifier.value?.toARGB32() ?? -1;
-    final bgDark = backgroundDarkNotifier.value?.toARGB32() ?? -1;
-    final styleKey = designStyle.index * 7919;
-    final key =
-        primaryColor.toARGB32() ^ (bg * 97) ^ (bgDark * 31) ^ _fontKey ^ styleKey;
+    final key = Object.hash(
+      primaryColor.toARGB32(),
+      bg,
+      _fontKey,
+      designStyle.index,
+      nativeFinish.index,
+      (_radiusScale * 1000).round(),
+    );
     if (_lightCache == null || _lightKey != key) {
       _lightKey = key;
       _lightCache = _buildTheme(Brightness.light);
@@ -412,11 +416,15 @@ class AppTheme {
   }
 
   static ThemeData get darkTheme {
-    final styleKey = designStyle.index * 7919;
-    final key = primaryColor.toARGB32() ^
-        (backgroundDarkNotifier.value?.toARGB32() ?? -1) * 31 ^
-        _fontKey ^
-        styleKey;
+    final bgDark = backgroundDarkNotifier.value?.toARGB32() ?? -1;
+    final key = Object.hash(
+      primaryColor.toARGB32(),
+      bgDark,
+      _fontKey,
+      designStyle.index,
+      nativeFinish.index,
+      (_radiusScale * 1000).round(),
+    );
     if (_darkCache == null || _darkKey != key) {
       _darkKey = key;
       _darkCache = _buildTheme(Brightness.dark);

@@ -1176,7 +1176,7 @@ class _GlassRimAssets {
   static final _GlassRimAssets instance = _GlassRimAssets._();
 
   final Map<String, ui.Image> _images = {};
-  static const int _maxImages = 14;
+  static const int _maxImages = 24;
 
   ui.Image? image({
     required Size size,
@@ -1190,9 +1190,11 @@ class _GlassRimAssets {
       return null;
     }
     if (dpr <= 0) return null;
+    // 尺寸量化到 0.5dp，避免列表变高卡片亚像素波动触发 LRU 驱逐与同步 toImageSync。
+    final qw = (size.width * 2).round();
+    final qh = (size.height * 2).round();
     final key =
-        '${size.width.toStringAsFixed(2)}x${size.height.toStringAsFixed(2)}'
-        '@${dpr.toStringAsFixed(2)}|r${borderRadius.toStringAsFixed(2)}'
+        '${qw}x$qh@${dpr.toStringAsFixed(2)}|r${(borderRadius * 2).round()}'
         '|$isDark|$alongRim|${rimShine.toStringAsFixed(4)}';
     final cached = _images.remove(key);
     if (cached != null) {

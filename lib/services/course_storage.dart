@@ -84,14 +84,38 @@ class CourseStorage {
   @visibleForTesting
   static String newTableIdForTest() => _newTableId();
 
+  // 原文引用级多表内存缓存：命中时避免重复全量 jsonDecode，写盘/换号/测试重置时自动失效。
+  static String? _cachedTablesRaw;
+  static ({List<CourseTable> tables, String activeId})? _cachedTables;
+
   /// 读出全部课表 + 当前激活的 id。
   ///
   /// 抗损坏顺序：主键 → 备份键 → 从老结构搬家 → 空的一份。
   static Future<({List<CourseTable> tables, String activeId})> _loadAll() async {
     final prefs = await SharedPreferences.getInstance();
-    for (final raw in [prefs.getString(_kTables), prefs.getString(_kTablesBak)]) {
-      final parsed = _parseTables(raw);
-      if (parsed != null) return parsed;
+    final primary = prefs.getString(_kTables);
+    if (primary != null &&
+        identical(primary, _cachedTablesRaw) &&
+        _cachedTables != null) {
+      return (
+        tables: List<CourseTable>.of(_cachedTables!.tables),
+        activeId: _cachedTables!.activeId,
+      );
+    }
+    final parsedPrimary = _parseTables(primary);
+    if (parsedPrimary != null) {
+      _cachedTablesRaw = primary;
+      _cachedTables = (
+        tables: List<CourseTable>.of(parsedPrimary.tables),
+        activeId: parsedPrimary.activeId,
+      );
+      return parsedPrimary;
+    }
+    final parsedBak = _parseTables(prefs.getString(_kTablesBak));
+    if (parsedBak != null) {
+      _cachedTablesRaw = null;
+      _cachedTables = null;
+      return parsedBak;
     }
     return _migrateLegacy(prefs);
   }
@@ -173,18 +197,36 @@ class CourseStorage {
     if (current != null && current.isNotEmpty && current != encoded) {
       try {
         await prefs.setString(_kTablesBak, current);
-        final old=(jsonDecode(current)['tables'] as List).map(CourseTable.fromJson).whereType<CourseTable>();
-        for(final t in old){
-          final after=tables.where((n)=>n.id==t.id).firstOrNull;
-          if(after==null||changes(t.courses,after.courses).isEmpty)continue;
-          final key=historyKey(prefs,t.id);
-          final versions=prefs.getStringList(key)??[];
-          await prefs.setStringList(key,[jsonEncode({'at':DateTime.now().toIso8601String(),'table':t.toJson()}),...versions.take(7)]);
+        final Iterable<CourseTable> old = identical(current, _cachedTablesRaw) &&
+                _cachedTables != null
+            ? _cachedTables!.tables
+            : (jsonDecode(current)['tables'] as List)
+                .map(CourseTable.fromJson)
+                .whereType<CourseTable>();
+        for (final t in old) {
+          final after = tables.where((n) => n.id == t.id).firstOrNull;
+          if (after == null || changes(t.courses, after.courses).isEmpty) {
+            continue;
+          }
+          final key = historyKey(prefs, t.id);
+          final versions = prefs.getStringList(key) ?? [];
+          await prefs.setStringList(key, [
+            jsonEncode(
+                {'at': DateTime.now().toIso8601String(), 'table': t.toJson()}),
+            ...versions.take(7)
+          ]);
         }
       } catch (_) {}
     }
-    if(prefs.getString(_kTables)!=current)throw StateError('课表已更新，请重新打开后再操作');
+    if (prefs.getString(_kTables) != current) {
+      throw StateError('课表已更新，请重新打开后再操作');
+    }
     await prefs.setString(_kTables, encoded);
+    _cachedTablesRaw = encoded;
+    _cachedTables = (
+      tables: List<CourseTable>.of(tables),
+      activeId: activeId,
+    );
   }
 
   /// 覆盖**当前激活那份**的课程。保存后同步桌面小组件。
@@ -851,14 +893,28 @@ class CourseStorage {
 
   static const String _kTimeBlocks = 'course_time_blocks';
 
+  static String? _cachedTimeBlocksRaw;
+  static List<Map<String, dynamic>>? _cachedTimeBlocks;
+
   /// 读取自定义上课时间块；未设置返回 null（页面回退默认表）。
   static Future<List<Map<String, dynamic>>?> loadTimeBlocks() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_kTimeBlocks);
-    if (raw == null || raw.isEmpty) return null;
+    if (raw == null || raw.isEmpty) {
+      _cachedTimeBlocksRaw = null;
+      _cachedTimeBlocks = null;
+      return null;
+    }
+    if (identical(raw, _cachedTimeBlocksRaw) && _cachedTimeBlocks != null) {
+      return [for (final b in _cachedTimeBlocks!) Map<String, dynamic>.of(b)];
+    }
     try {
       final list = jsonDecode(raw) as List;
-      return list.map((e) => e as Map<String, dynamic>).toList();
+      final parsed =
+          list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      _cachedTimeBlocksRaw = raw;
+      _cachedTimeBlocks = [for (final b in parsed) Map<String, dynamic>.of(b)];
+      return parsed;
     } catch (_) {
       return null;
     }
@@ -867,11 +923,10 @@ class CourseStorage {
   /// 保存自定义上课时间块（已序列化为 JSON 列表）。
   static Future<void> saveTimeBlocks(List<Map<String, dynamic>> blocks) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kTimeBlocks, jsonEncode(blocks));
-    // 🔴 上课时间变了 → 小组件显示的时刻也得跟着变。
-    //    之前漏了这一步：改完时间 App 里立刻变，桌面小组件要等下次
-    //    「App 回到前台」才更新，用户看到的就是「两边不同步」。
-    //    （saveCourses 里早就有这一句，这里当初漏抄了。）
+    final encoded = jsonEncode(blocks);
+    await prefs.setString(_kTimeBlocks, encoded);
+    _cachedTimeBlocksRaw = encoded;
+    _cachedTimeBlocks = [for (final b in blocks) Map<String, dynamic>.of(b)];
     unawaited(WidgetSyncService.syncTodayCourses());
   }
 
@@ -1229,10 +1284,27 @@ class CourseStorage {
         'backgroundDim': 0.72,
       };
 
+  static String? _cachedDisplayRaw;
+  static Map<String, dynamic>? _cachedDisplay;
+
+  static Map<String, dynamic> _cloneDisplayMap(Map<String, dynamic> src) => {
+        for (final entry in src.entries)
+          entry.key: entry.value is List
+              ? List<dynamic>.of(entry.value as List)
+              : entry.value is Map
+                  ? Map<String, dynamic>.from(entry.value as Map)
+                  : entry.value,
+      };
+
   static Future<Map<String, dynamic>> loadDisplaySettings() async {
     final prefs = await SharedPreferences.getInstance();
-    final base = defaultDisplaySettings();
     final raw = prefs.getString(_kDisplaySettings);
+    if (raw != null &&
+        identical(raw, _cachedDisplayRaw) &&
+        _cachedDisplay != null) {
+      return _cloneDisplayMap(_cachedDisplay!);
+    }
+    final base = defaultDisplaySettings();
     // 🔴 2026-11-04（用户 m20128 #2 第二层）：全新安装没有存储，
     //    这里若直接 `return base` 会漏掉 `_schemeDefaultSoft` 标记 ——
     //    用户第一次改设置（比如打开网格线）保存后，**下一次读**才触发
@@ -1240,6 +1312,8 @@ class CourseStorage {
     //    完全一致。所以这里在返回值上直接带上标记（不改存储，等用户改设置
     //    时随整份 map 一起落盘）。
     if (raw == null || raw.isEmpty) {
+      _cachedDisplayRaw = null;
+      _cachedDisplay = null;
       return <String, dynamic>{
         ...base,
         ...defaultAppearance(),
@@ -1340,6 +1414,11 @@ class CourseStorage {
         merged['_skyBlueV1'] = true;
         await saveDisplaySettings(merged);
       }
+      final latestRaw = prefs.getString(_kDisplaySettings);
+      if (latestRaw != null && latestRaw.isNotEmpty) {
+        _cachedDisplayRaw = latestRaw;
+        _cachedDisplay = _cloneDisplayMap(merged);
+      }
       return merged;
     } catch (_) {
       return base; // 损坏则回落默认值，不影响课表可用
@@ -1422,9 +1501,12 @@ class CourseStorage {
 
   static Future<void> saveDisplaySettings(Map<String, dynamic> s) async {
     final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setString(_kDisplaySettings, jsonEncode(s))) {
+    final encoded = jsonEncode(s);
+    if (!await prefs.setString(_kDisplaySettings, encoded)) {
       throw StateError('Could not save display settings');
     }
+    _cachedDisplayRaw = null;
+    _cachedDisplay = null;
   }
 
   // ---------------- 自定义外观方案（2026-10-29）----------------

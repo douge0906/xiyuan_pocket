@@ -66,10 +66,12 @@ class CourseReminderService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kEnabled, value);
     if (!value) {
+      _lastRescheduleFingerprint = null;
+      _lastRescheduleAt = null;
       await _cancelAll();
       await clearStats();
     } else {
-      await _reschedule();
+      await _reschedule(force: true);
     }
   });
 
@@ -114,41 +116,120 @@ class CourseReminderService {
     await rescheduleAll(); // 提前量变化 → 全量重排
   }
 
-  /// 重排未来 7 天的课程提醒。返回成功排上的条数（供测试/设置页展示）。
-  static Future<int> rescheduleAll() => _serialize(_reschedule);
+  static const Duration _rescheduleCooldown = Duration(hours: 6);
+  static String? _lastRescheduleFingerprint;
+  static DateTime? _lastRescheduleAt;
+  static int _lastScheduledCount = 0;
 
-  static Future<int> _reschedule() async {
+  /// 重排未来 7 天的课程提醒。返回成功排上的条数（供测试/设置页展示）。
+  /// [force] 为 false 时（如切回前台），在同日且课程与配置均无变化且未超冷却期时直接跳过。
+  static Future<int> rescheduleAll({bool force = true}) =>
+      _serialize(() => _reschedule(force: force));
+
+  static String _buildFingerprint({
+    required DateTime now,
+    required int lead,
+    required bool hang,
+    required bool liveUpdate,
+    required DateTime semesterStart,
+    required Map<int, String> slotStart,
+    required List<dynamic> courses,
+  }) {
+    final sb = StringBuffer()
+      ..write(now.year)
+      ..write('-')
+      ..write(now.month)
+      ..write('-')
+      ..write(now.day)
+      ..write('|')
+      ..write(lead)
+      ..write('|')
+      ..write(hang ? 1 : 0)
+      ..write('|')
+      ..write(liveUpdate ? 1 : 0)
+      ..write('|')
+      ..write(semesterStart.millisecondsSinceEpoch)
+      ..write('|');
+    for (var s = 1; s <= 12; s++) {
+      sb
+        ..write(slotStart[s] ?? '')
+        ..write(',');
+    }
+    for (final c in courses) {
+      sb
+        ..write(';')
+        ..write(c.id)
+        ..write(',')
+        ..write(c.name)
+        ..write(',')
+        ..write(c.classroom)
+        ..write(',')
+        ..write(c.teacher)
+        ..write(',')
+        ..write(c.weekday)
+        ..write(',')
+        ..write(c.startSlot)
+        ..write('-')
+        ..write(c.endSlot)
+        ..write(',')
+        ..write(c.weeks)
+        ..write(',')
+        ..write(c.weekType.index)
+        ..write(',')
+        ..write(c.pattern.index)
+        ..write(',')
+        ..write(c.exceptions.join('.'));
+    }
+    return sb.toString();
+  }
+
+  static Future<int> _reschedule({bool force = true}) async {
     try {
       if (!await isEnabled()) return 0;
       // 🔴 先读课程、确认数据可用，再清空历史排程。
-      //    原顺序是「先 _cancelAll() 再 loadCourses()」——loadCourses 抛异常时
-      //    用户手机上全部上课提醒已被清掉，而异常被下面 catch 吞掉，
-      //    结果是一条不响、设置页还显示「已排程 0 条」，完全无法自查。
       final courses = await CourseStorage.loadCourses();
+      final now = DateTime.now();
       if (courses.isEmpty) {
+        final emptyFp = 'empty|${now.year}-${now.month}-${now.day}';
+        if (!force &&
+            _lastRescheduleFingerprint == emptyFp &&
+            _lastRescheduleAt != null &&
+            now.difference(_lastRescheduleAt!) < _rescheduleCooldown) {
+          return 0;
+        }
         // 课表空就不必重建，但历史排程仍要清（改表/退课后的残留）。
         await _cancelAll();
         await _saveStats(0, null, '');
+        _lastRescheduleFingerprint = emptyFp;
+        _lastRescheduleAt = now;
+        _lastScheduledCount = 0;
         return 0;
       }
 
       // 🔴 2026-11-04 审查 P0：这几步「与课程数据无关的读配置」**必须**在
       //    `_cancelAll()` 之前做完。
-      //    原顺序是「_cancelAll() 之后才 leadMinutes/hangCountdown/
-      //    liveUpdateEnabled/loadSemesterStart/_loadSlotStartMap」，而
-      //    _cancelAll() 是 142 次串行平台调用 —— 清空与重建之间有一段
-      //    真实存在的空窗。这五步里任意一步抛（SharedPreferences 拿不到、
-      //    loadTimeBlocks 解析失败…），catch 只 debugPrint + return 0，
-      //    此刻旧提醒已全删、新提醒一条没建 → 用户侧表现是「突然安静地
-      //    再也不响」，设置页只显示「已排程 0 条」。
-      //    把它们上移之后，最坏情况是「旧的还在、新的没建」，至少能响。
-      final now = DateTime.now();
       final lead = await leadMinutes();
       final hang = await hangCountdown();
       final liveUpdate = await liveUpdateEnabled();
       final semesterStart = await CourseStorage.loadSemesterStart() ??
           CourseStorage.defaultSemesterStart(now);
       final slotStart = await _loadSlotStartMap();
+
+      final fp = _buildFingerprint(
+        now: now,
+        lead: lead,
+        hang: hang,
+        liveUpdate: liveUpdate,
+        semesterStart: semesterStart,
+        slotStart: slotStart,
+        courses: courses,
+      );
+      if (!force &&
+          _lastRescheduleFingerprint == fp &&
+          _lastRescheduleAt != null &&
+          now.difference(_lastRescheduleAt!) < _rescheduleCooldown) {
+        return _lastScheduledCount;
+      }
 
       await _cancelAll();
 
@@ -248,6 +329,9 @@ class CourseReminderService {
         }
       }
       await _saveStats(scheduled, nextAt, nextCourse);
+      _lastRescheduleFingerprint = fp;
+      _lastRescheduleAt = now;
+      _lastScheduledCount = scheduled;
       return scheduled;
     } catch (e) {
       // 提醒失败不能拖垮 App，但也绝不能一声不响地消失。

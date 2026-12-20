@@ -102,7 +102,14 @@ class _DailyUpdatesCardState extends State<DailyUpdatesCard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _reload();
+    // 仅当用户当前正停留在消息 Tab 或独立展开页时立即重载，避免在首页/课表切前台白读 8 份缓存；
+    // 用户稍后切回消息 Tab 时 CurrentTab 监听会自动触发 _reload()。
+    if (state == AppLifecycleState.resumed &&
+        (widget.expanded ||
+            CurrentTab.current == null ||
+            CurrentTab.current == NavPageRef.message)) {
+      _reload();
+    }
   }
 
   @override

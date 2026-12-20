@@ -30,6 +30,15 @@ class WidgetSyncService {
   static const String _cardKey = 'widget_card_data';
   static const String _countdownKey = 'widget_countdown_data';
   static int _wipeGeneration = 0;
+  static String? _lastScheduleJson;
+  static int _lastScheduleGen = -1;
+
+  /// 冷启动合批同步：今日课表 + 信息型组件只触发一次原生 renderNow()。
+  static Future<void> syncAllOnStartup() async {
+    await syncTodayCourses(render: false);
+    await syncInfoWidgets(render: false);
+    await renderNow();
+  }
 
   /// iOS（WidgetKit）小组件 kind，供将来 iOS 侧使用；Android 忽略。
   static const String _iOSWidgetName = 'TodayWidget';
@@ -88,35 +97,37 @@ class WidgetSyncService {
 
   /// 计算「今日课程」并同步给桌面小组件。可在 App 启动、课程变更、
   /// 回到前台等时机调用；失败静默（不影响主流程）。
-  static Future<void> syncTodayCourses() async {
+  /// [skipIfUnchanged] 为 true 时（如切回前台）若序列化结果与上次成功下发完全一致，
+  /// 则跳过重复写盘、广播与原生渲染；数据变更与显式刷新保持 false。
+  static Future<void> syncTodayCourses({
+    bool render = true,
+    bool skipIfUnchanged = false,
+  }) async {
     final generation = _wipeGeneration;
+    var shouldRender = render;
     try {
       // 2026-10-12：支持「小组件显示哪份课表」——
-      // 设置里指定了就跟随那份；没指定（或那份已被删）则跟随当前激活的课表。
-      final tables = await CourseStorage.loadTables();
+      // 一次取活动快照 + 仅在指定了非激活表时再查全表，避免重复解析。
       final wantedId = await WidgetPrefs.tableId();
-      CourseTable? table;
-      if (wantedId.isNotEmpty) {
+      CourseTable table;
+      if (wantedId.isEmpty) {
+        table = (await CourseStorage.loadActiveSnapshot()).active;
+      } else {
+        final tables = await CourseStorage.loadTables();
+        CourseTable? matched;
         for (final t in tables) {
           if (t.id == wantedId) {
-            table = t;
+            matched = t;
             break;
           }
         }
+        table = matched ?? (await CourseStorage.loadActiveSnapshot()).active;
       }
-      table ??= await CourseStorage.activeTable();
 
       final courses = table.courses;
       final scheme = CourseColorScheme.parse(
         (await CourseStorage.loadDisplaySettings())['scheme'],
       );
-      // 🔴 2026-11-04 修（子智能体 c940b976 报告 P1-1）：
-      //    这里以前直接用 `table.semesterStart`，而它是表里**原样存的值**，
-      //    没对齐到周一。全仓其它入口（loadSemesterStart / loadActiveSnapshot
-      //    / saveSemesterStart）都会 `mondayOf` 对齐，课表页因此拿到周一。
-      //    两条能写出非周一的路径：课表方案导入（course_transfer_service）
-      //    与老数据迁移。开学日差 1 天，周末附近的教学周就会差整整一周 →
-      //    单双周课错位、小组件与课表页显示不一致。
       final rawStart = table.semesterStart ??
           await CourseStorage.loadSemesterStart() ??
           CourseStorage.defaultSemesterStart(DateTime.now());
@@ -143,12 +154,7 @@ class WidgetSyncService {
         'semesterWeek': week,
         'weekday': todayWeekday,
         'hasSchedule': todayCourses.isNotEmpty,
-        // 教学周起点：原生侧跨零点重算「今天有哪些课」时要靠它推周次。
-        // 下发的是**已对齐周一**的值（见上面 mondayOf），原生侧不再二次对齐。
         'semesterStart': _ymd(start),
-        // 个性化设置：原生侧按这些字段决定主题 / 字号 / 显示哪些内容
-        // 2026-11-05：课表组件也有独立外观；
-        // `...` 展开在前，per-kind 的生效值覆盖同名字段。
         'prefs': <String, dynamic>{
           ...await WidgetPrefs.toJson(),
           ...await WidgetPrefs.appearanceFor('schedule'),
@@ -160,69 +166,47 @@ class WidgetSyncService {
                   'classroom': c.classroom,
                   'startSlot': c.startSlot,
                   'endSlot': c.endSlot,
-                  // v1.6.9：色条跟随「课节色块色彩方案」——在 Dart 侧就把颜色算成
-                  // 最终值下发，原生侧不用再实现一遍调色逻辑（改方案后重新同步即可）。
-                  'color': courseColorFor(
-                          c.colorValue, scheme)
-                      .toARGB32(),
+                  'color': courseColorFor(c.colorValue, scheme).toARGB32(),
                   'timeText': timeTextFor(c, slotTimes),
-                  // v2.2.14：分钟制起止时刻，供原生「下一节课」按当前时间精确切换
                   'startMinute': _slotMinute(c.startSlot, slotTimes, isStart: true),
                   'endMinute': _slotMinute(c.endSlot, slotTimes, isStart: false),
                 })
             .toList(),
-        // 🔴 2026-11-04 修「跨零点后小组件取不到数据」：
-        //    以前只下发「今天」的课，过了零点这份数据就废了，而重算只能靠
-        //    Dart —— 全仓没有任何后台入口能跑 Dart（没注册 WorkManager /
-        //    backgroundCallback）。于是早上第一次看桌面，小号组件永远停在
-        //    「点击刷新今日课表」，直到用户打开一次 App。
-        //    现在把**整学期**一并下发，由 Kotlin 在发现数据过期时就地重算。
         'allCourses': _allCourseDefs(courses, slotTimes, scheme),
       });
+
+      // 仅在切前台等兜底同步时，数据与上次成功下发完全一致且未清盘才跳过。
+      if (skipIfUnchanged &&
+          generation == _lastScheduleGen &&
+          json == _lastScheduleJson) {
+        shouldRender = false;
+        return;
+      }
 
       // ① 写入共享存储（HomeWidgetPreferences / key 原样），原生侧直接读取
       if (generation != _wipeGeneration) return;
       await HomeWidget.saveWidgetData<String>(_storageKey, json);
       // ② 通知三个尺寸的原生小组件重绘。
-      //    逐个调用是因为 home_widget 一次只广播一个 Provider；三个均无实例时
-      //    对应 onUpdate 会立即返回，无副作用。iOS 侧则按 kind 刷新。
       for (final provider in _providerClasses) {
         await HomeWidget.updateWidget(
           qualifiedAndroidName: provider,
           iOSName: _iOSWidgetName,
         );
       }
-      // ③ 记成功快照（2026-11-03）：只写不读没有意义 —— 自检卡要能证明
-      //    「Dart 跑到了这一步」，否则原生侧 rawLength=0 时无从判断是
-      //    「没调用」还是「调用了但抛异常」。
+      _lastScheduleJson = json;
+      _lastScheduleGen = generation;
+      // ③ 记成功快照（单键 JSON 写入）。
       await WidgetSyncStatus.recordSuccess(
         week: week,
         courseCount: todayCourses.length,
         tableName: table.name,
       );
     } catch (e, st) {
-      // 静默失败：小组件保持上次状态，不影响 App 使用。
-      // 但**必须留下证据**（2026-11-03）：此前这里是纯 `catch (_) {}`，
-      // 于是「同步抛异常」与「今天没课」在界面上完全一样。
       await WidgetSyncStatus.recordFailure(e, st);
     } finally {
-      // ②-b 同进程直调渲染（2026-11-04）。
-      //
-      // 上面那三次 `updateWidget` 只是 `sendBroadcast(ACTION_APPWIDGET_UPDATE)`，
-      // 广播投递不到（ROM 拦隐式广播 / 组件被系统归档 / owner 正在恢复）时
-      // `onUpdate` 根本不来，桌面上就永远是 `initialLayout` 的 XML 占位文字：
-      // **既没有数据，也没有 onUpdate 里 setOnClickPendingIntent 打上去的点击
-      // 响应** —— 这正是「点又点不了、又不显示数据，但 App 内自检正常」的形状。
-      // 这条通道直接从 MethodChannel 调渲染器，绕开广播。
-      //
-      // 🔴 2026-11-04 晚：**这一步从 try 体里挪到了 finally**。
-      //    原来它排在 `saveWidgetData` + 三次 `updateWidget` 之后，属于同一条
-      //    线性链 —— 前面任何一步抛异常就直接跳进 catch，渲染这一步根本不会
-      //    执行，桌面于是停在 XML 默认文字上。而 `saveWidgetData` 若已成功，
-      //    数据其实是写进去了的，自检页会显示「数据正常」，进一步误导
-      //    （用户原话：「app 内部组件自检又正常外部却无效」）。
-      //    放进 finally 之后：无论存取/广播哪一步炸，渲染都会跑一次。
-      await renderNow();
+      if (shouldRender) {
+        await renderNow();
+      }
     }
   }
 
@@ -230,6 +214,8 @@ class WidgetSyncService {
   /// 都不在小组件里联网，只展示本地缓存；App 启动或数据更新时推一次。
   static Future<void> resetAfterWipe() async {
     _wipeGeneration++;
+    _lastScheduleJson = null;
+    _lastScheduleGen = -1;
     for (final key in [_storageKey, _examKey, _cardKey, _countdownKey]) {
       try {
         await HomeWidget.saveWidgetData<String>(key, null);
@@ -241,12 +227,7 @@ class WidgetSyncService {
     await renderNow();
   }
 
-  static Future<void> syncInfoWidgets() async {
-    // 2026-11-04 晚：`Future.wait` 只要有**任何一个**抛异常就整体抛，
-    // 原来排在它后面的 `renderNow()` 会被直接跳过 —— 三个信息组件于是
-    // 一起停在 XML 默认文字上。这里逐个子任务兜底，让 `renderNow` 无条件跑到。
-    // （`syncExamWidget` 等自身已有 try，但 `syncCountdownWidget` 里的
-    //  `CountdownStore.ensureLoaded()` 会抛，不能只靠内部 catch。）
+  static Future<void> syncInfoWidgets({bool render = true}) async {
     for (final task in <Future<void> Function()>[
       syncExamWidget,
       syncCardWidget,
@@ -258,8 +239,9 @@ class WidgetSyncService {
         await WidgetSyncStatus.recordFailure(e, st);
       }
     }
-    // 同 syncTodayCourses 的理由：广播不可靠，补一次同进程直调。
-    await renderNow();
+    if (render) {
+      await renderNow();
+    }
   }
 
   static Future<void> syncExamWidget() async {

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'services/control_service.dart';
 import 'services/course_reminder_service.dart';
@@ -16,7 +17,6 @@ import 'services/nav_prefs.dart';
 import 'services/notification_service.dart';
 import 'services/storage_service.dart';
 import 'services/seed_data.dart';
-import 'services/message_migration.dart';
 import 'services/widget_sync_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/hand_drawn_backgrounds.dart';
@@ -41,59 +41,37 @@ final RouteObserver<ModalRoute> routeObserver = RouteObserver<ModalRoute>();
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   FrameTrace.install();
-  // 本地通知初始化（时区数据库 / 通知渠道）。
-  // 🔴 2026-11-22 审查 P0：启动链上原来所有 await 都没有 try，
-  //    任一环节抛异常都会让 runApp 永远执行不到 —— App 永久停在启动图。
-  //    通知初始化尤其危险：它初始化时区数据库与通知渠道，是插件侧的
-  //    原生调用，最可能抛 LateInitializationError（现有日志里已出现过）。
-  //    这里逐段兜住：失败只降级该功能，不阻断启动。
+  // 本地通知初始化异步执行，不阻塞首帧（所有调度/取消入口通过 _ensureReady() 单飞等待，
+  // 首页通过 pendingTodoId ValueNotifier 监听冷启动点击 payload，不会丢失）。
+  unawaited(NotificationService.init());
+  // 首帧之前只取一次 SharedPreferences 实例，同步恢复导航/首页布局/外观/语言，
+  // 消除 15 次串行 await 与重复系统栏样式调用，同时保持首帧零闪烁。
+  SharedPreferences? bootPrefs;
   try {
-    await NotificationService.init();
-  } catch (_) {
-    // 通知不可用不影响启动；后续用到时 notification_service 内部会再试
-  }
-  // 首次启动把**内置的爬取快照**写进本地缓存 → 消息页首次打开秒出内容。
-  // 只在首次运行写一次，之后照常走「缓存 + 刷新」流程。
-  // 🔴 顺序不能反：先把老键的缓存迁到新档案键，再让种子补缺位。
-  // 反了的话，种子会给老用户写回一份**更旧**的快照。
+    bootPrefs = await SharedPreferences.getInstance();
+  } catch (_) {}
   try {
-    await MessageMigration.ensureMigrated();
-    await SeedData.ensureApplied();
-  } catch (_) {
-    // 消息迁移 / 种子失败：消息页会退化成「首次打开现拉」，不影响启动
-  }
-  // v1.7.0 底部导航布局（顺序 / 隐藏）：**首帧之前**读完，
-  // 否则启动会先按出厂顺序画一遍导航条、再跳成用户的顺序，肉眼可见地闪。
-  try {
-    await NavPrefs.ensureLoaded();
+    await NavPrefs.ensureLoaded(bootPrefs);
   } catch (_) {
     // 导航布局读失败：退回出厂顺序，不阻断启动
   }
-  // v1.7.2 首页板块显隐（首页个性化设置）：同样在**首帧之前**读完 ——
-  // 否则被隐藏掉的板块会先按默认画一帧再消失，肉眼可见地闪。
   try {
-    await HomePrefs.ensureLoaded();
+    await HomePrefs.ensureLoaded(bootPrefs);
   } catch (_) {
     // 首页板块显隐读失败：退回全显示，不阻断启动
   }
-  // 🔴 2026-11-04 审查 P1：**外观也必须在首帧之前读完**。
-  //
-  //    原来这些（明暗 / 主题色 / 背景色 / 圆角 / 字号 / 字体 / 语言）
-  //    全在 `_XiYuanToolboxAppState.initState` 里异步加载，而
-  //    `runApp` 前一次都没读过。于是深色 / 自定义背景 / 自定义主题色用户
-  //    每次冷启动都会先看到一帧**纯白 + 墨黑主题色 + 默认字号 + 中文**，
-  //    然后整树跳变到真实主题 —— 夜间启动非常刺眼。
   try {
-    await loadAppearance();
+    await loadAppearance(bootPrefs);
   } catch (_) {
     // 外观读失败：退回默认主题（会有一帧默认色，但不白屏）
   }
-  // v2.2.13 桌面小组件：启动时同步一次「今日课程」到桌面
-  WidgetSyncService.syncTodayCourses();
-  // 信息型组件：考试倒计时 / 校园卡余额（本地缓存）
-  WidgetSyncService.syncInfoWidgets();
+  // 首次启动把内置爬取快照写进本地档案，严格按「老键迁移 → 种子补齐」顺序在后台执行，
+  // 不阻塞首帧；消息源读档前自动等待 SeedData.waitReady() 完成。
+  unawaited(SeedData.startBackground());
+  // 桌面小组件合批同步：今日课表 + 信息型组件合并触发一次原生 renderNow()
+  unawaited(WidgetSyncService.syncAllOnStartup());
   // v2.2.21 上课提醒：启动时重排未来 7 天课程提醒（后台执行，不阻塞启动）
-  CourseReminderService.rescheduleAll();
+  CourseReminderService.rescheduleAll(force: false);
   // 启动只重排提醒。通知权限由用户在引导或开启提醒时主动申请。
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -124,39 +102,44 @@ void main() async {
 ///
 /// 放在 `main()` 里 `await` 是为了让 `MaterialApp` 的**第一帧**就是最终外观。
 /// 代价是启动时多几十毫秒的读盘（全是 SharedPreferences，无网络）。
-Future<void> loadAppearance() async {
+Future<void> loadAppearance([SharedPreferences? prefsIn]) async {
   try {
-    final config = await StorageService.loadThemePreferences();
-    AppTheme.setMode(config.themeMode);
+    final prefs = prefsIn ?? await SharedPreferences.getInstance();
+    final config = await StorageService.loadThemePreferences(prefs);
+    AppTheme.setMode(config.themeMode, refreshOverlay: false);
     // v1.8.0：恢复自定义主题色（0 = 未设置，保持默认墨黑）
     if (config.primaryColor != 0) {
       AppTheme.setPrimary(Color(config.primaryColor));
     }
     // v1.5.0：恢复页面背景色（2026-11-03 起浅色/深色各存一份）
-    final bg = await StorageService.loadUiBackgroundColor();
-    if (bg != null) AppTheme.setBackground(bg);
-    final bgDark = await StorageService.loadUiBackgroundColorDark();
-    if (bgDark != null) AppTheme.setBackgroundDark(bgDark);
+    final bg = await StorageService.loadUiBackgroundColor(prefs);
+    if (bg != null) AppTheme.setBackground(bg, refreshOverlay: false);
+    final bgDark = await StorageService.loadUiBackgroundColorDark(prefs);
+    if (bgDark != null) {
+      AppTheme.setBackgroundDark(bgDark, refreshOverlay: false);
+    }
     // 2026-11-04（实验性）：手绘纸纹背景。只存一个稳定 id（默认 none），
     // 读失败 / 遇到未知 id 都回落 none —— 绝不能让一个坏字符串挡住启动。
-    await restoreHandDrawnBackground();
+    await restoreHandDrawnBackground(prefs);
     // 界面风格和 Native 材质
     AppTheme.setNativeFinish(
-      NativeFinish.fromId(await StorageService.loadNativeFinish()),
+      NativeFinish.fromId(await StorageService.loadNativeFinish(prefs)),
+      refreshOverlay: false,
     );
     AppTheme.setDesignStyle(
-      AppDesignStyle.fromId(await StorageService.loadDesignStyle()),
+      AppDesignStyle.fromId(await StorageService.loadDesignStyle(prefs)),
+      refreshOverlay: false,
     );
     // 全局圆角：启动时必须 apply 一次，否则设置页滑杆的值存了、重启却回到默认。
-    AppTheme.setRadiusScale(await StorageService.loadUiRadiusScale());
+    AppTheme.setRadiusScale(await StorageService.loadUiRadiusScale(prefs));
     // 字体缩放 / 动画时长：启动时读出并 apply（否则设置里改了、重启就丢）。
-    UiPrefs.setTextScale(await StorageService.loadUiTextScale());
-    UiPrefs.setMotion(await StorageService.loadUiMotion());
+    UiPrefs.setTextScale(await StorageService.loadUiTextScale(prefs));
+    UiPrefs.setMotion(await StorageService.loadUiMotion(prefs));
     // 振动强度兼容旧开关、四档与当前五档。
-    UiPrefs.setHapticLevel(await StorageService.loadUiHapticLevel());
+    UiPrefs.setHapticLevel(await StorageService.loadUiHapticLevel(prefs));
     // 字体族：2026-11-03 新增「通用设置 · 字体设置」，同样要启动恢复。
-    UiPrefs.setFontFamily(await StorageService.loadUiFontFamily());
-    await AppLocale.ensureLoaded();
+    UiPrefs.setFontFamily(await StorageService.loadUiFontFamily(prefs));
+    await AppLocale.ensureLoaded(prefs);
   } catch (e) {
     // 外观恢复失败绝不能挡住启动，退回默认值即可。
     debugPrint('[main] 外观恢复失败，使用默认外观: $e');
@@ -172,8 +155,21 @@ class XiYuanToolboxApp extends StatefulWidget {
 
 class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     with WidgetsBindingObserver {
-  ThemeMode _mode = AppTheme.currentMode;
   Timer? _sessionTimer;
+
+  // 合并所有根级外观/排版/语言通知到单一 Listenable，消除 radiusNotifier 双重监听与
+  // 5 层嵌套 ValueListenableBuilder；仅监听 UiPrefs.typographyNotifier，修改振动/动效不重建整树。
+  static final Listenable _rootListenable = Listenable.merge(<Listenable>[
+    AppTheme.appearance,
+    AppTheme.modeNotifier,
+    AppTheme.radiusNotifier,
+    AppTheme.backgroundNotifier,
+    AppTheme.backgroundDarkNotifier,
+    AppTheme.primaryNotifier,
+    UiPrefs.typographyNotifier,
+    AppLocale.notifier,
+  ]);
+
   void _watchSession() {
     _sessionTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -182,52 +178,15 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
     });
   }
 
-
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _watchSession();
-    // 外观已在 main() 的 loadAppearance() 里读完（首帧前），这里只补一次
-    // 兜底 —— 万一有异常路径没跑到，也不会卡在默认值上。
-    if (AppTheme.currentMode != _mode) {
-      _mode = AppTheme.currentMode;
-    }
-    unawaited(_loadMode());
-    // 2026-10-13：圆角缩放变化 → 整树重建（圆角是 getter，必须重建才生效）
-    //
-    // 🔴 用**具名方法**而不是匿名闭包：匿名的无法 removeListener，
-    //    App 重建时会再挂一组 → 回调无限累积（一次主题变更触发 N 次 setState）。
-    AppTheme.radiusNotifier.addListener(_onRadiusChanged);
-    AppTheme.modeNotifier.addListener(_onModeChanged);
-    // v1.5.0：页面背景色变化 → 整树重建（主题缓存按 主色+背景色 做 key）
-    AppTheme.backgroundNotifier.addListener(_onBackgroundChanged);
-    // 🔴 v1.0.9：深色背景也必须挂。此前只挂了浅色那一份 → 在设置里选了深色背景，
-    //    首页底色不变（`home_page` 读的是 `Theme.of(context).scaffoldBackgroundColor`，
-    //    而 MaterialApp 不重建 → darkTheme 不被求值 → 缓存里还是旧底色）。
-    //    浅色正常、深色失效，是个非对称 bug。
-    AppTheme.backgroundDarkNotifier.addListener(_onBackgroundChanged);
-  }
-
-  void _onRadiusChanged() {
-    if (mounted) setState(() {});
-  }
-
-  void _onModeChanged() {
-    if (mounted) setState(() => _mode = AppTheme.modeNotifier.value);
-  }
-
-  void _onBackgroundChanged() {
-    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    AppTheme.radiusNotifier.removeListener(_onRadiusChanged);
-    AppTheme.modeNotifier.removeListener(_onModeChanged);
-    AppTheme.backgroundNotifier.removeListener(_onBackgroundChanged);
-    AppTheme.backgroundDarkNotifier.removeListener(_onBackgroundChanged);
     _sessionTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -237,9 +196,9 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // v2.2.13：从后台回到前台时刷新桌面小组件（跨天/课程变更场景）
     if (state == AppLifecycleState.resumed) {
-      WidgetSyncService.syncTodayCourses();
+      WidgetSyncService.syncTodayCourses(skipIfUnchanged: true);
       unawaited(ControlService.warmUp());
-      // 本地提醒重排（待办 + 上课）。
+      // 本地提醒重排（带指纹与冷却保护，常规切回前台零开销）。
       unawaited(_rescheduleAllReminders());
     }
   }
@@ -249,47 +208,26 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
   /// 失败静默：重排只是兜底，不该因为它影响 App 启动或切前台。
   Future<void> _rescheduleAllReminders() async {
     try {
-      await TodoRepository.instance.rescheduleAll();
-      await CourseReminderService.rescheduleAll();
+      await TodoRepository.instance.rescheduleAll(force: false);
+      await CourseReminderService.rescheduleAll(force: false);
     } catch (e) {
       debugPrint('回前台重排提醒失败: $e');
     }
   }
 
-  /// 兜底：外观已在 `main()` 的 [loadAppearance] 里读完。这里只在
-  /// 万一那条路径失败时补一次（例如测试里直接 pumpWidget 不走 main）。
-  Future<void> _loadMode() async {
-    if (AppTheme.currentMode != _mode) {
-      if (mounted) setState(() => _mode = AppTheme.currentMode);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    // 主题色可在设置页改动，用 ValueListenableBuilder 驱动 MaterialApp 重建，
-    // 使全局（按钮 / 选中态 / 强调色）立即跟随。
-    // 圆角同理：设置页一改就整树重建，否则回到别的页面还是旧圆角。
     return InkDropThemeFlipHost(
       child: ListenableBuilder(
-      listenable: AppTheme.appearance,
-      builder: (context, _) => ValueListenableBuilder<double>(
-      valueListenable: AppTheme.radiusNotifier,
-      builder: (context, _, __) => ValueListenableBuilder<int>(
-        valueListenable: UiPrefs.notifier,
-        builder: (context, _, ___) => ValueListenableBuilder<int>(
-        valueListenable: AppLocale.notifier,
-        builder: (context, _, ____) => ValueListenableBuilder<Color>(
-        valueListenable: AppTheme.primaryNotifier,
-        builder: (context, _, __) => MaterialApp(
+        listenable: _rootListenable,
+        builder: (context, _) => MaterialApp(
           title: '掌上锡院',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
-          themeMode: _mode,
+          themeMode: AppTheme.currentMode,
           navigatorObservers: [routeObserver],
           // 系统组件（日期/时间选择器、文本选择菜单、对话框按钮）也跟着语言走。
-          // 以前只翻译了我们自己写的文案，Material 的还是英文/中文默认，
-          // 英文模式下就成了「英文系统控件 + 中文页面」。
           locale: AppLocale.current == AppLanguage.en
               ? const Locale('en')
               : const Locale('zh'),
@@ -299,13 +237,8 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
-          // 全局字体缩放：所有文字一起放大/缩小（系统级观感）。
-          // 同时挂上「点一下就震」的指针层监听（见 TapHapticsScope）。
-          // 手绘纸纹在各页的 StyleAtmosphereBackdrop 中绘制，保证卡片和弹窗在其上方。
+          // 全局字体缩放 + 指针层轻触反馈。
           builder: (context, child) => MediaQuery(
-            // 应用内字号 × 系统字号：以前直接覆盖 textScaler，系统的大字体
-            // 完全失效。现在按 14 号正文换算出系统倍数，再乘应用内倍数，
-            // 最后夹一个上限，避免 2×2 之后整页溢出。
             data: MediaQuery.of(context).copyWith(
               textScaler: TextScaler.linear(
                 ((MediaQuery.textScalerOf(context).scale(14) / 14) *
@@ -317,11 +250,7 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
           ),
           home: const MainApp(),
         ),
-        ),
-        ),
-        ),
       ),
-    ),
     );
   }
 }
