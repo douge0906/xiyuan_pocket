@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../models/academic_term.dart';
+import '../../models/grade_stats.dart';
 import 'campus_session.dart';
 import 'cas_client.dart';
 
@@ -22,6 +23,8 @@ class JwglClient {
       '$_base/jwglxt/cjcx/cjcx_cxDgXscj.html?gnmkdm=N305005&layout=default';
   static const String _gradeApi =
       '$_base/jwglxt/cjcx/cjcx_cxXsgrcj.html?doType=query';
+  static const String _gradeFallbackApi =
+      '$_base/jwglxt/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005';
 
   /// 抓取全部学期成绩。失败抛 [CampusException]。
   ///
@@ -127,10 +130,7 @@ class JwglClient {
   }) async {
     Object? lastError;
     List<Map<String, dynamic>>? empty;
-    for (final url in [
-      _gradeApi,
-      '$_gradePage?doType=query&gnmkdm=N305005',
-    ]) {
+    for (final url in const [_gradeApi, _gradeFallbackApi]) {
       try {
         final items =
             await _queryAll(session, url, form, pageSize: pageSize);
@@ -312,7 +312,7 @@ class JwglClient {
 
   /// 成绩分数 → 配色（与原实现一致）
   static String gradeColor(String? cj) {
-    final s = int.tryParse((cj ?? '').replaceAll(RegExp(r'[^0-9]'), ''));
+    final s = numericScore(cj);
     if (s == null) return '#333333';
     if (s >= 90) return '#e74c3c';
     if (s >= 80) return '#e67e22';
@@ -632,68 +632,63 @@ class JwglClient {
     }
     final j = CampusSession.tryJsonAny(r.body);
     if (j == null) {
-      // 🔴 `emptyMeansEmpty` 只该用于「形状合法的空结果」，不能用于
-      //    「压根不是 JSON」。原来这里直接 `return const []`，于是
-      //    登录页 HTML、维护页、`{"code":"-1"}` 都被当成「本学期没有数据」
-      //    —— 考试页与教材页因此长期示人「暂无考试 / 暂无教材」，
-      //    而真相是查询失败。
-      //    非 JSON 一律抛错，让上层显示「查询失败，请重试」。
       throw CampusException('教务返回了非预期内容（可能正在维护）');
     }
-    // 形态一：{items:[...]}（成绩/课表/考试等多数模块）
-    if (j is Map) {
-      final items = j['items'];
-      if (items is List) {
-        return items
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
-      // 有些模块把数组放在 rows / data 里
-      for (final key in const ['rows', 'data', 'list']) {
-        final v = j[key];
-        if (v is List) {
-          return v
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
-      }
-    }
-    // 形态二：顶层直接就是数组（教材预订等模块）
-    if (j is List) {
-      return j
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-    }
-    // 到这里还剩三种情况，必须分开：
-    //   · Map 里出现了「我们知道怎么读」的容器键但值是空数组
-    //     → 真的是这一学期没有数据，可以放心返回空；
-    //   · Map 是**成功响应但没有容器键**（正方对「本学期无考试」常见返回
-    //     形如 {"code":"0","msg":"操作成功"}）
-    //     → 也是「没有数据」。🔴 这一条不能漏：漏了会把「暂无考试安排」
-    //       变成红卡报错，正好砸在本轮想修的那两个页面上；
-    //   · Map 里带失败码（典型 {"code":"-1","msg":"..."}）
-    //     → 查询失败，不是「没有数据」。原来靠 emptyMeansEmpty 返回空，
-    //       把失败包装成了「暂无」，用户永远看不到错误提示。
-    if (j is Map) {
-      const containerKeys = ['items', 'rows', 'data', 'list'];
-      if (containerKeys.any(j.containsKey)) return const [];
-      // 正方成功码：历史上出现过 '0' / 0 / '200' / 'success' 四种写法。
-      final code = j['code'] ?? j['status'];
-      final ok = code == null ||
-          code == 0 ||
-          code == '0' ||
-          code == 200 ||
-          code == '200' ||
-          '$code'.toLowerCase() == 'success';
-      if (ok && (j.containsKey('msg') || j.containsKey('message'))) {
-        return const [];
+
+    List<Map<String, dynamic>> extractMaps(List<dynamic> list) => list
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    // 教材等模块可能直接返回数组。
+    if (j is List) return extractMaps(j);
+    const parseError = '未能解析教务返回的数据';
+    if (j is! Map) throw CampusException(parseError);
+
+    // 数组里可能只有错误文本或 null，继续找其他字段里的记录。
+    // 只有原始空数组或字段值为 null 才算空容器。
+    var hasEmptyContainer = false;
+    for (final key in const ['items', 'rows', 'data', 'list']) {
+      if (!j.containsKey(key)) continue;
+      final value = j[key];
+      if (value is List) {
+        final rows = extractMaps(value);
+        if (rows.isNotEmpty) return rows;
+        if (value.isEmpty) hasEmptyContainer = true;
+      } else if (value == null) {
+        hasEmptyContainer = true;
       }
     }
-    if (emptyMeansEmpty) return const [];
-    throw CampusException('未能解析教务返回的数据');
+
+    // 正方报错时也可能带 items: [] 或 data: null，判空前先检查失败码。
+    final code = j['code'] ?? j['status'];
+    final text = code == null ? '' : '$code'.trim();
+    final ok = code == null ||
+        text.isEmpty ||
+        code == 0 ||
+        code == 200 ||
+        text == '0' ||
+        text == '200' ||
+        text.toLowerCase() == 'success';
+    if (!ok) {
+      final raw = j['msg'] ?? j['message'];
+      final msg = raw is String ? raw.trim() : '';
+      if (msg.isNotEmpty &&
+          msg.length <= 120 &&
+          !msg.contains(RegExp(r'<[^>]+>'))) {
+        throw CampusException('教务查询失败：$msg');
+      }
+      throw CampusException(parseError);
+    }
+
+    // 有的模块只返回「操作成功」；考试和教材还允许直接返回空对象 {}。
+    if (hasEmptyContainer ||
+        j.containsKey('msg') ||
+        j.containsKey('message') ||
+        (emptyMeansEmpty && j.isEmpty)) {
+      return const [];
+    }
+    throw CampusException(parseError);
   }
 }
 
