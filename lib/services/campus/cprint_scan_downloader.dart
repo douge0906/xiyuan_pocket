@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../cancel_token.dart';
 import 'campus_session.dart';
@@ -22,16 +25,15 @@ class CprintDownloadFailure implements Exception {
 ///
 /// 与资源中心的下载不同，这里没有 CDN、没有配额，就是**一个 GET 直接吐字节**。
 /// 但有两个坑必须处理：
-///  1. `Scan/Download` 失败时**不返回 302 也不返回非 2xx**，而是 200 +
-///     `Content-Type: text/plain` + `Error,下载失败，请重试`。所以判据是
-///     content-type 和首字节，不是 statusCode。
+///  1. `Scan/Download` 可能用 HTTP 200 返回 `Error,下载失败，请重试`、
+///     JSON 错误或网关页面。保存前须检查最终地址、响应类型和错误内容。
 ///  2. PDF / JPEG 不能走 `CampusResponse.body`（那是
 ///     `utf8.decode(allowMalformed: true)`，坏字节会被替换成 U+FFFD），
 ///     必须用 `getBytes`。
 class CprintScanDownloader {
   CprintScanDownloader._();
 
-  static const int _errorHeadLimit = 200;
+  static const int _errorHeadLimit = 4096;
 
   /// 下载并保存。返回保存后的本地路径。
   ///
@@ -78,26 +80,7 @@ class CprintScanDownloader {
     if (cancelToken?.isCancelled == true) {
       throw const CprintDownloadFailure('已取消下载');
     }
-
-    // ① 200 + text/plain + `Error,…` = 站点自己给的失败文案
-    final ct = (res.contentType ?? '').toLowerCase();
-    if (ct.contains('text/plain') || ct.contains('application/json')) {
-      final text = res.headText.trim();
-      if (text.startsWith('Error') || text.startsWith('{')) {
-        final body = String.fromCharCodes(res.bytes.take(_errorHeadLimit));
-        final msg = _extractError(body);
-        throw CprintDownloadFailure(
-          msg.isEmpty ? '下载失败，请稍后重试' : msg,
-          needReauth: body.contains('"code":4') || body.contains('"code": 4'),
-        );
-      }
-    }
-    if (!res.ok) {
-      throw CprintDownloadFailure('下载失败（HTTP ${res.statusCode}）');
-    }
-    if (res.bytes.isEmpty) {
-      throw const CprintDownloadFailure('下载到的文件是空的，请稍后重试');
-    }
+    validateResponse(res);
 
     final path =
         await CprintScanStorage.targetPath(item.jobId, item.safeFileName);
@@ -137,15 +120,87 @@ class CprintScanDownloader {
     return path;
   }
 
-  /// 从站点返回的纯文本/JSON 里抠出给人看的那一句。
-  static String _extractError(String body) {
-    final t = body.trim();
-    if (t.startsWith('Error,')) {
-      return t.substring(6).trim();
+  @visibleForTesting
+  static void validateResponse(CampusBytesResponse res) {
+    if (res.url.toLowerCase().contains('login')) {
+      throw const CprintDownloadFailure('登录状态已失效，请重新授权', needReauth: true);
     }
-    final m = RegExp(r'"message"\s*:\s*"([^"]*)"').firstMatch(t);
-    if (m != null && m.group(1)!.isNotEmpty) return m.group(1)!;
-    return '';
+
+    // 站点也会用 HTTP 200 返回错误，只检查文本和 JSON，保留文件的原始字节。
+    final ct = (res.contentType ?? '').toLowerCase();
+    if (ct.contains('text/plain') || ct.contains('application/json')) {
+      final headBytes = res.bytes.take(_errorHeadLimit).toList();
+      final body = utf8.decode(headBytes, allowMalformed: true).trim();
+      if (body.startsWith('Error') || body.startsWith('{')) {
+        var (msg, needReauth) = _parseError(body);
+        // 纯 ASCII 的 JSON 即使声明 GBK，也能正确还原 Unicode 转义。
+        // 其他字段截断产生的替换字符不影响已提取的消息。
+        final nonUtf8Charset = _hasNonUtf8Charset(ct);
+        if (msg.contains('\uFFFD') ||
+            (nonUtf8Charset &&
+                headBytes.any((b) => b > 0x7F) &&
+                msg.codeUnits.any((u) => u > 0x7F))) {
+          msg = '';
+        }
+        throw CprintDownloadFailure(
+          msg.isEmpty ? '下载失败，请稍后重试' : msg,
+          needReauth: needReauth,
+        );
+      }
+    }
+    if (!res.ok) {
+      throw CprintDownloadFailure('下载失败（HTTP ${res.statusCode}）');
+    }
+    if (ct.contains('text/html')) {
+      throw const CprintDownloadFailure('下载失败，请稍后重试');
+    }
+    if (res.bytes.isEmpty) {
+      throw const CprintDownloadFailure('下载到的文件是空的，请稍后重试');
+    }
+  }
+
+  static bool _hasNonUtf8Charset(String contentType) {
+    const compatible = {'', 'utf-8', 'utf8', 'us-ascii', 'ascii'};
+    try {
+      final charset = ContentType.parse(contentType).charset?.trim() ?? '';
+      return !compatible.contains(charset);
+    } on HttpException {
+      // 参数格式不合法时按未声明字符集处理，保留站点错误和授权码。
+      return false;
+    }
+  }
+
+  static (String, bool) _parseError(String body) {
+    if (body.startsWith('Error,') || body.startsWith('Error，')) {
+      return (body.substring(6).trim(), false);
+    }
+    if (!body.startsWith('{')) return ('', false);
+
+    final decoded = _tryDecodeJson(body);
+    final Object? rawMsg;
+    final bool needReauth;
+    if (decoded is Map) {
+      final code = int.tryParse('${decoded['code'] ?? ''}'.trim());
+      needReauth = code == CprintError.notLoggedIn;
+      rawMsg = decoded['message'] ?? decoded['Message'] ?? decoded['msg'];
+    } else {
+      // JSON 可能被截断。只取完整的字符串交给 JSON 解码器还原转义。
+      final quoted =
+          RegExp(r'"(?:message|Message|msg)"\s*:\s*("(?:[^"\\]|\\.)*")')
+              .firstMatch(body)
+              ?.group(1);
+      rawMsg = quoted == null ? null : _tryDecodeJson(quoted);
+      needReauth = RegExp(r'"code"\s*:\s*"?4"?(?=\s*[,}])').hasMatch(body);
+    }
+    return (rawMsg is String ? rawMsg.trim() : '', needReauth);
+  }
+
+  static Object? _tryDecodeJson(String text) {
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// 删除本机文件（只删本机，不动服务器上的扫描件）。
