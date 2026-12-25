@@ -9,11 +9,12 @@ CampusBytesResponse _response(
   String contentType,
   List<int> bytes, {
   int statusCode = 200,
+  String url = 'https://example.invalid/scan',
 }) =>
     CampusBytesResponse(
       statusCode: statusCode,
       bytes: bytes,
-      url: 'https://example.invalid/scan',
+      url: url,
       contentType: contentType,
     );
 
@@ -84,6 +85,147 @@ void main() {
         expect(
           () => CprintScanDownloader.validateResponse(res),
           _throwsFailure('下载失败，请稍后重试'),
+        );
+      });
+    }
+  });
+
+  group('扫描件下载 · 错误消息前的空白', () {
+    for (final spaces in [20, 4000]) {
+      final prefix = '\r\n${' ' * spaces}';
+
+      test('换行和 $spaces 个空格后仍识别纯文本错误', () {
+        final res = _response('text/plain', utf8.encode('${prefix}Error,下载失败'));
+        expect(
+          () => CprintScanDownloader.validateResponse(res),
+          _throwsFailure('下载失败'),
+        );
+      });
+
+      test('换行和 $spaces 个空格后仍识别 JSON 未登录错误', () {
+        _expectJsonError(
+          '$prefix{"code":4,"message":"未登录"}',
+          '未登录',
+          needReauth: true,
+        );
+      });
+    }
+  });
+
+  group('扫描件下载 · 错误消息字符集', () {
+    // 「下载失败，请重试」的 GB2312 字节。
+    const gb2312Message = [
+      0xCF,
+      0xC2,
+      0xD4,
+      0xD8,
+      0xCA,
+      0xA7,
+      0xB0,
+      0xDC,
+      0xA3,
+      0xAC,
+      0xC7,
+      0xEB,
+      0xD6,
+      0xD8,
+      0xCA,
+      0xD4,
+    ];
+
+    for (final type in ['text/plain; charset=gb2312', 'text/plain']) {
+      test('$type 中的 GB2312 字节显示通用提示', () {
+        final res =
+            _response(type, [...ascii.encode('Error,'), ...gb2312Message]);
+        expect(
+          () => CprintScanDownloader.validateResponse(res),
+          _throwsFailure('下载失败，请稍后重试'),
+        );
+      });
+    }
+
+    test('GB2312 消息无法解码时仍保留 JSON 重新授权要求', () {
+      final res = _response('application/json; charset=gb2312', [
+        ...ascii.encode('{"code":4,"message":"'),
+        ...gb2312Message,
+        ...ascii.encode('"}'),
+      ]);
+      expect(
+        () => CprintScanDownloader.validateResponse(res),
+        _throwsFailure('下载失败，请稍后重试', needReauth: true),
+      );
+    });
+
+    test('声明 GBK 时不展示碰巧可按 UTF-8 解码的中文', () {
+      final res = _response('text/plain; charset=gbk', utf8.encode('Error,中'));
+      expect(
+        () => CprintScanDownloader.validateResponse(res),
+        _throwsFailure('下载失败，请稍后重试'),
+      );
+    });
+
+    test('声明 GB2312 时保留纯 ASCII 消息', () {
+      final res = _response(
+        'text/plain; charset=gb2312',
+        ascii.encode('Error,File expired'),
+      );
+      expect(
+        () => CprintScanDownloader.validateResponse(res),
+        _throwsFailure('File expired'),
+      );
+    });
+
+    test('声明 GBK 时保留纯 ASCII JSON 中的 Unicode 转义消息', () {
+      _expectJsonError(
+        r'{"code":4,"message":"\u4e2d"}',
+        '中',
+        contentType: 'application/json; Charset = "GBK"',
+        needReauth: true,
+      );
+    });
+
+    test('声明 GBK 时不展示 JSON 原始字节中的中文', () {
+      _expectJsonError(
+        '{"code":4,"message":"中"}',
+        '下载失败，请稍后重试',
+        contentType: 'application/json; Charset = "GBK"',
+        needReauth: true,
+      );
+    });
+
+    test('其他字段含非 ASCII 字节时仍保留纯 ASCII 消息', () {
+      _expectJsonError(
+        '{"code":4,"message":"Session expired","detail":"中"}',
+        'Session expired',
+        contentType: 'application/json; charset=gbk',
+        needReauth: true,
+      );
+    });
+
+    test('纯 ASCII JSON 转义还原出替换字符时仍显示通用提示', () {
+      _expectJsonError(
+        r'{"code":4,"message":"\uFFFD"}',
+        '下载失败，请稍后重试',
+        contentType: 'application/json; Charset = "GBK"',
+        needReauth: true,
+      );
+    });
+
+    test('字符集参数引号未闭合时仍能读取站点错误和授权码', () {
+      _expectJsonError(
+        '{"code":4,"message":"Session expired"}',
+        'Session expired',
+        contentType: 'application/json; charset="gbk',
+        needReauth: true,
+      );
+    });
+
+    for (final charset in ['', '"UTF-8"', 'utf8', 'US-ASCII', 'ascii']) {
+      test('charset=$charset 时保留有效的 UTF-8 消息', () {
+        _expectJsonError(
+          '{"code":9,"message":"文件不存在"}',
+          '文件不存在',
+          contentType: 'application/json; charset=$charset',
         );
       });
     }
@@ -228,6 +370,44 @@ void main() {
   });
 
   group('扫描件下载 · HTTP 状态与文件内容', () {
+    for (final type in ['text/html', 'application/pdf']) {
+      test('HTTP 200 跳转到登录页时即使返回 $type 也要求重新授权', () {
+        final res = _response(
+          type,
+          utf8.encode('<html>Sign in</html>'),
+          url: 'https://example.invalid/cas/login',
+        );
+        expect(
+          () => CprintScanDownloader.validateResponse(res),
+          _throwsFailure('登录状态已失效，请重新授权', needReauth: true),
+        );
+      });
+    }
+
+    test('登录地址忽略大小写，优先于 JSON 错误和 HTTP 状态码', () {
+      final res = _response(
+        'application/json',
+        utf8.encode('{"code":9,"message":"服务繁忙"}'),
+        statusCode: 401,
+        url: 'https://example.invalid/cas/LoGiN',
+      );
+      expect(
+        () => CprintScanDownloader.validateResponse(res),
+        _throwsFailure('登录状态已失效，请重新授权', needReauth: true),
+      );
+    });
+
+    test('HTTP 200 网关维护页不能当作扫描件保存', () {
+      final res = _response(
+        'text/html; charset=utf-8',
+        utf8.encode('<html>系统维护中</html>'),
+      );
+      expect(
+        () => CprintScanDownloader.validateResponse(res),
+        _throwsFailure('下载失败，请稍后重试'),
+      );
+    });
+
     test('非成功响应没有站点错误时显示 HTTP 状态码', () {
       final res = _response(
         'text/html',

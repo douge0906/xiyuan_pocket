@@ -25,9 +25,8 @@ class CprintDownloadFailure implements Exception {
 ///
 /// 与资源中心的下载不同，这里没有 CDN、没有配额，就是**一个 GET 直接吐字节**。
 /// 但有两个坑必须处理：
-///  1. `Scan/Download` 失败时**不返回 302 也不返回非 2xx**，而是 200 +
-///     `Content-Type: text/plain` + `Error,下载失败，请重试`。所以判据是
-///     content-type 和首字节，不是 statusCode。
+///  1. `Scan/Download` 可能用 HTTP 200 返回 `Error,下载失败，请重试`、
+///     JSON 错误或网关页面。保存前须检查最终地址、响应类型和错误内容。
 ///  2. PDF / JPEG 不能走 `CampusResponse.body`（那是
 ///     `utf8.decode(allowMalformed: true)`，坏字节会被替换成 U+FFFD），
 ///     必须用 `getBytes`。
@@ -123,16 +122,26 @@ class CprintScanDownloader {
 
   @visibleForTesting
   static void validateResponse(CampusBytesResponse res) {
+    if (res.url.toLowerCase().contains('login')) {
+      throw const CprintDownloadFailure('登录状态已失效，请重新授权', needReauth: true);
+    }
+
     // 站点也会用 HTTP 200 返回错误，只检查文本和 JSON，保留文件的原始字节。
     final ct = (res.contentType ?? '').toLowerCase();
     if (ct.contains('text/plain') || ct.contains('application/json')) {
-      final head = res.headText.trim();
-      if (head.startsWith('Error') || head.startsWith('{')) {
-        final body = utf8
-            .decode(res.bytes.take(_errorHeadLimit).toList(),
-                allowMalformed: true)
-            .trim();
-        final (msg, needReauth) = _parseError(body);
+      final headBytes = res.bytes.take(_errorHeadLimit).toList();
+      final body = utf8.decode(headBytes, allowMalformed: true).trim();
+      if (body.startsWith('Error') || body.startsWith('{')) {
+        var (msg, needReauth) = _parseError(body);
+        // 纯 ASCII 的 JSON 即使声明 GBK，也能正确还原 Unicode 转义。
+        // 其他字段截断产生的替换字符不影响已提取的消息。
+        final nonUtf8Charset = _hasNonUtf8Charset(ct);
+        if (msg.contains('\uFFFD') ||
+            (nonUtf8Charset &&
+                headBytes.any((b) => b > 0x7F) &&
+                msg.codeUnits.any((u) => u > 0x7F))) {
+          msg = '';
+        }
         throw CprintDownloadFailure(
           msg.isEmpty ? '下载失败，请稍后重试' : msg,
           needReauth: needReauth,
@@ -142,8 +151,22 @@ class CprintScanDownloader {
     if (!res.ok) {
       throw CprintDownloadFailure('下载失败（HTTP ${res.statusCode}）');
     }
+    if (ct.contains('text/html')) {
+      throw const CprintDownloadFailure('下载失败，请稍后重试');
+    }
     if (res.bytes.isEmpty) {
       throw const CprintDownloadFailure('下载到的文件是空的，请稍后重试');
+    }
+  }
+
+  static bool _hasNonUtf8Charset(String contentType) {
+    const compatible = {'', 'utf-8', 'utf8', 'us-ascii', 'ascii'};
+    try {
+      final charset = ContentType.parse(contentType).charset?.trim() ?? '';
+      return !compatible.contains(charset);
+    } on HttpException {
+      // 参数格式不合法时按未声明字符集处理，保留站点错误和授权码。
+      return false;
     }
   }
 
