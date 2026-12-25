@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../cancel_token.dart';
 import 'campus_session.dart';
@@ -31,7 +34,7 @@ class CprintDownloadFailure implements Exception {
 class CprintScanDownloader {
   CprintScanDownloader._();
 
-  static const int _errorHeadLimit = 200;
+  static const int _errorHeadLimit = 4096;
 
   /// 下载并保存。返回保存后的本地路径。
   ///
@@ -78,26 +81,7 @@ class CprintScanDownloader {
     if (cancelToken?.isCancelled == true) {
       throw const CprintDownloadFailure('已取消下载');
     }
-
-    // ① 200 + text/plain + `Error,…` = 站点自己给的失败文案
-    final ct = (res.contentType ?? '').toLowerCase();
-    if (ct.contains('text/plain') || ct.contains('application/json')) {
-      final text = res.headText.trim();
-      if (text.startsWith('Error') || text.startsWith('{')) {
-        final body = String.fromCharCodes(res.bytes.take(_errorHeadLimit));
-        final msg = _extractError(body);
-        throw CprintDownloadFailure(
-          msg.isEmpty ? '下载失败，请稍后重试' : msg,
-          needReauth: body.contains('"code":4') || body.contains('"code": 4'),
-        );
-      }
-    }
-    if (!res.ok) {
-      throw CprintDownloadFailure('下载失败（HTTP ${res.statusCode}）');
-    }
-    if (res.bytes.isEmpty) {
-      throw const CprintDownloadFailure('下载到的文件是空的，请稍后重试');
-    }
+    validateResponse(res);
 
     final path =
         await CprintScanStorage.targetPath(item.jobId, item.safeFileName);
@@ -137,15 +121,63 @@ class CprintScanDownloader {
     return path;
   }
 
-  /// 从站点返回的纯文本/JSON 里抠出给人看的那一句。
-  static String _extractError(String body) {
-    final t = body.trim();
-    if (t.startsWith('Error,')) {
-      return t.substring(6).trim();
+  @visibleForTesting
+  static void validateResponse(CampusBytesResponse res) {
+    // 站点也会用 HTTP 200 返回错误，只检查文本和 JSON，保留文件的原始字节。
+    final ct = (res.contentType ?? '').toLowerCase();
+    if (ct.contains('text/plain') || ct.contains('application/json')) {
+      final head = res.headText.trim();
+      if (head.startsWith('Error') || head.startsWith('{')) {
+        final body = utf8
+            .decode(res.bytes.take(_errorHeadLimit).toList(),
+                allowMalformed: true)
+            .trim();
+        final (msg, needReauth) = _parseError(body);
+        throw CprintDownloadFailure(
+          msg.isEmpty ? '下载失败，请稍后重试' : msg,
+          needReauth: needReauth,
+        );
+      }
     }
-    final m = RegExp(r'"message"\s*:\s*"([^"]*)"').firstMatch(t);
-    if (m != null && m.group(1)!.isNotEmpty) return m.group(1)!;
-    return '';
+    if (!res.ok) {
+      throw CprintDownloadFailure('下载失败（HTTP ${res.statusCode}）');
+    }
+    if (res.bytes.isEmpty) {
+      throw const CprintDownloadFailure('下载到的文件是空的，请稍后重试');
+    }
+  }
+
+  static (String, bool) _parseError(String body) {
+    if (body.startsWith('Error,') || body.startsWith('Error，')) {
+      return (body.substring(6).trim(), false);
+    }
+    if (!body.startsWith('{')) return ('', false);
+
+    final decoded = _tryDecodeJson(body);
+    final Object? rawMsg;
+    final bool needReauth;
+    if (decoded is Map) {
+      final code = int.tryParse('${decoded['code'] ?? ''}'.trim());
+      needReauth = code == CprintError.notLoggedIn;
+      rawMsg = decoded['message'] ?? decoded['Message'] ?? decoded['msg'];
+    } else {
+      // JSON 可能被截断。只取完整的字符串交给 JSON 解码器还原转义。
+      final quoted =
+          RegExp(r'"(?:message|Message|msg)"\s*:\s*("(?:[^"\\]|\\.)*")')
+              .firstMatch(body)
+              ?.group(1);
+      rawMsg = quoted == null ? null : _tryDecodeJson(quoted);
+      needReauth = RegExp(r'"code"\s*:\s*"?4"?(?=\s*[,}])').hasMatch(body);
+    }
+    return (rawMsg is String ? rawMsg.trim() : '', needReauth);
+  }
+
+  static Object? _tryDecodeJson(String text) {
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// 删除本机文件（只删本机，不动服务器上的扫描件）。
