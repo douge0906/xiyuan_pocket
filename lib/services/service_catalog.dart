@@ -133,6 +133,14 @@ const List<ToolModel> mainServices = [
     group: ServiceGroup.recreation,
   ),
   ToolModel(
+    id: 'principal_mailbox',
+    name: '校长信箱',
+    icon: Icons.mark_email_unread_outlined,
+    color: Color(0xFF1F2937),
+    needsNetwork: true,
+    group: ServiceGroup.campus,
+  ),
+  ToolModel(
     id: 'cainiao_pickup',
     name: '菜鸟驿站',
     icon: Icons.local_shipping_rounded,

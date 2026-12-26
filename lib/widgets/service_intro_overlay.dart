@@ -418,6 +418,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
       'gomoku': '和电脑或同学下棋，结束后可以逐手复盘。',
       'doudizhu': '和电脑练习出牌，或邀请同学一起玩。',
       'cainiao_pickup': '查看学校菜鸟驿站的待取包裹与取件码，到站亮身份码。',
+      'principal_mailbox': '打开无锡学院校长信箱，在线提交建议、咨询与投诉。',
       'timetable_library': '同学的课表可以直接导入，不用一门门加。',
     };
     if (details[tool.id] case final text?) return S.tr(text);

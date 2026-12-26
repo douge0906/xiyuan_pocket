@@ -234,6 +234,18 @@ const Map<String, String> enSettings = {
       'Play a bot or a friend and review each move.',
   '和电脑练习出牌，或邀请同学一起玩。':
       'Play against bots or join friends.',
+  '打开无锡学院校长信箱，在线提交建议、咨询与投诉。':
+      "Open Wuxi University's President's Mailbox to send suggestions, questions and complaints.",
+  '查看学校菜鸟驿站的待取包裹与取件码，到站亮身份码。':
+      'Check Cainiao station parcels and pickup codes, and show your ID code on arrival.',
+  '未区分必修': 'Required/elective not distinguished',
+  '教务暂未返回该板块的课程明细':
+      'The academic system has not returned course details for this section',
+  '信箱页面加载失败': 'Failed to load the mailbox page',
+  '检查网络后重试': 'Check your connection and try again',
+  '请在手机 App 中打开校长信箱':
+      'Please open the mailbox in the mobile app',
+  '校长信箱': "President's Mailbox",
   '图书馆那台打印机，手机上就能传文件、看扫描件。':
       'The printer in the library: send files and view scans right from your phone.',
   '把学习通的作业和考试拉进来，别漏交。':

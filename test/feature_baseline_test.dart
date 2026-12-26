@@ -58,6 +58,8 @@ void main() {
         'doudizhu': 'DoudizhuPage',
         'chaoxing_sync': 'ChaoxingSyncPage',
         'cprint_scan': 'CprintPage',
+        'cainiao_pickup': 'CainiaoPage',
+        'principal_mailbox': 'PrincipalMailboxPage',
       };
       expect(
           mainServices.map((item) => item.id), unorderedEquals(targets.keys));
