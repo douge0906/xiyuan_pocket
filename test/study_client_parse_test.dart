@@ -73,9 +73,22 @@ void main() {
   });
 
   group('培养方案树解析（真实页面）', () {
-    test('40 次节点头命中，去重后 10 个节点', () {
+    test('节点头去重后 12 个节点（含其他课程 / 创新创业情况）', () {
       final nodes = StudyClient.debugParseNodes(html!);
-      expect(nodes.length, 10, reason: '教务把同一节点渲染两遍，必须去重');
+      expect(nodes.length, 12, reason: '教务把同一节点渲染两遍，必须去重');
+    }, skip: skip);
+
+    test('「其他课程」与「创新创业情况」语义节点不能被丢掉', () {
+      final nodes = StudyClient.debugParseNodes(html!);
+      final ids = nodes.map((n) => n['id']).toList();
+      final names = nodes.map((n) => n['name']).toList();
+      expect(ids, containsAll(['qtkcxfyq', 'cxcyqkxfyq']));
+      expect(names, contains('其他课程'));
+      expect(names, contains('创新创业情况'));
+      for (final n in nodes.where((n) =>
+          n['id'] == 'qtkcxfyq' || n['id'] == 'cxcyqkxfyq')) {
+        expect(n['name'], isNotEmpty, reason: 'sftg 为空串时也要能取到板块名');
+      }
     }, skip: skip);
 
     test('根节点「2025电气工程及其自动化」要求 165 学分、已获 40', () {
@@ -86,12 +99,13 @@ void main() {
       expect(root['yxxf'], '40.0', reason: '教务原文 40.0，保留原始字符串');
     }, skip: skip);
 
-    test('十个板块名与实测一字不差', () {
+    test('九个教学板块 + 两个语义板块名与实测一致', () {
       final nodes = StudyClient.debugParseNodes(html!);
       expect(
         nodes.skip(1).map((n) => n['name']).toList(),
         ['通识（必）', '通识（选）', '专基（必）', '专主（必）', '专业（选）',
-         '专拓（选）', '实践（必）', '实践（选）', '实践（拓）'],
+         '专拓（选）', '实践（必）', '实践（选）', '实践（拓）',
+         '其他课程', '创新创业情况'],
       );
     }, skip: skip);
 
@@ -102,7 +116,13 @@ void main() {
 
     test('只有根节点的要求学分不是怪值 1.0', () {
       final nodes = StudyClient.debugParseNodes(html!);
-      final notOne = nodes.where((n) => n['yqzdxf'] != '1').toList();
+      // 语义节点（其他课程 / 创新创业情况）的 yqzdxf 是空串，不算怪值。
+      final notOne = nodes
+          .where((n) {
+            final v = (n['yqzdxf'] ?? '').toString().trim();
+            return v.isNotEmpty && v != '1';
+          })
+          .toList();
       expect(notOne.length, 1,
           reason: '子节点 yqzdxf 全是 1.0 是教务渲染怪值，只有根节点真实');
       expect(notOne.first['name'], '2025电气工程及其自动化');

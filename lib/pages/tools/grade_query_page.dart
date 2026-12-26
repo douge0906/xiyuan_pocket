@@ -675,13 +675,17 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     final eleOnly =
         courses.where((c) => kindOfCourse(c) == CourseKind.elective).toList();
     final stats = CourseStats.from(reqOnly.isEmpty ? courses : reqOnly);
-    final reqTag = reqOnly.isEmpty ? '' : S.tr('必修');
+    // 没有必修记录时回退「全部」，与总览一致要明说，不能悄悄把选修算进来。
+    final reqTag = reqOnly.isEmpty ? S.tr('全部') : S.tr('必修');
+    final fallbackNote =
+        reqOnly.isEmpty ? S.tr('未区分必修') : '';
     final summaryText = [
       S.trArgs(
           '{tag}绩点 {g}', {'tag': reqTag, 'g': stats.gpa.toStringAsFixed(2)}),
       S.trArgs('{tag}加权 {a}', {'tag': reqTag, 'a': stats.avgText}),
       S.trArgs('{c} 学分', {'c': creditText(stats.credits)}),
       if (eleOnly.isNotEmpty) S.trArgs('另有选修 {n} 门', {'n': eleOnly.length}),
+      if (fallbackNote.isNotEmpty) fallbackNote,
     ].join(' · ');
 
     // 2026-11-30（用户要求）：每个学期整体套一个 1px 描边的盒子，

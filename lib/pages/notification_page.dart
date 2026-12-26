@@ -9,7 +9,6 @@ import 'message/inbox_settings.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../widgets/daily_weather_brief.dart';
 import '../widgets/daily_updates_card.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/state_views.dart';
@@ -935,7 +934,6 @@ class _NotificationPageState extends State<NotificationPage>
        padding: EdgeInsets.symmetric(horizontal: MsgStyle.card ? 0 : 14),
        child: const Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
          DailyUpdatesCard(),
-         DailyWeatherBrief(),
        ]),
      );
 

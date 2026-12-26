@@ -14,7 +14,7 @@ class BriefPrefs {
     'work': 2,
     'start': -1,
     'end': 420,
-    'auto': 1
+    'auto': 0
   };
   final SharedPreferences prefs;
   final String key;

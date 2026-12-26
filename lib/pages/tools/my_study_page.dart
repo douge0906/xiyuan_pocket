@@ -717,7 +717,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
               ),
             ),
           ),
-          if (open)
+          if (open && b.courses.isNotEmpty)
             Container(
               width: double.infinity,
               color: isDark
@@ -761,10 +761,12 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
   /// 那个数字不该动 —— 它不是筛选结果的统计，是这板块本身的进度。
   Widget _buildBlockStats(StudyBlock b, bool isDark,
       {double? originalProgress}) {
+    final hasEarned = b.earnedCredits != null && b.earnedCredits! > 0;
     final parts = <String>[
-      S.trArgs('学分合计 {c}', {'c': creditText(b.courseCredits)})
+      if (b.courses.isNotEmpty || !hasEarned)
+        S.trArgs('学分合计 {c}', {'c': creditText(b.courseCredits)})
     ];
-    if (b.earnedCredits != null && b.earnedCredits! > 0) {
+    if (hasEarned) {
       parts.add(S.trArgs('已获 {c}', {'c': creditText(b.earnedCredits!)}));
     }
     if (b.courses.any((c) => c.state == StudyState.studying)) {
@@ -781,6 +783,15 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     // 学业进度宁可少说一点，也不能说「完成了」。
     final rawProgress = (originalProgress ?? b.progress).clamp(0.0, 1.0);
     final pct = rawProgress >= 1 ? 100 : (rawProgress * 100).floor();
+    if (b.courses.isEmpty) {
+      return Text(
+        hasEarned
+            ? S.trArgs('已获 {c}', {'c': creditText(b.earnedCredits!)})
+            : S.tr('教务暂未返回该板块的课程明细'),
+        style: TextStyle(
+            fontSize: AppTheme.fontSmall, color: context.textSecondary),
+      );
+    }
     return Row(
       children: [
         Expanded(

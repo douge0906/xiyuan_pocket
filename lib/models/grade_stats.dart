@@ -43,13 +43,22 @@ class CourseStats {
       count++;
       credits += credit;
 
+      final score = numericScore(c['cj'] ?? c['bfzcj']);
+      final rawScore = '${c['cj'] ?? c['bfzcj'] ?? ''}'.trim();
       final jd = _num(c['jd']);
-      if (jd > 0) {
+      // 教务对「挂科」给 jd=0：它同样占学分，漏掉会把绩点算高。
+      // 只有明确不及格（数字 <60 或「不及格 / 不合格 / 不通过」）才计入；
+      // 等级制/空成绩的 jd=0 不能判断，仍按「教务没给绩点」跳过。
+      final failed = (score != null && score < 60) ||
+          rawScore.contains('不及格') ||
+          rawScore.contains('不合格') ||
+          rawScore.contains('不通过') ||
+          rawScore.contains('未通过');
+      if (jd > 0 || failed) {
         gpaCredits += credit;
         gradePointSum += credit * jd;
       }
 
-      final score = numericScore(c['cj'] ?? c['bfzcj']);
       if (score != null) {
         scoredCredits += credit;
         weightedSum += credit * score;

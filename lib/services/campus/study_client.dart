@@ -43,8 +43,11 @@ class StudyClient {
   /// ⚠️ 这里**只认这四个属性**，`yxxf` / `yqzdxf` / `sftg` / 名称在它后面几百字符内，
   /// 用窗口二次扫（见 [_parseNodes]）—— 一次性写死整段模板太脆，
   /// 教务换个换行就整页解析不出来（试过，见 MY_STUDY_PLAN.md 的踩坑记录）。
+  ///
+  /// ⚠️ id 不能限定 32 位十六进制：教务还有 `qtkcxfyq`（其他课程）和
+  /// `cxcyqkxfyq`（创新创业情况）两个语义 id，它们 likewise 是真实板块。
   static final RegExp _nodeHeadRx = RegExp(
-    r"xfyqjd_id='([0-9A-F]{32})' jdkcsx='([^']*)' leaf='([^']*)' sfmjd='([^']*)'",
+    r"xfyqjd_id='([^']+)' jdkcsx='([^']*)' leaf='([^']*)' sfmjd='([^']*)'",
   );
 
   /// 页面顶部汇总（教务已算好，我们照抄，不自己算）。
@@ -189,16 +192,44 @@ class StudyClient {
       } catch (e) {
         if (e is CampusException && e.needRelogin) rethrow;
         failedAny++;
+        // 「其他课程 / 创新创业情况」这类语义板块即使课程接口报错，
+        // 也要保留成空板块——否则整个「其他」又会在用户侧消失。
+        if (_isSemanticNode(node.id)) {
+          blocks.add(StudyBlock(
+            id: node.id,
+            name: node.name,
+            courses: const <StudyCourse>[],
+            earnedCredits: double.tryParse(node.yxxf),
+            passedByServer: node.passedByServer,
+          ));
+        }
         continue;
       }
 
       if (courses.isEmpty) {
-        // 根节点 / 无课板块：记下总学分要求就够了
+        // 根节点：记下总学分要求就够了
         if (major.isEmpty && node.id == nodes.first.id) {
           major = node.name;
           requiredCredits = double.tryParse(node.yqzdxf);
           earnedCredits = double.tryParse(node.yxxf);
+          continue;
         }
+        // 教务还有两个「无课程但确实存在」的语义板块：
+        // `qtkcxfyq`（其他课程）与 `cxcyqkxfyq`（创新创业情况），
+        // 它们的 yxxf / yqzdxf 为空、课程接口返回 0 门。
+        // 以前这里直接 continue 会整块丢掉，用户看不到「其他」；
+        // 现在保留成空板块（页面本身已支持空板块灰色状态点）。
+        if (!_isSemanticNode(node.id)) {
+          continue;
+        }
+        blocks.add(StudyBlock(
+          id: node.id,
+          name: node.name,
+          courses: const <StudyCourse>[],
+          earnedCredits: double.tryParse(node.yxxf),
+          passedByServer: node.passedByServer,
+        ));
+        await Future<void>.delayed(const Duration(milliseconds: 60));
         continue;
       }
 
@@ -318,14 +349,19 @@ class StudyClient {
   /// 从节点窗口里抠板块名。教务原文形如：
   /// `sftg='1'>" + "\n  "通识（必）&nbsp;...`
   /// 也兼容没有拼接、直接内联的情况。
+  ///
+  /// 「其他课程 / 创新创业情况」这两个语义节点的 `sftg` 是空串，所以属性值
+  /// 用 `[^']*` 而不是 `\d+`。
   static String _nodeName(String seg) {
     final patterns = <RegExp>[
       // `" + "` 拼接（实测就是这个形态）
-      RegExp(r'''sftg='\d+'>\s*"\s*\+\s*"\s*([^"<&]{2,40})'''),
+      RegExp(r'''sftg='[^']*'>\s*"\s*\+\s*"\s*([^"<&]{2,40})'''),
       // 只有一层引号
-      RegExp(r'''sftg='\d+'>\s*"\s*([^"<&]{2,40})'''),
+      RegExp(r'''sftg='[^']*'>\s*"\s*([^"<&]{2,40})'''),
       // 完全内联
-      RegExp(r'''sftg='\d+'>([^"<&]{2,40})'''),
+      RegExp(r'''sftg='[^']*'>([^"<&]{2,40})'''),
+      // 兜底：title 段里的 `data-content='名称'`
+      RegExp(r'''data-content='([^']{2,40})' '''),
     ];
     for (final p in patterns) {
       final m = p.firstMatch(seg);
@@ -335,6 +371,10 @@ class StudyClient {
     }
     return '';
   }
+
+  /// 教务语义节点（非 32 位 hex 的固定 id）：没有课程也要保留成板块。
+  static bool _isSemanticNode(String id) =>
+      id == 'qtkcxfyq' || id == 'cxcyqkxfyq';
 
   static String _csrf(String html) => extractCsrfToken(html);
 
