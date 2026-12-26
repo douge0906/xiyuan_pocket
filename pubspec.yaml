@@ -77,6 +77,8 @@ dependencies:
   # 4.x 未验证，升级前先在 `dart run` 单测里跑一遍 golden 向量。
   pointycastle: 3.9.1
   webview_flutter: 4.4.2
+  qr_flutter: ^4.1.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -105,4 +107,5 @@ flutter:
     # 实验室 → 标准教室对照表（来源：无锡学院实验室_机器可读.csv）
     - assets/data/lab_rooms.json
     - assets/images/app_icon.png
+    - assets/images/cainiao_logo.png
     - assets/sponsors/wechat_reward.png

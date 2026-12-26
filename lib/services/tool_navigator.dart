@@ -17,6 +17,7 @@ import '../pages/tools/notebook_page.dart';
 import '../pages/tools/cprint_page.dart';
 import '../pages/tools/gomoku_page.dart';
 import '../pages/tools/doudizhu_page.dart';
+import '../pages/tools/cainiao_page.dart';
 import '../pages/tools/timetable_search_page.dart';
 import '../pages/countdown_page.dart';
 import 'app_locale.dart';
@@ -124,6 +125,10 @@ class ToolNavigator {
       case 'doudizhu':
         Navigator.of(context)
             .push(MaterialPageRoute(builder: (_) => const DoudizhuPage()));
+        break;
+      case 'cainiao_pickup':
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const CainiaoPage()));
         break;
       // 学习通同步：独立的服务项页面（绑定 / 同步 / 解绑都在页内）。
       case 'chaoxing_sync':

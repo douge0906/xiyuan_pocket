@@ -11,6 +11,7 @@ import 'liquid_chrome.dart';
 import 'liquid_glass.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
+import 'service_icon.dart';
 
 /// 服务页竖列卡片（2.0.1：仿校园 App 格式）——细边框 + 图标 + 名称 + 超小描述 + 右箭头。
 ///
@@ -251,7 +252,14 @@ class _ServiceTileState extends State<ServiceTile>
       leadingIcon = SizedBox(
         width: 30,
         height: 30,
-        child: Center(child: Icon(tool.icon, size: 20, color: t.inkSecondary)),
+        child: Center(
+            child: ServiceIcon(
+              icon: tool.icon,
+              color: t.inkSecondary,
+              logoAsset: tool.logoAsset,
+              size: 20,
+            ),
+          ),
       );
     } else if (t.style == AppDesignStyle.stompboxGig) {
       leadingIcon = Container(
@@ -265,12 +273,13 @@ class _ServiceTileState extends State<ServiceTile>
             width: 2,
           ),
         ),
-        child: Icon(
-          tool.icon,
-          size: 18,
+        child: ServiceIcon(
+          icon: tool.icon,
           color: paletteColor == DesignTokens.stompboxCobalt
               ? Colors.white
               : DesignTokens.stompboxInk,
+          logoAsset: tool.logoAsset,
+          size: 22,
         ),
       );
     } else if (t.style == AppDesignStyle.evenKeel) {
@@ -293,7 +302,12 @@ class _ServiceTileState extends State<ServiceTile>
             ),
           ],
         ),
-        child: Icon(tool.icon, size: 20, color: Colors.white),
+        child: ServiceIcon(
+          icon: tool.icon,
+          color: Colors.white,
+          logoAsset: tool.logoAsset,
+          size: 26,
+        ),
       );
     } else if (t.style == AppDesignStyle.bisqueDrip) {
       final glaze = BisqueGlaze.ofIndex(tool.id.hashCode);
@@ -315,7 +329,12 @@ class _ServiceTileState extends State<ServiceTile>
             ),
           ],
         ),
-        child: Icon(tool.icon, size: 18, color: glaze.onGlaze),
+        child: ServiceIcon(
+          icon: tool.icon,
+          color: glaze.onGlaze,
+          logoAsset: tool.logoAsset,
+          size: 24,
+        ),
       );
     } else if (t.style == AppDesignStyle.stubClub) {
       final swatch = StubClubPalette.swatchOf(tool.id.hashCode);
@@ -327,7 +346,12 @@ class _ServiceTileState extends State<ServiceTile>
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: t.cardStrokeColor, width: 1.5),
         ),
-        child: Icon(tool.icon, size: 18, color: swatch.onFill),
+        child: ServiceIcon(
+          icon: tool.icon,
+          color: swatch.onFill,
+          logoAsset: tool.logoAsset,
+          size: 24,
+        ),
       );
     } else if (t.style == AppDesignStyle.lilacBento) {
       final fill = LilacBentoPalette.tileColorOf(
@@ -343,7 +367,12 @@ class _ServiceTileState extends State<ServiceTile>
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: LilacBentoPalette.ink, width: 2.0),
         ),
-        child: Icon(tool.icon, size: 18, color: LilacBentoPalette.ink),
+        child: ServiceIcon(
+          icon: tool.icon,
+          color: LilacBentoPalette.ink,
+          logoAsset: tool.logoAsset,
+          size: 24,
+        ),
       );
     } else {
       leadingIcon = Container(
@@ -353,7 +382,12 @@ class _ServiceTileState extends State<ServiceTile>
           color: iconColor.withValues(alpha: isDark ? 0.20 : 0.10),
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
         ),
-        child: Icon(tool.icon, size: 19, color: iconColor),
+        child: ServiceIcon(
+          icon: tool.icon,
+          color: iconColor,
+          logoAsset: tool.logoAsset,
+          size: 24,
+        ),
       );
     }
 

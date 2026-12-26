@@ -323,6 +323,47 @@ class MainActivity : FlutterActivity() {
             }
 
         // 2026-11-03：省电 / 后台限制诊断桥（任务六「查为什么关闭后台后不提醒」）。
+        // 菜鸟驿站风控 WebView：淘宝的 cookie2 是 HttpOnly，document.cookie 读不到，
+        // 必须走系统 CookieManager 取整段 Cookie 头。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "wxxy/cainiao_cookie"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "cookie" -> {
+                    val url = call.argument<String>("url") ?: "https://www.taobao.com"
+                    try {
+                        val cookie = android.webkit.CookieManager.getInstance().getCookie(url) ?: ""
+                        result.success(cookie)
+                    } catch (e: Exception) {
+                        result.success("")
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // 菜鸟驿站全屏亮码：页面进入时保持屏幕常亮，退出时放开。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "wxxy/cainiao_screen"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "keepOn" -> {
+                    val on = call.argument<Boolean>("keepOn") ?: false
+                    runOnUiThread {
+                        if (on) {
+                            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "xiyuan/power")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

@@ -2,6 +2,7 @@ import 'storage_service.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'cainiao/cainiao_store.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,6 +89,11 @@ class DataWipe {
     // 已下载的扫描件是这个人的资料，退出后不能留在本机
     try {
       await CprintScanStorage.clear();
+    } catch (_) {}
+
+    // 菜鸟驿站：淘宝登录态存的是 cookie，退出时一并清掉
+    try {
+      await CainiaoStore.clear();
     } catch (_) {}
 
     try {

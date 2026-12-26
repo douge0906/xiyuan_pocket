@@ -7,6 +7,7 @@ import '../models/tool_model.dart';
 import '../services/app_locale.dart';
 import '../services/haptics.dart';
 import '../theme/app_theme.dart';
+import 'service_icon.dart';
 
 /// 每次介绍一项服务，向左启用，向右暂时隐藏。
 /// 卡片和按钮共用相同的决定回调。
@@ -311,7 +312,14 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
                   color: tool.color.withValues(alpha: isDark ? 0.22 : 0.10),
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
-                child: Icon(tool.icon, size: 22, color: tool.color),
+                child: Center(
+                  child: ServiceIcon(
+                    icon: tool.icon,
+                    color: tool.color,
+                    logoAsset: tool.logoAsset,
+                    size: 30,
+                  ),
+                ),
               ),
               const Spacer(),
               Text(
@@ -409,6 +417,7 @@ class _ServiceIntroOverlayState extends State<ServiceIntroOverlay>
       'cprint_scan': '上传要打印的文件，查看图书馆的打印记录和扫描件。',
       'gomoku': '和电脑或同学下棋，结束后可以逐手复盘。',
       'doudizhu': '和电脑练习出牌，或邀请同学一起玩。',
+      'cainiao_pickup': '查看学校菜鸟驿站的待取包裹与取件码，到站亮身份码。',
       'timetable_library': '同学的课表可以直接导入，不用一门门加。',
     };
     if (details[tool.id] case final text?) return S.tr(text);

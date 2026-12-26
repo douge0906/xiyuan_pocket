@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../models/tool_model.dart';
 import '../theme/app_theme.dart';
+import 'service_icon.dart';
 
 /// 服务页的**单个功能入口**（网页端「常用章节」那种格子，不是整行列表）。
 ///
@@ -44,7 +45,12 @@ class ServiceEntry extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(children: [
-          Icon(tool.icon, size: 22, color: tint),
+          ServiceIcon(
+            icon: tool.icon,
+            color: tint,
+            logoAsset: tool.logoAsset,
+            size: 22,
+          ),
           const SizedBox(width: 10),
           Expanded(
               child: Column(

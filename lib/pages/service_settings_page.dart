@@ -1,3 +1,4 @@
+import '../widgets/service_icon.dart';
 import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 
@@ -367,7 +368,14 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
                       .withValues(alpha: context.isDark ? 0.20 : 0.10),
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                 ),
-                child: Icon(tool.icon, size: 19, color: context.actionColor),
+                child: Center(
+                  child: ServiceIcon(
+                    icon: tool.icon,
+                    color: context.actionColor,
+                    logoAsset: tool.logoAsset,
+                    size: 24,
+                  ),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(

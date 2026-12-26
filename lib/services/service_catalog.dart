@@ -133,6 +133,15 @@ const List<ToolModel> mainServices = [
     group: ServiceGroup.recreation,
   ),
   ToolModel(
+    id: 'cainiao_pickup',
+    name: '菜鸟驿站',
+    icon: Icons.local_shipping_rounded,
+    color: Color(0xFF1677FF),
+    logoAsset: 'assets/images/cainiao_logo.png',
+    needsNetwork: true,
+    group: ServiceGroup.tools,
+  ),
+  ToolModel(
     id: 'doudizhu',
     name: '斗地主',
     icon: Icons.style_rounded,
