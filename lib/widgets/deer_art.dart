@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+part 'deer_campus.dart';
 part 'deer_weather.dart';
 
 /// 同一个锡小鹿轮廓，不同动作和道具。小尺寸也直接绘制，不依赖网络图片。
