@@ -334,7 +334,7 @@ class _CprintScanTabState extends State<CprintScanTab>
                   message: S.tr('暂无扫描件'),
                   hint: S.tr('打印店代扫上传的文件会出现在这里'),
                   icon: Icons.document_scanner_outlined,
-                  artVariant: EmptyArtVariant.box,
+                  artVariant: EmptyArtVariant.printer,
                 ),
               ),
             ],

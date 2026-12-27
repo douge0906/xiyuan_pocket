@@ -5,6 +5,7 @@ import '../../services/app_locale.dart';
 import '../../services/cancel_token.dart';
 import '../../services/control_service.dart';
 import '../../services/resource_store.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 
@@ -110,7 +111,10 @@ class _ResourceUploadPageState extends State<ResourceUploadPage> {
                             child:
                                 CircularProgressIndicator(strokeWidth: 2.5))
                         : list.isEmpty
-                            ? Center(child: Text(S.tr('没有匹配的课程')))
+                            ? AppEmptyState(
+                                variant: EmptyArtVariant.search,
+                                title: S.tr('没有匹配的课程'),
+                                compact: true)
                             : ListView.separated(
                                 itemCount: list.length,
                                 separatorBuilder: (_, __) =>

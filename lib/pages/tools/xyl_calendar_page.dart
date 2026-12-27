@@ -1,3 +1,4 @@
+import '../../widgets/empty_state_art.dart';
 import '../../widgets/feature_tip.dart';
 import '../../services/study_agenda.dart';
 import '../../services/storage_service.dart';
@@ -311,9 +312,12 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 if (lines.isEmpty)
-                                  Text(_agenda == null
-                                      ? '正在读取本机日程'
-                                      : '当天暂无可显示的日程'),
+                                  _agenda == null
+                                      ? const Text('正在读取本机日程')
+                                      : const AppEmptyState(
+                                          variant: EmptyArtVariant.calendar,
+                                          title: '当天暂无可显示的日程',
+                                          compact: true),
                                 for (final line in lines)
                                   Padding(
                                       padding: const EdgeInsets.symmetric(

@@ -951,12 +951,9 @@ class _NotificationPageState extends State<NotificationPage>
             else if (state.error != null)
               _channelError(ch, state.error!, isDark)
             else
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-                child: Text('暂无新的订阅消息，下拉可刷新',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: context.textSecondary)),
+              const AppEmptyState(
+                variant: EmptyArtVariant.inbox,
+                title: '暂无新的订阅消息，下拉可刷新',
               ),
           ],
         ),

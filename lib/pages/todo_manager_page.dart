@@ -1,3 +1,4 @@
+import '../widgets/empty_state_art.dart';
 import '../widgets/feature_tip.dart';
 import '../widgets/settings_rows.dart';
 import '../widgets/action_panel.dart';
@@ -242,7 +243,10 @@ class _Manager extends State<TodoManagerPage> {
           if (busy) const LinearProgressIndicator(),
           Expanded(
               child: rows.isEmpty
-                  ? const Center(child: Text('没有相关待办'))
+                  ? const AppEmptyState(
+                      variant: EmptyArtVariant.todo,
+                      title: '没有相关待办',
+                      compact: true)
                   : ListView.builder(
                       itemCount: rows.length,
                       itemBuilder: (ctx, i) {

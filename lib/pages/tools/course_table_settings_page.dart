@@ -1,5 +1,6 @@
 import '../course/move_mode.dart';
 import '../course/course_actions.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../widgets/style_chrome.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1980,11 +1981,10 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         // 2026-11-04（m20128 #2）：导出/导入并进「完整方案」——只留这一个
         // 能全量控制各项参数的入口，避免两个位置各带走一半。
         if (_presets.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            child: Text(S.tr('还没有保存的方案'),
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+          AppEmptyState(
+            variant: EmptyArtVariant.calendar,
+            title: S.tr('还没有保存的方案'),
+            compact: true,
           )
         else
           for (final name in _presets.keys)

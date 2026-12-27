@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/campus/cprint_client.dart';
 import '../../services/campus/cprint_models.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/state_views.dart';
@@ -264,7 +265,7 @@ class _CprintJobsTabState extends State<CprintJobsTab>
                       child: EmptyState(
                         message: S.tr('没有待打印的文件'),
                         hint: S.tr('在「云打印」里上传的文件会出现在这里，打完就自动消失。'),
-                        icon: Icons.print_outlined,
+                        artVariant: EmptyArtVariant.printer,
                       ),
                     ),
                   ],

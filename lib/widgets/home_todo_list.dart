@@ -456,11 +456,7 @@ class _HomeTodoListState extends State<HomeTodoList>
       );
   }
 
-  /// 空状态：**恢复原本的「勾选圈 + 星光」手绘**。
-  ///
-  /// ⚠️ 这里刻意不用通用的 [AppEmptyState]：
-  ///    待办空状态是首页出现频率最高的插画，原来那枚「勾选圈 + 三道星光」
-  ///    是全 App 手绘里最好看的一枚，换成通用插画后观感明显退步。
+  /// 首页待办使用锡小鹿清单和完成徽章两种状态。
   Widget _artBlock(String title, String subtitle) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(

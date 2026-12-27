@@ -1,3 +1,4 @@
+import '../../widgets/deer_art.dart';
 import '../../widgets/gomoku_replay.dart';
 import '../../widgets/game_feedback.dart';
 import 'dart:async';
@@ -286,13 +287,12 @@ class _GomokuRoomPageState extends State<GomokuRoomPage>
       return const Center(child: CircularProgressIndicator());
     }
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.meeting_room_outlined,
-                size: 42, color: context.textTertiary),
+            DeerArt(_closed ? EmptyArtVariant.game : EmptyArtVariant.offline),
             const SizedBox(height: 12),
             Text(
               _error!,

@@ -1,4 +1,5 @@
 import '../../services/course_journal.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../widgets/style_chrome.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -893,7 +894,8 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
               label: const Text('打开学校原站')),
         ],
         if (tasks.isEmpty && busy.isEmpty && message.isEmpty)
-          const Center(child: Text('暂无课程评价任务')),
+          const AppEmptyState(
+              variant: EmptyArtVariant.todo, title: '暂无课程评价任务'),
         for (final task in tasks)
           _card(Padding(
               padding: const EdgeInsets.all(16),
@@ -988,8 +990,8 @@ class _CourseEvaluationPageState extends State<CourseEvaluationPage> {
               label: const Text('继续核对草稿')),
       ],
       if (filtered.isEmpty)
-        const Padding(
-            padding: EdgeInsets.all(20), child: Center(child: Text('没有匹配的课程'))),
+        const AppEmptyState(
+            variant: EmptyArtVariant.search, title: '没有匹配的课程', compact: true),
       for (final row in filtered)
         _card(ListTile(
           title: Text(row['title']),

@@ -726,36 +726,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   }
 
   Widget _buildPlaceholder() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final artColor = isDark ? const Color(0xFF7A7A7A) : const Color(0xFFB4BAC4);
-    final title = _hasQueried ? S.tr('这个时段没有空闲教室') : S.tr('选择条件后查询空闲教室');
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            EmptyArt(
-              variant: EmptyArtVariant.classroom,
-              color: artColor,
-              size: 96,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTheme.fontTitle,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.2,
-                height: 1.5,
-                color: artColor,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return AppEmptyState(
+      variant: EmptyArtVariant.classroom,
+      title: _hasQueried ? S.tr('这个时段没有空闲教室') : S.tr('选择条件后查询空闲教室'),
     );
   }
 

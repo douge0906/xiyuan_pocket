@@ -1044,8 +1044,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
           child: Column(
             children: [
-              Icon(Icons.visibility_off_outlined,
-                  size: 40, color: context.textTertiary),
+              EmptyArt(
+                  variant: EmptyArtVariant.box, color: context.actionColor),
               const SizedBox(height: 12),
               Text(S.tr('所有服务已隐藏'),
                   style: TextStyle(

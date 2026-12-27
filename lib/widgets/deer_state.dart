@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'deer_art.dart';
+
 enum DeerMood { complete, offline, exam, daily }
 
 /// 复用锡小鹿原画。用于今日提醒、空状态与完成反馈。
@@ -11,50 +13,17 @@ class DeerState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (mood == DeerMood.daily) {
-      return ExcludeSemantics(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(size * .28),
-          child: DeerPortrait(size: size),
+    return switch (mood) {
+      DeerMood.daily => ExcludeSemantics(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(size * .28),
+            child: DeerPortrait(size: size),
+          ),
         ),
-      );
-    }
-    final colors = Theme.of(context).colorScheme;
-    final icon = switch (mood) {
-      DeerMood.complete => Icons.check_rounded,
-      DeerMood.offline => Icons.wifi_off_rounded,
-      DeerMood.daily => Icons.notifications_rounded,
-      DeerMood.exam => Icons.menu_book_rounded,
+      DeerMood.complete => DeerArt(EmptyArtVariant.done, size: size),
+      DeerMood.offline => DeerArt(EmptyArtVariant.offline, size: size),
+      DeerMood.exam => DeerArt(EmptyArtVariant.calendar, size: size),
     };
-    return ExcludeSemantics(
-      child: SizedBox.square(
-          dimension: size,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                  right: size * .1,
-                  bottom: size * .1,
-                  child: Transform.rotate(
-                      angle: mood == DeerMood.offline ? -.10 : .0,
-                      child: ClipRRect(
-                          borderRadius: BorderRadius.circular(size * .30),
-                          child: DeerPortrait(size: size)))),
-              Positioned(
-                  bottom: 1,
-                  right: 1,
-                  child: DecoratedBox(
-                      decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: colors.primaryContainer,
-                          border: Border.all(color: colors.surface, width: 2)),
-                      child: Padding(
-                          padding: EdgeInsets.all(size * .07),
-                          child: Icon(icon,
-                              size: size * .26,
-                              color: colors.onPrimaryContainer)))),
-            ],
-          )),
-    );
   }
 }
 

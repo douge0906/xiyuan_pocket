@@ -3,13 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../services/notebook_store.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/action_panel.dart';
 import '../../widgets/style_chrome.dart';
 import '../../theme/app_theme.dart';
 
 Widget noteImage(String encoded, {double? width, double? height}) {
-  const error = Icon(Icons.broken_image_outlined, semanticLabel: '图片不可用');
+  final error = Semantics(
+      label: '图片不可用',
+      child: const EmptyArt(
+          variant: EmptyArtVariant.note, size: 52, color: Color(0xFFAA94ED)));
   try {
     return Image.memory(base64Decode(encoded),
         width: width, height: height, errorBuilder: (_, __, ___) => error);
@@ -235,8 +239,11 @@ class _Archive extends State<NotebookArchive> {
                   : rows == null
                       ? const Center(child: CircularProgressIndicator())
                       : rows!.isEmpty
-                          ? Center(
-                              child: Text(widget.drafts ? '暂无草稿' : '回收站是空的'))
+                          ? AppEmptyState(
+                              variant: widget.drafts
+                                  ? EmptyArtVariant.note
+                                  : EmptyArtVariant.box,
+                              title: widget.drafts ? '暂无草稿' : '回收站是空的')
                           : ListView.separated(
                               padding: const EdgeInsets.all(16),
                               itemCount: rows!.length,

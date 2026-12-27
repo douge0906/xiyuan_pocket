@@ -313,12 +313,10 @@ class _TimetableClassPageState extends State<TimetableClassPage> {
     }
     final days = byDay.keys.toList()..sort();
     if (days.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: Center(
-          child: Text(S.tr('这一版没有课程明细'),
-              style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
-        ),
+      return AppEmptyState(
+        variant: EmptyArtVariant.calendar,
+        title: S.tr('这一版没有课程明细'),
+        compact: true,
       );
     }
 

@@ -3,14 +3,7 @@ import 'package:flutter/material.dart';
 import 'empty_state_art.dart';
 import '../theme/app_theme.dart';
 
-/// 统一的「空状态」与「错误状态」（2026-10-20 建立，2026-10-30 升级为手绘）。
-///
-/// 背景：这两个状态原来在 9 个地方各写一份，字号/图标/间距都漂了
-/// （新版首页是图标 + 两行字，旧首页是 13px 小字；成绩页和考试页是逐字节复制）。
-/// 现在只在这里维护一套视觉。
-///
-/// 2026-10-30：图标换成**手绘线条插画**（[EmptyArt]），
-/// 空状态不再是冷冰冰的 Material 图标，而是一枚会轻轻呼吸的手绘小图。
+/// 列表空状态与错误状态共享锡小鹿插画。
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -34,16 +27,15 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final base = Theme.of(context).colorScheme.onSurface;
-    final artColor = isDark ? const Color(0xFF7A7A7A) : const Color(0xFFB4BAC4);
+    final artColor = context.actionColor;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
+        primary: false,
         padding: padding,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            EmptyArt(variant: artVariant, color: artColor, size: 84),
+            EmptyArt(variant: artVariant, color: artColor, size: 100),
             const SizedBox(height: 14),
             Text(
               message,
@@ -51,7 +43,7 @@ class EmptyState extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTheme.fontBody,
                 fontWeight: FontWeight.w600,
-                color: base.withValues(alpha: 0.6),
+                color: context.textPrimary,
               ),
             ),
             if (hint != null) ...[
@@ -62,7 +54,7 @@ class EmptyState extends StatelessWidget {
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   height: 1.6,
-                  color: base.withValues(alpha: 0.4),
+                  color: context.textSecondary,
                 ),
               ),
             ],
@@ -132,8 +124,7 @@ class _LoadingStateState extends State<LoadingState>
                       height: 14,
                       decoration: BoxDecoration(
                         color: base.withValues(alpha: t * 0.18),
-                        borderRadius:
-                            BorderRadius.circular(AppTheme.radiusSm),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                       ),
                     ),
                   ),
@@ -165,17 +156,16 @@ class ErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final base = Theme.of(context).colorScheme.onSurface;
-    final artColor = isDark ? const Color(0xFF7A7A7A) : const Color(0xFFB4BAC4);
+    final artColor = context.actionColor;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
+        primary: false,
         padding: padding,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 错误态用「断网云 + 斜线」的手绘图。
-            EmptyArt(variant: EmptyArtVariant.offline, color: artColor, size: 84),
+            EmptyArt(
+                variant: EmptyArtVariant.offline, color: artColor, size: 100),
             const SizedBox(height: 14),
             Text(
               message,
@@ -183,7 +173,7 @@ class ErrorState extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTheme.fontBody,
                 height: 1.6,
-                color: base.withValues(alpha: 0.6),
+                color: context.textPrimary,
               ),
             ),
             const SizedBox(height: 14),

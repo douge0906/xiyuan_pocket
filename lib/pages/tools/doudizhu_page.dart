@@ -1,3 +1,4 @@
+import '../../widgets/empty_state_art.dart';
 import '../../widgets/feature_tip.dart';
 import '../../widgets/action_panel.dart';
 import '../../widgets/game_feedback.dart';
@@ -397,15 +398,13 @@ class _DoudizhuPageState extends State<DoudizhuPage> {
                 const SizedBox(height: AppTheme.gapLg),
                 if (_opening || _loading) const LinearProgressIndicator(),
                 if (!_loading && _rooms.isEmpty)
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: AppTheme.gapXl),
-                    child: Text(
-                      S.tr(_error ??
-                          (_online ? '大厅里还没有房间' : '未找到房间，请连接同一 Wi-Fi 或热点')),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: context.textSecondary),
-                    ),
+                  AppEmptyState(
+                    variant: _error == null
+                        ? EmptyArtVariant.game
+                        : EmptyArtVariant.offline,
+                    title: S.tr(_error ??
+                        (_online ? '大厅里还没有房间' : '未找到房间，请连接同一 Wi-Fi 或热点')),
+                    compact: true,
                   ),
                 for (final room in _rooms) ...[
                   _roomTile(room),

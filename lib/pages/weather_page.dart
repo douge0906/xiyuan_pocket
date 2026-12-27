@@ -8,6 +8,7 @@ import '../services/ui_prefs.dart';
 import '../services/weather_service.dart';
 import '../services/weather_advice.dart';
 import 'weather_settings_page.dart';
+import '../widgets/deer_art.dart';
 import '../theme/app_theme.dart';
 import '../widgets/state_views.dart';
 import '../widgets/weather_feed.dart';
@@ -707,13 +708,12 @@ class _WeatherPageState extends State<WeatherPage>
 
   Widget _error(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off_rounded,
-                size: 48, color: context.textTertiary),
+            const DeerArt(EmptyArtVariant.offline),
             const SizedBox(height: 12),
             Text(
               S.tr('天气暂时拿不到，检查网络后重试'),

@@ -7,6 +7,7 @@ import '../repositories/todo_repository.dart';
 import '../services/app_locale.dart';
 import '../services/chaoxing/chaoxing_sync_service.dart';
 import '../services/course_storage.dart';
+import '../widgets/empty_state_art.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_card.dart';
 import '../widgets/state_views.dart';
@@ -377,11 +378,10 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
                       ],
                       const SizedBox(height: 6),
                       if (dayTodos.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Text(S.tr('这一天没有待办'),
-                              style: TextStyle(
-                                  fontSize: AppTheme.fontSmall, color: _faint)),
+                        AppEmptyState(
+                          variant: EmptyArtVariant.todo,
+                          title: S.tr('这一天没有待办'),
+                          compact: true,
                         )
                       else
                         for (final t in dayTodos) _todoLine(t),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/app_locale.dart';
 import '../../services/handbook_repository.dart';
+import '../../widgets/deer_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
@@ -66,7 +67,7 @@ class _HandbookPageState extends State<HandbookPage> {
 
   Widget _buildBody(BuildContext context) {
     final err = _error;
-    if (err != null) return _centered(context, Icons.error_outline_rounded, err);
+    if (err != null) return _centered(context, err);
     final d = _data;
     if (d == null) {
       return const LoadingState();
@@ -74,14 +75,14 @@ class _HandbookPageState extends State<HandbookPage> {
     return _home(context, d);
   }
 
-  Widget _centered(BuildContext context, IconData icon, String text) {
+  Widget _centered(BuildContext context, String text) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppTheme.gapXl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 40, color: context.textTertiary),
+            const DeerArt(EmptyArtVariant.offline),
             const SizedBox(height: AppTheme.gapMd),
             Text(text,
                 textAlign: TextAlign.center,
@@ -755,7 +756,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
     if (q.isEmpty) {
       return _zeroState(
         context,
-        icon: Icons.manage_search_rounded,
+        art: EmptyArtVariant.book,
         title: S.tr('关键词一键查（附带功能）'),
         subtitle: S.tr('主体是按章浏览的手册原文；这里只帮你快速定位到原文章节。'),
       );
@@ -763,7 +764,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
     if (hits.isEmpty) {
       return _zeroState(
         context,
-        icon: Icons.search_off_rounded,
+        art: EmptyArtVariant.search,
         title: S.tr('没有找到相关内容'),
         subtitle: S.tr('换个关键词试试；检索仅覆盖 2026 版手册已有内容。'),
         showHot: true,
@@ -918,7 +919,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
 
   Widget _zeroState(
     BuildContext context, {
-    required IconData icon,
+    required EmptyArtVariant art,
     required String title,
     required String subtitle,
     bool showHot = false,
@@ -929,7 +930,7 @@ class _HandbookSearchPageState extends State<HandbookSearchPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: AppTheme.gapXl),
-          Icon(icon, size: 44, color: context.textTertiary),
+          Center(child: DeerArt(art)),
           const SizedBox(height: AppTheme.gapMd),
           Text(title,
               textAlign: TextAlign.center,

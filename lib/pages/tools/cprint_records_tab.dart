@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../services/campus/cprint_client.dart';
 import '../../services/campus/cprint_models.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/state_views.dart';
@@ -199,7 +200,7 @@ class _CprintRecordsTabState extends State<CprintRecordsTab>
             child: EmptyState(
               message: S.tr('这段时间没有记录'),
               hint: S.tr('换成「全部时间」看看，或者换个类型。'),
-              icon: Icons.receipt_long_outlined,
+              artVariant: EmptyArtVariant.printer,
             ),
           ),
         ],

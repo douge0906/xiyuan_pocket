@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/app_locale.dart';
 import '../../services/chaoxing/chaoxing_sync_service.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
@@ -586,9 +587,9 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
           Expanded(
             child: TabBarView(
               children: [
-                _taskList(_works,
+                _taskList(_works, variant: EmptyArtVariant.todo,
                     empty: S.tr(_pendingOnly ? '没有待处理的作业' : '暂无作业')),
-                _taskList(_exams,
+                _taskList(_exams, variant: EmptyArtVariant.calendar,
                     empty: S.tr(_pendingOnly ? '没有待处理的考试' : '没有考试')),
               ],
             ),
@@ -616,7 +617,8 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
     );
   }
 
-  Widget _taskList(List<CxTaskRow> rows, {required String empty}) {
+  Widget _taskList(List<CxTaskRow> rows,
+      {required EmptyArtVariant variant, required String empty}) {
     if (_pendingOnly) rows = rows.where((row) => row.isTodo).toList();
     if (rows.isEmpty) {
       return RefreshIndicator(
@@ -626,11 +628,8 @@ class _ChaoxingSyncPageState extends State<ChaoxingSyncPage> {
           slivers: [
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(
-                  child: Text(empty,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          color: context.textTertiary))),
+              child: AppEmptyState(
+                  variant: variant, title: empty, compact: true),
             ),
           ],
         ),

@@ -1,21 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:xiyuan_pocket/widgets/deer_art.dart';
 import 'package:xiyuan_pocket/widgets/empty_state_art.dart';
 import 'package:xiyuan_pocket/widgets/empty_todo_art.dart';
 import 'package:xiyuan_pocket/widgets/home_todo_list.dart';
 import 'package:xiyuan_pocket/widgets/state_views.dart';
 
-/// 空状态手绘插画回归测试（2026-10-31 八次自检）。
-///
-/// 钉住四点：
-///   1. 首页待办空状态**恢复原本的「勾选圈 + 星光」手绘**（EmptyTodoArt）——
-///      用户明确反馈通用插画「太丑」，这一条不能回退；
-///   2. 其余场景按**自身属性**配专属插画（信封 / 订阅卡 / 成绩单 / 书…）；
-///   3. 所有空状态都走 [EmptyState]，插画是**手绘**而非 Material 图标；
-///   4. 错误态用「断网云」变体。
+/// 首页待办保留独立布局，所有空状态共享同一套小鹿插画。
 void main() {
-  testWidgets('🔴 首页待办空状态用原手绘 EmptyTodoArt', (tester) async {
+  testWidgets('首页待办空状态显示清单小鹿', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
         body: EmptyTodoArt(color: Color(0xFFB8BFC9)),
@@ -24,12 +18,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byType(EmptyTodoArt), findsOneWidget);
-    expect(find.byType(EmptyArt), findsNothing,
-        reason: '待办不该用通用插画');
+    expect(tester.widget<DeerArt>(find.byType(DeerArt)).variant,
+        EmptyArtVariant.todo);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('🔴 待办列表为空时渲染原手绘', (tester) async {
+  testWidgets('待办列表为空时显示清单小鹿', (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: HomeTodoList(
@@ -48,7 +42,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('🔴 空状态渲染手绘插画（不是 Material 图标）', (tester) async {
+  testWidgets('共享空状态渲染小鹿', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
         body: EmptyState(
@@ -61,24 +55,12 @@ void main() {
 
     expect(find.text('暂无内容'), findsOneWidget);
     expect(find.text('下拉可刷新'), findsOneWidget);
-    // 手绘插画是 CustomPaint，不是 Icon
     expect(find.byType(EmptyArt), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('🔴 各场景按自身属性配专属变体', (tester) async {
-    // 消息列表无内容 → 信封；未订阅 → 订阅卡
-    for (final variant in [
-      EmptyArtVariant.inbox,
-      EmptyArtVariant.subscribe,
-      EmptyArtVariant.search,
-      EmptyArtVariant.offline,
-      EmptyArtVariant.calendar,
-      EmptyArtVariant.report,
-      EmptyArtVariant.book,
-      EmptyArtVariant.wallet,
-      EmptyArtVariant.box,
-    ]) {
+    for (final variant in EmptyArtVariant.values) {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: AppEmptyState(variant: variant, title: '空'),
@@ -86,8 +68,34 @@ void main() {
       ));
       await tester.pump(const Duration(milliseconds: 60));
       expect(find.byType(EmptyArt), findsOneWidget, reason: '$variant 应能渲染');
+      expect(tester.widget<DeerArt>(find.byType(DeerArt)).variant, variant);
       expect(tester.takeException(), isNull, reason: '$variant 不该抛异常');
     }
+  });
+
+  testWidgets('小空间和大字体下的空状态仍可滚动到操作按钮', (tester) async {
+    var tapped = false;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: MediaQuery(
+                data: const MediaQueryData(
+                    textScaler: TextScaler.linear(1.6),
+                    disableAnimations: true),
+                child: SizedBox(
+                    width: 240,
+                    height: 130,
+                    child: AppEmptyState(
+                        variant: EmptyArtVariant.search,
+                        title: '没有匹配的包裹',
+                        subtitle: '换个关键词试试',
+                        actionLabel: '清除搜索',
+                        onAction: () => tapped = true))))));
+    expect(find.byType(DeerArt), findsOneWidget);
+    await tester.ensureVisible(find.text('清除搜索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除搜索'));
+    expect(tapped, isTrue);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('🔴 错误态渲染断网手绘图 + 重试按钮', (tester) async {

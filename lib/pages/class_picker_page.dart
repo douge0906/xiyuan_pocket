@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/empty_state_art.dart';
 import '../widgets/state_views.dart';
 
 import '../models/course_model.dart';
@@ -405,16 +406,11 @@ class _ClassPickerPageState extends State<ClassPickerPage> {
       return ErrorState(message: _error!, onRetry: _load);
     }
     if (_shown.isEmpty) {
-      return Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.search_off_rounded, size: 42, color: subColor),
-        const SizedBox(height: 12),
-        Text(S.tr('没有匹配的班级'),
-            style: TextStyle(fontSize: AppTheme.fontBody, color: subColor)),
-        const SizedBox(height: 6),
-        Text(S.tr('换个关键字，或清掉年级/学院过滤试试'),
-            style: TextStyle(fontSize: AppTheme.fontSmall, color: subColor.withValues(alpha: 0.8))),
-      ]));
+      return AppEmptyState(
+        variant: EmptyArtVariant.search,
+        title: S.tr('没有匹配的班级'),
+        subtitle: S.tr('换个关键字，或清掉年级/学院过滤试试'),
+      );
     }
     return RefreshIndicator(
       onRefresh: _load,

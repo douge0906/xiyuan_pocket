@@ -1,3 +1,4 @@
+import '../../widgets/deer_art.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/app_locale.dart';
@@ -19,7 +20,7 @@ class CampusMapFailure extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.map_outlined, size: 40),
+              const DeerArt(EmptyArtVariant.offline),
               const SizedBox(height: 12),
               Text(
                 S.tr('地图加载失败，请重试'),

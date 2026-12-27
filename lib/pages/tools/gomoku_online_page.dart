@@ -7,6 +7,7 @@ import '../../services/app_locale.dart';
 import '../../services/game_player_name.dart';
 import '../../services/auth_gate.dart';
 import '../../services/gomoku_service.dart';
+import '../../widgets/deer_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
@@ -252,7 +253,7 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
     }
     if (_needLogin) {
       return _MessageCard(
-        icon: Icons.lock_outline_rounded,
+        art: EmptyArtVariant.lock,
         title: S.tr('需要先登录'),
         message: S.tr('多人联机使用掌上锡院账号身份。请先到「我的」页登录，再回来重试。'),
         actionLabel: S.tr('重试'),
@@ -261,7 +262,7 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
     }
     if (_error != null) {
       return _MessageCard(
-        icon: Icons.cloud_off_rounded,
+        art: EmptyArtVariant.offline,
         title: S.tr('服务器连接失败'),
         message: _error!,
         actionLabel: S.tr('重试'),
@@ -324,8 +325,7 @@ class _GomokuOnlinePageState extends State<GomokuOnlinePage>
               padding: const EdgeInsets.symmetric(vertical: 36),
               child: Column(
                 children: [
-                  Icon(Icons.meeting_room_outlined,
-                      size: 38, color: context.textTertiary),
+                  const DeerArt(EmptyArtVariant.game),
                   const SizedBox(height: 10),
                   Text(
                     S.tr(official == null ? '大厅里还没有房间' : '暂无其他房间'),
@@ -643,14 +643,14 @@ class _RoomTile extends StatelessWidget {
 
 class _MessageCard extends StatelessWidget {
   const _MessageCard({
-    required this.icon,
+    required this.art,
     required this.title,
     required this.message,
     required this.actionLabel,
     required this.onAction,
   });
 
-  final IconData icon;
+  final EmptyArtVariant art;
   final String title;
   final String message;
   final String actionLabel;
@@ -659,7 +659,7 @@ class _MessageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: AppCard(
           radius: AppTheme.radiusLg,
@@ -667,7 +667,7 @@ class _MessageCard extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 40, color: context.textTertiary),
+              DeerArt(art),
               const SizedBox(height: 12),
               Text(
                 title,

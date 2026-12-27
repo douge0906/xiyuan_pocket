@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/app_locale.dart';
+import 'deer_art.dart';
 
 /// 轻量 Markdown 渲染器（零第三方依赖）。
 /// 支持：段落、# 标题、**加粗**、[链接](url)、![图片](url)、- 列表、| 表格 |。
@@ -141,16 +142,18 @@ class _MarkdownBodyState extends State<MarkdownBody> {
                   : Container(
                       height: 140,
                       alignment: Alignment.center,
-                      color: Colors.grey.shade100,
+                      color: context.cardColor,
                       child:
                           const CircularProgressIndicator(strokeWidth: 2),
                     ),
               errorBuilder: (_, __, ___) => Container(
                 height: 100,
                 alignment: Alignment.center,
-                color: Colors.grey.shade100,
-                child:
-                    const Icon(Icons.broken_image, color: Colors.grey),
+                color: context.cardColor,
+                child: Semantics(
+                  label: S.tr('图片不可用'),
+                  child: const DeerArt(EmptyArtVariant.offline, size: 76),
+                ),
               ),
             ),
           ),

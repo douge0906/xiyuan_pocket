@@ -1,4 +1,5 @@
 import 'course/move_mode.dart';
+import '../widgets/deer_art.dart';
 import '../widgets/feature_tip.dart';
 import 'local_data_page.dart';
 import '../services/settings_index.dart';
@@ -161,8 +162,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Padding(
             padding: const EdgeInsets.symmetric(vertical: 36),
             child: Column(children: [
-              Icon(Icons.search_off_rounded,
-                  size: 36, color: context.textTertiary),
+              const DeerArt(EmptyArtVariant.search, size: 92),
               const SizedBox(height: 12),
               const Text('未找到相关设置'),
               TextButton(

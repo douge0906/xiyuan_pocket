@@ -1,5 +1,6 @@
 import '../../services/course_link.dart';
 import 'notebook_archive.dart';
+import '../../widgets/deer_art.dart';
 import '../../widgets/action_panel.dart';
 import '../../widgets/entry_dialog.dart';
 import 'dart:async';
@@ -258,9 +259,9 @@ class _NotebookPageState extends State<NotebookPage> {
                                     child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(Icons.edit_note_rounded,
-                                              size: 40,
-                                              color: context.textTertiary),
+                                          DeerArt(_query.isEmpty
+                                              ? EmptyArtVariant.note
+                                              : EmptyArtVariant.search),
                                           const SizedBox(height: 12),
                                           Text(
                                               S.tr(_query.isEmpty

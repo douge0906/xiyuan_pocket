@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../services/app_locale.dart';
 import '../../services/resource_download_service.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 import 'resource_text_preview_page.dart';
@@ -178,19 +179,9 @@ class _MyResourceDownloadsPageState extends State<MyResourceDownloadsPage> {
       body: _loading
           ? const LoadingState()
           : _items.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.folder_open_rounded,
-                          size: 44, color: context.textTertiary),
-                      const SizedBox(height: 10),
-                      Text(S.tr('还没有下载到本机的资源'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              color: context.textTertiary)),
-                    ],
-                  ),
+              ? AppEmptyState(
+                  variant: EmptyArtVariant.download,
+                  title: S.tr('还没有下载到本机的资源'),
                 )
               : RefreshIndicator(
                   onRefresh: _load,

@@ -9,6 +9,7 @@ import '../../providers/invite_provider.dart';
 import 'invite_perks_page.dart';
 import '../../services/app_locale.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 import '../../widgets/app_card.dart';
@@ -398,9 +399,11 @@ class _InvitePageState extends ConsumerState<InvitePage>
                   color: context.textPrimary)),
           const SizedBox(height: 10),
           if (state.relations.isEmpty)
-            Text(S.tr('还没有邀请记录，分享你的邀请码给同学吧'),
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall, color: context.textTertiary))
+            AppEmptyState(
+              variant: EmptyArtVariant.subscribe,
+              title: S.tr('还没有邀请记录，分享你的邀请码给同学吧'),
+              compact: true,
+            )
           else
             ...state.relations.map(_relationRow),
         ],
@@ -588,8 +591,12 @@ class _UnavailableCard extends StatelessWidget {
       padding: const EdgeInsets.all(24),
       child: Column(
         children: [
-          Icon(Icons.card_giftcard_outlined,
-              size: 40, color: context.textTertiary),
+          EmptyArt(
+            variant: activityClosed
+                ? EmptyArtVariant.subscribe
+                : EmptyArtVariant.offline,
+            color: context.actionColor,
+          ),
           const SizedBox(height: 12),
           Text(title,
               style: TextStyle(

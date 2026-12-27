@@ -8,6 +8,7 @@ import '../services/campus/cas_client.dart';
 import '../services/campus/webvpn.dart';
 import '../services/dorm_service.dart';
 import '../services/net_mode.dart';
+import '../widgets/deer_art.dart';
 import '../theme/app_theme.dart';
 
 /// 每次从业务参数打开官方 H5，重试时重新取票，不重放之前的页面或支付请求。
@@ -424,6 +425,8 @@ class _RechargeWebViewPageState extends State<RechargeWebViewPage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        const DeerArt(EmptyArtVariant.offline, size: 76),
+                        const SizedBox(height: 10),
                         Text(S.tr('页面加载失败'),
                             style: TextStyle(
                                 fontSize: AppTheme.fontTitle,

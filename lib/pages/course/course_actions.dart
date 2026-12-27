@@ -1,5 +1,6 @@
 import 'move_mode.dart';
 import 'visual_move_page.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../widgets/course_grid_widgets.dart';
 import 'lesson_overview.dart';
 import '../../theme/app_theme.dart';
@@ -84,9 +85,8 @@ Future<bool> courseHistory(BuildContext context) async {
                 Text('${snap.name} · 自动保留最近 8 次变更前的课程。展开查看与当前课表的差异，恢复前还会请你核对。',
                     style: TextStyle(color: ctx.textSecondary)),
                 if (versions.isEmpty)
-                  const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 42),
-                      child: Center(child: Text('还没有课程变动'))),
+                  const AppEmptyState(
+                      variant: EmptyArtVariant.calendar, title: '还没有课程变动'),
                 for (final (i, v) in versions.indexed)
                   Builder(builder: (_) {
                     final changes =

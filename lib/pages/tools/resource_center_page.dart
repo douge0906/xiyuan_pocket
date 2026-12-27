@@ -13,7 +13,7 @@ import '../../services/resource_download_service.dart';
 import '../../services/resource_store.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
-import '../../widgets/empty_state_art.dart' show EmptyArtVariant;
+import '../../widgets/empty_state_art.dart';
 import '../../widgets/state_views.dart';
 import 'my_resource_downloads_page.dart';
 import 'my_resource_uploads_page.dart';
@@ -1014,8 +1014,9 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
         ? allPapers
         : allPapers.where((p) => p.name.toLowerCase().contains(q)).toList();
     if (papers.isEmpty) {
-      return _entryList(const [],
-          S.trArgs('没有匹配「{q}」的试卷', {'q': _paperQuery}));
+      return _entryList(
+          const [], S.trArgs('没有匹配「{q}」的试卷', {'q': _paperQuery}),
+          variant: EmptyArtVariant.search);
     }
     return Column(
       children: [
@@ -1119,19 +1120,21 @@ class _CourseResourcesPageState extends State<_CourseResourcesPage> {
     );
   }
 
-  Widget _entryList(List<ResourceEntry> entries, String emptyText) {
+  Widget _entryList(List<ResourceEntry> entries, String emptyText,
+      {EmptyArtVariant variant = EmptyArtVariant.book}) {
     if (entries.isEmpty) {
       return Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: context.surfaceColor,
           borderRadius: AppTheme.radiusMdAll,
           border: Border.all(color: context.borderColor),
         ),
-        child: Text(emptyText,
-            style: TextStyle(
-                fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+        child: AppEmptyState(
+          variant: variant,
+          title: emptyText,
+          compact: true,
+        ),
       );
     }
     return Column(

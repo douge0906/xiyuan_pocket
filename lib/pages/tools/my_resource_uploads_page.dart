@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/app_locale.dart';
 import '../../services/control_service.dart';
+import '../../widgets/empty_state_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 
@@ -150,14 +151,9 @@ class _MyResourceUploadsPageState extends State<MyResourceUploadsPage>
                       ),
                       const SizedBox(height: 16),
                       if (_items.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 60),
-                          child: Center(
-                            child: Text(S.tr('还没有上传记录'),
-                                style: TextStyle(
-                                    fontSize: AppTheme.fontSmall,
-                                    color: context.textTertiary)),
-                          ),
+                        AppEmptyState(
+                          variant: EmptyArtVariant.upload,
+                          title: S.tr('还没有上传记录'),
                         )
                       else
                         for (final item in _items) ...[

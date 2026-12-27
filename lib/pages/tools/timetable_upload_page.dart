@@ -1281,7 +1281,7 @@ class _TimetableMyUploadsPageState extends State<TimetableMyUploadsPage>
               : S.tr('这个状态下没有记录'),
           hint: S.tr('在班级检索页右上角可以上传'),
           icon: Icons.upload_file_outlined,
-          artVariant: EmptyArtVariant.inbox,
+          artVariant: EmptyArtVariant.upload,
         ),
       ]);
     }

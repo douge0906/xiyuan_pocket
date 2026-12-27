@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/app_locale.dart';
 import '../../services/control_service.dart';
+import '../../widgets/deer_art.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
 
@@ -83,13 +84,12 @@ class _ResourceTextPreviewPageState extends State<ResourceTextPreviewPage> {
           ? const LoadingState()
           : _error != null
               ? Center(
-                  child: Padding(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.description_outlined,
-                            size: 42, color: context.textTertiary),
+                        const DeerArt(EmptyArtVariant.book),
                         const SizedBox(height: 12),
                         Text(_error!,
                             textAlign: TextAlign.center,
