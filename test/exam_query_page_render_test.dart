@@ -111,6 +111,7 @@ void main() {
         ]),
       });
       await pumpPage(tester, const Size(320, 760), scale);
+      expect(find.text('2 场考试时间冲突'), findsOneWidget);
       Size cardSize(String name) => tester.getSize(find
           .ancestor(of: find.text(name), matching: find.byType(AppCard))
           .first);
@@ -126,7 +127,7 @@ void main() {
       'exam_cache_list': jsonEncode([
         _exam('高等数学', _date(now.add(const Duration(days: 7))),
             room: '无锡学院笃学楼 A 座 305 教室（东区最里面那间）', teacher: '张三'),
-        // 一场已经考完的：要画斜线 + 「已完成」。
+        // 已结束的考试仍显示科目和「已完成」。
         _exam('大学物理（补考）', '2000-01-06', room: 'B101'),
         _exam('概率统计', _date(now.add(const Duration(days: 2))),
             source: 'manual'),
@@ -144,6 +145,22 @@ void main() {
     expect(find.text('已完成'), findsOneWidget);
     expect(find.text('手动'), findsOneWidget);
     expect(find.text('2025-2026 第 1 学期'), findsOneWidget);
+    expect(find.text('2 天后开考'), findsOneWidget);
+    expect(find.text('1/3 场已结束'), findsOneWidget);
+  });
+
+  testWidgets('日期缺失不当作全部考完', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'guide_seen_exam_manual': true,
+      'exam_cache_list': jsonEncode([
+        _exam('已考科目', '2000-01-06'),
+        _exam('考试待定', ''),
+      ]),
+    });
+    await pumpPage(tester, const Size(320, 720), 1.35);
+    expect(find.text('考试日期待确认'), findsOneWidget);
+    expect(find.text('考试全部结束'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('深色模式同样不白屏', (tester) async {
@@ -158,6 +175,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expectBodyHasSize(tester);
     expect(find.text('线性代数'), findsOneWidget);
+    expect(find.text('考试全部结束'), findsOneWidget);
   });
 
   testWidgets('添加考试后立即按考试日期与开始时间排序', (tester) async {

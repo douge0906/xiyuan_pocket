@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../../widgets/empty_state_art.dart';
+import '../../widgets/study_cover.dart';
 import '../../widgets/state_views.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -579,8 +580,10 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
                   padding: const EdgeInsets.fromLTRB(
                       20, 16, 20, 32), // v1.7.1 统一页面边距：原 16
                   children: [
-                    _buildSemesterRow(),
-                    const SizedBox(height: 16),
+                    if (_exams.isEmpty) ...[
+                      _buildSemesterRow(),
+                      const SizedBox(height: 16),
+                    ],
                     ..._buildBody(),
                     const SizedBox(height: 20),
                     _buildJwglEntry(),
@@ -604,25 +607,28 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
 
   /// 学期选择（点击弹出选择面板）
   Widget _buildSemesterRow() {
-    return AppCard(
-      radius: AppTheme.radiusMd,
-      bordered: true,
-      clipBehavior: Clip.antiAlias,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: _querying ? null : _pickSemester,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+    final semester = _semester?.trim() ?? '';
+    final cached = _cacheUpdatedAt;
+    final row = Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: _querying ? null : _pickSemester,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                Icon(Icons.date_range_rounded,
-                    size: 20, color: context.textTertiary),
-                const SizedBox(width: 10),
-                Expanded(
+            padding: EdgeInsets.symmetric(
+                horizontal: _exams.isEmpty ? 16 : 4, vertical: 8),
+            child: Row(children: [
+              Icon(Icons.date_range_rounded, size: 20, color: context.textSecondary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Tooltip(
+                  message: semester.isEmpty ? _selectedLabel : semester,
                   child: Text(
-                    _selectedLabel,
+                    semester.isEmpty ? _selectedLabel : semester,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: AppTheme.fontBody,
                       fontWeight: FontWeight.w600,
@@ -630,14 +636,32 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
                     ),
                   ),
                 ),
-                Icon(Icons.keyboard_arrow_down_rounded,
-                    size: 22, color: context.textTertiary),
-              ],
-            ),
+              ),
+              if (_fromCache && _exams.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: context.warningColor.withValues(alpha: .15),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  ),
+                  child: Text(
+                    cached == null
+                        ? S.tr('缓存')
+                        : S.trArgs('缓存 {m}/{d}', {'m': cached.month, 'd': cached.day}),
+                    style: TextStyle(fontSize: AppTheme.fontCaption,
+                        fontWeight: FontWeight.w600, color: context.textPrimary),
+                  ),
+                ),
+              Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: context.textSecondary),
+            ]),
           ),
         ),
       ),
     );
+    return _exams.isEmpty
+        ? AppCard(radius: AppTheme.radiusMd, bordered: true, child: row)
+        : row;
   }
 
   List<Widget> _buildBody() {
@@ -682,51 +706,12 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
       ];
     }
 
-    final plan = ExamPlan(_exams, DateTime.now());
+    final now = DateTime.now();
+    final plan = ExamPlan(_exams, now);
     return [
-      if (_semester != null)
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 10),
-          child: Row(
-            children: [
-              // 大字体 + 窄屏时学期名会顶出去，留成可收缩的一格。
-              Flexible(
-                child: Text(
-                  _semester!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: FontWeight.w600,
-                    color: context.textSecondary,
-                  ),
-                ),
-              ),
-              if (_fromCache) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: context.warningColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  ),
-                  child: Text(
-                    _cacheUpdatedAt == null
-                        ? S.tr('缓存')
-                        : S.trArgs('缓存 {m}/{d}', {
-                            'm': _cacheUpdatedAt!.month,
-                            'd': _cacheUpdatedAt!.day,
-                          }),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+      _examCover(plan, now),
+      _buildSemesterRow(),
+      const SizedBox(height: 12),
       for (final e in _displayOrder(plan))
         _ExamTile(exam: e, onDelete: () => _deleteExam(e),
           onEdit: e['id']==null||_querying||_xnm!=currentAcademicTerm().xnm||_xqm!=currentAcademicTerm().xqm
@@ -734,6 +719,36 @@ class _ExamQueryPageState extends ConsumerState<ExamQueryPage> {
           conflict: plan.conflicts.contains(e), changed: _changed.contains(e),
           done: plan.finished.contains(e)),
     ];
+  }
+
+  Widget _examCover(ExamPlan plan, DateTime now) {
+    final total = _exams.length;
+    final done = plan.finished.length;
+    final upcoming = ExamStorage.upcoming(_exams, now);
+    final next = upcoming.firstOrNull;
+    final conflicts = plan.conflicts.length;
+    final unknown = total - done - upcoming.length;
+    final title = switch (next) {
+      _ when conflicts > 0 => S.trArgs('{n} 场考试时间冲突', {'n': conflicts}),
+      _ when done == total => S.tr('考试全部结束'),
+      null => S.tr('考试日期待确认'),
+      _ when next.rank(now) == 0 => S.tr('考试进行中'),
+      _ when next.daysLeft == 0 => S.tr('今天有考试'),
+      _ when next.daysLeft == 1 => S.tr('明天有考试'),
+      _ => S.trArgs('{n} 天后开考', {'n': next.daysLeft}),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: StudyCover(
+        title: title,
+        detail: unknown > 0
+            ? S.trArgs('共 {n} 场 · {m} 场日期待确认', {'n': total, 'm': unknown})
+            : S.trArgs('{m}/{n} 场已结束', {'n': total, 'm': done}),
+        progress: done / total,
+        warning: conflicts > 0,
+        variant: done == total ? EmptyArtVariant.done : EmptyArtVariant.calendar,
+      ),
+    );
   }
 
   Widget _buildJwglEntry() {
@@ -839,7 +854,8 @@ class _ExamTile extends StatelessWidget {
                   style: TextStyle(
                     fontSize: AppTheme.fontTitle,
                     fontWeight: FontWeight.w700,
-                    color: context.textPrimary,
+                    color: done ? muted : context.textPrimary,
+                    decoration: done ? TextDecoration.lineThrough : null,
                   ),
                 ),
               ),
@@ -890,7 +906,7 @@ class _ExamTile extends StatelessWidget {
        ),
      );
      // 编辑按钮与标题并排，点击区域独立于正文行高。
-     final card = Stack(children: [
+     return Stack(children: [
        content,
        Positioned(top: 2, right: 4, child: Row(mainAxisSize: MainAxisSize.min, children: [
          if (onEdit != null)
@@ -903,30 +919,6 @@ class _ExamTile extends StatelessWidget {
              icon: Icon(Icons.delete_outline_rounded, size: 19, color: muted))),
        ])),
      ]);
-     if (!done) return card;
-    // 斜线单独盖在卡片上（`AppCard` 自带外边距，所以不套 Positioned.fill
-    // 到外层，而是按卡片自身尺寸画，线不会跑到两张卡之间）。
-    return Stack(
-      children: [
-        // 不用 Opacity 把玻璃卡片隔进离屏图层，保留底层取样和状态标记的对比度。
-        if (context.designStyle.isClassic)
-          Opacity(opacity: 0.66, child: card)
-        else
-          card,
-        Positioned.fill(
-          child: IgnorePointer(
-            child: CustomPaint(
-              painter: _DoneStrikePainter(
-                bottomGap: 12,
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? Colors.white.withValues(alpha: 0.30)
-                    : const Color(0xFF9CA3AF).withValues(alpha: 0.70),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
   }
 
   /// 距考试还有几天（`date` 形如 `2026-07-08`）。
@@ -937,34 +929,6 @@ class _ExamTile extends StatelessWidget {
         .difference(DateTime.utc(today.year, today.month, today.day))
         .inDays;
   }
-}
-
-/// 已完成考试的斜线：左上角划到右下角，两端各留 6px 不压边框。
-class _DoneStrikePainter extends CustomPainter {
-  _DoneStrikePainter({required this.color, this.bottomGap = 0});
-
-  final Color color;
-
-  /// 卡片自带的底部外边距：斜线不能画进这个缝里，否则会看到一条
-  /// 悬在两张卡之间的灰线，像穿帮。
-  final double bottomGap;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.2
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      const Offset(6, 6),
-      Offset(size.width - 6, size.height - bottomGap - 6),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _DoneStrikePainter old) =>
-      old.color != color || old.bottomGap != bottomGap;
 }
 
 class ExamSync {
