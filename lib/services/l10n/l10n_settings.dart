@@ -242,6 +242,10 @@ const Map<String, String> enSettings = {
   '教务暂未返回该板块的课程明细':
       'The academic system has not returned course details for this section',
   '信箱页面加载失败': 'Failed to load the mailbox page',
+  '在浏览器中打开': 'Open in browser',
+  '重新打开信箱首页': 'Reopen mailbox home',
+  '网页响应异常。若已提交留言，请先核实结果，避免重复提交。':
+      'The page did not respond. If you sent a message, check its status before submitting again.',
   '检查网络后重试': 'Check your connection and try again',
   '请在手机 App 中打开校长信箱':
       'Please open the mailbox in the mobile app',
