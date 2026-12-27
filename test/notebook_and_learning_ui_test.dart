@@ -100,6 +100,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('置顶和分类独立筛选，取消最后一条置顶后显示全部', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'guide_seen_notebook_page': true,
+      'notebook_items_v1': jsonEncode([
+        const {
+          'id': '1',
+          'text': '周五实验',
+          'updated': '2026-12-12',
+          'category': '课内',
+          'pinned': true
+        },
+        const {
+          'id': '2',
+          'text': '还书',
+          'updated': '2026-12-11',
+          'category': '生活'
+        },
+      ]),
+    });
+    await tester.pumpWidget(const MaterialApp(home: NotebookPage()));
+    await tester.pumpAndSettle();
+    expect(find.text('2 篇笔记'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, '生活'));
+    await tester.pumpAndSettle();
+    expect(find.text('周五实验'), findsNothing);
+    expect(find.text('还书'), findsOneWidget);
+    await tester.tap(find.text('置顶 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 篇笔记'), findsOneWidget);
+    expect(find.text('周五实验'), findsOneWidget);
+    expect(find.text('还书'), findsNothing);
+    await tester.tap(find.byTooltip('取消置顶'));
+    await tester.pumpAndSettle();
+    expect(find.text('置顶 1'), findsNothing);
+    expect(find.text('2 篇笔记'), findsOneWidget);
+    expect(find.text('还书'), findsOneWidget);
+  });
+
   testWidgets('区间弹窗区分平台截止与暂定，删除必须再次确认', (tester) async {
     final todo = Todo(
         id: '${Todo.learningPrefix}demo|1',

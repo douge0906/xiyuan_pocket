@@ -1,6 +1,7 @@
 import '../../services/course_link.dart';
 import 'notebook_archive.dart';
 import '../../widgets/deer_art.dart';
+import '../../widgets/study_cover.dart';
 import '../../widgets/action_panel.dart';
 import '../../widgets/entry_dialog.dart';
 import 'dart:async';
@@ -34,6 +35,12 @@ class _NotebookPageState extends State<NotebookPage> {
   bool _searching = false;
   String? _category;
   bool _alphabet = false;
+  bool _pinnedOnly = false;
+
+  bool _inCourse(PocketNote note) =>
+      widget.course == null ||
+      CourseLink(widget.course!, widget.courseRef)
+          .matches(note.course, note.courseRef);
 
   @override
   void initState() {
@@ -53,6 +60,7 @@ class _NotebookPageState extends State<NotebookPage> {
       if (!mounted) return false;
       setState(() {
         _notes = notes;
+        if (!notes.any((n) => n.pinned && _inCourse(n))) _pinnedOnly = false;
         _failed = false;
       });
       return true;
@@ -74,7 +82,16 @@ class _NotebookPageState extends State<NotebookPage> {
         courseRef: note == null ? widget.courseRef : note.courseRef);
     if (mounted) {
       _clearSearch();
-      await _update(NotebookStore.read());
+      final previous = _notes?.length ?? 0;
+      if (await _update(NotebookStore.read()) &&
+          mounted &&
+          note == null &&
+          (_notes?.length ?? 0) > previous) {
+        setState(() {
+          _pinnedOnly = false;
+          _category = null;
+        });
+      }
     }
   }
 
@@ -131,24 +148,22 @@ class _NotebookPageState extends State<NotebookPage> {
   @override
   Widget build(BuildContext context) {
     final notes = _notes;
-    final scoped = notes?.where((n) =>
-        widget.course == null ||
-        CourseLink(widget.course!, widget.courseRef)
-            .matches(n.course, n.courseRef));
+    final scoped = notes?.where(_inCourse).toList() ?? <PocketNote>[];
+    final pins = scoped.where((n) => n.pinned).length;
     final categories = {
-      for (final n in scoped ?? <PocketNote>[])
+      for (final n in scoped)
         if (n.category.isNotEmpty) n.category
     };
     final active = categories.contains(_category) ? _category : null;
     final visible = scoped
-            ?.where((n) => active == null || n.category == active)
-            .where((note) =>
-                note.category.toLowerCase().contains(_query) ||
-                note.course.toLowerCase().contains(_query) ||
-                note.heading.toLowerCase().contains(_query) ||
-                note.body.toLowerCase().contains(_query))
-            .toList() ??
-        [];
+        .where((n) => !_pinnedOnly || n.pinned)
+        .where((n) => active == null || n.category == active)
+        .where((note) =>
+            note.category.toLowerCase().contains(_query) ||
+            note.course.toLowerCase().contains(_query) ||
+            note.heading.toLowerCase().contains(_query) ||
+            note.body.toLowerCase().contains(_query))
+        .toList();
     if (_alphabet) {
       visible.sort((a, b) => a.pinned == b.pinned
           ? a.heading.compareTo(b.heading)
@@ -175,6 +190,7 @@ class _NotebookPageState extends State<NotebookPage> {
                 if (_searching) _clearSearch();
                 setState(() {
                   _searching = !_searching;
+                  _pinnedOnly = false;
                   _category = null;
                 });
               },
@@ -200,32 +216,18 @@ class _NotebookPageState extends State<NotebookPage> {
                             child: Text(S.tr('重试')))
                         : const CircularProgressIndicator())
                 : Column(children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                            S.trArgs('{n} 条记事 · 仅本机', {'n': visible.length}),
-                            style: TextStyle(
-                                color: context.textSecondary,
-                                fontSize: AppTheme.fontSmall)),
+                    if (_searching)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                              S.trArgs('{n} 条记事 · 仅本机', {'n': visible.length}),
+                              style: TextStyle(
+                                  color: context.textSecondary,
+                                  fontSize: AppTheme.fontSmall)),
+                        ),
                       ),
-                    ),
-                    if (categories.isNotEmpty && !_searching)
-                      SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                          scrollDirection: Axis.horizontal,
-                          child: Row(children: [
-                            for (final name in <String?>[null, ...categories])
-                              Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                      showCheckmark: false,
-                                      label: Text(name ?? '全部'),
-                                      selected: active == name,
-                                      onSelected: (_) =>
-                                          setState(() => _category = name)))
-                          ])),
                     if (_searching)
                       Padding(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -280,15 +282,23 @@ class _NotebookPageState extends State<NotebookPage> {
                                                         context.textTertiary)),
                                         ])))
                             : ListView.separated(
+                                key: ValueKey(_searching),
                                 keyboardDismissBehavior:
                                     ScrollViewKeyboardDismissBehavior.onDrag,
                                 padding:
                                     const EdgeInsets.fromLTRB(16, 12, 16, 100),
-                                itemCount: visible.length,
+                                itemCount:
+                                    visible.length + (_searching ? 0 : 1),
                                 separatorBuilder: (_, __) =>
                                     const SizedBox(height: 10),
-                                itemBuilder: (context, index) =>
-                                    _card(visible[index]),
+                                itemBuilder: (context, index) {
+                                  if (!_searching && index == 0) {
+                                    return _overview(
+                                        visible, categories, active, pins);
+                                  }
+                                  return _card(
+                                      visible[_searching ? index : index - 1]);
+                                },
                               )),
                   ])),
       ),
@@ -301,6 +311,98 @@ class _NotebookPageState extends State<NotebookPage> {
           inset: 60,
         ),
     ]);
+  }
+
+  Widget _overview(List<PocketNote> visible, Set<String> categories,
+      String? active, int pins) {
+    Widget filter(String label, {String? category, bool pinned = false}) {
+      final selected =
+          pinned ? _pinnedOnly : !_pinnedOnly && category == active;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          showCheckmark: false,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+          selected: selected,
+          selectedColor: context.actionColor,
+          backgroundColor: context.cardColor,
+          side: BorderSide(
+              color: selected ? context.actionColor : context.borderColor),
+          avatar: pinned
+              ? Icon(Icons.push_pin_rounded,
+                  size: 16,
+                  color: selected ? context.cardColor : context.warningColor)
+              : null,
+          label: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 200),
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontSmall,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? context.cardColor : context.textSecondary,
+                )),
+          ),
+          onSelected: (value) => setState(() {
+            _category = value ? category : null;
+            _pinnedOnly = value && pinned;
+          }),
+        ),
+      );
+    }
+
+    final chips = [
+      filter(S.tr('全部')),
+      if (pins > 0) filter(S.trArgs('置顶 {n}', {'n': pins}), pinned: true),
+      for (final name in categories) filter(name, category: name),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      StudyCover(
+        variant: EmptyArtVariant.note,
+        title: S.trArgs('{n} 篇笔记', {'n': visible.length}),
+        detail: S.tr('仅保存在本机'),
+      ),
+      if (chips.length > 1) ...[
+        const SizedBox(height: 8),
+        if (chips.length <= 6)
+          Wrap(children: chips)
+        else
+          SingleChildScrollView(
+              scrollDirection: Axis.horizontal, child: Row(children: chips)),
+      ],
+    ]);
+  }
+
+  Widget _metadata(PocketNote note) {
+    final color = Color.lerp(
+        note.pinned ? context.warningColor : context.actionColor,
+        context.textPrimary,
+        .45)!;
+    Widget tag(IconData icon, String label) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 14),
+            const SizedBox(width: 4),
+            Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: color,
+                        fontSize: AppTheme.fontCaption,
+                        fontWeight: FontWeight.w600))),
+          ],
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, right: 12),
+      child: Wrap(spacing: 12, runSpacing: 4, children: [
+        if (note.category.isNotEmpty) tag(Icons.tag_rounded, note.category),
+        if (note.course.isNotEmpty) tag(Icons.menu_book_rounded, note.course),
+        if (note.image.isNotEmpty) tag(Icons.photo_outlined, S.tr('含图片')),
+      ]),
+    );
   }
 
   Widget _card(PocketNote note) {
@@ -339,7 +441,8 @@ class _NotebookPageState extends State<NotebookPage> {
                         color: context.textPrimary))),
             IconButton(
                 tooltip: S.tr(note.pinned ? '取消置顶' : '置顶'),
-                color: note.pinned ? context.actionColor : context.textTertiary,
+                color:
+                    note.pinned ? context.warningColor : context.textTertiary,
                 icon: Icon(
                     note.pinned
                         ? Icons.push_pin_rounded
@@ -350,11 +453,7 @@ class _NotebookPageState extends State<NotebookPage> {
           if (note.category.isNotEmpty ||
               note.course.isNotEmpty ||
               note.image.isNotEmpty)
-            Text(
-                [note.category, note.course, if (note.image.isNotEmpty) '含图片']
-                    .where((v) => v.isNotEmpty)
-                    .join(' · '),
-                style: Theme.of(context).textTheme.labelSmall),
+            _metadata(note),
           if (note.body.isNotEmpty)
             Padding(
                 padding: const EdgeInsets.only(right: 12),
