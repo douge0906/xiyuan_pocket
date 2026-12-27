@@ -602,8 +602,8 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       padding: const EdgeInsets.all(18),
       child: Column(
         children: [
-          Icon(Icons.person_off_outlined,
-              size: 34, color: context.textTertiary),
+          EmptyArt(
+              variant: EmptyArtVariant.lock, size: 76, color: context.actionColor),
           const SizedBox(height: 8),
           Text(S.tr('还没有绑定统一认证账号'),
               style: TextStyle(
@@ -677,15 +677,19 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     final stats = CourseStats.from(reqOnly.isEmpty ? courses : reqOnly);
     // 没有必修记录时回退「全部」，与总览一致要明说，不能悄悄把选修算进来。
     final reqTag = reqOnly.isEmpty ? S.tr('全部') : S.tr('必修');
-    final fallbackNote =
-        reqOnly.isEmpty ? S.tr('未区分必修') : '';
+    final onlyElectives =
+        courses.isNotEmpty && eleOnly.length == courses.length;
     final summaryText = [
       S.trArgs(
           '{tag}绩点 {g}', {'tag': reqTag, 'g': stats.gpa.toStringAsFixed(2)}),
       S.trArgs('{tag}加权 {a}', {'tag': reqTag, 'a': stats.avgText}),
       S.trArgs('{c} 学分', {'c': creditText(stats.credits)}),
-      if (eleOnly.isNotEmpty) S.trArgs('另有选修 {n} 门', {'n': eleOnly.length}),
-      if (fallbackNote.isNotEmpty) fallbackNote,
+      if (reqOnly.isNotEmpty && eleOnly.isNotEmpty)
+        S.trArgs('另有选修 {n} 门', {'n': eleOnly.length}),
+      if (onlyElectives)
+        S.trArgs('仅选修 {n} 门', {'n': eleOnly.length})
+      else if (reqOnly.isEmpty)
+        S.tr('未区分必修'),
     ].join(' · ');
 
     // 2026-11-30（用户要求）：每个学期整体套一个 1px 描边的盒子，
@@ -994,8 +998,9 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     // 空态统一走共享组件（2026-10-20）
     return EmptyState(
       icon: icon,
-      // 成绩 → 一张带上升折线的成绩单。
-      artVariant: EmptyArtVariant.report,
+      artVariant: icon == Icons.search_off_rounded
+          ? EmptyArtVariant.search
+          : EmptyArtVariant.report,
       message: text,
     );
   }

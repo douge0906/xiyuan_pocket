@@ -47,7 +47,7 @@ class StudyStore {
     final at = await loadUpdatedAt();
     if (at == null) return false;
     final a = await load();
-    if (a == null) return false;
+    if (a == null || !a.canCache) return false;
     final age = DateTime.now().difference(at);
     return !age.isNegative && age < cacheTtl;
   }
@@ -75,14 +75,17 @@ class StudyStore {
     final key = StorageService.scopedKey(store, _kArchive);
     final timeKey = StorageService.scopedKey(store, _kUpdatedAt);
     final failKey = StorageService.scopedKey(store, _kLastFailedAt);
-    if (archive.blocks.isEmpty && !archive.isUnconfigured) return false;
+    if (!archive.canCache) {
+      await store.setString(failKey, DateTime.now().toIso8601String());
+      return false;
+    }
 
     // 降级态 vs 已有完整档案：只允许降级态在「本来就没有完整档案」时落盘。
-    if (archive.isUnconfigured) {
+    if (!archive.isFull) {
       final existing = await load();
       if (existing != null &&
-          !existing.isUnconfigured &&
-          existing.blocks.isNotEmpty) {
+          existing.hasCourseDetails &&
+          (existing.isFull || archive.isUnconfigured)) {
         // 保住旧档案，只记一笔「这次抓取失败过」。
         final prefs = await SharedPreferences.getInstance();
         if (start != StorageService.accountRevision.value) return false;

@@ -182,15 +182,20 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
       final data = await ApiService.fetchStudy(xnm: _xnm, xqm: _xqm);
       final archive = data['data'] as StudyArchive;
       final saved = await StudyStore.save(archive, revision: _revision);
-      if (!saved && _archive != null) {
+      if (!saved && _archive?.hasCourseDetails == true && !_archive!.partial) {
         if (mounted && _sameAccount) {
-          setState(() => _errorText = '未取得完整档案，已保留上次记录');
+          setState(() => _errorText = S.tr('未取得完整档案，已保留上次记录'));
         }
         return;
       }
       if (!mounted || !_sameAccount) return;
       setState(() {
         _archive = archive;
+        if (archive.partial) {
+          _errorText = S.tr('部分板块未能刷新，请稍后重试');
+        } else if (!archive.canCache) {
+          _errorText = S.tr('教务暂未返回课程明细，请稍后重试');
+        }
         _fromCache = false;
         _cacheUpdatedAt = null;
         if (archive.blocks.isNotEmpty &&
@@ -277,7 +282,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     return EmptyState(
       message: '请先登录统一认证账号',
       hint: '「我的学业」要读取你在教务系统里的培养方案\n请到「我的」页面完成登录',
-      artVariant: EmptyArtVariant.report,
+      artVariant: EmptyArtVariant.lock,
     );
   }
 

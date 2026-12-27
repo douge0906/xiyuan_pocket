@@ -45,7 +45,7 @@ class StudyClient {
   /// 教务换个换行就整页解析不出来（试过，见 MY_STUDY_PLAN.md 的踩坑记录）。
   ///
   /// ⚠️ id 不能限定 32 位十六进制：教务还有 `qtkcxfyq`（其他课程）和
-  /// `cxcyqkxfyq`（创新创业情况）两个语义 id，它们 likewise 是真实板块。
+  /// `cxcyqkxfyq`（创新创业情况）两个语义 id。
   static final RegExp _nodeHeadRx = RegExp(
     r"xfyqjd_id='([^']+)' jdkcsx='([^']*)' leaf='([^']*)' sfmjd='([^']*)'",
   );
@@ -111,7 +111,7 @@ class StudyClient {
     };
   }
 
-  /// 节点解析的测试入口（真实页面 40 次命中 / 去重 10 个节点）。
+  /// 节点解析的测试入口（含两个语义节点）。
   @visibleForTesting
   static List<Map<String, String>> debugParseNodes(String html) => _parseNodes(html)
       .map((n) => {
@@ -140,6 +140,7 @@ class StudyClient {
       throw CampusException('登录已过期，请重新登录', needRelogin: true);
     }
 
+    if (!r.ok) throw CampusException('读取学业数据失败，请稍后重试');
     final html = r.body;
     // 顶部汇总必须先剥注释和标签才能取数（见 _plain 的注释）
     final plain = _plain(html);
@@ -164,20 +165,7 @@ class StudyClient {
     // 见 test/fixtures/jwgl_study_page_2025.html）里 `csrftoken` 命中为 0，
     // 连 <input>/<form> 都没有。若线上同构，这里必然抛 needRelogin，
     // 而用户明明刚登录成功 —— 错误信息还指错方向（说"请重新登录"）。
-    // 改成：空令牌也先真发一次请求，被拒了再报错。
-    if (csrf.isEmpty) {
-      var probed = false;
-      try {
-        await _fetchCourses(session, '', nodes.first.id);
-        probed = true;
-      } catch (_) {
-        probed = false;
-      }
-      if (!probed) {
-        throw CampusException('未能获取教务校验令牌，请重新登录后重试',
-            needRelogin: true);
-      }
-    }
+    // 空令牌也直接逐节点请求，由实际登录页或拒绝访问的响应触发重登。
 
     final blocks = <StudyBlock>[];
     String major = '';
@@ -244,16 +232,14 @@ class StudyClient {
       await Future<void>.delayed(const Duration(milliseconds: 60));
     }
 
-    if (blocks.isEmpty) {
-      if (failedAny > 0) {
-        throw CampusException('读取学业数据失败，请稍后重试');
-      }
-      // 有树但一个板块都没有课：按「暂未配置」展示，不假装有数据
-      return StudyArchive.unconfigured();
+    if (failedAny > 0 && !blocks.any((b) => b.courses.isNotEmpty)) {
+      throw CampusException('读取学业数据失败，请稍后重试');
     }
+    // 有培养方案但明细全为空，保留真实板块供首次展示，不写入完整缓存。
 
     return StudyArchive(
       mode: StudyMode.full,
+      partial: failedAny > 0,
       blocks: StudyArchive.sortBlocks(blocks),
       studentName: studentName,
       major: major.isNotEmpty ? major : nodes.first.name,
@@ -294,11 +280,12 @@ class StudyClient {
         'Accept': 'application/json, text/javascript, */*; q=0.01',
       },
     );
-    if (r.looksLikeLogin) {
+    if (r.looksLikeLogin || r.statusCode == 401 || r.statusCode == 403) {
       throw CampusException('登录已过期，请重新登录', needRelogin: true);
     }
+    if (!r.ok) throw CampusException('读取学业数据失败，请稍后重试');
     final j = CampusSession.tryJsonAny(r.body);
-    if (j is List) {
+    if (j is List && j.every((row) => row is Map && row.isNotEmpty)) {
       return j.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     }
     // 非 JSON（HTML 错误页）：该节点算失败，由调用方累计

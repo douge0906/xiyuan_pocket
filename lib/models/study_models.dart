@@ -356,6 +356,7 @@ class StudyBlock {
 /// 「我的学业」整页数据。
 class StudyArchive {
   const StudyArchive({
+    this.partial = false,
     required this.mode,
     required this.blocks,
     this.studentName = '',
@@ -375,6 +376,9 @@ class StudyArchive {
 
   /// 数据完整性模式。
   final StudyMode mode;
+
+  /// 本次抓取有板块未返回。只允许当次展示，不写入完整档案缓存。
+  final bool partial;
 
   final List<StudyBlock> blocks;
 
@@ -412,6 +416,10 @@ class StudyArchive {
 
   /// 是否有培养方案树。
   bool get isFull => mode == StudyMode.full;
+
+  bool get hasCourseDetails => blocks.any((block) => block.courses.isNotEmpty);
+
+  bool get canCache => !partial && (isUnconfigured || hasCourseDetails);
 
   /// 全部课程（跨板块扁平化）。
   List<StudyCourse> get allCourses =>
@@ -475,6 +483,7 @@ class StudyArchive {
   }
 
   StudyArchive copyWith({List<StudyBlock>? blocks}) => StudyArchive(
+        partial: partial,
         mode: mode,
         blocks: blocks ?? this.blocks,
         studentName: studentName,
@@ -494,6 +503,7 @@ class StudyArchive {
 
   Map<String, dynamic> toJson() => {
         'mode': mode.name,
+        if (partial) 'partial': true,
         'blocks': blocks.map((b) => b.toJson()).toList(),
         'studentName': studentName,
         'major': major,
@@ -511,6 +521,7 @@ class StudyArchive {
       };
 
   factory StudyArchive.fromJson(Map<String, dynamic> m) => StudyArchive(
+        partial: m['partial'] == true,
         mode: StudyMode.values.firstWhere(
           (e) => e.name == m['mode'],
           orElse: () => StudyMode.unconfigured,
