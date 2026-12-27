@@ -83,7 +83,8 @@ class CardSpendingChart extends StatelessWidget {
                           {'n': total.toStringAsFixed(2)}),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
-                          color: context.textTertiary))),
+                          fontWeight: FontWeight.w600,
+                          color: context.textSecondary))),
             ],
           ),
           if (partial)
@@ -92,128 +93,71 @@ class CardSpendingChart extends StatelessWidget {
                     fontSize: AppTheme.fontCaption,
                     color: context.textSecondary)),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 76,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _SpendingBarPainter(
-                values: [
-                  for (final e in data) partial && e.spent == 0 ? -1.0 : e.spent
-                ],
-                barColor: AppTheme.primaryColor,
-                emptyColor: context.borderColor,
-                labelColor: context.textTertiary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(_md(data.first.day),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
-              const Spacer(),
-              Text(S.trArgs('峰值 ¥{n}', {'n': maxV.toStringAsFixed(2)}),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
-              const Spacer(),
-              Text(_md(data.last.day),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      color: context.textTertiary)),
+              for (final e in data)
+                Expanded(
+                    child: _dayBar(context, e.day, e.spent, maxV,
+                        unknown: partial && e.spent == 0)),
             ],
           ),
+          const SizedBox(height: 8),
+          Center(
+              child: Text(S.trArgs('峰值 ¥{n}', {'n': maxV.toStringAsFixed(2)}),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontCaption,
+                      color: context.textSecondary))),
         ],
       ),
     );
   }
 
-  static String _md(DateTime d) => '${d.month}/${d.day}';
-}
-
-/// 柱状图：无网格、无坐标轴，只有柱子和极淡的基线（简约）。
-class _SpendingBarPainter extends CustomPainter {
-  _SpendingBarPainter({
-    required this.values,
-    required this.barColor,
-    required this.emptyColor,
-    required this.labelColor,
-  });
-
-  final List<double> values;
-  final Color barColor;
-  final Color emptyColor;
-  final Color labelColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (values.isEmpty) return;
-    final maxV = values.reduce((a, b) => a > b ? a : b);
-    final slot = size.width / values.length;
-    final barW = slot * 0.46;
-    final baseY = size.height - 1;
-
-    // 基线：一条 1px 极淡的线，给柱子一个落脚点
-    canvas.drawLine(
-      Offset(0, baseY),
-      Offset(size.width, baseY),
-      Paint()
-        ..color = emptyColor
-        ..strokeWidth = 1,
+  /// 缺页时，空缺日用横线表示。完整记录中没有消费的日子用圆点表示。
+  Widget _dayBar(BuildContext context, DateTime day, double value, double peak,
+      {required bool unknown}) {
+    final accent = context.designStyle.isClassic
+        ? context.successColor
+        : context.actionColor;
+    final highest = value == peak;
+    final labelStyle = TextStyle(
+        fontSize: AppTheme.fontCaption,
+        fontWeight: highest ? FontWeight.bold : FontWeight.w500,
+        color: highest
+            ? Color.lerp(accent, context.textPrimary, .40)
+            : context.textSecondary);
+    final amount = value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (value > 0) ...[
+          FittedBox(
+              fit: BoxFit.scaleDown, child: Text(amount, style: labelStyle)),
+          const SizedBox(height: 4),
+        ],
+        if (unknown)
+          Text('—', style: labelStyle)
+        else if (value == 0)
+          Icon(Icons.circle, size: 4, color: context.textTertiary)
+        else
+          FractionallySizedBox(
+            widthFactor: .52,
+            child: Container(
+              height: (54 * value / peak).clamp(3.0, 54.0),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(5),
+                color: accent.withValues(alpha: highest ? 1 : .42),
+              ),
+            ),
+          ),
+        const SizedBox(height: 5),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('${day.month}/${day.day}', style: labelStyle)),
+        ),
+      ],
     );
-
-    for (var i = 0; i < values.length; i++) {
-      final v = values[i];
-      final cx = slot * i + slot / 2;
-      if (v < 0) continue;
-      if (v == 0) {
-        // 没消费：一个 2px 小圆点，比空着更能说明"这天是 0"
-        canvas.drawCircle(
-          Offset(cx, baseY - 1),
-          1,
-          Paint()..color = emptyColor,
-        );
-        continue;
-      }
-      final h = maxV <= 0 ? 0.0 : (v / maxV) * (size.height - 14);
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(cx - barW / 2, baseY - h, barW, h),
-        const Radius.circular(2.5),
-      );
-      canvas.drawRRect(rect, Paint()..color = barColor);
-
-      // 柱顶金额：≥10 取整、其余留一位小数；柱子太矮时不画，免得糊成一团
-      // 金额尽量完整显示：字号压到 8，超宽时去掉小数位再试
-      var label = v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
-      var tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(fontSize: 8, color: labelColor, height: 1),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      if (tp.width > slot - 1 && v >= 10) {
-        label = v.toStringAsFixed(0);
-      } else if (tp.width > slot - 1) {
-        label = v.toStringAsFixed(1);
-      }
-      tp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(fontSize: 8, color: labelColor, height: 1),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(cx - tp.width / 2, baseY - h - tp.height - 3));
-    }
   }
-
-  @override
-  bool shouldRepaint(covariant _SpendingBarPainter old) =>
-      old.values != values ||
-      old.barColor != barColor ||
-      old.emptyColor != emptyColor ||
-      old.labelColor != labelColor;
 }

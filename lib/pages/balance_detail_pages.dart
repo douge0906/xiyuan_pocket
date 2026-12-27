@@ -8,6 +8,8 @@ import '../services/elec_unit.dart';
 import '../services/net_mode.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_card.dart';
+import '../widgets/campus_card_header.dart';
+import '../widgets/deer_art.dart';
 import '../widgets/style_chrome.dart';
 import '../widgets/empty_state_art.dart';
 import '../widgets/card_spending_chart.dart';
@@ -32,7 +34,7 @@ String hmOf(DateTime t) =>
 
 /// 一卡通余额详情（2026-10-24）。
 ///
-/// 余额卡片右侧内嵌「充值」按钮；交易明细直接铺在下方（不跳页）。
+/// 余额卡片内嵌「充值」按钮；交易明细直接铺在下方（不跳页）。
 class CardBalancePage extends StatefulWidget {
   const CardBalancePage({super.key, required this.balance});
 
@@ -55,6 +57,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
   bool _moreFailed = false;
   bool _updating = false;
   bool _openingRecharge = false;
+  bool _masked = false;
 
   /// 当前余额。**必须本地持有**：原先直接用 widget.balance，
   /// 而它只在构造时赋值一次 —— 手动更新后数字永远不会变（2026-10-26 修）。
@@ -203,30 +206,60 @@ class _CardBalancePageState extends State<CardBalancePage> {
             _balanceCard(context),
             const SizedBox(height: 12),
             _rechargeReminder(context),
-            // 消费趋势（明细不足两天时组件自己隐藏，不占位）
-            if (_items.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              CardSpendingChart(items: _items, hasMore: _page < _pages || _items.length < _total),
-            ],
-            const SizedBox(height: 18),
-            Padding(
-              padding: const EdgeInsets.only(left: 2, bottom: 8),
-              child: Row(
-                children: [
-                  Text(S.tr('交易明细'),
+            // 隐藏时同时移除图表、金额和明细，避免读屏仍读出敏感数字。
+            if (_masked)
+              Padding(
+                padding: const EdgeInsets.only(top: 22),
+                child: Text(S.tr('余额和交易明细已隐藏'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary)),
+              )
+            else ...[
+              if (_failed && !_moreFailed && _items.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 14, 2, 0),
+                  child: Text(S.tr('交易明细刷新失败，当前显示上次记录'),
                       style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight: FontWeight.w600,
-                          color: context.textPrimary)),
-                  const Spacer(),
-                  if (_items.isNotEmpty)
-                    Text(_total > _items.length ? '${_items.length}/$_total 条' : '共 ${_items.length} 条',
+                          fontSize: AppTheme.fontSmall,
+                          color: context.dangerColor)),
+                ),
+              if (_items.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                CardSpendingChart(
+                    items: _items,
+                    hasMore: _page < _pages || _items.length < _total),
+              ],
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 8),
+                child: Row(
+                  children: [
+                    Text(S.tr('交易明细'),
                         style: TextStyle(
-                            fontSize: AppTheme.fontSmall, color: context.textTertiary)),
-                ],
+                            fontSize: AppTheme.fontBody,
+                            fontWeight: FontWeight.w600,
+                            color: context.textPrimary)),
+                    const SizedBox(width: 8),
+                    if (_items.isNotEmpty)
+                      Expanded(
+                          child: Text(
+                              _total > _items.length
+                                  ? S.trArgs('{loaded}/{total} 条', {
+                                      'loaded': _items.length,
+                                      'total': _total
+                                    })
+                                  : S.trArgs('共 {n} 条', {'n': _items.length}),
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontSmall,
+                                  color: context.textTertiary))),
+                  ],
+                ),
               ),
-            ),
-            _historyCard(context),
+              _historyCard(context),
+            ],
           ],
         ),
       ),
@@ -247,7 +280,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Icon(Icons.info_outline_rounded, size: 17, color: context.textSecondary),
+            Icon(Icons.verified_user_outlined, size: 18, color: context.warningColor),
             const SizedBox(width: 6),
             Text(S.tr('友情提醒'),
                 style: TextStyle(
@@ -266,53 +299,64 @@ class _CardBalancePageState extends State<CardBalancePage> {
   }
 
   Widget _balanceCard(BuildContext context) {
+    final balance = _balance;
+    final text = balance == null ? '¥ --' : '¥ ${balance.toStringAsFixed(2)}';
     return AppCard(
       radius: AppTheme.radiusLg,
       bordered: true,
-      padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(S.tr('电子钱包余额'),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall, color: context.textTertiary)),
-                const SizedBox(height: 8),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    _balance == null
-                        ? '¥ --'
-                        : '¥ ${_balance!.toStringAsFixed(2)}',
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.5,
-                      color: context.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
+      clipBehavior: Clip.antiAlias,
+      child: CampusCardHeader(
+        scene: CampusScene.card,
+        actions: Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton(
+              onPressed: _openingRecharge ? null : () => _rechargeCard(context),
+              style: _rechargeStyle(context),
+              child: Text(_openingRecharge ? S.tr('打开中…') : S.tr('充值'),
+                  style: const TextStyle(fontSize: AppTheme.fontBody)),
             ),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FilledButton(
-                onPressed:
-                    _openingRecharge ? null : () => _rechargeCard(context),
-                style: _rechargeStyle(context),
-                child: Text(_openingRecharge ? '打开中…' : '充值',
-                    style: const TextStyle(fontSize: AppTheme.fontBody)),
+            manualUpdateButton(context, busy: _updating, onTap: _manualUpdate),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Flexible(
+                child: Text(S.tr('电子钱包余额'),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary,
+                        fontWeight: FontWeight.w600)),
               ),
-              const SizedBox(height: 8),
-              manualUpdateButton(context, busy: _updating, onTap: _manualUpdate),
-            ],
-          ),
-        ],
+              IconButton(
+                tooltip: _masked ? S.tr('显示余额和交易明细') : S.tr('隐藏余额和交易明细'),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(() => _masked = !_masked),
+                icon: Icon(
+                    _masked
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 18,
+                    color: context.textSecondary),
+              ),
+            ]),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                _masked ? '¥ ••••' : text,
+                style: TextStyle(
+                  fontSize: AppTheme.fontHero,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  color: context.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -415,73 +459,90 @@ class _CardBalancePageState extends State<CardBalancePage> {
 
   Widget _historyRow(BuildContext context, CardTxn t) {
     final sign = t.isIncome ? '+' : '-';
-    final color = t.isIncome ? context.dangerColor : context.textPrimary;
+    final accent = t.isIncome ? context.successColor : context.infoColor;
+    final place = _readablePlace(t.place);
+    final detail = [_dayTag(t.time), _shortTime(t.time), place]
+        .where((text) => text.isNotEmpty)
+        .join('  ');
+    final narrow = MediaQuery.sizeOf(context).width < 350 ||
+        MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) > 17;
+    final label =
+        TextStyle(fontSize: AppTheme.fontCaption, color: context.textSecondary);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          if (!narrow) ...[
+            CircleAvatar(
+              backgroundColor: accent.withValues(alpha: .12),
+              radius: 16,
+              child: Icon(
+                  t.isIncome
+                      ? Icons.south_west_rounded
+                      : Icons.north_east_rounded,
+                  size: 17,
+                  color: accent),
+            ),
+            const SizedBox(width: 10),
+          ],
           Expanded(
+            flex: 3,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  t.title.isEmpty ? (t.isIncome ? '充值' : '消费') : t.title,
-                  maxLines: 1,
+                  t.title.isEmpty
+                      ? (t.isIncome ? S.tr('充值') : S.tr('消费'))
+                      : t.title,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontBody,
+                      fontWeight: FontWeight.w600,
+                      color: context.textPrimary),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Text(_dayTag(t.time),
-                        style: TextStyle(
-                            fontSize: 10, color: context.textTertiary)),
-                    const SizedBox(width: 5),
-                    Text(_shortTime(t.time),
-                        style: TextStyle(
-                            fontSize: AppTheme.fontCaption, color: context.textTertiary)),
-                    if (_readablePlace(t.place).isNotEmpty) ...[
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(_readablePlace(t.place),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: AppTheme.fontCaption,
-                                color: context.textTertiary)),
-                      ),
-                    ],
-                  ],
-                ),
+                const SizedBox(height: 3),
+                Text(detail,
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: label),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '$sign${t.amountYuan.toStringAsFixed(2)}',
-                style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: FontWeight.w600,
-                    color: color),
-              ),
-              if (t.balanceYuan != null) ...[
-                const SizedBox(height: 1),
-                Text(S.trArgs('余额 {n}', {'n': t.balanceYuan!.toStringAsFixed(2)}),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '$sign${t.amountYuan.toStringAsFixed(2)}',
                     style: TextStyle(
-                        fontSize: 10, color: context.textTertiary)),
+                        fontSize: AppTheme.fontTitle,
+                        fontWeight: FontWeight.w700,
+                        color: t.isIncome
+                            ? Color.lerp(
+                                context.successColor, context.textPrimary, .38)
+                            : context.textPrimary),
+                  ),
+                ),
+                if (t.balanceYuan != null) ...[
+                  const SizedBox(height: 1),
+                  FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                          S.trArgs('余额 {n}',
+                              {'n': t.balanceYuan!.toStringAsFixed(2)}),
+                          style: label)),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  /// 只保留时间部分：`2026-10-24 12:10:53` → `12:10`。
   String _shortTime(String raw) {
     final i = raw.indexOf(' ');
     if (i < 0) return raw;
@@ -1079,7 +1140,7 @@ Widget manualUpdateButton(
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: Text(busy ? '更新中' : '手动更新',
+        child: Text(busy ? S.tr('更新中') : S.tr('手动更新'),
             style: const TextStyle(fontSize: AppTheme.fontSmall)),
       ),
     ),
