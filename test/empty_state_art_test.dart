@@ -9,6 +9,19 @@ import 'package:xiyuan_pocket/widgets/state_views.dart';
 
 /// 首页待办保留独立布局，所有空状态共享同一套小鹿插画。
 void main() {
+  test('天气小鹿区分阵雨、阵雪和雷暴，不把未知天气画成晴天', () {
+    for (final code in [51, 56, 65, 80, 82]) {
+      expect(DeerSky.fromCode(code), DeerSky.rain);
+    }
+    for (final code in [71, 77, 85, 86]) {
+      expect(DeerSky.fromCode(code), DeerSky.snow);
+    }
+    expect(DeerSky.fromCode(95), DeerSky.storm);
+    expect(DeerSky.fromCode(99), DeerSky.storm);
+    expect(DeerSky.fromCode(0), DeerSky.sun);
+    expect(DeerSky.fromCode(-1), DeerSky.unknown);
+  });
+
   testWidgets('首页待办空状态显示清单小鹿', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(

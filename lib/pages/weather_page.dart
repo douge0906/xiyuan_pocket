@@ -166,7 +166,6 @@ class _WeatherPageState extends State<WeatherPage>
 
   Widget _sky(BuildContext context, WeatherSnapshot w) {
     final top = MediaQuery.paddingOf(context).top;
-    final tint = weatherTint(context, w.code, isDay: w.isDay);
     final today = w.today;
     final desc = S.tr(WeatherService.describe(w.code));
 
@@ -212,60 +211,60 @@ class _WeatherPageState extends State<WeatherPage>
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 这一页唯一的主角。84 是一次性的 hero 字号，不进入文本层级。
-                    FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '${w.temp.round()}°',
-                          style: TextStyle(
-                            fontSize: 84,
-                            fontWeight: FontWeight.w200,
-                            height: .94,
-                            letterSpacing: -3,
-                            color: context.textPrimary,
-                          ),
-                        )),
-                    const SizedBox(height: 8),
-                    Text(
-                      '$desc · ${S.trArgs('体感 {t}°', {
-                            't': w.feelsLike.round().toString()
-                          })}',
-                      style: TextStyle(
-                        fontSize: AppTheme.fontTitle,
-                        fontWeight: FontWeight.w500,
-                        color: context.textPrimary,
-                      ),
-                    ),
-                    if (today != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        S.trArgs('最低 {l}° · 最高 {h}°', {
-                          'l': today.low?.round().toString() ?? '—',
-                          'h': today.high?.round().toString() ?? '—',
-                        }),
-                        style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          color: context.textSecondary,
+          LayoutBuilder(
+              builder: (context, constraints) => Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // 这一页唯一的主角。84 是一次性的 hero 字号，不进入文本层级。
+                            FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${w.temp.round()}°',
+                                  style: TextStyle(
+                                    fontSize: 84,
+                                    fontWeight: FontWeight.w200,
+                                    height: .94,
+                                    letterSpacing: -3,
+                                    color: context.textPrimary,
+                                  ),
+                                )),
+                            const SizedBox(height: 8),
+                            Text(
+                              '$desc · ${S.trArgs('体感 {t}°', {
+                                    't': w.feelsLike.round().toString()
+                                  })}',
+                              style: TextStyle(
+                                fontSize: AppTheme.fontTitle,
+                                fontWeight: FontWeight.w500,
+                                color: context.textPrimary,
+                              ),
+                            ),
+                            if (today != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                S.trArgs('最低 {l}° · 最高 {h}°', {
+                                  'l': today.low?.round().toString() ?? '—',
+                                  'h': today.high?.round().toString() ?? '—',
+                                }),
+                                style: TextStyle(
+                                  fontSize: AppTheme.fontSmall,
+                                  color: context.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
+                      SizedBox(
+                        width: math.min(212, constraints.maxWidth * .50),
+                        child: DeerWeatherScene(
+                            code: w.code, isDay: w.isDay, temperature: w.temp),
+                      ),
                     ],
-                  ],
-                ),
-              ),
-              WeatherGlyph(
-                code: w.code,
-                isDay: w.isDay,
-                size: 96,
-                color: tint,
-              ),
-            ],
-          ),
+                  )),
           const SizedBox(height: 8),
           Text(
             [
@@ -421,74 +420,77 @@ class _WeatherPageState extends State<WeatherPage>
           const SizedBox(height: 10),
           SizedBox(
             height: 48 + MediaQuery.textScalerOf(context).scale(60),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: list.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 2),
-              itemBuilder: (context, i) {
-                final h = list[i];
-                // 只在真的是当前小时时才写「现在」；数据滞后时显示小时数更诚实。
-                final isNow = h.time.year == now.year &&
-                    h.time.month == now.month &&
-                    h.time.day == now.day &&
-                    h.time.hour == now.hour;
-                final day = isNow
-                    ? w.isDay
-                    : h.isDay ?? (h.time.hour >= 6 && h.time.hour < 18);
-                return Container(
-                  width: MediaQuery.textScalerOf(context)
-                      .scale(56)
-                      .clamp(56.0, 150.0),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isNow
-                        ? context.textPrimary.withValues(alpha: .08)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        maxLines: 1,
-                        isNow ? S.tr('现在') : '${h.time.hour} 时',
-                        style: TextStyle(
-                          fontSize: AppTheme.fontCaption,
+            child: LayoutBuilder(builder: (context, constraints) {
+              // 按可用宽度放下完整的小时列，避免最右一列的数字被切掉。
+              final width =
+                  MediaQuery.textScalerOf(context).scale(56).clamp(56.0, 150.0);
+              final count = math.max(1, (constraints.maxWidth / width).floor());
+              return ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: list.length,
+                itemExtent: constraints.maxWidth / count,
+                itemBuilder: (context, i) {
+                  final h = list[i];
+                  // 只在真的是当前小时时才写「现在」；数据滞后时显示小时数更诚实。
+                  final isNow = h.time.year == now.year &&
+                      h.time.month == now.month &&
+                      h.time.day == now.day &&
+                      h.time.hour == now.hour;
+                  final day = isNow
+                      ? w.isDay
+                      : h.isDay ?? (h.time.hour >= 6 && h.time.hour < 18);
+                  return Container(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(
+                      color: isNow
+                          ? context.textPrimary.withValues(alpha: .08)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          maxLines: 1,
+                          isNow ? S.tr('现在') : '${h.time.hour} 时',
+                          style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            color: isNow
+                                ? context.textPrimary
+                                : context.textTertiary,
+                          ),
+                        ),
+                        WeatherGlyph(
+                          code: isNow ? w.code : h.code,
+                          isDay: day,
+                          size: 18,
                           color: isNow
                               ? context.textPrimary
-                              : context.textTertiary,
+                              : weatherTint(context, h.code, isDay: day),
                         ),
-                      ),
-                      WeatherGlyph(
-                        code: isNow ? w.code : h.code,
-                        isDay: day,
-                        size: 18,
-                        color: isNow
-                            ? context.textPrimary
-                            : weatherTint(context, h.code, isDay: day),
-                      ),
-                      Text(
-                        maxLines: 1,
-                        '${(isNow ? w.temp : h.temp).round()}°',
-                        style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          fontWeight: FontWeight.w600,
-                          color: context.textPrimary,
+                        Text(
+                          maxLines: 1,
+                          '${(isNow ? w.temp : h.temp).round()}°',
+                          style: TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            fontWeight: FontWeight.w600,
+                            color: context.textPrimary,
+                          ),
                         ),
-                      ),
-                      Text(
-                        maxLines: 1,
-                        h.rainChance == null ? '--' : '${h.rainChance}%',
-                        style: TextStyle(
-                          fontSize: AppTheme.fontCaption,
-                          color: AppTheme.info.withValues(alpha: .9),
+                        Text(
+                          maxLines: 1,
+                          h.rainChance == null ? '--' : '${h.rainChance}%',
+                          style: TextStyle(
+                            fontSize: AppTheme.fontCaption,
+                            color: AppTheme.info.withValues(alpha: .9),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            }),
           ),
         ],
       ),

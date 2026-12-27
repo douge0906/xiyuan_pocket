@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+part 'deer_weather.dart';
+
 /// 同一个锡小鹿轮廓，不同动作和道具。小尺寸也直接绘制，不依赖网络图片。
 enum EmptyArtVariant {
   box,
@@ -146,6 +148,67 @@ class _DeerDrawing {
         v == EmptyArtVariant.game;
     final quiet = v == EmptyArtVariant.offline;
     final curious = v == EmptyArtVariant.search;
+    _face(happy: happy, quiet: quiet, curious: curious);
+    if (quiet) {
+      oval(122, 34, 43, 19, paper);
+      oval(119, 27, 22, 21, paper);
+      line(108, 19, 134, 45, ink, 5);
+      line(126, 51, 122, 58, const Color(0xFF59BDFF), 4);
+    }
+    if (happy) {
+      sparkle(128, 40, 9, gold);
+      line(27, 23, 22, 16, pink, 4);
+      line(137, 18, 143, 13, mint, 4);
+    }
+    switch (v) {
+      case EmptyArtVariant.box:
+        _openBox();
+      case EmptyArtVariant.parcel:
+        _parcel();
+      case EmptyArtVariant.inbox:
+      case EmptyArtVariant.subscribe:
+        _mail(v == EmptyArtVariant.subscribe);
+      case EmptyArtVariant.search:
+        _lens();
+        return;
+      case EmptyArtVariant.offline:
+        _plug();
+        return;
+      case EmptyArtVariant.book:
+        _book();
+      case EmptyArtVariant.wallet:
+        _wallet();
+      case EmptyArtVariant.classroom:
+        _school();
+      case EmptyArtVariant.printer:
+        _printer();
+      case EmptyArtVariant.game:
+        _game();
+      case EmptyArtVariant.lock:
+        _lock();
+      case EmptyArtVariant.done:
+        _done();
+      case EmptyArtVariant.identity:
+        _badge();
+      case EmptyArtVariant.calendar:
+      case EmptyArtVariant.report:
+      case EmptyArtVariant.todo:
+      case EmptyArtVariant.note:
+      case EmptyArtVariant.upload:
+      case EmptyArtVariant.download:
+        _document(v);
+    }
+    for (final side in [-1, 1]) {
+      final x = side.toDouble();
+      final reach =
+          v == EmptyArtVariant.done || v == EmptyArtVariant.lock ? 25 : 32;
+      line(80 + x * (reach + 11), 118, 80 + x * reach, 126, ink, 17);
+      line(80 + x * (reach + 11), 116, 80 + x * reach, 124, hand, 15);
+      oval(80 + x * reach, 121, 6, 4, const Color(0xFFB89CFF));
+    }
+  }
+
+  void _face({bool happy = false, bool quiet = false, bool curious = false}) {
     // 鹿角与探出画面的耳朵沿用应用图标的造型。
     c.save();
     c.translate(80, 85);
@@ -230,63 +293,6 @@ class _DeerDrawing {
           2.8);
     }
     c.restore();
-    if (quiet) {
-      oval(122, 34, 43, 19, paper);
-      oval(119, 27, 22, 21, paper);
-      line(108, 19, 134, 45, ink, 5);
-      line(126, 51, 122, 58, const Color(0xFF59BDFF), 4);
-    }
-    if (happy) {
-      sparkle(128, 40, 9, gold);
-      line(27, 23, 22, 16, pink, 4);
-      line(137, 18, 143, 13, mint, 4);
-    }
-    switch (v) {
-      case EmptyArtVariant.box:
-        _openBox();
-      case EmptyArtVariant.parcel:
-        _parcel();
-      case EmptyArtVariant.inbox:
-      case EmptyArtVariant.subscribe:
-        _mail(v == EmptyArtVariant.subscribe);
-      case EmptyArtVariant.search:
-        _lens();
-        return;
-      case EmptyArtVariant.offline:
-        _plug();
-        return;
-      case EmptyArtVariant.book:
-        _book();
-      case EmptyArtVariant.wallet:
-        _wallet();
-      case EmptyArtVariant.classroom:
-        _school();
-      case EmptyArtVariant.printer:
-        _printer();
-      case EmptyArtVariant.game:
-        _game();
-      case EmptyArtVariant.lock:
-        _lock();
-      case EmptyArtVariant.done:
-        _done();
-      case EmptyArtVariant.identity:
-        _badge();
-      case EmptyArtVariant.calendar:
-      case EmptyArtVariant.report:
-      case EmptyArtVariant.todo:
-      case EmptyArtVariant.note:
-      case EmptyArtVariant.upload:
-      case EmptyArtVariant.download:
-        _document(v);
-    }
-    for (final side in [-1, 1]) {
-      final x = side.toDouble();
-      final reach =
-          v == EmptyArtVariant.done || v == EmptyArtVariant.lock ? 25 : 32;
-      line(80 + x * (reach + 11), 118, 80 + x * reach, 126, ink, 17);
-      line(80 + x * (reach + 11), 116, 80 + x * reach, 124, hand, 15);
-      oval(80 + x * reach, 121, 6, 4, const Color(0xFFB89CFF));
-    }
   }
 
   void _parcel() {
