@@ -135,6 +135,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('服务数量排除隐藏项，搜索和清除后收藏星标保持一致', (tester) async {
+    final target = mainServices.first;
+    final hidden = mainServices.last;
+    await StorageService.saveHiddenServices([hidden.id]);
+    await StorageService.saveFavoriteServices([target.id, hidden.id]);
+    await pumpPage(tester);
+    expect(find.text('${mainServices.length - 1} 项服务'), findsOneWidget);
+    expect(find.text('1 项收藏'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), target.id);
+    await tester.pumpAndSettle();
+    expect(find.text('1 个结果'), findsOneWidget);
+    expect(tester.widget<ServiceTile>(find.byType(ServiceTile)).favorite, isTrue);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 项收藏'), findsOneWidget);
+    expect(find.text(hidden.name), findsNothing);
+  });
+
   testWidgets('收藏在两种形态下都钉在最上面', (tester) async {
     // 拿一个非首位的服务，才能证明「提上去」而不是「本来就在最上面」。
     final target = mainServices[6];

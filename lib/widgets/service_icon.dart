@@ -1,5 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../models/service_group.dart';
+import '../theme/app_theme.dart';
+
+/// 经典模式下同一分组共用一个图标色，其他风格使用各自的调色板。
+Color serviceIconColor(BuildContext context, String group, Color fallback) {
+  if (!context.designStyle.isClassic) return fallback;
+  final color = switch (group) {
+    ServiceGroup.academic => const Color(0xFF7250CF),
+    ServiceGroup.study => const Color(0xFF2B69BF),
+    ServiceGroup.tools => const Color(0xFF147E77),
+    ServiceGroup.campus => const Color(0xFFB3601A),
+    ServiceGroup.recreation => const Color(0xFFC44772),
+    _ => fallback,
+  };
+  return context.isDark ? Color.lerp(color, Colors.white, .40)! : color;
+}
+
 /// 服务图标：优先使用 [logoAsset] 本地图片，没有就退回 Material 图标。
 ///
 /// 品牌类服务（如菜鸟驿站）用官方 logo，其余服务仍走原来的 icon + 配色逻辑。

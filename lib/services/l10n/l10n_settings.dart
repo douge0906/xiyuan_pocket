@@ -4,6 +4,8 @@ const Map<String, String> enSettings = {
   '服务': 'Services',
   '服务管理': 'Manage Services',
   '我的收藏': 'My Favorites',
+  '{n} 项服务': '{n} services',
+  '{n} 项收藏': '{n} favorites',
   '搜索服务': 'Search services',
   '清除搜索': 'Clear search',
   '最近使用': 'Recently Used',

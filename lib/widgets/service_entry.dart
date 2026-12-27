@@ -47,7 +47,7 @@ class ServiceEntry extends StatelessWidget {
         child: Row(children: [
           ServiceIcon(
             icon: tool.icon,
-            color: tint,
+            color: serviceIconColor(context, tool.group, tint),
             logoAsset: tool.logoAsset,
             size: 22,
           ),

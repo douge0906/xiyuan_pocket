@@ -21,8 +21,14 @@ import 'service_icon.dart';
 class ServiceTile extends StatefulWidget {
   final ToolModel tool;
   final VoidCallback onTap;
+  final bool favorite;
 
-  const ServiceTile({super.key, required this.tool, required this.onTap});
+  const ServiceTile({
+    super.key,
+    required this.tool,
+    required this.onTap,
+    this.favorite = false,
+  });
 
   @override
   State<ServiceTile> createState() => _ServiceTileState();
@@ -241,7 +247,7 @@ class _ServiceTileState extends State<ServiceTile>
     final bgColor = t.style.isClassic
         ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
         : t.surface;
-    final iconColor = t.style.isClassic ? AppTheme.primaryColor : t.accent;
+    final iconColor = serviceIconColor(context, tool.group, t.accent);
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
     final paletteColor =
         t.accentPalette[tool.id.hashCode.abs() % t.accentPalette.length];
@@ -490,6 +496,8 @@ class _ServiceTileState extends State<ServiceTile>
           ),
         ),
         const SizedBox(width: 8),
+        if (widget.favorite)
+          Icon(Icons.star_rounded, size: 17, color: context.warningColor),
         Icon(Icons.chevron_right_rounded, size: 20, color: subColor),
       ],
     );
