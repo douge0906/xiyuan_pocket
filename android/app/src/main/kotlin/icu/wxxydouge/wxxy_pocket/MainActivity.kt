@@ -322,21 +322,57 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // 2026-11-03：省电 / 后台限制诊断桥（任务六「查为什么关闭后台后不提醒」）。
-        // 菜鸟驿站风控 WebView：淘宝的 cookie2 是 HttpOnly，document.cookie 读不到，
-        // 必须走系统 CookieManager 取整段 Cookie 头。
+        // 只允许菜鸟验证使用指定站点，不能读写其他服务的 WebView 会话。
+        val pickupOrigins = setOf(
+            "https://www.taobao.com", "https://login.m.taobao.com",
+            "https://h5api.m.taobao.com", "https://pages-fast.m.taobao.com",
+            "https://passport.taobao.com", "https://www.cainiao.com"
+        )
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "wxxy/cainiao_cookie"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "cookie" -> {
-                    val url = call.argument<String>("url") ?: "https://www.taobao.com"
+                    val url = call.argument<String>("url")
+                    if (url == null || url !in pickupOrigins) {
+                        result.success("")
+                        return@setMethodCallHandler
+                    }
                     try {
                         val cookie = android.webkit.CookieManager.getInstance().getCookie(url) ?: ""
                         result.success(cookie)
                     } catch (e: Exception) {
                         result.success("")
+                    }
+                }
+                "clear" -> {
+                    try {
+                        val manager = android.webkit.CookieManager.getInstance()
+                        val removals = mutableSetOf<Pair<String, String>>()
+                        for (url in pickupOrigins) {
+                            val host = url.substringAfter("https://")
+                            val domains = mutableListOf("")
+                            var domain = host
+                            while (domain.contains('.')) {
+                                domains.add("; Domain=$domain")
+                                domain = domain.substringAfter('.')
+                            }
+                            val names = manager.getCookie(url).orEmpty().split(';')
+                                .map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
+                            for (name in names) for (suffix in domains) {
+                                removals.add(url to "$name=; Max-Age=0; Path=/; Secure; HttpOnly$suffix")
+                            }
+                        }
+                        var pending = removals.size
+                        if (pending == 0) result.success(null)
+                        for ((url, value) in removals) {
+                            manager.setCookie(url, value) {
+                                if (--pending == 0) result.success(null)
+                            }
+                        }
+                    } catch (_: Exception) {
+                        result.error("cookie_clear", "WebView cookie cleanup failed", null)
                     }
                 }
                 else -> result.notImplemented()

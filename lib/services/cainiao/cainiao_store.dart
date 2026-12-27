@@ -1,164 +1,226 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// 菜鸟（淘宝）会话的本机存储。
-///
-/// ## 存什么
-///
-/// * `cookie` —— 淘宝登录后的整份 cookie 罐（`cookie2` / `unb` / `_m_h5_tk` …）。
-///   它就是凭据本身，等价于账号密码，只能进 `flutter_secure_storage`。
-/// * `meta` —— 昵称、手机号尾号这些展示用信息（JSON），不涉密但同处一份文件。
-/// * `packages` —— 最近一次包裹列表缓存（JSON），断网时也能看上次的结果。
-///
-/// ## 为什么缓存写在普通 SharedPreferences 里
-///
-/// 包裹列表包含取件码与手机尾号，比 cookie 略轻，但也不该明文落盘在
-/// 可被其他 App 读的位置。统一放 secure storage，量很小（几百字节），
-/// 换来的是「清数据只清一处」：见 [clear]。
+import '../storage_service.dart';
+
+/// 发起异步操作时固定学校账号和本次菜鸟登录，不能在请求结束时重新取值。
+typedef CainiaoEpoch = ({int account, int session});
+typedef CainiaoCache = ({DateTime at, List<Map<String, dynamic>> rows});
+typedef CainiaoSnapshot = ({
+  Map<String, String> cookies,
+  Map<String, String> meta,
+  CainiaoCache? packages,
+  Set<String> removed,
+});
+
+/// 仅保留当前账号的一份加密记录。退出、换号和迟到的写入都经过同一队列。
 class CainiaoStore {
   CainiaoStore._();
 
-  static const FlutterSecureStorage _secure = FlutterSecureStorage();
-
-  static const String _kCookies = 'cainiao_cookies';
-  static const String _kMeta = 'cainiao_meta';
-  static const String _kPackages = 'cainiao_packages';
-  static const String _kRemoved = 'cainiao_removed';
-
-  static const Duration packagesTtl = Duration(minutes: 10);
-
-  static Map<String, String>? _cookieCache;
-
-  // ---------------------------------------------------------------- 会话
-
-  /// 读取 cookie 罐；没有就返回 null（未登录）。
-  static Future<Map<String, String>?> loadCookies() async {
-    if (_cookieCache != null) return Map.of(_cookieCache!);
-    try {
-      final raw = await _secure.read(key: _kCookies);
-      if (raw == null || raw.isEmpty) return null;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return null;
-      final jar = <String, String>{};
-      decoded.forEach((k, v) {
-        final key = k.toString().trim();
-        final val = v?.toString() ?? '';
-        if (key.isNotEmpty && val.isNotEmpty) jar[key] = val;
-      });
-      if (jar.isEmpty) return null;
-      _cookieCache = jar;
-      return Map.of(jar);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<void> saveCookies(Map<String, String> jar) async {
-    _cookieCache = Map.of(jar);
-    try {
-      await _secure.write(key: _kCookies, value: jsonEncode(jar));
-    } catch (_) {
-      // 写失败不阻断本次使用：内存里还有。
-    }
-  }
-
-  /// 当前登录账号的展示信息：`{"nick":"…","mobileTail":"7576"}`。
-  static Future<Map<String, String>> loadMeta() async {
-    try {
-      final raw = await _secure.read(key: _kMeta);
-      if (raw == null || raw.isEmpty) return const {};
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return const {};
-      return decoded.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  static Future<void> saveMeta(Map<String, String> meta) async {
-    try {
-      await _secure.write(key: _kMeta, value: jsonEncode(meta));
-    } catch (_) {}
-  }
-
-  static Future<bool> hasSession() async =>
-      (await loadCookies()) != null;
-
-  // ---------------------------------------------------------------- 包裹缓存
-
-  static Future<void> savePackages(List<Map<String, dynamic>> rows) async {
-    try {
-      await _secure.write(
-        key: _kPackages,
-        value: jsonEncode({
-          'at': DateTime.now().millisecondsSinceEpoch,
-          'rows': rows,
-        }),
+  static const _secure = FlutterSecureStorage();
+  static const _key = 'cainiao_session_v2';
+  static const _legacy = [
+    'cainiao_cookies',
+    'cainiao_meta',
+    'cainiao_packages',
+    'cainiao_removed'
+  ];
+  static const packagesTtl = Duration(minutes: 10);
+  static const _web = MethodChannel('wxxy/cainiao_cookie');
+  static final revision = ValueNotifier<int>(0);
+  static CainiaoEpoch get epoch => (
+        account: StorageService.accountRevision.value,
+        session: revision.value,
       );
-    } catch (_) {}
-  }
 
-  /// 读缓存包裹；过期返回 null（调用方应重新拉取）。
-  static Future<List<Map<String, dynamic>>?> loadPackages({
-    bool allowStale = false,
-  }) async {
+  static Future<void>? _tail;
+  static Future<T> _serial<T>(Future<T> Function() action) async {
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
     try {
-      final raw = await _secure.read(key: _kPackages);
-      if (raw == null || raw.isEmpty) return null;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return null;
-      final at = (decoded['at'] as num?)?.toInt();
-      if (!allowStale && at != null) {
-        final age = DateTime.now().millisecondsSinceEpoch - at;
-        if (age > packagesTtl.inMilliseconds) return null;
-      }
-      final rows = decoded['rows'];
-      if (rows is! List) return null;
-      return rows
-          .whereType<Map>()
-          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-          .toList(growable: false);
-    } catch (_) {
-      return null;
+      if (previous != null) await previous;
+      return await action();
+    } finally {
+      if (identical(_tail, done.future)) _tail = null;
+      done.complete();
     }
   }
 
-  // ---------------------------------------------------------------- 本地已取
-
-  /// 读本机标记为「已取件并移除」的运单号集合（归一化：去空格转大写）。
-  static Future<Set<String>> loadRemoved() async {
-    try {
-      final raw = await _secure.read(key: _kRemoved);
-      if (raw == null || raw.isEmpty) return <String>{};
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return <String>{};
-      return decoded
-          .map((e) => e.toString().trim().toUpperCase())
-          .where((e) => e.isNotEmpty)
-          .toSet();
-    } catch (_) {
-      return <String>{};
-    }
-  }
-
-  static Future<void> saveRemoved(Set<String> values) async {
-    try {
-      final cleaned = values
-          .map((e) => e.trim().toUpperCase())
-          .where((e) => e.isNotEmpty)
-          .toList(growable: false);
-      await _secure.write(key: _kRemoved, value: jsonEncode(cleaned));
-    } catch (_) {}
-  }
-
-  /// 退出登录 / 清数据：会话、meta、缓存全清。
-  static Future<void> clear() async {
-    _cookieCache = null;
-    for (final key in [_kCookies, _kMeta, _kPackages, _kRemoved]) {
+  static Future<void> _dropLegacy() async {
+    // 旧版没有可核实的归属，不能把历史会话自动交给升级后的首位使用者。
+    for (final key in _legacy) {
       try {
         await _secure.delete(key: key);
       } catch (_) {}
     }
+  }
+
+  static Future<String> _owner() async =>
+      StorageService.accountKey(await SharedPreferences.getInstance()) ??
+      'guest';
+
+  static Future<Map<String, dynamic>> _record(String owner) async {
+    final raw = await _secure.read(key: _key);
+    if (raw == null) return {};
+    try {
+      final data = jsonDecode(raw);
+      if (data is Map<String, dynamic> && data['owner'] == owner) return data;
+    } on FormatException {
+      // 无法解析的缓存不展示。
+    }
+    return {};
+  }
+
+  static Future<Map<String, dynamic>> _load() async {
+    final start = epoch;
+    try {
+      return await _serial(() async {
+        final data = await _record(await _owner());
+        return start == epoch ? data : <String, dynamic>{};
+      });
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<bool> _update(Map<String, dynamic> values, CainiaoEpoch start,
+      {bool replace = false}) async {
+    try {
+      return await _serial(() async {
+        if (start != epoch) return false;
+        final owner = await _owner();
+        final data = replace ? <String, dynamic>{} : await _record(owner);
+        if (start != epoch ||
+            (data.isEmpty && !values.containsKey('cookies'))) {
+          return false;
+        }
+        data['owner'] = owner;
+        data.addAll(values);
+        await _secure.write(key: _key, value: jsonEncode(data));
+        return start == epoch;
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Map<String, String> _strings(Object? value) => value is Map
+      ? {
+          for (final e in value.entries)
+            if (e.key is String && e.value is String && e.value.isNotEmpty)
+              e.key as String: e.value as String
+        }
+      : {};
+
+  static Future<CainiaoSnapshot?> restore() async {
+    final start = epoch;
+    await _serial(_dropLegacy);
+    final data = await _load();
+    final jar = _strings(data['cookies']);
+    if (jar.isEmpty || start != epoch) return null;
+    return (
+      cookies: jar,
+      meta: _strings(data['meta']),
+      packages: _cache(data),
+      removed: _removed(data)
+    );
+  }
+
+  static Future<Map<String, String>?> loadCookies() async =>
+      (await restore())?.cookies;
+  static Future<bool> hasSession() async => (await loadCookies()) != null;
+  static Future<Map<String, String>> loadMeta() async =>
+      _strings((await _load())['meta']);
+
+  static Future<bool> signIn(Map<String, String> cookies,
+      Map<String, String> meta, CainiaoEpoch start) {
+    if (start != epoch || cookies.isEmpty) return Future.value(false);
+    revision.value++;
+    return _update({'cookies': Map.of(cookies), 'meta': Map.of(meta)}, epoch,
+        replace: true);
+  }
+
+  static Future<bool> saveCookies(Map<String, String> jar,
+          {CainiaoEpoch? expected}) =>
+      _update({'cookies': Map.of(jar)}, expected ?? epoch);
+
+  static Future<bool> savePackages(List<Map<String, dynamic>> rows,
+          {CainiaoEpoch? expected, DateTime? at}) =>
+      _update(
+          {'rows': rows, 'at': (at ?? DateTime.now()).millisecondsSinceEpoch},
+          expected ?? epoch);
+
+  static CainiaoCache? _cache(Map<String, dynamic> data) {
+    final at = data['at'];
+    final rows = data['rows'];
+    if (at is! int || rows is! List || at <= 0 || at > 8640000000000000) {
+      return null;
+    }
+    return (
+      at: DateTime.fromMillisecondsSinceEpoch(at),
+      rows: rows.whereType<Map<String, dynamic>>().toList(growable: false)
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>?> loadPackages(
+      {bool allowStale = false}) async {
+    final cache = _cache(await _load());
+    if (cache == null) return null;
+    final age = DateTime.now().difference(cache.at);
+    if (!allowStale && (age.isNegative || age > packagesTtl)) return null;
+    return cache.rows;
+  }
+
+  static Future<Set<String>> loadRemoved() async => _removed(await _load());
+
+  static Set<String> _removed(Map<String, dynamic> data) {
+    final raw = data['removed'];
+    if (raw is! List) return {};
+    return raw
+        .whereType<String>()
+        .map((s) => s.trim().toUpperCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+  }
+
+  static Future<bool> saveRemoved(Set<String> values,
+          {CainiaoEpoch? expected}) =>
+      _update({'removed': values.toList()}, expected ?? epoch);
+
+  /// 只清本服务使用的网页 Cookie，不影响校园网、一卡通等 WebView。
+  static Future<bool> clearWebSession() async {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    try {
+      await _web
+          .invokeMethod<void>('clear')
+          .timeout(const Duration(seconds: 3));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> clear() async {
+    // 必须在第一个 await 前使全部在途请求过期。
+    revision.value++;
+    final clearing = _serial(() async {
+      try {
+        await _secure.delete(key: _key);
+      } catch (_) {
+        try {
+          await _secure.write(key: _key, value: '{}');
+        } catch (_) {}
+      }
+      await _dropLegacy();
+    });
+    // 原生 WebView 可能尚未初始化，不让它阻塞安全存储的读取或下次登录。
+    await Future.wait<void>([clearing, clearWebSession().then<void>((_) {})]);
   }
 }

@@ -24,6 +24,7 @@ import 'user/user_cards.dart';
 import 'settings_page.dart';
 import 'widget_hub_page.dart';
 import '../services/data_wipe.dart';
+import '../services/cainiao/cainiao_store.dart';
 import '../widgets/coach_tip.dart';
 import '../services/current_tab.dart';
 import '../services/auth_gate.dart';
@@ -619,6 +620,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   /// 账号，却连待办、课表和字号主题一起丢了，而且和设置页的「清除所有数据」
   /// 变成两个入口做同一件事。
   Future<void> _logout({bool wipe = false}) async {
+    // 普通退出也必须先作废菜鸟的在途请求。全量清除由 DataWipe 统一处理。
+    if (!wipe) await CainiaoStore.clear();
     // 先撤销控制台会话，再清本地数据 —— 清空后就没有设备令牌可用了。
     await ControlService.logout();
     // 2026-10-13：退出时把内存里的教务会话也清掉 ——

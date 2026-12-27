@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -52,6 +51,7 @@ class CainiaoClient {
 
   /// 当前 cookie 罐（可变，调用后自动存回 [CainiaoStore]）。
   final Map<String, String> jar;
+  final CainiaoEpoch _epoch = CainiaoStore.epoch;
   final Random _random;
   final http.Client? _httpClient;
 
@@ -64,15 +64,15 @@ class CainiaoClient {
       'mtop.cainiao.pickup.search.queryMultiStationPackages';
   static const String apiMultiOneSearch =
       'mtop.cainiao.pickup.search.multiOneSearch';
-  static const String apiAliveProbe =
-      'mtop.cainiao.pickup.search.getTimeStamp';
+  static const String apiAliveProbe = 'mtop.cainiao.pickup.search.getTimeStamp';
 
   static const int pageSize = 10;
 
   /// 从本机存储恢复会话；没有就返回 null。
   static Future<CainiaoClient?> fromStore() async {
+    final start = CainiaoStore.epoch;
     final jar = await CainiaoStore.loadCookies();
-    if (jar == null || jar.isEmpty) return null;
+    if (start != CainiaoStore.epoch || jar == null || jar.isEmpty) return null;
     return CainiaoClient(jar);
   }
 
@@ -111,7 +111,7 @@ class CainiaoClient {
         'pageSize': pageSize,
       });
       final list = _stationList(body);
-      if (list is! List || list.isEmpty) break;
+      if (list.isEmpty) break;
       for (final raw in list) {
         final item = _asMap(raw);
         if (item == null) continue;
@@ -137,52 +137,9 @@ class CainiaoClient {
         final acc = byKey.putIfAbsent(
             key, () => _StationAccum(name, address, stationId));
 
-        final groups = item['groupList'];
-        final parcels = <Map<String, dynamic>>[];
-        if (groups is List) {
-          for (final g in groups) {
-            final gm = _asMap(g);
-            if (gm == null) continue;
-            final wb = gm['certainPickupWaybillList'] ??
-                gm['waybillList'] ??
-                gm['list'];
-            const keys = [
-              'packageList',
-              'packages',
-              'pkgList',
-              'waybillList',
-              'cabinetPackages',
-              'packageDTOList',
-              'mailNoList',
-              'list',
-            ];
-            if (wb is List) {
-              parcels.addAll(wb.map(_asMap).whereType<Map<String, dynamic>>());
-            } else {
-              for (final k in keys) {
-                final v = gm[k];
-                if (v is List) {
-                  parcels
-                      .addAll(v.map(_asMap).whereType<Map<String, dynamic>>());
-                }
-              }
-            }
-          }
-        }
-        // 兜底：某些版本直接把包裹挂在 item 上。
-        for (final k in const [
-          'certainPickupWaybillList',
-          'packageList',
-          'packages',
-          'pkgList',
-        ]) {
-          final v = item[k];
-          if (v is List) {
-            parcels.addAll(v.map(_asMap).whereType<Map<String, dynamic>>());
-          }
-        }
-        for (final p in parcels) {
-          final parcel = _parseParcel(p, stationId: stationId, stationName: name);
+        for (final p in _parcels(item)) {
+          final parcel =
+              _parseParcel(p, stationId: stationId, stationName: name);
           if (parcel != null) acc.add(parcel);
         }
       }
@@ -268,7 +225,7 @@ class CainiaoClient {
         'pageSize': pageSize,
       });
       final list = _stationList(body);
-      if (list is! List || list.isEmpty) break;
+      if (list.isEmpty) break;
       final found = _findCodeInList(list, waybillNo);
       if (found != null) return found;
     }
@@ -277,39 +234,57 @@ class CainiaoClient {
 
   /// 列表接口的真实路径是 data.data.stationPackageAssembleList；
   /// 兼容个别版本只包一层 data。
-  static dynamic _stationList(Map<String, dynamic> body) {
-    final inner = _nested(body, ['data', 'data', 'stationPackageAssembleList']);
-    if (inner is List) return inner;
-    return _nested(body, ['data', 'stationPackageAssembleList']);
+  static List<dynamic> _stationList(Map<String, dynamic> body) {
+    final data = _asMap(body['data']);
+    final inner = _asMap(data?['data']);
+    final list = inner?['stationPackageAssembleList'] ??
+        data?['stationPackageAssembleList'];
+    // 网关成功不代表业务成功。不能用一个格式错误的响应清空有效缓存。
+    if (data?['success'] == false ||
+        inner?['success'] == false ||
+        list is! List ||
+        list.any((item) => item is! Map)) {
+      throw const CainiaoException(CainiaoErrorKind.parse, '包裹数据暂时不可用，请稍后重试');
+    }
+    return list;
+  }
+
+  /// 同时兼容按组和直接挂在驿站下的包裹。展示与补码必须遍历同一组字段。
+  static Iterable<Map<String, dynamic>> _parcels(
+      Map<String, dynamic> item) sync* {
+    const keys = [
+      'certainPickupWaybillList',
+      'waybillList',
+      'packageList',
+      'packages',
+      'pkgList',
+      'cabinetPackages',
+      'packageDTOList',
+      'mailNoList',
+      'list',
+    ];
+    final groups = item['groupList'];
+    for (final container in [if (groups is List) ...groups, item]) {
+      final group = _asMap(container);
+      if (group == null) continue;
+      for (final key in keys) {
+        final values = group[key];
+        if (values is List) {
+          yield* values.map(_asMap).whereType<Map<String, dynamic>>();
+        }
+      }
+    }
   }
 
   String? _findCodeInList(List<dynamic> list, String waybillNo) {
     for (final raw in list) {
       final item = _asMap(raw);
       if (item == null) continue;
-      final groups = item['groupList'];
-      final parcels = <Map<String, dynamic>>[];
-      if (groups is List) {
-        for (final g in groups) {
-          final gm = _asMap(g);
-          if (gm == null) continue;
-          for (final k in const [
-            'certainPickupWaybillList',
-            'waybillList',
-            'list',
-            'packageList',
-            'packages',
-            'pkgList',
-          ]) {
-            final v = gm[k];
-            if (v is List) {
-              parcels.addAll(v.map(_asMap).whereType<Map<String, dynamic>>());
-            }
-          }
+      for (final p in _parcels(item)) {
+        if (_str(p['waybillNo']).toUpperCase() !=
+            waybillNo.trim().toUpperCase()) {
+          continue;
         }
-      }
-      for (final p in parcels) {
-        if (_str(p['waybillNo']) != waybillNo) continue;
         final code = _str(p['pickupCode']);
         if (code.isNotEmpty && !code.contains('*')) return code;
       }
@@ -325,21 +300,25 @@ class CainiaoClient {
     Map<String, dynamic> data, {
     bool retryToken = true,
   }) async {
+    if (_epoch != CainiaoStore.epoch) {
+      throw const CainiaoException(CainiaoErrorKind.sessionExpired, '会话已结束');
+    }
     final t = DateTime.now().millisecondsSinceEpoch;
     final dataText = jsonEncode(data);
     final token = CainiaoSigner.tokenOf(jar['_m_h5_tk']);
     final sign = CainiaoSigner.sign(token: token, t: t, data: dataText);
-    final uri = Uri.parse('$_gateway${api.toLowerCase()}/${version.toLowerCase()}/'
-        '?jsv=2.6.1'
-        '&appKey=${CainiaoSigner.appKey}'
-        '&t=$t'
-        '&sign=$sign'
-        '&api=${Uri.encodeQueryComponent(api)}'
-        '&v=${Uri.encodeQueryComponent(version)}'
-        '&needLogin=true'
-        '&type=originaljson'
-        '&dataType=json'
-        '&data=${Uri.encodeQueryComponent(dataText)}');
+    final uri =
+        Uri.parse('$_gateway${api.toLowerCase()}/${version.toLowerCase()}/'
+            '?jsv=2.6.1'
+            '&appKey=${CainiaoSigner.appKey}'
+            '&t=$t'
+            '&sign=$sign'
+            '&api=${Uri.encodeQueryComponent(api)}'
+            '&v=${Uri.encodeQueryComponent(version)}'
+            '&needLogin=true'
+            '&type=originaljson'
+            '&dataType=json'
+            '&data=${Uri.encodeQueryComponent(dataText)}');
 
     final external = _httpClient != null;
     final client = _httpClient ?? http.Client();
@@ -349,17 +328,20 @@ class CainiaoClient {
       req.headers['Cookie'] = _cookieHeader();
       req.headers['Referer'] = _referer;
       req.headers['User-Agent'] = _ua;
-      final streamed =
-          await client.send(req).timeout(const Duration(seconds: 15));
-      resp = await http.Response.fromStream(streamed);
-      if (!external) client.close();
+      resp = await client
+          .send(req)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 15));
     } catch (_) {
+      throw const CainiaoException(CainiaoErrorKind.network, '网络不太好，稍后再试');
+    } finally {
       if (!external) client.close();
-      throw const CainiaoException(
-          CainiaoErrorKind.network, '网络不太好，稍后再试');
     }
 
-    _absorbCookies(resp.headers['set-cookie']);
+    if (_epoch == CainiaoStore.epoch &&
+        _absorbCookies(resp.headers['set-cookie'])) {
+      await CainiaoStore.saveCookies(jar, expected: _epoch);
+    }
 
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw CainiaoException(
@@ -371,8 +353,7 @@ class CainiaoClient {
       final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
       body = _asMap(decoded) ?? <String, dynamic>{};
     } catch (_) {
-      throw const CainiaoException(
-          CainiaoErrorKind.parse, '淘宝返回内容看不懂，请稍后重试');
+      throw const CainiaoException(CainiaoErrorKind.parse, '淘宝返回内容看不懂，请稍后重试');
     }
 
     final ret = body['ret'];
@@ -406,12 +387,11 @@ class CainiaoClient {
           CainiaoErrorKind.sessionExpired, '淘宝登录已过期，请重新登录');
     }
     if (upper.contains('LIMIT')) {
-      throw const CainiaoException(
-          CainiaoErrorKind.rateLimited, '操作过于频繁，稍后再试');
+      throw const CainiaoException(CainiaoErrorKind.rateLimited, '操作过于频繁，稍后再试');
     }
     if (ret0.contains('waybill-5026') || ret0.contains('手淘用户不存在')) {
-      throw const CainiaoException(CainiaoErrorKind.needActivate,
-          '先在手机淘宝打开一次菜鸟驿站，激活取件功能后再试');
+      throw const CainiaoException(
+          CainiaoErrorKind.needActivate, '先在手机淘宝打开一次菜鸟驿站，激活取件功能后再试');
     }
     if (upper.contains('FAIL_SYS_ILLEGAL_ACCESS')) {
       throw const CainiaoException(
@@ -429,8 +409,8 @@ class CainiaoClient {
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
   /// 把 `Set-Cookie` 里的键值吸收进罐子；值为 `deleted`/空则删掉。
-  void _absorbCookies(String? header) {
-    if (header == null || header.isEmpty) return;
+  bool _absorbCookies(String? header) {
+    if (header == null || header.isEmpty) return false;
     // http 包会把多条 Set-Cookie 用 ", " 拼成一条；按「逗号 + 新 cookie 名=」
     // 再拆开（Expires 里的逗号后面是空格 + 数字，不会误拆）。
     final parts = header.split(RegExp(r',\s*(?=[A-Za-z0-9_\-]+=)'));
@@ -449,9 +429,7 @@ class CainiaoClient {
         changed = true;
       }
     }
-    if (changed) {
-      unawaited(CainiaoStore.saveCookies(jar));
-    }
+    return changed;
   }
 
   // ------------------------------------------------------------- 解析
@@ -506,7 +484,8 @@ class CainiaoClient {
     if (value is num) {
       final n = value.toInt();
       if (n <= 0) return null;
-      return DateTime.fromMillisecondsSinceEpoch(n < 100000000000 ? n * 1000 : n);
+      return DateTime.fromMillisecondsSinceEpoch(
+          n < 100000000000 ? n * 1000 : n);
     }
     final s = value.toString().trim();
     if (s.isEmpty) return null;
@@ -519,8 +498,8 @@ class CainiaoClient {
 
   String _hex(int length) {
     const chars = '0123456789abcdef';
-    return List.generate(
-        length, (_) => chars[_random.nextInt(chars.length)]).join();
+    return List.generate(length, (_) => chars[_random.nextInt(chars.length)])
+        .join();
   }
 
   // ------------------------------------------------------------- 小工具
@@ -532,7 +511,6 @@ class CainiaoClient {
   }
 
   static String _str(dynamic v) => v == null ? '' : v.toString().trim();
-
 
   static String _firstNonEmpty(List<String> values) {
     for (final v in values) {

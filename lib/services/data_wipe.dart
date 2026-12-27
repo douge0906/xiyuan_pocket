@@ -38,6 +38,7 @@ class DataWipe {
   /// 返回被清除的 SP 键数（仅用于提示，不含敏感值）。
   static Future<int> wipeAll() async {
     int removed = 0;
+    await CainiaoStore.clear();
 
     try {
       await NotificationService.cancelAll();
@@ -89,11 +90,6 @@ class DataWipe {
     // 已下载的扫描件是这个人的资料，退出后不能留在本机
     try {
       await CprintScanStorage.clear();
-    } catch (_) {}
-
-    // 菜鸟驿站：淘宝登录态存的是 cookie，退出时一并清掉
-    try {
-      await CainiaoStore.clear();
     } catch (_) {}
 
     try {
