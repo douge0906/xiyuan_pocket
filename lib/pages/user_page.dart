@@ -40,6 +40,7 @@ import '../providers/user_config_provider.dart';
 import '../services/campus/campus_store.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../widgets/app_card.dart';
+import '../widgets/deer_art.dart';
 import '../widgets/style_chrome.dart';
 
 /// 「我的」页。
@@ -789,51 +790,19 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                   children: [
                     const SizedBox(height: 8),
 
-                    // 顶部：名称 + 版本
-                    Center(
-                      child: Column(
-                        children: [
-                          Icon(Icons.code_rounded,
-                              size: 34, color: context.textTertiary),
-                          const SizedBox(height: 10),
-                          Text(
-                            S.tr('掌上锡院'),
-                            style: TextStyle(
-                              fontSize: AppTheme.fontBody,
-                              color: context.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            'Ver: $_appVersion',
-                            style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              color: context.textTertiary,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          // 项目主页（点击在浏览器打开）
-                          GestureDetector(
-                            onTap: () => launchUrl(
-                              Uri.parse(_repoUrl),
-                              mode: LaunchMode.externalApplication,
-                            ),
-                            child: Text(
-                              _repoUrl.replaceFirst('https://', ''),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: AppTheme.fontSmall,
-                                color: context.textTertiary,
-                                decoration: TextDecoration.underline,
-                                decorationColor: context.borderColor,
-                              ),
-                            ),
-                          ),
-                        ],
+                    const Center(
+                        child: CampusDeer(CampusScene.login, width: 174)),
+                    const SizedBox(height: 10),
+                    Text(
+                      S.tr('掌上锡院'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        fontWeight: FontWeight.w600,
+                        color: context.textSecondary,
                       ),
                     ),
-
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 6),
 
                     // 标题
                     Center(
@@ -956,6 +925,33 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                       ),
                     ),
 
+                    const SizedBox(height: 32),
+                    Text(
+                      'v$_appVersion',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textTertiary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    // 项目主页（点击在浏览器打开）
+                    GestureDetector(
+                      onTap: () => launchUrl(
+                        Uri.parse(_repoUrl),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      child: Text(
+                        _repoUrl.replaceFirst('https://', ''),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          color: context.textTertiary,
+                          decoration: TextDecoration.underline,
+                          decorationColor: context.borderColor,
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 40),
                   ],
                 ),
@@ -1050,7 +1046,6 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 8),
-                    _sectionTitle(S.tr('我的信息')),
                     UserInfoCard(
                       key: _kBind,
                       name: _studentName,

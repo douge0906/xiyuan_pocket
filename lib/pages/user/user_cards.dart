@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../services/app_locale.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/campus_card_header.dart';
+import '../../widgets/deer_art.dart';
 import '../../widgets/liquid_chrome.dart';
 
 // 「我的」页的各张卡片。
@@ -86,12 +88,8 @@ class UserTitleHeader extends StatelessWidget {
   }
 }
 
-/// 身份卡：姓名 / 学号。
-///
-/// 版式（仿掌上徐工）：**行首小图标** + 标签在左、**值右对齐**，
-/// 两行之间一条**左右贯通到卡片边缘**的分割线；
-/// 单行高度统一 [rowHeight]，与页面其余「框框」保持一致。
-class UserInfoCard extends StatelessWidget {
+/// 信息卡内的显示开关只在本次浏览生效，姓名、学号和宿舍一起遮挡。
+class UserInfoCard extends StatefulWidget {
   const UserInfoCard({
     super.key,
     required this.name,
@@ -114,68 +112,88 @@ class UserInfoCard extends StatelessWidget {
   static const double rowPadding = 16;
 
   @override
+  State<UserInfoCard> createState() => _UserInfoCardState();
+}
+
+class _UserInfoCardState extends State<UserInfoCard> {
+  bool _masked = false;
+
+  @override
   Widget build(BuildContext context) {
-    return userCard(
-      context,
-      padding: EdgeInsets.zero,
+    final name = widget.name.trim();
+    final id = widget.studentId.trim();
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          _infoRow(context, Icons.account_circle_outlined, S.tr('姓名'), name),
-          Divider(height: 1, color: context.borderColor),
-          _infoRow(context, Icons.badge_outlined, S.tr('学号'), studentId),
-          Divider(height: 1, color: context.borderColor),
+          CampusCardHeader(
+            scene: CampusScene.profile,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(
+                      child: Text(S.tr('我的信息'),
+                          style: TextStyle(
+                              fontSize: AppTheme.fontSmall,
+                              fontWeight: FontWeight.w600,
+                              color: context.textSecondary))),
+                  IconButton(
+                    tooltip: _masked ? S.tr('显示个人信息') : S.tr('隐藏个人信息'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _masked = !_masked),
+                    icon: Icon(
+                        _masked
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 18,
+                        color: context.textSecondary),
+                  ),
+                ]),
+                Text(_masked ? '••••' : (name.isEmpty ? '—' : name),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontDisplay,
+                        height: 1.2,
+                        fontWeight: FontWeight.w800,
+                        color: context.textPrimary)),
+                const SizedBox(height: 7),
+                Wrap(spacing: 6, children: [
+                  Text(S.tr('学号'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          color: context.textSecondary)),
+                  Text(_masked ? '••••••••' : (id.isEmpty ? '—' : id),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: .5,
+                          color: context.textPrimary)),
+                ]),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
           _dormRow(context),
         ],
       ),
     );
   }
 
-  Widget _infoRow(
-      BuildContext context, IconData icon, String label, String value) {
-    final display = value.trim().isEmpty ? '—' : value.trim();
-    return SizedBox(
-      height: rowHeight,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: rowPadding),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: context.actionColor),
-            const SizedBox(width: 12),
-            Text(
-              label,
-              style: TextStyle(
-                  fontSize: AppTheme.fontBody, color: context.textSecondary),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                display,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  fontWeight: FontWeight.w500,
-                  color: context.textPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   /// 宿舍行：值 + 淡灰 `>`，整行可点。
   Widget _dormRow(BuildContext context) {
-    final empty = dormText.trim().isEmpty;
-    final text = empty ? S.tr('未填写') : dormText.trim();
+    final empty = widget.dormText.trim().isEmpty;
+    final text =
+        _masked ? '••••••' : (empty ? S.tr('未填写') : widget.dormText.trim());
     return InkWell(
-      onTap: onDormTap,
+      onTap: widget.onDormTap,
       child: SizedBox(
-        height: 64,
+        height: 56,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: rowPadding),
+          padding:
+              const EdgeInsets.symmetric(horizontal: UserInfoCard.rowPadding),
           child: Row(
             children: [
               Icon(Icons.bed_outlined, size: 20, color: context.actionColor),

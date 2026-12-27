@@ -29,6 +29,8 @@ const Map<String, String> enUser = {
   '已退出登录，本机课表、待办和成绩仍保留':
       'Signed out. Timetable, tasks and grades kept on this device.',
   '我的信息': 'My Info',
+  '显示个人信息': 'Show personal details',
+  '隐藏个人信息': 'Hide personal details',
   '导航': 'Navigation',
   '极简模式': 'Minimal Mode',
   '桌面小组件': 'Home Widgets',
