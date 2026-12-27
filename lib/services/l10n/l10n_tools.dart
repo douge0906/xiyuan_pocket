@@ -303,6 +303,7 @@ const Map<String, String> enTools = {
   '提交审核': 'Submit for review',
   '搜班名 / 专业 / 学院，例如：25安工': 'Search class / major / school, e.g. 25 Safety Eng.',
   '搜索课程 / 教师': 'Search course / teacher',
+  '课程 / 教师': 'Search',
   '撤销': 'Undo',
   '撤销这次上传': 'Revoke this upload',
   '撤销这次上传？': 'Revoke this upload?',

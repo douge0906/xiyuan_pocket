@@ -19,6 +19,8 @@ import '../../widgets/style_chrome.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../widgets/site_links.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/campus_card_header.dart';
+import '../../widgets/deer_art.dart';
 import '../../widgets/semester_picker.dart';
 
 /// 成绩查询（v2.4.5 起与「考试安排」彻底分开，各自独立页面）。
@@ -269,125 +271,139 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     final every = CourseStats.from(all);
 
     // 教务没回 `kcxzmc` 的学校（或老缓存）里必修会是空的。
-    // 这时退回「全部」，但下面那行会明说「未区分必修」，不含糊。
+    // 这时总览与学期小结都明确标出「全部」。
     final main = req.isEmpty ? every : req;
     final mainIsRequired = !req.isEmpty;
     final mainTag = mainIsRequired ? S.tr('必修') : S.tr('全部');
 
     final name = (state.student['xm'] ?? '').toString().trim();
-    final muted = context.textTertiary;
-
+    final time = DateTime.tryParse(state.savedAt);
+    // 英文标签较长，窄屏时让两项指标各占半行，避免单词在中间截断。
+    final separateToggle = (AppLocale.current == AppLanguage.en &&
+            MediaQuery.sizeOf(context).width < 480) ||
+        MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) > 18;
     return AppCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
-      radius: AppTheme.radiusMd,
+      radius: AppTheme.radiusLg,
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (DateTime.tryParse(state.savedAt) case final time?)
-            Text('上次同步 · ${updateTime(time)}',
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    color: context.textSecondary)),
-          Row(
-            children: [
-              Text(S.tr('总览'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      fontWeight: FontWeight.w700,
-                      color: context.textPrimary)),
-              IconButton(
-                onPressed: _showGpaInfo,
-                tooltip: S.tr('绩点口径'),
-                visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.info_outline_rounded, size: 16, color: muted),
-              ),
-              if (name.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(name,
+          CampusCardHeader(
+            scene: CampusScene.grades,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(
+                      child: Text(S.trArgs('{tag}课绩点', {'tag': mainTag}),
+                          style: TextStyle(
+                              fontSize: AppTheme.fontBody,
+                              fontWeight: FontWeight.w600,
+                              color: context.textSecondary))),
+                  IconButton(
+                    onPressed: _showGpaInfo,
+                    tooltip: S.tr('绩点口径'),
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.info_outline_rounded,
+                        size: 17, color: context.textSecondary),
+                  ),
+                ]),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text.rich(TextSpan(
+                    text: main.isEmpty ? '—' : main.gpa.toStringAsFixed(2),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontHero,
+                        height: 1.1,
+                        fontWeight: FontWeight.w800,
+                        color: context.textPrimary),
+                    children: [
+                      TextSpan(
+                          text: ' / 5.0',
+                          style: TextStyle(
+                              fontSize: AppTheme.fontBody,
+                              fontWeight: FontWeight.w500,
+                              color: context.textSecondary)),
+                    ],
+                  )),
+                ),
+                if (name.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: AppTheme.fontSmall, color: muted)),
-                ),
+                          fontSize: AppTheme.fontSmall,
+                          color: context.textPrimary)),
+                ],
+                if (time != null) ...[
+                  const SizedBox(height: 3),
+                  Text(S.trArgs('上次同步 {time}', {'time': updateTime(time)}),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textSecondary)),
+                ],
+                const SizedBox(height: 6),
               ],
-              const Spacer(),
-              if (!every.isEmpty)
-                InkWell(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  onTap: () => setState(() => _showAllStats = !_showAllStats),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_showAllStats ? S.tr('收起') : S.tr('全部 / 选修'),
-                            style: TextStyle(
-                                fontSize: AppTheme.fontCaption,
-                                color: context.textTertiary)),
-                        Icon(
-                            _showAllStats
-                                ? Icons.keyboard_arrow_up_rounded
-                                : Icons.keyboard_arrow_down_rounded,
-                            size: 15,
-                            color: muted),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _metric(S.trArgs('{tag}课绩点', {'tag': mainTag}),
-                  main.gpa.toStringAsFixed(2), ' / 5.0', context.actionColor),
-              _metric(S.trArgs('{tag}加权', {'tag': mainTag}), main.avgText, '',
-                  context.textPrimary),
-              _metric(S.trArgs('{tag}学分', {'tag': mainTag}),
-                  creditText(main.credits), '', context.textPrimary),
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 11, 12, 12),
+            child: Column(children: [
+              Row(children: [
+                _metric(S.trArgs('{tag}加权', {'tag': mainTag}), main.avgText),
+                _metric(S.trArgs('{tag}学分', {'tag': mainTag}),
+                    main.isEmpty ? '—' : creditText(main.credits)),
+                if (!every.isEmpty && !separateToggle)
+                  Expanded(
+                      flex: _compactFilters ? 3 : 2, child: _statsToggle()),
+              ]),
+              if (!every.isEmpty && separateToggle) _statsToggle(),
+              if (_showAllStats && !every.isEmpty) ...[
+                const SizedBox(height: 10),
+                Divider(height: 1, color: context.borderColor),
+                const SizedBox(height: 10),
+                _statLine(S.tr('全部'), every),
+                const SizedBox(height: 6),
+                _statLine(S.tr('选修'), ele),
+                if (unkList.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  _statLine(S.tr('未标注性质'), CourseStats.from(unkList)),
+                ],
+              ],
+            ]),
           ),
-          // 2026-11-30：按学年那一块整段删除（用户要求）。
-          // 评奖评优确实是按学年算的，但三行小字讲不清「这一年算哪几学期」，
-          // 反而把总览撑成一大块；要按学年看，用学期选择器逐学期翻更直接。
-          if (_showAllStats && !every.isEmpty) ...[
-            const SizedBox(height: 12),
-            Divider(height: 1, color: context.borderColor),
-            const SizedBox(height: 10),
-            _statLine(S.tr('全部'), every),
-            const SizedBox(height: 6),
-            _statLine(S.tr('选修'), ele),
-            if (unkList.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              _statLine(S.tr('未标注性质'), CourseStats.from(unkList)),
-            ],
-          ],
         ],
       ),
     );
   }
 
-  /// 展开区的一行：`全部 · 绩点 3.55 · 加权 86.2 · 84.0 学分`
-  Widget _statLine(String tag, CourseStats s) {
-    final muted = context.textTertiary;
-    if (s.isEmpty) {
-      return Row(
-        children: [
-          SizedBox(
-            width: 66,
-            child: Text(tag,
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    color: context.textSecondary)),
-          ),
-          Text(S.tr('暂无'),
-              style: TextStyle(fontSize: AppTheme.fontSmall, color: muted)),
-        ],
+  Widget _statsToggle() => InkWell(
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+        onTap: () => setState(() => _showAllStats = !_showAllStats),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            Flexible(
+                child: Text(_showAllStats ? S.tr('收起') : S.tr('全部 / 选修'),
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        fontWeight: FontWeight.w600,
+                        color: context.actionColor))),
+            Icon(
+                _showAllStats
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 18,
+                color: context.actionColor),
+          ]),
+        ),
       );
-    }
+
+  Widget _statLine(String tag, CourseStats s) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: 66,
@@ -395,26 +411,26 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
               style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   fontWeight: FontWeight.w600,
-                  color: context.textSecondary)),
+                  color: context.textPrimary)),
         ),
         Expanded(
           child: Text(
-            S.trArgs('绩点 {g} · 加权 {a} · {c} 学分 · {n} 门', {
-              'g': s.gpa.toStringAsFixed(2),
-              'a': s.avgText,
-              'c': creditText(s.credits),
-              'n': s.count,
-            }),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: AppTheme.fontSmall, color: muted),
+            s.isEmpty
+                ? S.tr('暂无')
+                : S.trArgs('绩点 {g} · 加权 {a} · {c} 学分 · {n} 门', {
+                    'g': s.gpa.toStringAsFixed(2),
+                    'a': s.avgText,
+                    'c': creditText(s.credits),
+                    'n': s.count,
+                  }),
+            style: TextStyle(
+                fontSize: AppTheme.fontSmall, color: context.textSecondary),
           ),
         ),
       ],
     );
   }
 
-  /// 所有学期的全部课程（不去重，一个学期一门课算一门）。
   List<Map<String, dynamic>> _allCourses() {
     final out = <Map<String, dynamic>>[];
     for (final s in _semesters) {
@@ -424,38 +440,21 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     return out;
   }
 
-  Widget _metric(String label, String value, String unit, Color color) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: TextStyle(
-                  fontSize: AppTheme.fontCaption,
-                  color: context.textSecondary)),
-          const SizedBox(height: 2),
-          Text.rich(
-            TextSpan(
-              text: value,
-              style: TextStyle(
-                  fontSize: 19, fontWeight: FontWeight.w700, color: color),
-              children: [
-                TextSpan(
-                  text: unit,
-                  style: TextStyle(
-                      fontSize: AppTheme.fontCaption,
-                      fontWeight: FontWeight.w400,
-                      color: context.textTertiary),
-                ),
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _metric(String label, String value) => Expanded(
+      flex: 2,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label,
+            style: TextStyle(
+                fontSize: AppTheme.fontSmall, color: context.textSecondary)),
+        const SizedBox(height: 2),
+        FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value,
+                style: TextStyle(
+                    fontSize: AppTheme.fontHeading,
+                    fontWeight: FontWeight.w700,
+                    color: context.textPrimary))),
+      ]));
 
   /// 所有学期的成绩平铺在一起，上方一个搜索框 + 排序统管全部。
   ///
@@ -520,10 +519,11 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     );
   }
 
-  /// 学期选择器（2026-11-04 用户 m19892 #1）。
-  ///
-  /// 一排胶囊按钮的样子太占地方，这里做成「当前值 + 下拉箭头」一行，
-  /// 点开是滚轮（[showSemesterPicker] 内部已是 CupertinoPicker）。
+  bool get _compactFilters =>
+      MediaQuery.sizeOf(context).width < 360 ||
+      MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) > 15;
+
+  /// 窄屏优先显示当前学期，点开后仍通过 [showSemesterPicker] 选择。
   Widget _buildSemesterSelector(List<Map<String, dynamic>> sections) {
     final label = _semesterFilter.isEmpty ? S.tr('全部学期') : _semesterFilter;
     final count = _semesterFilter.isEmpty
@@ -550,9 +550,11 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.event_note_rounded,
-                    size: 15, color: context.textTertiary),
-                const SizedBox(width: 5),
+                if (!_compactFilters) ...[
+                  Icon(Icons.event_note_rounded,
+                      size: 15, color: context.textTertiary),
+                  const SizedBox(width: 5),
+                ],
                 Flexible(
                   child: Text(label,
                       maxLines: 1,
@@ -563,10 +565,11 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                           color: context.textPrimary)),
                 ),
                 const SizedBox(width: 4),
-                Text('($count)',
-                    style: TextStyle(
-                        fontSize: AppTheme.fontCaption,
-                        color: context.textTertiary)),
+                if (!_compactFilters)
+                  Text('($count)',
+                      style: TextStyle(
+                          fontSize: AppTheme.fontCaption,
+                          color: context.textTertiary)),
                 Icon(Icons.expand_more_rounded,
                     size: 17, color: context.textTertiary),
               ],
@@ -603,7 +606,9 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       child: Column(
         children: [
           EmptyArt(
-              variant: EmptyArtVariant.lock, size: 76, color: context.actionColor),
+              variant: EmptyArtVariant.lock,
+              size: 76,
+              color: context.actionColor),
           const SizedBox(height: 8),
           Text(S.tr('还没有绑定统一认证账号'),
               style: TextStyle(
@@ -741,8 +746,6 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
             padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
             child: Text(
               summaryText,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                   fontSize: AppTheme.fontSmall, height: 1.35, color: muted),
             ),
@@ -788,8 +791,9 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     if (m == null) return raw;
     final a = m.group(1)!.substring(2);
     final b = m.group(2)!.substring(2);
-    // 学期号：优先认「第1/第2学期」，其次认中文「一/二」，兜底 1
+    // 兼容「第2学期」、教务短格式「2025-2026-2」和中文「一/二」。
     final half = RegExp(r'第\s*([12])').firstMatch(raw)?.group(1) ??
+        RegExp(r'^\s*\d{4}-\d{4}-([12])\s*$').firstMatch(raw)?.group(1) ??
         (raw.contains('一') ? '1' : (raw.contains('二') ? '2' : '1'));
     return '$a-$b-$half';
   }
@@ -830,12 +834,12 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   /// 排序本来就要点两次才用得上，默认顺序保留教务返回顺序（学期内按课程号）。
   Widget _buildSearchField() {
     return SizedBox(
-      height: 38,
+      height: MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) + 26,
       child: TextField(
         controller: _search,
         onChanged: (v) => setState(() => _keyword = v),
         decoration: InputDecoration(
-          hintText: S.tr('搜索课程 / 教师'),
+          hintText: _compactFilters ? S.tr('课程 / 教师') : S.tr('搜索课程 / 教师'),
           isDense: true,
           filled: true,
           fillColor: context.surfaceColor,
