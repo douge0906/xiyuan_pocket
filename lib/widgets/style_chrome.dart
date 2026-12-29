@@ -32,6 +32,7 @@ class StyledPageScaffold extends StatelessWidget {
     this.appBar,
     this.floatingActionButton,
     this.bottomNavigationBar,
+    this.safeBottom = false,
     this.previewTint,
   });
 
@@ -39,6 +40,9 @@ class StyledPageScaffold extends StatelessWidget {
   final Widget body;
   final Widget? floatingActionButton;
   final Widget? bottomNavigationBar;
+
+  /// 有自定义列表内边距的详情页应避开 Android 三键导航区。
+  final bool safeBottom;
   final Color? previewTint;
 
   @override
@@ -57,7 +61,7 @@ class StyledPageScaffold extends StatelessWidget {
           appBar: appBar,
           floatingActionButton: floatingActionButton,
           bottomNavigationBar: bottomNavigationBar,
-          body: body,
+          body: safeBottom ? SafeArea(top: false, child: body) : body,
         ),
       ),
     );

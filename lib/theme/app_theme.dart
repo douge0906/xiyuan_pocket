@@ -389,13 +389,18 @@ class AppTheme {
     final navBar = designStyle.isClassic
         ? classicCanvas(isDark)
         : tokensFor(isDark).canvas;
-    SystemChrome.setSystemUIOverlayStyle(
-      SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-        systemNavigationBarColor: navBar,
-        systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      ),
+    SystemChrome.setSystemUIOverlayStyle(_systemBars(isDark, navBar));
+  }
+
+  // Android 上 AppBar 也可能提供底部系统栏样式，避免默认黑底覆盖浅色主题。
+  static SystemUiOverlayStyle _systemBars(bool dark, Color canvas) {
+    final icons = dark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: icons,
+      statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: canvas,
+      systemNavigationBarIconBrightness: icons,
     );
   }
 
@@ -637,8 +642,9 @@ class AppTheme {
         backgroundColor: customClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.transparent)
             : Colors.transparent,
-        systemOverlayStyle:
-            isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        systemOverlayStyle: t.isAiry
+            ? _systemBars(isDark, t.canvas)
+            : (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark),
         foregroundColor: customClassic
             ? (isDark ? Colors.white : activePrimary)
             : t.ink,

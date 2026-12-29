@@ -52,6 +52,12 @@ void main() {
       final theme = dark ? AppTheme.darkTheme : AppTheme.lightTheme;
       expect(t.isAiry, isTrue);
       expect(theme.scaffoldBackgroundColor, t.canvas);
+      final bars = theme.appBarTheme.systemOverlayStyle!;
+      expect(bars.systemNavigationBarColor, t.canvas);
+      expect(bars.systemNavigationBarIconBrightness,
+          dark ? Brightness.light : Brightness.dark);
+      expect(
+          bars.statusBarIconBrightness, bars.systemNavigationBarIconBrightness);
       expect(theme, isNot(same(dark ? oldDark : oldLight)));
       for (final ink in [t.ink, t.inkSecondary, t.inkTertiary, t.actionInk]) {
         expect(_contrast(ink, t.surface), greaterThanOrEqualTo(4.5));
