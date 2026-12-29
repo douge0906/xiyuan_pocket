@@ -13,6 +13,7 @@ class StudyCover extends StatelessWidget {
     required this.detail,
     this.progress,
     this.warning = false,
+    this.action,
   });
 
   final EmptyArtVariant variant;
@@ -20,6 +21,7 @@ class StudyCover extends StatelessWidget {
   final String detail;
   final double? progress;
   final bool warning;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +35,7 @@ class StudyCover extends StatelessWidget {
                 : _DeskPainter.violet;
     final bg = context.cardColor;
     final dark = context.isDark;
+    final t = context.tokens;
     final track = Color.lerp(ink, context.textPrimary, dark ? .42 : .18)!;
     return AppCard(
       radius: AppTheme.radiusLg,
@@ -43,7 +46,9 @@ class StudyCover extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color.lerp(bg, ink, dark ? .10 : .07)!,
+              t.isAiry && !warning && !notes
+                  ? t.heroFill
+                  : Color.lerp(bg, ink, dark ? .10 : .07)!,
               Color.lerp(bg, ink, dark ? .27 : .20)!,
             ],
           ),
@@ -97,6 +102,10 @@ class StudyCover extends StatelessWidget {
                           color: track,
                           backgroundColor: track.withValues(alpha: .15),
                         )),
+                      ],
+                      if (action != null) ...[
+                        const SizedBox(height: 4),
+                        action!
                       ],
                     ]),
               ),
