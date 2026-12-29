@@ -1,3 +1,4 @@
+import 'app_locale.dart';
 import 'campus/empty_classroom_fetcher.dart';
 
 /// 只统计教务明确返回的相邻节次。午休、晚餐、未知时段都不计入。
@@ -57,8 +58,11 @@ abstract final class ClassroomWindow {
         '${(n ~/ 60).toString().padLeft(2, '0')}:${(n % 60).toString().padLeft(2, '0')}';
     final end = last!;
     final n = today == null ? -1 : today.hour * 60 + today.minute;
-    if (n >= end) return '所选时段已结束';
-    final rest = n >= first! ? ' · 距结束 ${end - n} 分钟' : '';
-    return '${time(first)}–${time(end)} · ${slots.length} 节共 $minutes 分钟$rest';
+    if (n >= end) return S.tr('所选时段已结束');
+    return [
+      '${time(first!)}–${time(end)}',
+      S.trArgs('{n} 节共 {m} 分钟', {'n': slots.length, 'm': minutes}),
+      if (n >= first) S.trArgs('距结束 {n} 分钟', {'n': end - n}),
+    ].join(' · ');
   }
 }

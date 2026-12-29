@@ -8,6 +8,7 @@ enum CampusScene {
   services(EmptyArtVariant.search),
   grades(EmptyArtVariant.report),
   card(EmptyArtVariant.wallet),
+  classroom(EmptyArtVariant.classroom),
   electricity(null);
 
   const CampusScene(this.prop);
@@ -65,7 +66,9 @@ extension _CampusDrawing on _DeerDrawing {
   static const _teal = Color(0xFF179D91);
 
   void campus(CampusScene scene) {
-    final shade = scene == CampusScene.card ? _teal : _violet;
+    final shade = scene == CampusScene.card || scene == CampusScene.classroom
+        ? _teal
+        : _violet;
     oval(101, 118, 176, 16, shade.withValues(alpha: dark ? .30 : .14));
     oval(100, 117, 111, 9, shade.withValues(alpha: .22));
     switch (scene) {
@@ -80,6 +83,8 @@ extension _CampusDrawing on _DeerDrawing {
         _notebooks();
       case CampusScene.card:
         _payCard();
+      case CampusScene.classroom:
+        _classroom();
       case CampusScene.electricity:
         _electricity();
     }
@@ -226,6 +231,41 @@ extension _CampusDrawing on _DeerDrawing {
           ..lineTo(181, 39),
         _teal,
         4);
+  }
+
+  void _classroom() {
+    // 课室一角。左边是带粉笔槽的黑板，右边是挂钟，鹿捧着教学楼模型。
+    c.save();
+    c.translate(47, 74);
+    c.rotate(-.09);
+    rect(-37, -30, 77, 61, 7, _amber);
+    rect(-33, -26, 70, 53, 4, _teal);
+    line(-25, -15, -3, -15, _white, 3);
+    line(-25, -7, -13, -7, _mint, 3);
+    stroke(
+        Path()
+          ..moveTo(-23, 7)
+          ..lineTo(-17, 13)
+          ..lineTo(-6, 1),
+        _white,
+        3);
+    rect(-39, 26, 81, 7, 3.5, _gold);
+    rect(-26, 21, 13, 5, 2, _white);
+    c.restore();
+
+    oval(164, 62, 48, 48, _violet);
+    oval(164, 60, 46, 46, _lilac);
+    oval(164, 60, 37, 37, _white);
+    line(164, 48, 164, 60, _violet, 3.5);
+    line(164, 60, 173, 65, _violet, 3.5);
+    oval(164, 60, 6, 6, _amber);
+    for (final y in [109.0, 96.0]) {
+      rect(132, y - 2, 49, 13, 5, y == 109 ? _teal : _amber);
+      rect(137, y + 1, 44, 7, 3, _white);
+      line(156, y + 4, 174, y + 4, _lilac, 1.6);
+    }
+    sparkle(32, 25, 8, _mint);
+    oval(186, 85, 6, 6, _rose);
   }
 
   void _electricity() {

@@ -16,6 +16,9 @@ import '../../services/app_locale.dart';
 import '../../services/campus/empty_classroom_fetcher.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/style_chrome.dart';
+import '../../widgets/campus_card_header.dart';
+import '../../widgets/deer_art.dart';
+import '../../widgets/local_result_search.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../widgets/empty_state_art.dart';
@@ -30,6 +33,12 @@ class EmptyClassroomPage extends ConsumerStatefulWidget {
   @override
   ConsumerState<EmptyClassroomPage> createState() => _EmptyClassroomPageState();
 }
+
+/// 查询和楼号选项使用同一数据源，离线界面测试可替换为固定结果。
+final classroomApiProvider = Provider((ref) => (
+      options: ApiService.fetchEmptyClassroomOptions,
+      query: ApiService.fetchEmptyClassrooms,
+    ));
 
 class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   static const List<String> _weekdayLabels = [
@@ -61,6 +70,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   DateTime? _updatedAt;
   String? _queryError;
   bool _hasQueried = false;
+  bool _editConditions = false;
+  final _search = TextEditingController();
+  int _minSeats = 0;
 
   static const List<({int index, String period, String time})>
       _fallbackSections = [
@@ -91,6 +103,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   void dispose() {
     StorageService.accountRevision.removeListener(_resetOwner);
     _timer?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
@@ -144,7 +157,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
             building != null &&
             CampusMapPage.teachingBuilding(v.label) == building);
     if (matches.length != 1) {
-      _toast('无法确定该楼号，请从楼号列表选择');
+      _toast(S.tr('无法确定该楼号，请从楼号列表选择'));
       return;
     }
     setState(() {
@@ -169,12 +182,14 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
       final state = ref.read(courseProvider);
       final week = CourseStorage.scheduledWeek(now, state.semesterStart);
       if (state.loading || week < 1 || week > (_options?.weekMax ?? 19)) {
-        _toast('请先确认当前学期，或手动选择周次');
+        _toast(S.tr('请先确认当前学期，或手动选择周次'));
         return;
       }
       final picked = ClassroomWindow.select(_sections, now, count);
       if (picked.isEmpty) {
-        _toast(count == 1 ? '今天已无后续节次，可手动选择其他日期' : '当前时段不足 $count 节，请调整节次');
+        _toast(count == 1
+            ? S.tr('今天已无后续节次，可手动选择其他日期')
+            : S.trArgs('当前时段不足 {n} 节，请调整节次', {'n': count}));
         return;
       }
       setState(() {
@@ -215,9 +230,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
       _optionsError = null;
     });
     try {
-      final resp = await ApiService.fetchEmptyClassroomOptions(
-        forceRefresh: forceRefresh,
-      );
+      final resp = await ref.read(classroomApiProvider).options(
+            forceRefresh: forceRefresh,
+          );
       final data = Map<String, dynamic>.from(resp['data'] as Map? ?? const {});
       final options = EmptyClassroomOptions.fromJson(data);
       if (!mounted || epoch != _epoch) return;
@@ -276,6 +291,8 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   }
 
   void _resetResultFields() {
+    _editConditions = false;
+    _resetSearch();
     _rooms = [];
     _total = 0;
     _updatedAt = null;
@@ -308,10 +325,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
     final seq = ++_requestSeq;
     setState(() {
       _querying = true;
-      _queryError = null;
-      _rooms = [];
-      _total = 0;
-      _updatedAt = null;
+      _resetResultFields();
       _hasQueried = true;
     });
     _startTimer();
@@ -321,16 +335,16 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
       if (seq != _requestSeq || !mounted) return;
       if (qWeeks.any((w) => !_weeks.contains(w)) ||
           qSlots.any((n) => !_sections.any((s) => s.index == n))) {
-        setState(() => _queryError = '教务提供的周次或节次有变化，请确认后重新查询');
+        setState(() => _queryError = S.tr('教务提供的周次或节次有变化，请确认后重新查询'));
         return;
       }
-      final resp = await ApiService.fetchEmptyClassrooms(
-        weeks: qWeeks,
-        weekdays: qWeekdays,
-        slots: qSlots,
-        buildingValue: qBuilding,
-        options: _options,
-      );
+      final resp = await ref.read(classroomApiProvider).query(
+            weeks: qWeeks,
+            weekdays: qWeekdays,
+            slots: qSlots,
+            buildingValue: qBuilding,
+            options: _options,
+          );
       if (seq != _requestSeq || !mounted) return;
       final data = Map<String, dynamic>.from(resp['data'] as Map? ?? const {});
       final rawRooms = (data['rooms'] as List? ?? const [])
@@ -339,7 +353,12 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
           .toList();
       setState(() {
         _rooms = rawRooms;
-        _total = data['total'] is int ? data['total'] as int : rawRooms.length;
+        final total = data['total'];
+        _total =
+            total is int && total > rawRooms.length ? total : rawRooms.length;
+        if (_total > 0 && rawRooms.isEmpty) {
+          _queryError = S.tr('教务只返回了总数，请缩小查询范围后重试');
+        }
         _updatedAt = DateTime.now();
       });
     } catch (e) {
@@ -536,6 +555,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   @override
   Widget build(BuildContext context) {
     return StyledPageScaffold(
+      safeBottom: true,
       appBar: AppBar(title: Text(S.tr('空教室查询'))),
       body: Stack(
         children: [
@@ -547,169 +567,444 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
     );
   }
 
+  void _resetSearch() {
+    _search.clear();
+    _minSeats = 0;
+  }
+
+  String _buildingOf(Map<String, dynamic> room) {
+    for (final key in ['building', 'buildingCode']) {
+      final label = '${room[key] ?? ''}'.trim();
+      if (label.isNotEmpty) return label;
+    }
+    return S.tr('其他');
+  }
+
+  // 只筛教务已返回的记录。考试座不能作为普通座位数的替代值。
+  List<Map<String, dynamic>> _matches() {
+    if (_minSeats == 0 && _search.text.trim().isEmpty) return _rooms;
+    final words = _search.text.trim().toLowerCase().split(RegExp(r'\s+'));
+    return _rooms.where((room) {
+      final seats = room['seats'];
+      if (_minSeats > 0 && (seats is! int || seats < _minSeats)) return false;
+      final terms = ['name', 'code', 'building', 'buildingCode']
+          .map((key) => room[key] ?? '')
+          .join(' ')
+          .toLowerCase();
+      return words.every(terms.contains);
+    }).toList();
+  }
+
+  Widget _quickButton() {
+    final airy = context.tokens.isAiry;
+    return FeatureTip(FeatureHelp.classroom,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(
+            minimumSize: Size(0, airy ? 44 : 40),
+            padding: EdgeInsets.symmetric(horizontal: airy ? 12 : 8),
+            backgroundColor: airy
+                ? context.cardColor
+                : context.actionColor.withValues(alpha: .07),
+            foregroundColor: context.actionColor,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: const Icon(Icons.bolt_rounded, size: 18),
+          label: Text(S.tr(_quickBusy ? '查询中…' : '快速查询')),
+          onPressed: _quickBusy || _optionsLoading || _querying
+              ? null
+              : () async {
+                  final choice = await pickAction(
+                      context,
+                      S.tr('快速查询'),
+                      [
+                        panelItem(S.tr('当前或下节'), Icons.schedule_outlined,
+                            id: '1'),
+                        panelItem(S.tr('连续两节'), Icons.looks_two_outlined,
+                            id: '2'),
+                        panelItem(S.tr('连续三节'), Icons.looks_3_outlined,
+                            id: '3'),
+                      ],
+                      caption: S.tr('按今天和所选楼号查询，课间从下一节算起。'));
+                  if (mounted && choice != null)
+                    await _quick(int.parse(choice));
+                },
+        ));
+  }
+
+  Widget _roomHeader(bool summary) {
+    final t = context.tokens;
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      clipBehavior: Clip.antiAlias,
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        CampusCardHeader(
+          scene: CampusScene.classroom,
+          actions: summary
+              ? TextButton.icon(
+                  style: TextButton.styleFrom(
+                      backgroundColor: t.surface,
+                      minimumSize: const Size(0, 44)),
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
+                    setState(() => _editConditions = true);
+                  },
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  label: Text(S.tr('修改条件')),
+                )
+              : _quickButton(),
+          child: Text(
+            summary ? S.trArgs('{n} 间空教室', {'n': _total}) : S.tr('今天自习'),
+            style: TextStyle(
+                color: t.heroInk, fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+        ),
+        if (summary)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  [
+                    _weekSummary(),
+                    _weekdaySummary(),
+                    _slotSummary(),
+                    _buildingValue == ''
+                        ? S.tr('全部楼号')
+                        : _buildingLabel(_buildingValue)
+                  ].join(' · '),
+                  style: TextStyle(color: t.ink, fontWeight: FontWeight.w600)),
+              if (_span case final span?) ...[
+                const SizedBox(height: 4),
+                Text(span,
+                    style: TextStyle(
+                        color: t.actionInk, fontSize: AppTheme.fontSmall)),
+              ],
+              const SizedBox(height: 4),
+              Text(
+                  [if (_termLabel.isNotEmpty) _termLabel, _timeLabel]
+                      .join(' · '),
+                  style: TextStyle(
+                      color: t.inkSecondary, fontSize: AppTheme.fontCaption)),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  Widget _conditionGrid() {
+    final t = context.tokens;
+    Widget field(IconData icon, String label, String value, VoidCallback? tap,
+        {bool missing = false}) {
+      final radius = BorderRadius.circular(t.radiusMd);
+      return Material(
+        color: missing ? t.accentWash : t.well,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: tap,
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Icon(icon, size: 16, color: t.actionInk),
+                      const SizedBox(width: 5),
+                      Expanded(
+                          child: Text(label,
+                              style: TextStyle(
+                                  color: t.inkSecondary,
+                                  fontSize: AppTheme.fontSmall))),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 17, color: t.inkSecondary),
+                    ]),
+                    const SizedBox(height: 5),
+                    Text(value,
+                        style: TextStyle(
+                            color: missing ? t.actionInk : t.ink,
+                            fontWeight: FontWeight.w600)),
+                  ])),
+        ),
+      );
+    }
+
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 270 &&
+          MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) <= 18;
+      final width = wide ? (box.maxWidth - 10) / 2 : box.maxWidth;
+      return Wrap(spacing: 10, runSpacing: 10, children: [
+        for (final item in [
+          field(Icons.calendar_view_week_rounded, S.tr('周次'), _weekSummary(),
+              _pickWeeks,
+              missing: _weeks.isEmpty),
+          field(Icons.today_outlined, S.tr('星期'), _weekdaySummary(),
+              _pickWeekdays,
+              missing: _weekdays.isEmpty),
+          field(Icons.schedule_rounded, S.tr('节次'), _slotSummary(), _pickSlots,
+              missing: _slots.isEmpty),
+          field(
+              Icons.apartment_rounded,
+              S.tr('楼号'),
+              _buildingValue == '' && !_optionsLoading
+                  ? S.tr('全部楼号')
+                  : _buildingLabel(_buildingValue),
+              _optionsLoading ? null : _pickBuilding),
+        ])
+          SizedBox(width: width, child: item),
+      ]);
+    });
+  }
+
+  Widget _localFilters(int count) {
+    final t = context.tokens;
+    final filtered = _minSeats > 0 || _search.text.trim().isNotEmpty;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (_total > _rooms.length) ...[
+        Text(
+            S.trArgs('教务共 {total} 间，以下仅筛选已载入的 {n} 间。可缩小查询范围查看更多。',
+                {'total': _total, 'n': _rooms.length}),
+            style:
+                TextStyle(color: t.inkSecondary, fontSize: AppTheme.fontSmall)),
+        const SizedBox(height: 10),
+      ],
+      LocalResultSearch(
+          controller: _search,
+          hint: S.tr('搜教室号或楼名'),
+          onChanged: () => setState(() {})),
+      const SizedBox(height: 6),
+      Wrap(spacing: 6, children: [
+        for (final seats in [0, 40, 80])
+          ChoiceChip(
+            selected: _minSeats == seats,
+            label: Text(
+                seats == 0 ? S.tr('不限座位') : S.trArgs('≥ {n} 座', {'n': seats})),
+            showCheckmark: false,
+            selectedColor: t.accentWash,
+            labelStyle: TextStyle(
+                color: _minSeats == seats ? t.actionInk : t.inkSecondary,
+                fontSize: AppTheme.fontSmall,
+                fontWeight: FontWeight.w600),
+            onSelected: (_) => setState(() => _minSeats = seats),
+          ),
+      ]),
+      if (filtered)
+        Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            children: [
+              Semantics(
+                  liveRegion: true,
+                  child: Text(
+                      count == 0
+                          ? S.tr('已载入的教室中没有匹配项')
+                          : S.trArgs('匹配 {n} / {loaded} 间',
+                              {'n': count, 'loaded': _rooms.length}),
+                      style: TextStyle(
+                          color: t.inkSecondary,
+                          fontSize: AppTheme.fontSmall))),
+              TextButton(
+                  onPressed: () => setState(_resetSearch),
+                  child: Text(S.tr('重置筛选'))),
+            ]),
+    ]);
+  }
+
+  String get _termLabel {
+    final o = _options;
+    if (o == null) return '';
+    final term = switch (o.xqm) {
+      '1' || '3' => S.tr('第一学期'),
+      '2' || '12' => S.tr('第二学期'),
+      _ => S.tr('学期待确认'),
+    };
+    final label = AppLocale.current == AppLanguage.zh
+        ? o.semesterLabel
+        : [o.xnm, term].join(' · ');
+    return [label, if (o.campusLabel.isNotEmpty) o.campusLabel].join(' · ');
+  }
+
   Widget _buildBody() {
-    final options = _options;
+    final airy = context.tokens.isAiry;
+    final summary = airy && _rooms.isNotEmpty && !_editConditions;
+    final rows = summary ? _matches() : _rooms;
 
     return RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
-          AppCard(
-            radius: AppTheme.radiusLg,
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                   Expanded(child: Text(
-                     options == null ? '查询条件' : '${options.semesterLabel} · ${options.campusLabel}',
-                     style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textSecondary),
-                   )),
-                   const SizedBox(width: 6),
-                   FeatureTip(FeatureHelp.classroom, child: TextButton.icon(
-                     style: TextButton.styleFrom(
-                       minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 8),
-                       backgroundColor: context.actionColor.withValues(alpha: .07),
-                       foregroundColor: context.actionColor,
-                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                     ),
-                    icon: const Icon(Icons.bolt_rounded, size: 18),
-                    label: Text(_quickBusy?'查询中…':'快速查询'),
-                    onPressed: _quickBusy || _optionsLoading || _querying ? null : () async {
-                      final choice = await pickAction(context, '快速查询', [
-                        panelItem('当前或下节', Icons.schedule_outlined, id:'1'),
-                        panelItem('连续两节', Icons.looks_two_outlined, id:'2'),
-                        panelItem('连续三节', Icons.looks_3_outlined, id:'3'),
-                      ],caption:'按今天和所选楼号查询，课间从下一节算起。');
-                      if(mounted && choice!=null) await _quick(int.parse(choice));
-                    },
-                  )),
-                 ]),
-                 const SizedBox(height: 6),
-                 if (_optionsLoading) ...[
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: context.actionColor,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          S.tr('正在读取楼号与节次…'),
-                          style: TextStyle(
-                            fontSize: AppTheme.fontSmall,
-                            color: context.textTertiary,
+          if (airy &&
+              _queryError == null &&
+              (!_hasQueried || _rooms.isNotEmpty)) ...[
+            _roomHeader(summary),
+            const SizedBox(height: 12),
+          ],
+          if (!summary)
+            AppCard(
+              radius: AppTheme.radiusLg,
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      children: [
+                        Text(_termLabel.isEmpty ? S.tr('查询条件') : _termLabel,
+                            style: TextStyle(
+                                fontSize: AppTheme.fontSmall,
+                                color: context.textSecondary)),
+                        if (!airy || (_hasQueried && _rooms.isEmpty))
+                          _quickButton(),
+                        if (airy && _editConditions)
+                          TextButton(
+                              onPressed: () =>
+                                  setState(() => _editConditions = false),
+                              child: Text(S.tr('返回结果'))),
+                      ]),
+                  const SizedBox(height: 8),
+                  if (_optionsLoading) ...[
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: context.actionColor,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                if (_optionsError != null) ...[
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-                    decoration: BoxDecoration(
-                      color: AppTheme.danger.withValues(alpha: 0.08),
-                      borderRadius: AppTheme.radiusSmAll,
-                    ),
-                    child: Row(
-                      children: [
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            S.trArgs('楼号/节次读取失败：{e}；仍可按全部楼号查询',
-                                {'e': _optionsError}),
+                            S.tr('正在读取楼号与节次…'),
                             style: TextStyle(
                               fontSize: AppTheme.fontSmall,
-                              color: AppTheme.danger,
+                              color: context.textTertiary,
                             ),
                           ),
                         ),
-                        TextButton(
-                          onPressed: _optionsLoading ? null : _retryOptions,
-                          child: Text(S.tr('重试')),
-                        ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (_optionsError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                      decoration: BoxDecoration(
+                        color: AppTheme.danger.withValues(alpha: 0.08),
+                        borderRadius: AppTheme.radiusSmAll,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              S.trArgs('楼号/节次读取失败：{e}；仍可按全部楼号查询',
+                                  {'e': _optionsError}),
+                              style: TextStyle(
+                                fontSize: AppTheme.fontSmall,
+                                color: AppTheme.danger,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _optionsLoading ? null : _retryOptions,
+                            child: Text(S.tr('重试')),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (_stars.isNotEmpty)
+                    SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          for (final star in _stars)
+                            Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: InputChip(
+                                    visualDensity: VisualDensity.compact,
+                                    avatar: const Icon(Icons.star_rounded,
+                                        size: 16),
+                                    label: Text(star),
+                                    onDeleted: () => _star(star),
+                                    onPressed: _quickBusy ||
+                                            _optionsLoading ||
+                                            _querying
+                                        ? null
+                                        : () => _chooseStar(star)))
+                        ])),
+                  if (airy)
+                    _conditionGrid()
+                  else ...[
+                    _filterRow(
+                      title: S.tr('周次'),
+                      summary: _weekSummary(),
+                      onTap: _pickWeeks,
+                    ),
+                    _filterRow(
+                      title: S.tr('星期'),
+                      summary: _weekdaySummary(),
+                      onTap: _pickWeekdays,
+                    ),
+                    _filterRow(
+                      title: S.tr('节次'),
+                      summary: _slotSummary(),
+                      onTap: _pickSlots,
+                    ),
+                    _filterRow(
+                      title: S.tr('楼号'),
+                      summary: _buildingLabel(_buildingValue),
+                      onTap: _pickBuilding,
+                      enabled: !_optionsLoading,
+                      loading: _optionsLoading,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _querying || _optionsLoading || _quickBusy
+                          ? null
+                          : (airy && _slots.isEmpty ? _pickSlots : _query),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 46),
+                        backgroundColor: AppTheme.primaryColor,
+                        foregroundColor: AppTheme.onPrimaryColor,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppTheme.radiusMdAll,
+                        ),
+                      ),
+                      child: Text(
+                        S.tr(airy && _slots.isEmpty ? '选择节次' : '查询空教室'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: AppTheme.fontBody,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 8),
                 ],
-                if (_stars.isNotEmpty)
-                  SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-                    for (final star in _stars)
-                      Padding(padding: const EdgeInsets.only(right: 6), child: InputChip(
-                           visualDensity: VisualDensity.compact,
-                           avatar: const Icon(Icons.star_rounded, size: 16),
-                          label: Text(star),
-                          onDeleted: () => _star(star),
-                          onPressed: _quickBusy || _optionsLoading || _querying
-                              ? null
-                              : () => _chooseStar(star)))
-                  ])),
-                _filterRow(
-                  title: S.tr('周次'),
-                  summary: _weekSummary(),
-                  onTap: _pickWeeks,
-                ),
-                _filterRow(
-                  title: S.tr('星期'),
-                  summary: _weekdaySummary(),
-                  onTap: _pickWeekdays,
-                ),
-                _filterRow(
-                  title: S.tr('节次'),
-                  summary: _slotSummary(),
-                  onTap: _pickSlots,
-                ),
-                _filterRow(
-                  title: S.tr('楼号'),
-                  summary: _buildingLabel(_buildingValue),
-                  onTap: _pickBuilding,
-                  enabled: !_optionsLoading,
-                  loading: _optionsLoading,
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _querying || _optionsLoading || _quickBusy
-                        ? null
-                        : _query,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 46),
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: AppTheme.onPrimaryColor,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: AppTheme.radiusMdAll,
-                      ),
-                    ),
-                    child: Text(
-                      S.tr('查询空教室'),
-                      style: const TextStyle(
-                        fontSize: AppTheme.fontBody,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
+          if (!summary) const SizedBox(height: 16),
           if (_queryError != null)
             ErrorState(message: _queryError!, onRetry: _retryQuery),
-          if (_queryError == null && _rooms.isEmpty && !_querying)
+          if ((!airy || _hasQueried) &&
+              _queryError == null &&
+              _rooms.isEmpty &&
+              !_querying)
             _buildPlaceholder(),
-          if (_rooms.isNotEmpty) ...[
-            _resultSummary(),
-            const SizedBox(height: 12),
-            ..._buildGroupedResults(),
+          if (_rooms.isNotEmpty && (!airy || summary)) ...[
+            if (airy) _localFilters(rows.length) else _resultSummary(),
+            const SizedBox(height: 10),
+            ..._buildGroupedResults(rows),
           ],
           const SizedBox(height: 12),
           Text(
@@ -739,6 +1034,8 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
     bool enabled = true,
     bool loading = false,
   }) {
+    final large =
+        MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) > 18;
     final empty = summary.startsWith('请选择') ||
         summary.startsWith('全部（') ||
         summary == '正在读取楼号…';
@@ -750,7 +1047,8 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
         child: Row(
           children: [
             SizedBox(
-              width: 60,
+              width:
+                  AppLocale.current == AppLanguage.en ? (large ? 104 : 82) : 60,
               child: Text(
                 title,
                 style: TextStyle(
@@ -769,7 +1067,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                       ? (empty ? context.textTertiary : context.textSecondary)
                       : context.textTertiary,
                 ),
-                maxLines: 1,
+                maxLines: large ? 3 : 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -791,16 +1089,23 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
     );
   }
 
-  Widget _resultSummary() {
+  String get _timeLabel {
     final updated = _updatedAt;
     final time = updated == null
         ? ''
         : '${updated.hour.toString().padLeft(2, '0')}:${updated.minute.toString().padLeft(2, '0')}';
+    return time.isEmpty ? '' : S.trArgs('更新于 {t}', {'t': time});
+  }
+
+  Widget _resultSummary() {
     final limited = _rooms.length < _total;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(alignment: WrapAlignment.spaceBetween, spacing: 8, crossAxisAlignment: WrapCrossAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
               S.trArgs('共 {n} 间', {'n': _total}),
@@ -810,9 +1115,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                 color: context.textPrimary,
               ),
             ),
-            if (time.isNotEmpty)
+            if (_timeLabel.isNotEmpty)
               Text(
-                S.trArgs('更新于 {t}', {'t': time}),
+                _timeLabel,
                 style: TextStyle(
                   fontSize: AppTheme.fontSmall,
                   color: context.textTertiary,
@@ -839,11 +1144,10 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
     );
   }
 
-  List<Widget> _buildGroupedResults() {
+  List<Widget> _buildGroupedResults(List<Map<String, dynamic>> rows) {
     final grouped = <String, List<Map<String, dynamic>>>{};
-    for (final room in _rooms) {
-      final building =
-          '${room['building'] ?? room['buildingCode'] ?? S.tr('其他')}';
+    for (final room in rows) {
+      final building = _buildingOf(room);
       grouped.putIfAbsent(building, () => []).add(room);
     }
 
@@ -874,7 +1178,7 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                   if (CampusMapPage.teachingBuilding(entry.key)
                       case final building?)
                     IconButton(
-                        tooltip: '地图查看',
+                        tooltip: S.tr('地图查看'),
                         icon: const Icon(Icons.map_outlined),
                         onPressed: () => Navigator.push(
                             context,
@@ -882,8 +1186,8 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                                 builder: (_) =>
                                     CampusMapPage(initialBuilding: building)))),
                   IconButton(
-                      tooltip:
-                          _stars.contains(entry.key) ? '取消常用' : '设为常用，结果优先显示',
+                      tooltip: S.tr(
+                          _stars.contains(entry.key) ? '取消常用' : '设为常用，结果优先显示'),
                       icon: Icon(_stars.contains(entry.key)
                           ? Icons.star_rounded
                           : Icons.star_border_rounded),
@@ -909,10 +1213,11 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
     final seats = room['seats'];
     final examSeats = room['examSeats'];
     final meta = <String>[
-      if (code.isNotEmpty) code,
+      if (code.isNotEmpty && name.isNotEmpty && name != code) code,
       if (floor.isNotEmpty) S.trArgs('{f} 层', {'f': floor}),
       if (category.isNotEmpty) category,
-      if (seats is int) S.trArgs('{n} 座', {'n': seats}),
+      if (!context.tokens.isAiry && seats is int)
+        S.trArgs('{seats} 座', {'seats': seats}),
       if (examSeats is int) S.trArgs('考试座 {n}', {'n': examSeats}),
     ];
 
@@ -921,14 +1226,29 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            name.isEmpty ? code : name,
-            style: TextStyle(
-              fontSize: AppTheme.fontBody,
-              fontWeight: FontWeight.w600,
-              color: context.textPrimary,
-            ),
-          ),
+          Row(children: [
+            Expanded(
+                child: Text(
+              name.isEmpty ? code : name,
+              style: TextStyle(
+                fontSize: context.tokens.isAiry ? 17 : AppTheme.fontBody,
+                fontWeight: FontWeight.w600,
+                color: context.textPrimary,
+              ),
+            )),
+            if (context.tokens.isAiry && seats is int)
+              Container(
+                decoration: BoxDecoration(
+                    color: context.tokens.accentWash,
+                    borderRadius: BorderRadius.circular(9)),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                child: Text(S.trArgs('{seats} 座', {'seats': seats}),
+                    style: TextStyle(
+                        color: context.tokens.actionInk,
+                        fontSize: AppTheme.fontSmall,
+                        fontWeight: FontWeight.w600)),
+              ),
+          ]),
           if (meta.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
@@ -1028,7 +1348,9 @@ class _MultiPickerDialogState extends State<_MultiPickerDialog> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (widget.quickLabel != null && widget.onQuick != null)
                     TextButton(
@@ -1041,7 +1363,6 @@ class _MultiPickerDialogState extends State<_MultiPickerDialog> {
                     onPressed: () => setState(_draft.clear),
                     child: Text(S.tr('清空')),
                   ),
-                  const Spacer(),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(_draft),
                     style: FilledButton.styleFrom(
@@ -1158,7 +1479,9 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
                         children: [
                           for (final s in entry.value)
                             ChoiceChip(
-                              label: Text('${s.label} ${s.time}'),
+                              label: Text("${S.trArgs('第{n}节', {
+                                    'n': s.index
+                                  })} ${s.time}"),
                               selected: _draft.contains(s.index),
                               showCheckmark: false,
                               visualDensity: VisualDensity.compact,
@@ -1178,13 +1501,14 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   TextButton(
                     onPressed: () => setState(_draft.clear),
                     child: Text(S.tr('清空')),
                   ),
-                  const Spacer(),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(_draft),
                     style: FilledButton.styleFrom(
@@ -1289,23 +1613,28 @@ class _BuildingPickerDialogState extends State<_BuildingPickerDialog> {
               ),
             ),
             Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: filtered.length,
-                itemBuilder: (ctx, i) {
-                  final b = filtered[i];
-                  return RadioListTile<String>(
-                    title: Text(b.label),
-                    value: b.value,
-                    groupValue: _value,
-                    onChanged: (v) {
-                      if (v == null) return;
-                      setState(() => _value = v);
-                      Navigator.of(context).pop(v);
-                    },
-                  );
-                },
-              ),
+              child: filtered.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(S.tr('没有匹配的楼号'),
+                          style: TextStyle(color: context.textSecondary)))
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: filtered.length,
+                      itemBuilder: (ctx, i) {
+                        final b = filtered[i];
+                        return RadioListTile<String>(
+                          title: Text(b.isAll ? S.tr('全部楼号') : b.label),
+                          value: b.value,
+                          groupValue: _value,
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setState(() => _value = v);
+                            Navigator.of(context).pop(v);
+                          },
+                        );
+                      },
+                    ),
             ),
           ],
         ),
