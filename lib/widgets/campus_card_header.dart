@@ -21,17 +21,23 @@ class CampusCardHeader extends StatelessWidget {
     final accent = switch (scene) {
       CampusScene.card => const Color(0xFF31C5A0),
       CampusScene.grades => const Color(0xFFFFAF59),
+      CampusScene.electricity => const Color(0xFFFFCA54),
       _ => const Color(0xFF9868FE),
     };
     final t = context.tokens;
     final dark = context.isDark;
+    // 保留成绩的暖杏色和校园卡的薄荷色，以浅紫过渡到场景插画。
+    final airyEnd = scene == CampusScene.profile
+        ? t.heroGlow
+        : Color.alphaBlend(
+            accent.withValues(alpha: dark ? .16 : .19), t.surface);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: t.isAiry && scene == CampusScene.profile
-              ? [t.heroFill, t.heroGlow]
+          colors: t.isAiry
+              ? [t.heroFill, airyEnd]
               : [
                   accent.withValues(alpha: dark ? .09 : .045),
                   accent.withValues(alpha: dark ? .27 : .22),

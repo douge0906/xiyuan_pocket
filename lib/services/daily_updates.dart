@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'app_locale.dart';
+
 /// 变动明细只随本机成绩快照保存，默认仅在首页显示数量。
 class GradeNotice {
   const GradeNotice(this.count, this.at, [this.changes = const []]);
@@ -131,17 +133,21 @@ class ElectricityEstimate {
   }
 
   String get forecast {
-    if (point.balance <= 0) return '余额已用完，请核对最新电费';
+    if (point.balance <= 0) return S.tr('余额已用完，请核对最新电费');
     final n = days;
-    if (n == null) return '需至少 3 次记录，跨满 48 小时且有消耗，充值后重新估算';
-    if (n < 1) return '按近期用量估算，剩余不足 1 天';
-    if (n > 90) return '按近期用量估算，剩余超过 90 天';
-    return '按近期用量估算，约可用 ${n.toStringAsFixed(1)} 天';
+    if (n == null) return S.tr('需至少 3 次记录，跨满 48 小时且有消耗，充值后重新估算');
+    if (n < 1) return S.tr('按近期用量估算，剩余不足 1 天');
+    if (n > 90) return S.tr('按近期用量估算，剩余超过 90 天');
+    return S.trArgs('按近期用量估算，约可用 {n} 天', {'n': n.toStringAsFixed(1)});
   }
 }
 
 String updateTime(DateTime at) {
   String two(int value) => value.toString().padLeft(2, '0');
   final d = at.toLocal();
-  return '${d.month}月${d.day}日 ${two(d.hour)}:${two(d.minute)}';
+  return S.trArgs('{month}月{day}日 {time}', {
+    'month': d.month,
+    'day': d.day,
+    'time': '${two(d.hour)}:${two(d.minute)}',
+  });
 }

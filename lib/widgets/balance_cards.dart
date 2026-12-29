@@ -537,8 +537,11 @@ class UserBalanceCards extends StatelessWidget {
     var elecValue = '¥ --';
     String elecHint;
     // 有值就先显示值（**离线也显示缓存**），网络状态只影响提示文案。
-    if (elec?.balance != null) {
-      elecValue = '¥ ${elec!.balance!.toStringAsFixed(2)}';
+    final hasElecValue = elec?.balance != null || elec?.kwh != null;
+    if (hasElecValue) {
+      if (elec?.balance != null) {
+        elecValue = '¥ ${elec!.balance!.toStringAsFixed(2)}';
+      }
       // 同 P1：有缓存时刷新失败也要说出来，否则「上次是 517.05」和
       // 「现在查不到」在界面上是同一个样子。
       elecHint = elecLoading
@@ -583,14 +586,14 @@ class UserBalanceCards extends StatelessWidget {
           child: ValueListenableBuilder<ElecUnit>(
             valueListenable: ElecUnitStore.unit,
             builder: (_, unit, __) {
-              final shown = unit == ElecUnit.kwh
-                  ? (elec?.kwh == null
-                      ? '-- 度'
-                      : '${elec!.kwh!.toStringAsFixed(2)} 度')
+              final effective =
+                  unit.available(balance: elec?.balance, kwh: elec?.kwh);
+              final shown = effective == ElecUnit.kwh
+                  ? "${elec?.kwh?.toStringAsFixed(2) ?? '--'} ${S.tr('度')}"
                   : elecValue;
               // 只有「元」模式才走数字滚动：kwh 模式的字符串带「度」后缀，
               // 滚动组件只渲染数字会把单位吃掉。
-              final numeric = unit == ElecUnit.kwh ? null : elec?.balance;
+              final numeric = effective == ElecUnit.kwh ? null : elec?.balance;
               return _BalanceCard(
                 isDark: isDark,
                 icon: Icons.bolt_rounded,
@@ -600,7 +603,7 @@ class UserBalanceCards extends StatelessWidget {
                 value: shown,
                 numericValue: numeric,
                 hint: elecHint,
-                skeleton: elecLoading && elec?.balance == null,
+                skeleton: elecLoading && !hasElecValue,
                 onTap: onElecTap,
               );
             },

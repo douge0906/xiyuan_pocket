@@ -7,10 +7,12 @@ enum CampusScene {
   login(EmptyArtVariant.lock),
   services(EmptyArtVariant.search),
   grades(EmptyArtVariant.report),
-  card(EmptyArtVariant.wallet);
+  card(EmptyArtVariant.wallet),
+  electricity(null);
 
   const CampusScene(this.prop);
-  final EmptyArtVariant prop;
+  // 电费场景单独绘制双手托灯的动作。
+  final EmptyArtVariant? prop;
 }
 
 class CampusDeer extends StatelessWidget {
@@ -78,13 +80,18 @@ extension _CampusDrawing on _DeerDrawing {
         _notebooks();
       case CampusScene.card:
         _payCard();
+      case CampusScene.electricity:
+        _electricity();
     }
 
-    c.save();
-    c.translate(36, 0);
-    c.scale(.8);
-    draw(scene.prop, false);
-    c.restore();
+    final prop = scene.prop;
+    if (prop != null) {
+      c.save();
+      c.translate(36, 0);
+      c.scale(.8);
+      draw(prop, false);
+      c.restore();
+    }
 
     if (scene == CampusScene.grades) {
       // 尖端指向成绩单的铅笔。
@@ -219,6 +226,77 @@ extension _CampusDrawing on _DeerDrawing {
           ..lineTo(181, 39),
         _teal,
         4);
+  }
+
+  void _electricity() {
+    // 一根电线从左边的插头绕到灯座，灯光在夜间更明显。
+    stroke(
+        Path()
+          ..moveTo(38, 82)
+          ..cubicTo(29, 120, 48, 115, 64, 109)
+          ..quadraticBezierTo(79, 104, 98, 120),
+        _teal,
+        5);
+    c.save();
+    c.translate(38, 78);
+    c.rotate(-.31);
+    line(-6, -16, -6, -29, _teal, 5);
+    line(6, -16, 6, -29, _teal, 5);
+    rect(-14, -20, 28, 24, 9, _mint);
+    rect(-17, -21, 34, 6, 3, _teal);
+    line(-5, -10, 5, -10, _white, 3);
+    c.restore();
+
+    // 带闪电标记的电池。
+    c.save();
+    c.translate(164, 91);
+    c.rotate(.22);
+    rect(-9, -34, 18, 14, 4, _teal);
+    rect(-19, -28, 38, 55, 8, _teal);
+    rect(-15, -24, 30, 47, 5, _white);
+    rect(-13, -10, 26, 31, 4, _mint);
+    fill(
+        Path()
+          ..moveTo(3, -17)
+          ..lineTo(-9, 2)
+          ..lineTo(-1, 2)
+          ..lineTo(-5, 16)
+          ..lineTo(10, -4)
+          ..lineTo(2, -4)
+          ..close(),
+        _teal);
+    c.restore();
+    sparkle(171, 34, 10, _gold);
+    oval(26, 26, 7, 7, _rose);
+
+    c.save();
+    c.translate(36, 0);
+    c.scale(.8);
+    _face(happy: true);
+    c.restore();
+
+    oval(100, 99, 72, 64, _gold.withValues(alpha: dark ? .23 : .12));
+    rect(91, 108, 18, 15, 6, _DeerDrawing.ink);
+    rect(89, 111, 22, 4, 2, _lilac);
+    rect(91, 117, 18, 3, 2, _lilac);
+    rect(90, 98, 20, 13, 4, _amber);
+    oval(100, 94, 35, 34, _amber);
+    oval(100, 92, 33, 31, _gold);
+    stroke(
+        Path()
+          ..moveTo(97, 105)
+          ..lineTo(94, 93)
+          ..lineTo(100, 97)
+          ..lineTo(106, 93)
+          ..lineTo(103, 105),
+        _white,
+        2.5);
+    oval(94, 85, 8, 5, _white);
+    for (final d in [-1.0, 1.0]) {
+      line(100 + 22 * d, 88, 100 + 28 * d, 85, _gold, 3);
+      line(100 + 24 * d, 96, 100 + 31 * d, 97, _gold, 3);
+      line(100 + 28 * d, 109, 100 + 16 * d, 105, _violet, 13);
+    }
   }
 
   void _payCard() {

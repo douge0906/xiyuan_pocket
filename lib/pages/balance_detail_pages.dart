@@ -22,8 +22,8 @@ String dayTagOf(DateTime t) {
   final diff = DateTime(now.year, now.month, now.day)
       .difference(DateTime(t.year, t.month, t.day))
       .inDays;
-  if (diff == 0) return '今天';
-  if (diff == 1) return '昨天';
+  if (diff == 0) return S.tr('今天');
+  if (diff == 1) return S.tr('昨天');
   return '${t.month.toString().padLeft(2, '0')}-'
       '${t.day.toString().padLeft(2, '0')}';
 }
@@ -194,10 +194,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
   @override
   Widget build(BuildContext context) {
     return StyledPageScaffold(
-      appBar: AppBar(
-        title: Text(S.tr('一卡通余额'),
-            style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
-      ),
+      safeBottom: true,
+      appBar: _balanceBar(context, S.tr('一卡通余额')),
       body: RefreshIndicator(
         onRefresh: () => _fetch(refresh: true),
         child: ListView(
@@ -267,6 +265,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
   }
 
   Widget _rechargeReminder(BuildContext context) {
+    final t = context.tokens;
     final body = TextStyle(
       fontSize: AppTheme.fontSmall,
       height: 1.5,
@@ -274,7 +273,8 @@ class _CardBalancePageState extends State<CardBalancePage> {
     );
     return AppCard(
       radius: AppTheme.radiusLg,
-      bordered: true,
+      bordered: !t.isAiry,
+      color: t.isAiry ? Color.lerp(t.surface, t.warningWash, .6) : null,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,11 +282,14 @@ class _CardBalancePageState extends State<CardBalancePage> {
           Row(children: [
             Icon(Icons.verified_user_outlined, size: 18, color: context.warningColor),
             const SizedBox(width: 6),
-            Text(S.tr('友情提醒'),
-                style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: FontWeight.w600,
-                    color: context.textPrimary)),
+            Flexible(
+              child: Text(S.tr('友情提醒'),
+                  style: TextStyle(
+                      fontSize:
+                          t.isAiry ? AppTheme.fontSmall : AppTheme.fontBody,
+                      fontWeight: FontWeight.w600,
+                      color: t.isAiry ? t.warning : context.textPrimary)),
+            ),
           ]),
           const SizedBox(height: 6),
           Text(S.tr('页面卡顿时，可退出并重新打开 App。'), style: body),
@@ -303,7 +306,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
     final text = balance == null ? '¥ --' : '¥ ${balance.toStringAsFixed(2)}';
     return AppCard(
       radius: AppTheme.radiusLg,
-      bordered: true,
+      bordered: !context.tokens.isAiry,
       clipBehavior: Clip.antiAlias,
       child: CampusCardHeader(
         scene: CampusScene.card,
@@ -333,7 +336,9 @@ class _CardBalancePageState extends State<CardBalancePage> {
               ),
               IconButton(
                 tooltip: _masked ? S.tr('显示余额和交易明细') : S.tr('隐藏余额和交易明细'),
-                visualDensity: VisualDensity.compact,
+                visualDensity: context.tokens.isAiry
+                    ? VisualDensity.standard
+                    : VisualDensity.compact,
                 onPressed: () => setState(() => _masked = !_masked),
                 icon: Icon(
                     _masked
@@ -364,7 +369,7 @@ class _CardBalancePageState extends State<CardBalancePage> {
   Widget _historyCard(BuildContext context) {
     Widget history(Widget child) => AppCard(
           radius: AppTheme.radiusLg,
-          bordered: true,
+          bordered: !context.tokens.isAiry,
           patchIndex: 1,
           child: child,
         );
@@ -411,13 +416,13 @@ class _CardBalancePageState extends State<CardBalancePage> {
       final remain = _total - _items.length;
       final String label;
       if (_loadingMore) {
-        label = '加载中…';
+        label = S.tr('加载中…');
       } else if (_moreFailed) {
-        label = '加载失败，点击重试';
+        label = S.tr('加载失败，点击重试');
       } else if (remain > 0) {
-        label = '查看更多（还有 $remain 条）';
+        label = S.trArgs('查看更多（还有 {n} 条）', {'n': remain});
       } else {
-        label = '查看更多';
+        label = S.tr('查看更多');
       }
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -745,108 +750,137 @@ class _ElectricityPageState extends State<ElectricityPage> {
   @override
   Widget build(BuildContext context) {
     final info = _info;
-    final value = _showKwh ? info?.kwh : info?.balance;
-    final unit = _showKwh ? '度' : '元';
+    final t = context.tokens;
+    // 一些片区只报金额。显示本次实际提供的数据，不改用户在其他房间的单位偏好。
+    final preference = _showKwh ? ElecUnit.kwh : ElecUnit.yuan;
+    final effective =
+        preference.available(balance: info?.balance, kwh: info?.kwh);
+    final useKwh = effective == ElecUnit.kwh;
+    final value = useKwh ? info?.kwh : info?.balance;
+    final unit = S.tr(ElecUnitStore.label(effective));
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${_dorm.buildingName} ${_dorm.room}',
+          maxLines: t.isAiry ? 2 : 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+              fontSize: AppTheme.fontSmall,
+              fontWeight: t.isAiry ? FontWeight.w600 : null,
+              color: t.isAiry ? t.inkSecondary : context.textTertiary),
+        ),
+        const SizedBox(height: 8),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value == null ? '--' : '${value.toStringAsFixed(2)} $unit',
+            style: TextStyle(
+              fontSize: t.isAiry ? AppTheme.fontHero : 32,
+              fontWeight: t.isAiry ? FontWeight.w800 : FontWeight.w700,
+              letterSpacing: 0.5,
+              color: context.textPrimary,
+            ),
+          ),
+        ),
+        if (info != null && value != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            useKwh
+                ? (info.balance == null
+                    ? S.tr('暂无金额')
+                    : S.trArgs(
+                        '约 ¥ {n}', {'n': info.balance!.toStringAsFixed(2)}))
+                : (info.kwh == null
+                    ? S.tr('该片区仅提供金额')
+                    : S.trArgs(
+                        '剩余 {n} 度', {'n': info.kwh!.toStringAsFixed(2)})),
+            style: TextStyle(
+                fontSize: AppTheme.fontSmall,
+                color: t.isAiry ? t.inkSecondary : context.textTertiary),
+          ),
+        ],
+      ],
+    );
+    final recharge = FilledButton(
+      onPressed: _openingRecharge ? null : _recharge,
+      style: _rechargeStyle(context),
+      child: Text(S.tr(_openingRecharge ? '打开中…' : '充值'),
+          style: const TextStyle(fontSize: AppTheme.fontBody)),
+    );
+    final update =
+        manualUpdateButton(context, busy: _updating, onTap: _manualUpdate);
 
     return StyledPageScaffold(
-      appBar: AppBar(
-        title: Text(S.tr('电费余额'),
-            style: TextStyle(fontSize: AppTheme.fontTitle, fontWeight: FontWeight.w600)),
-      ),
+      safeBottom: true,
+      appBar: _balanceBar(context, S.tr('电费余额')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          AppCard(
-            radius: AppTheme.radiusLg,
-            bordered: true,
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${_dorm.buildingName} ${_dorm.room}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: AppTheme.fontSmall, color: context.textTertiary),
-                      ),
-                      const SizedBox(height: 8),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          value == null
-                              ? '--'
-                              : '${value.toStringAsFixed(2)} $unit',
-                          style: TextStyle(
-                            fontSize: 32,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.5,
-                            color: context.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (info != null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          // 449/450 片区**不下发电量**（只有金额），
-                          // 不能拿 0 兜底——那会显示成「剩余 0.00 度」，纯误导。
-                          _showKwh
-                              ? (info.balance == null
-                                  ? '暂无金额'
-                                  : '约 ¥ ${info.balance!.toStringAsFixed(2)}')
-                              : (info.kwh == null
-                                  ? '该片区仅提供金额'
-                                  : '剩余 ${info.kwh!.toStringAsFixed(2)} 度'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontSmall, color: context.textTertiary),
-                        ),
-                      ],
-                    ],
+          if (t.isAiry)
+            AppCard(
+              radius: AppTheme.radiusLg,
+              clipBehavior: Clip.antiAlias,
+              child: CampusCardHeader(
+                scene: CampusScene.electricity,
+                actions: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [recharge, update],
+                ),
+                child: heading,
+              ),
+            )
+          else
+            AppCard(
+              radius: AppTheme.radiusLg,
+              bordered: true,
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+              child: Row(
+                children: [
+                  Expanded(child: heading),
+                  const SizedBox(width: 12),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [recharge, const SizedBox(height: 8), update],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    FilledButton(
-                      onPressed: _openingRecharge ? null : _recharge,
-                      style: _rechargeStyle(context),
-                      child: Text(_openingRecharge ? '打开中…' : '充值',
-                          style: const TextStyle(fontSize: AppTheme.fontBody)),
-                    ),
-                    const SizedBox(height: 8),
-                    manualUpdateButton(context,
-                        busy: _updating, onTap: _manualUpdate),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           const SizedBox(height: 10),
           Text(S.tr('缴费后没看到结果？先点「手动更新」核对电费余额，再查看支付记录。已扣款请勿重复缴费。'),
               style: TextStyle(
                   fontSize: AppTheme.fontSmall, height: 1.5, color: context.textSecondary)),
           const SizedBox(height: 16),
           _section(context, [
-            _unitRow(context),
+            _unitRow(context, fallback: preference != effective),
           ]),
-          if (ElectricityEstimate.from(_points, DateTime.now()) case final estimate?) ...[
+          if (ElectricityEstimate.from(_points, DateTime.now())
+              case final estimate?) ...[
             const SizedBox(height: 12),
-            FutureBuilder<BriefPrefs>(future:BriefPrefs.load(),builder:(context,snap){
-              final n=snap.data?['elec']??0;
-              final low=n>0&&estimate.point.balance<=n;
-              return Text([
-              if (low) '电费余额偏低（≤$n 元）',
-              estimate.forecast,
-              '截至 ${updateTime(estimate.point.time)}',
-            ].join(' · '), style: TextStyle(
-              color: low ? context.dangerColor : context.textSecondary,
-              height: 1.5, fontSize: AppTheme.fontSmall));}),
+            FutureBuilder<BriefPrefs>(
+              future: BriefPrefs.load(),
+              builder: (context, snap) {
+                final threshold = snap.data?['elec'] ?? 0;
+                final low =
+                    threshold > 0 && estimate.point.balance <= threshold;
+                return Text(
+                  [
+                    if (low)
+                      S.trArgs('电费余额偏低（≤{n} 元）', {'n': threshold}),
+                    estimate.forecast,
+                    S.trArgs('截至 {time}', {
+                      'time': updateTime(estimate.point.time),
+                    }),
+                  ].join(' · '),
+                  style: TextStyle(
+                      color: low ? context.dangerColor : context.textSecondary,
+                      height: 1.5,
+                      fontSize: AppTheme.fontSmall),
+                );
+              },
+            ),
           ],
           if (_points.length >= 2) ...[
             const SizedBox(height: 16),
@@ -879,26 +913,15 @@ class _ElectricityPageState extends State<ElectricityPage> {
 
     return AppCard(
       radius: AppTheme.radiusLg,
-      bordered: true,
+      bordered: !context.tokens.isAiry,
       patchIndex: 3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-            child: Row(
-              children: [
-                Text(S.tr('查询记录'),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontBody,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary)),
-                const Spacer(),
-                Text(S.trArgs('共 {n} 次', {'n': all.length}),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall, color: context.textTertiary)),
-              ],
-            ),
+            child: _historyTitle(
+                context, S.tr('查询记录'), S.trArgs('共 {n} 次', {'n': all.length})),
           ),
           ...rows,
           if (all.length > 8) ...[
@@ -910,9 +933,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
                     setState(() => _recordsExpanded = !_recordsExpanded),
                 child: Text(
                   _recordsExpanded
-                      ? '收起'
-                      : '查看更多（还有 ${all.length - 8} 条）',
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: context.actionColor),
+                      ? S.tr('收起')
+                      : S.trArgs('查看更多（还有 {n} 条）', {'n': all.length - 8}),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall, color: context.actionColor),
                 ),
               ),
             ),
@@ -977,10 +1001,10 @@ class _ElectricityPageState extends State<ElectricityPage> {
     final String deltaText;
     final Color deltaColor;
     if (d == null) {
-      deltaText = '首次记录';
+      deltaText = S.tr('首次记录');
       deltaColor = context.textTertiary;
     } else if (d.abs() < 0.005) {
-      deltaText = '持平';
+      deltaText = S.tr('持平');
       deltaColor = context.textTertiary;
     } else if (d > 0) {
       deltaText = '+${d.toStringAsFixed(2)}';
@@ -1002,17 +1026,18 @@ class _ElectricityPageState extends State<ElectricityPage> {
               children: [
                 Text(
                   r.unit == '度'
-                      ? '${r.value.toStringAsFixed(2)} 度'
+                      ? '${r.value.toStringAsFixed(2)} ${S.tr('度')}'
                       : '¥ ${r.value.toStringAsFixed(2)}',
                   style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textPrimary),
                 ),
                 const SizedBox(height: 1),
-                Row(
+                Wrap(
+                  spacing: 5,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(dayTagOf(r.time),
                         style: TextStyle(
                             fontSize: 10, color: context.textTertiary)),
-                    const SizedBox(width: 5),
                     Text(hmOf(r.time),
                         style: TextStyle(
                             fontSize: AppTheme.fontCaption, color: context.textTertiary)),
@@ -1048,7 +1073,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
   }
 
   /// 设置项：显示单位（元 / 度）。
-  Widget _unitRow(BuildContext context) {
+  Widget _unitRow(BuildContext context, {required bool fallback}) {
     return InkWell(
       onTap: () {
         final next = !_showKwh;
@@ -1064,11 +1089,17 @@ class _ElectricityPageState extends State<ElectricityPage> {
               Icon(Icons.straighten_rounded,
                   size: 20, color: context.actionColor),
               const SizedBox(width: 12),
-              Text(S.tr('显示单位'),
-                  style: TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary)),
-              const Spacer(),
-              Text(_showKwh ? '度' : '元',
-                  style: TextStyle(fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+              Expanded(
+                child: Text(S.tr(fallback ? '首选单位' : '显示单位'),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontBody,
+                        color: context.textPrimary)),
+              ),
+              const SizedBox(width: 6),
+              Text(S.tr(_showKwh ? '度' : '元'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontSmall,
+                      color: context.textTertiary)),
               const SizedBox(width: 4),
               Icon(Icons.chevron_right, size: 18, color: context.textTertiary),
             ],
@@ -1082,7 +1113,7 @@ class _ElectricityPageState extends State<ElectricityPage> {
 Widget _section(BuildContext context, List<Widget> children) {
   return AppCard(
     radius: AppTheme.radiusLg,
-    bordered: true,
+    bordered: !context.tokens.isAiry,
     patchIndex: 1,
     child: Column(children: children),
   );
@@ -1105,7 +1136,54 @@ class _ElecRecord {
   final double? delta;
 }
 
+Widget _historyTitle(BuildContext context, String title, String count) {
+  return SizedBox(
+    width: double.infinity,
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      runSpacing: 4,
+      children: [
+        Text(title,
+            style: TextStyle(
+                fontSize: AppTheme.fontBody,
+                fontWeight: FontWeight.w600,
+                color: context.textPrimary)),
+        Text(count,
+            style: TextStyle(
+                fontSize: AppTheme.fontSmall, color: context.textTertiary)),
+      ],
+    ),
+  );
+}
+
+AppBar _balanceBar(BuildContext context, String title) {
+  final t = context.tokens;
+  final label = Text(title,
+      style: TextStyle(
+          fontSize: t.isAiry ? AppTheme.fontHeading : AppTheme.fontTitle,
+          fontWeight: t.isAiry ? FontWeight.bold : FontWeight.w600));
+  return AppBar(
+    backgroundColor: t.isAiry ? t.canvas : null,
+    foregroundColor: t.isAiry ? t.ink : null,
+    scrolledUnderElevation: t.isAiry ? 0 : null,
+    title: t.isAiry ? FittedBox(fit: BoxFit.scaleDown, child: label) : label,
+  );
+}
+
 ButtonStyle _rechargeStyle(BuildContext context) {
+  final t = context.tokens;
+  if (t.isAiry) {
+    return FilledButton.styleFrom(
+      backgroundColor: t.ctaFill,
+      foregroundColor: t.ctaForeground,
+      minimumSize: const Size(76, 42),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(t.radiusMd)),
+    );
+  }
   // 经典模式保留黑色按钮，其他套件沿用各自主题的前景、底色和形状。
   final classic = context.designStyle.isClassic;
   return FilledButton.styleFrom(
@@ -1127,6 +1205,22 @@ Widget manualUpdateButton(
   required bool busy,
   required VoidCallback onTap,
 }) {
+  final t = context.tokens;
+  if (t.isAiry) {
+    return TextButton(
+      onPressed: busy ? null : onTap,
+      style: TextButton.styleFrom(
+        minimumSize: const Size(80, 42),
+        foregroundColor: t.actionInk,
+        backgroundColor: t.surface.withValues(alpha: .78),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(t.radiusMd)),
+      ),
+      child: Text(busy ? S.tr('更新中') : S.tr('手动更新'),
+          style: const TextStyle(fontSize: AppTheme.fontSmall)),
+    );
+  }
   return SizedBox(
     width: 72,
     height: 32,
@@ -1229,25 +1323,14 @@ extension on _ElectricityPageState {
 
     return AppCard(
       radius: AppTheme.radiusLg,
-      bordered: true,
+      bordered: !context.tokens.isAiry,
       patchIndex: 2,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(S.tr('余额趋势'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary)),
-              const Spacer(),
-              Text(S.trArgs('近 {n} 次', {'n': pts.length}),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall, color: context.textTertiary)),
-            ],
-          ),
+          _historyTitle(
+              context, S.tr('余额趋势'), S.trArgs('近 {n} 次', {'n': pts.length})),
           const SizedBox(height: 10),
           SizedBox(
             height: 92,
@@ -1271,7 +1354,10 @@ extension on _ElectricityPageState {
                     style: TextStyle(
                         fontSize: AppTheme.fontCaption, color: context.textTertiary)),
                 Text(
-                    '最低 ¥${minV.toStringAsFixed(2)} · 最高 ¥${maxV.toStringAsFixed(2)}',
+                    S.trArgs('最低 ¥{low} · 最高 ¥{high}', {
+                      'low': minV.toStringAsFixed(2),
+                      'high': maxV.toStringAsFixed(2),
+                    }),
                     style: TextStyle(
                         fontSize: AppTheme.fontCaption, color: context.textTertiary)),
               ],

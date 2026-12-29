@@ -4,7 +4,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 电费显示单位（2026-10-24）。
 ///
 /// 全局唯一：详情页切换后，服务页卡片立即跟着变。
-enum ElecUnit { yuan, kwh }
+enum ElecUnit {
+  yuan,
+  kwh;
+
+  /// 服务页和详情页按同一口径显示唯一可用的数值，不改写首选单位。
+  ElecUnit available({required double? balance, required double? kwh}) {
+    if (balance == null && kwh != null) return ElecUnit.kwh;
+    if (kwh == null && balance != null) return ElecUnit.yuan;
+    return this;
+  }
+}
 
 class ElecUnitStore {
   static const String _key = 'elec_unit_v1';
