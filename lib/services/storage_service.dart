@@ -723,6 +723,20 @@ class StorageService {
     await (await SharedPreferences.getInstance()).setString(_kNativeFinish, id);
   }
 
+  // 独立保存经典风格的试用选项，不改用户原有的主色、背景和课表。
+  static const _kAiryClassic = 'ui_classic_airy_v1';
+
+  static Future<bool> loadAiryClassic() async =>
+      (await SharedPreferences.getInstance()).get(_kAiryClassic) == true;
+
+  static Future<void> saveAiryClassic(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_kAiryClassic, enabled)) {
+      await prefs.reload();
+      throw StateError('Could not save classic appearance');
+    }
+  }
+
   static const String _kDesignStyle = 'ui_design_style_v1';
   static const String kDesignStyleClassic = 'classic';
 

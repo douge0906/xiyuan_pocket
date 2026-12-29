@@ -14,7 +14,26 @@ class AppTheme {
       ValueNotifier<AppDesignStyle>(AppDesignStyle.classic);
 
   static final nativeFinishNotifier = ValueNotifier(NativeFinish.chrome);
-  static final appearance = Listenable.merge([styleNotifier, nativeFinishNotifier]);
+  static final _airyClassic = ValueNotifier(false);
+  static final appearance = Listenable.merge([
+    styleNotifier,
+    nativeFinishNotifier,
+    _airyClassic,
+  ]);
+
+  /// 仅经典风格读取试用开关。离开经典时保留选择，不干预其他风格。
+  static bool get isAiry => designStyle.isClassic && _airyClassic.value;
+  static bool get _customClassic =>
+      designStyle.isClassic && !_airyClassic.value;
+
+  static void setAiryClassic(bool enabled) {
+    if (_airyClassic.value == enabled) return;
+    _lightCache = null;
+    _darkCache = null;
+    _airyClassic.value = enabled;
+    refreshSystemOverlay();
+  }
+
   static NativeFinish get nativeFinish => nativeFinishNotifier.value;
 
   static void setNativeFinish(NativeFinish finish) {
@@ -36,8 +55,10 @@ class AppTheme {
   }
 
   /// 当前设计风格在指定亮度下的完整令牌。
-  static DesignTokens tokensFor(bool isDark) =>
-      DesignTokens.of(designStyle, isDark: isDark, nativeFinish: nativeFinish);
+  static DesignTokens tokensFor(bool isDark) => DesignTokens.of(designStyle,
+      isDark: isDark,
+      nativeFinish: nativeFinish,
+      airyClassic: _airyClassic.value);
 
   static bool get _effectiveIsDark {
     switch (modeNotifier.value) {
@@ -65,7 +86,7 @@ class AppTheme {
   static final ValueNotifier<Color> primaryNotifier =
       ValueNotifier<Color>(defaultPrimary);
 
-  static Color get primaryColor => designStyle.isClassic
+  static Color get primaryColor => _customClassic
       ? primaryNotifier.value
       : tokensFor(_effectiveIsDark).accent;
 
@@ -73,7 +94,7 @@ class AppTheme {
   static Color foregroundOn(Color fill) =>
       fill.computeLuminance() > .179 ? Colors.black : Colors.white;
 
-  static Color get onPrimaryColor => designStyle == AppDesignStyle.stompboxGig
+  static Color get onPrimaryColor => isAiry || designStyle == AppDesignStyle.stompboxGig
       ? tokensFor(_effectiveIsDark).ctaForeground
       : foregroundOn(primaryColor);
 
@@ -119,9 +140,11 @@ class AppTheme {
       (dark ? backgroundDarkNotifier : backgroundNotifier).value;
 
   /// 实色表面与手势条衔接渐变末端，绝不把半透明的种子色交给 Scaffold。
-  static Color classicCanvas(bool dark) =>
-      PageTint.gradient(backgroundSeed(dark), dark)?.colors.last ??
-      (dark ? scaffoldDark : backgroundColor);
+  static Color classicCanvas(bool dark) {
+    if (isAiry) return tokensFor(dark).canvas;
+    return PageTint.gradient(backgroundSeed(dark), dark)?.colors.last ??
+        (dark ? scaffoldDark : backgroundColor);
+  }
 
   static const Color backgroundColor = Color(0xFFFFFFFF);
 
@@ -428,13 +451,15 @@ class AppTheme {
     final isDark = brightness == Brightness.dark;
     final style = designStyle;
     final t = tokensFor(isDark);
-    final activePrimary = style.isClassic ? primaryNotifier.value : t.accent;
-    final onPrimary = style == AppDesignStyle.stompboxGig
+    final customClassic = _customClassic;
+    final activePrimary = customClassic ? primaryNotifier.value : t.accent;
+    final onPrimary = t.isAiry || style == AppDesignStyle.stompboxGig
         ? t.ctaForeground
         : foregroundOn(activePrimary);
-    final action = style.isClassic ? (isDark ? t.ink : activePrimary) : t.actionInk;
-    final ctaBg = style.isClassic ? activePrimary : t.ctaFill;
-    final ctaFg = style.isClassic ? Colors.white : t.buttonInk;
+    final action =
+        customClassic ? (isDark ? t.ink : activePrimary) : t.actionInk;
+    final ctaBg = customClassic ? activePrimary : t.ctaFill;
+    final ctaFg = customClassic ? Colors.white : t.buttonInk;
     final buttonRadius = switch (style) {
       AppDesignStyle.classic => radiusMd,
       AppDesignStyle.native => t.radiusPill,
@@ -449,7 +474,7 @@ class AppTheme {
         ? (isDark ? const Color(0xFF1F1F23) : const Color(0xFFFBFBFA))
         : isNativeChrome
         ? (isDark ? const Color(0xE8171C2A) : const Color(0xE8F8F5F2))
-        : (style.isClassic
+        : (customClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
             : t.surface);
     final hasHardBorder = style == AppDesignStyle.stompboxGig ||
@@ -479,7 +504,7 @@ class AppTheme {
       AppDesignStyle.native when isNativeChrome => LiquidChromePalette.rimBright,
       _ => Colors.white,
     };
-    final scaffoldBg = style.isClassic ? classicCanvas(isDark) : t.canvas;
+    final scaffoldBg = customClassic ? classicCanvas(isDark) : t.canvas;
     // 2026-11-03：全局字体族。空串 = 跟随系统默认中文字体。
     final family = UiPrefs.fontFamily;
     return ThemeData(
@@ -494,15 +519,15 @@ class AppTheme {
         onPrimary: onPrimary,
         primaryContainer: activePrimary,
         onPrimaryContainer: onPrimary,
-        surface: style.isClassic
+        surface: customClassic
             ? (isDark ? surfaceDark : Colors.white)
             : t.solidSurface,
         onSurface: t.ink,
         outline: t.hairline,
-        secondaryContainer: style.isClassic
+        secondaryContainer: customClassic
             ? (isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF2F2F5))
             : t.well,
-        onSecondaryContainer: style.isClassic
+        onSecondaryContainer: customClassic
             ? (isDark ? const Color(0xFFEDEDED) : const Color(0xFF1F2937))
             : t.ink,
       ),
@@ -542,7 +567,9 @@ class AppTheme {
                               : Colors.white.withValues(alpha: 0.90),
                           width: 1.1,
                         )
-                      : BorderSide.none)),
+                      : (t.isAiry
+                          ? BorderSide(color: t.hairline)
+                          : BorderSide.none))),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
@@ -607,12 +634,12 @@ class AppTheme {
       appBarTheme: AppBarTheme(
         centerTitle: true,
         elevation: 0,
-        backgroundColor: style.isClassic
+        backgroundColor: customClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.transparent)
             : Colors.transparent,
         systemOverlayStyle:
             isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        foregroundColor: style.isClassic
+        foregroundColor: customClassic
             ? (isDark ? Colors.white : activePrimary)
             : t.ink,
         surfaceTintColor: Colors.transparent,
@@ -735,10 +762,10 @@ class AppTheme {
             )
           : null,
       chipTheme: ChipThemeData(
-        backgroundColor: style.isClassic
+        backgroundColor: customClassic
             ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
             : (style == AppDesignStyle.stompboxGig ? t.surface : t.well),
-        selectedColor: style.isClassic
+        selectedColor: customClassic
             ? (isDark
                 ? Colors.white.withValues(alpha: 0.16)
                 : activePrimary.withValues(alpha: 0.10))
@@ -747,7 +774,7 @@ class AppTheme {
                 : t.accentWash),
         // Flutter 的 ChoiceChip 用 secondaryLabelStyle 绘制选中标签。
         // 海报方案日夜反转底色时，文字要一起反转。
-        secondaryLabelStyle: style.isClassic
+        secondaryLabelStyle: customClassic
             ? null
             : TextStyle(
                 color: style == AppDesignStyle.stompboxGig
@@ -755,7 +782,7 @@ class AppTheme {
                     : t.ink,
                 fontWeight: FontWeight.w600,
               ),
-        disabledColor: style.isClassic
+        disabledColor: customClassic
             ? (isDark ? const Color(0xFF1A1A1A) : Colors.white)
             : t.well,
         side: style == AppDesignStyle.evenKeel
@@ -810,7 +837,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: style.isClassic
+        fillColor: customClassic
             ? (isDark ? const Color(0xFF2C2C2C) : Colors.white)
             : (isNativeChrome
                 ? (isDark
@@ -851,7 +878,7 @@ class AppTheme {
       ),
       cardColor: t.solidSurface,
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: style.isClassic
+        backgroundColor: customClassic
             ? (isDark ? const Color(0xFF1E1E1E) : Colors.white)
             : t.surface,
         selectedItemColor: activePrimary,
@@ -912,7 +939,7 @@ extension AppThemeContext on BuildContext {
   DesignTokens get tokens => AppTheme.tokensFor(isDark);
 
   /// 表面色（卡片 / 弹窗底）。
-  Color get surfaceColor => designStyle.isClassic
+  Color get surfaceColor => AppTheme._customClassic
       ? (isDark ? AppTheme.surfaceDark : Colors.white)
       : tokens.solidSurface;
 
@@ -920,7 +947,7 @@ extension AppThemeContext on BuildContext {
   Color get cardColor => surfaceColor;
 
   /// 文字和线性图标绘制在页面底色上，不能沿用经典深色按钮的填色。
-  Color get actionColor => designStyle.isClassic
+  Color get actionColor => AppTheme._customClassic
       ? (isDark ? textPrimary : AppTheme.primaryColor)
       : tokens.actionInk;
 
@@ -929,48 +956,48 @@ extension AppThemeContext on BuildContext {
       designStyle.isClassic ? AppTheme.classicCanvas(isDark) : tokens.canvas;
 
   /// 主文字色。
-  Color get textPrimary => designStyle.isClassic
+  Color get textPrimary => AppTheme._customClassic
       ? (isDark ? Colors.white : AppTheme.textPrimaryLight)
       : tokens.ink;
 
   /// 次级文字色。
-  Color get textSecondary => designStyle.isClassic
+  Color get textSecondary => AppTheme._customClassic
       ? (isDark ? Colors.grey.shade400 : AppTheme.textSecondaryLight)
       : tokens.inkSecondary;
 
   /// 更弱的提示文字。
-  Color get textTertiary => designStyle.isClassic
+  Color get textTertiary => AppTheme._customClassic
       ? (isDark ? Colors.grey.shade500 : AppTheme.textTertiaryLight)
       : tokens.hintInk;
 
   /// 描边 / 分隔线色。
-  Color get borderColor => designStyle.isClassic
+  Color get borderColor => AppTheme._customClassic
       ? (isDark ? AppTheme.borderDark : AppTheme.borderLight)
       : tokens.hairline;
 
-  Color get successColor => designStyle.isClassic
+  Color get successColor => AppTheme._customClassic
       ? (isDark ? const Color(0xFF34D399) : AppTheme.success)
       : tokens.success;
 
-  Color get warningColor => designStyle.isClassic
+  Color get warningColor => AppTheme._customClassic
       ? (isDark ? const Color(0xFFFBBF24) : AppTheme.warning)
       : tokens.warning;
 
-  Color get dangerColor => designStyle.isClassic
+  Color get dangerColor => AppTheme._customClassic
       ? (isDark ? const Color(0xFFF87171) : AppTheme.danger)
       : tokens.danger;
 
-  Color get infoColor => designStyle.isClassic
+  Color get infoColor => AppTheme._customClassic
       ? (isDark ? const Color(0xFF60A5FA) : AppTheme.info)
       : tokens.info;
 
   /// 服务/工具图标底。
-  Color get iconTintBg => designStyle.isClassic
+  Color get iconTintBg => AppTheme._customClassic
       ? AppTheme.primaryColor.withValues(alpha: isDark ? 0.20 : 0.10)
       : tokens.accentWash;
 
   /// 卡片/弹窗里第二层的浅底色（槽 / 轨道 / 未选中底）。
-  Color get subtleFill => designStyle.isClassic
+  Color get subtleFill => AppTheme._customClassic
       ? (isDark ? AppTheme.borderDark : AppTheme.fillLight)
       : tokens.well;
 }

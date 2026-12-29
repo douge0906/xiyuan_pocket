@@ -137,6 +137,7 @@ class DataWipe {
 /// 这里再写一遍反而会把刚清掉的键又加回去。
 void resetAppearanceInMemory() {
   AppTheme.setNativeFinish(NativeFinish.chrome);
+  AppTheme.setAiryClassic(false);
   AppTheme.setDesignStyle(AppDesignStyle.classic);
   AppTheme.setMode(ThemeMode.light);
   AppTheme.setPrimary(AppTheme.defaultPrimary);

@@ -1,8 +1,18 @@
 /// 服务页与各设置页的中文→英文文案。
 const Map<String, String> enSettings = {
+  '轻盈紫': 'Airy Violet',
+  '试用': 'Preview',
+  '关闭可恢复原来的主题色和背景色。': 'Turn off to restore your theme and background colors.',
+  '试试柔和的紫色和新卡片，课表保留原样。':
+      'Try softer purples and new cards. Your timetable stays the same.',
   // ---------------- 服务页 ----------------
   '服务': 'Services',
   '服务管理': 'Manage Services',
+  '切换至功能分类': 'Switch to categories',
+  '切换至竖向列表': 'Switch to list',
+  '刷新一卡通余额': 'Refresh campus card balance',
+  '点击查看详情页': 'View details',
+  '填写宿舍号': 'Set your dorm',
   '我的收藏': 'My Favorites',
   '{n} 项服务': '{n} services',
   '{n} 项收藏': '{n} favorites',

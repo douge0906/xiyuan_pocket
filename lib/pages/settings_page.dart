@@ -81,6 +81,7 @@ class _SettingsPageState extends State<SettingsPage> {
       '应用背景 · 主题色与手绘背景': const DisplaySettingsPage(locate: true),
       '日间背景': const DisplaySettingsPage(locate: true, night: false),
       '夜间背景': const DisplaySettingsPage(locate: true, night: true),
+      '轻盈紫': const DisplaySettingsPage(),
       '界面风格 · 外观与深色模式': const DisplaySettingsPage(),
       '课表背景 · 课程样式': const CourseTableSettingsPage.appearance(),
       '首页 · 布局管理': const HomeLayoutSettingsPage(),
@@ -308,14 +309,16 @@ class _SettingsPageState extends State<SettingsPage> {
                             onTap: _selectMode,
                           ),
                         ),
-                        ValueListenableBuilder<AppDesignStyle>(
-                          valueListenable: AppTheme.styleNotifier,
-                          builder: (context, style, _) => SettingsEntryRow(
+                        ListenableBuilder(
+                          listenable: AppTheme.appearance,
+                          builder: (context, _) => SettingsEntryRow(
                             icon: Icons.palette_outlined,
                             title: S.t('sec_display'),
-                            value: AppLocale.current == AppLanguage.en
-                                ? style.englishLabel
-                                : style.label,
+                            value: AppTheme.isAiry
+                                ? S.tr('轻盈紫')
+                                : AppLocale.current == AppLanguage.en
+                                    ? AppTheme.designStyle.englishLabel
+                                    : AppTheme.designStyle.label,
                             onTap: () => _push(const DisplaySettingsPage()),
                           ),
                         ),

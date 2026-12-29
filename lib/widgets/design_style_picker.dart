@@ -113,7 +113,8 @@ class DesignStylePicker extends StatelessWidget {
   Widget _tile(BuildContext context, AppDesignStyle style, bool english) {
     final active = style == selected;
     final t = context.tokens;
-    final accent = t.style.isClassic ? context.textPrimary : t.accent;
+    final accent =
+        t.style.isClassic && !t.isAiry ? context.textPrimary : t.accent;
     final label = english ? style.englishLabel : style.label;
     final radius =
         BorderRadius.circular(style == AppDesignStyle.stompboxGig ? 3 : 16);
@@ -182,13 +183,15 @@ class DesignStylePicker extends StatelessWidget {
                         fontSize: AppTheme.fontSmall)),
                 const SizedBox(height: 3),
                 Text(
-                    S.tr(style == AppDesignStyle.native
-                        ? (!active
-                            ? '玻璃与铬 · 两种材质'
-                            : AppTheme.nativeFinish == NativeFinish.glass
-                                ? '清透折射 · 悬浮底栏'
-                                : style.tagline)
-                        : style.tagline),
+                    S.tr(style.isClassic && t.isAiry
+                        ? '轻盈紫'
+                        : style == AppDesignStyle.native
+                            ? (!active
+                                ? '玻璃与铬 · 两种材质'
+                                : AppTheme.nativeFinish == NativeFinish.glass
+                                    ? '清透折射 · 悬浮底栏'
+                                    : style.tagline)
+                            : style.tagline),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         color: context.textSecondary,

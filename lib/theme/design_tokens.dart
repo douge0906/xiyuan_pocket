@@ -133,6 +133,7 @@ class DesignTokens {
   const DesignTokens({
     required this.style,
     this.isNativeGlass = false,
+    this.isAiry = false,
     required this.isDark,
     required this.canvas,
     required this.surface,
@@ -192,6 +193,7 @@ class DesignTokens {
 
   final AppDesignStyle style;
   final bool isNativeGlass;
+  final bool isAiry;
   bool get isNativeChrome => style == AppDesignStyle.native && !isNativeGlass;
   final bool isDark;
 
@@ -213,6 +215,8 @@ class DesignTokens {
   Color get buttonInk => style == AppDesignStyle.lilacBento ? lilacInk : ctaForeground;
 
   Color get actionInk => switch (style) {
+    AppDesignStyle.classic when isAiry =>
+      isDark ? const Color(0xFFC5B4FF) : const Color(0xFF623DCD),
     AppDesignStyle.native => isDark ? const Color(0xFF70BCFF) : const Color(0xFF0064C5),
     AppDesignStyle.evenKeel => isDark ? const Color(0xFFB7A6FF) : accent,
     AppDesignStyle.bisqueDrip => isDark ? accent : const Color(0xFFA44816),
@@ -472,7 +476,12 @@ class DesignTokens {
 
   /// 按风格与明暗返回缓存好的常量令牌实例。
   static DesignTokens of(AppDesignStyle style,
-      {required bool isDark, NativeFinish nativeFinish = NativeFinish.chrome}) {
+      {required bool isDark,
+      NativeFinish nativeFinish = NativeFinish.chrome,
+      bool airyClassic = false}) {
+    if (style.isClassic && airyClassic) {
+      return isDark ? _airyDark : _airyLight;
+    }
     return switch (style) {
       AppDesignStyle.classic => isDark ? _classicDark : _classicLight,
       AppDesignStyle.native when nativeFinish == NativeFinish.glass =>
@@ -489,6 +498,93 @@ class DesignTokens {
   // ===========================================================================
   // 1. Classic（原版掌上锡院）
   // ===========================================================================
+  // 轻盈紫与默认经典共用尺寸、导航和圆角设置。每种亮度只创建一次。
+  static final _airyLight = _airyClassic(false);
+  static final _airyDark = _airyClassic(true);
+
+  static DesignTokens _airyClassic(bool dark) {
+    final base = dark ? _classicDark : _classicLight;
+    Color pair(int light, int night) => Color(dark ? night : light);
+    final paper = pair(0xFFFFFFFF, 0xFF202231);
+    final ink = pair(0xFF202238, 0xFFF2F2FB);
+    final purple = pair(0xFF7047EB, 0xFFBBA6FF);
+    final line = pair(0xFFE7E8F0, 0xFF343648);
+    final green = pair(0xFF08755E, 0xFF64DDBE);
+    final amber = pair(0xFF995311, 0xFFFFBE7D);
+    final rose = pair(0xFFB23A5C, 0xFFFF98B0);
+    final blue = pair(0xFF2F65AD, 0xFF89BDFC);
+    Color wash(Color c) =>
+        Color.alphaBlend(c.withValues(alpha: dark ? .16 : .09), paper);
+    return DesignTokens(
+      style: AppDesignStyle.classic,
+      isAiry: true,
+      isDark: dark,
+      canvas: pair(0xFFF7F7FC, 0xFF131420),
+      surface: paper,
+      clearSurface: paper,
+      well: pair(0xFFF2F3F8, 0xFF2B2E40),
+      hairline: line,
+      rimTop: line,
+      rimBottom: line,
+      ink: ink,
+      inkSecondary: pair(0xFF62677D, 0xFFB8BDD3),
+      inkTertiary: pair(0xFF687087, 0xFFA6ABC2),
+      accent: purple,
+      accentWash: pair(0xFFEEE9FF, 0xFF3C315F),
+      ctaFill: purple,
+      ctaForeground: pair(0xFFFFFFFF, 0xFF251649),
+      heroFill: pair(0xFFEDE9FF, 0xFF30294E),
+      heroInk: ink,
+      heroGlow: pair(0xFFE7EAFF, 0xFF28294D),
+      mistTop: base.mistTop,
+      mistMid: base.mistMid,
+      warmGlow: base.warmGlow,
+      success: green,
+      successWash: wash(green),
+      warning: amber,
+      warningWash: wash(amber),
+      danger: rose,
+      dangerWash: wash(rose),
+      info: blue,
+      radiusSm: base.radiusSm,
+      radiusMd: base.radiusMd,
+      radiusLg: base.radiusLg,
+      radiusHero: base.radiusHero,
+      radiusPedal: base.radiusPedal,
+      radiusPill: base.radiusPill,
+      allowRadiusScaling: base.allowRadiusScaling,
+      borderWidth: base.borderWidth,
+      smallBorderWidth: base.smallBorderWidth,
+      hasCardBorder: base.hasCardBorder,
+      useHardShadow: base.useHardShadow,
+      hardShadowOffset: base.hardShadowOffset,
+      posterShadowOffset: base.posterShadowOffset,
+      usesGlassPanels: base.usesGlassPanels,
+      hasAtmosphereBackdrop: base.hasAtmosphereBackdrop,
+      cardStrokeColor: dark ? const Color(0x0AFFFFFF) : const Color(0x06282059),
+      cardShadows: dark
+          ? const []
+          : const [
+              BoxShadow(
+                color: Color(0x0B302C67),
+                blurRadius: 14,
+                spreadRadius: -6,
+                offset: Offset(0, 4),
+              ),
+            ],
+      figureWeight: base.figureWeight,
+      titleWeight: base.titleWeight,
+      useAllCapsHeadlines: base.useAllCapsHeadlines,
+      useMonoMetadata: base.useMonoMetadata,
+      splitDecimals: base.splitDecimals,
+      useBareIcons: base.useBareIcons,
+      dividerIndent: base.dividerIndent,
+      dividerThickness: base.dividerThickness,
+      navStyle: base.navStyle,
+      accentPalette: [purple, green, blue, amber, rose],
+    );
+  }
+
   static const DesignTokens _classicLight = DesignTokens(
     style: AppDesignStyle.classic,
     isDark: false,

@@ -144,6 +144,7 @@ Future<void> loadAppearance() async {
     AppTheme.setNativeFinish(
       NativeFinish.fromId(await StorageService.loadNativeFinish()),
     );
+    AppTheme.setAiryClassic(await StorageService.loadAiryClassic());
     AppTheme.setDesignStyle(
       AppDesignStyle.fromId(await StorageService.loadDesignStyle()),
     );

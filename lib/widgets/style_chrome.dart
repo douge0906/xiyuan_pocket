@@ -115,6 +115,7 @@ class StyleAtmosphereBackdrop extends StatelessWidget {
         padding: EdgeInsets.only(top: paperInset),
         child: HandDrawnBackgroundLayer(isDark: t.isDark),
       );
+      if (t.isAiry) return paper;
       final gradient = PageTint.gradient(
           previewTint ?? AppTheme.backgroundSeed(t.isDark), t.isDark);
       if (gradient == null) return paper;
