@@ -68,6 +68,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
 
   /// 是否按用途分组（默认 false = 原样的单列平铺）。
   bool _grouped = false;
+  bool _layoutReady = false;
+  bool _savingLayout = false;
 
   /// 'manual' 用用户拖出来的 _order；'usage' 按使用次数。
   String _sortMode = 'manual';
@@ -167,6 +169,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
       _order = order;
       _favorites = favorites;
       _grouped = grouped;
+      _layoutReady = true;
       _sortMode = sortMode;
       _counts = counts;
     });
@@ -218,9 +221,6 @@ class _ToolboxPageState extends State<ToolboxPage> {
   /// 可见服务（服务清单唯一数据源见 service_catalog.dart）。
   List<ToolModel> get _visibleTools =>
       _sortedTools.where((t) => !_hidden.contains(t.id)).toList();
-
-  List<ToolModel> get _visibleFavorites =>
-      _visibleTools.where((t) => _favorites.contains(t.id)).toList();
 
   /// 搜索结果：服务名或 id 命中即可（id 方便记住英文标识的人）。
   List<ToolModel> _search(List<ToolModel> tools) {
@@ -399,11 +399,28 @@ class _ToolboxPageState extends State<ToolboxPage> {
     );
     final chosen = await Navigator.of(context, rootNavigator: true).push(route);
     await route.completed;
-    final value = chosen ?? _grouped;
-    await StorageService.saveServicesGrouped(value);
-    await StorageService.saveServiceLayoutChosen();
+    if (mounted) await _setLayout(chosen ?? _grouped);
+  }
+
+  Future<void> _setLayout(bool grouped) async {
+    if (_savingLayout) return;
+    setState(() => _savingLayout = true);
+    try {
+      await StorageService.saveServicesGrouped(grouped);
+      await StorageService.saveServiceLayoutChosen();
+      if (mounted) setState(() => _grouped = grouped);
+    } catch (_) {
+      _showSaveError();
+    } finally {
+      if (mounted) setState(() => _savingLayout = false);
+    }
+  }
+
+  void _showSaveError() {
     if (!mounted) return;
-    setState(() => _grouped = value);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(S.tr('保存失败，请重试'))),
+    );
   }
 
   /// 一张可点的样式卡：上面是迷你示意，下面只有名字和一句说明。
@@ -643,8 +660,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
   @override
   Widget build(BuildContext context) {
     final tools = _visibleTools;
-    final favorites = _visibleFavorites;
     final shown = _search(tools);
+    final favorites = shown.where((t) => _favorites.contains(t.id)).toList();
     return Scaffold(
       // 🔴 2026-11-04 审查 P1：这里原来写死 `isDark ? scaffoldDark : 0xFFF5F6F8`。
       //    用户在「外观 → 背景色」里选了米黄 / 淡蓝 / 石墨 / 冷灰之后，首页、
@@ -661,15 +678,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
                   _serviceHeader(tools.length, favorites.length, shown.length),
                   _searchBar(),
                   Expanded(
-                    child: tools.isEmpty
-                        ? _emptyScroll()
-                        : shown.isEmpty
-                            ? _noMatch()
-                            : _query.trim().isNotEmpty
-                                ? _searchResults(shown)
-                                : _grouped
-                                    ? _groupedList(shown, favorites)
-                                    : _flatList(shown),
+                    child: _results(tools, shown, favorites),
                   ),
                 ],
               ),
@@ -689,6 +698,39 @@ class _ToolboxPageState extends State<ToolboxPage> {
     );
   }
 
+  Widget _results(
+      List<ToolModel> tools, List<ToolModel> shown, List<ToolModel> favorites) {
+    if (tools.isEmpty) return _emptyScroll();
+    final airy = context.tokens.isAiry;
+    final searching = _query.trim().isNotEmpty;
+    if (!airy) {
+      if (shown.isEmpty) return _noMatch();
+      if (searching) return _searchResults(shown);
+      if (!_grouped) return _flatList(shown);
+    }
+    // 两种形态复用余额组件。搜索时仅收起，避免切换布局重复请求。
+    final side = airy ? 16.0 : 20.0;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(side, 0, side, 24),
+      children: [
+        Visibility(
+          visible: !searching,
+          maintainState: true,
+          child: const Padding(
+            padding: EdgeInsets.only(bottom: 14),
+            child: BalanceCardsSection(),
+          ),
+        ),
+        if (shown.isEmpty)
+          _searchEmpty()
+        else if (_grouped)
+          ..._groups(shown, favorites)
+        else
+          _serviceRows(shown),
+      ],
+    );
+  }
+
   Widget _serviceHeader(int count, int favorites, int matches) {
     final searching = _query.trim().isNotEmpty;
     final compact = MediaQuery.sizeOf(context).height < 480;
@@ -696,7 +738,7 @@ class _ToolboxPageState extends State<ToolboxPage> {
         ? S.trArgs('{n} 个结果', {'n': matches})
         : S.trArgs('{n} 项服务', {'n': count});
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 6, 8, 6),
+      padding: EdgeInsets.fromLTRB(context.tokens.isAiry ? 16 : 22, 6, 8, 6),
       child: Row(children: [
         Expanded(
           child: Column(
@@ -851,7 +893,8 @@ class _ToolboxPageState extends State<ToolboxPage> {
 
   /// 默认形态：单列平铺（历史版本的样子）。
   Widget _flatList(List<ToolModel> tools) {
-    return BackdropGroup(child: ListView.builder(
+    return BackdropGroup(
+        child: ListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), // v1.7.1 统一页面边距：原 18
       itemCount: tools.length + 1,
       itemBuilder: (context, index) {
@@ -880,32 +923,47 @@ class _ToolboxPageState extends State<ToolboxPage> {
     ));
   }
 
-  /// 分组形态：用户自己打开才走这里。四块两列格子。
-  Widget _groupedList(List<ToolModel> tools, List<ToolModel> favorites) {
-    final groups = _groupOf(tools);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-      children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: 14),
-          child: BalanceCardsSection(),
+  Widget _serviceRows(List<ToolModel> tools) => AppCard(
+        key: const ValueKey('service-rows'),
+        clipBehavior: Clip.antiAlias,
+        radius: AppTheme.radiusLg,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            children: [
+              for (final tool in tools) ...[
+                if (tool != tools.first)
+                  Divider(
+                      height: 1,
+                      indent: 60,
+                      endIndent: 16,
+                      color: context.borderColor),
+                _serviceItem(tool, listMode: true),
+              ],
+            ],
+          ),
         ),
-        if (favorites.isNotEmpty) ...[
-          _groupHeader(S.tr('我的收藏'), Icons.star_rounded),
-          _grid(favorites),
+      );
+
+  List<Widget> _groups(List<ToolModel> tools, List<ToolModel> favorites) {
+    final groups = _groupOf(tools);
+    return [
+      if (favorites.isNotEmpty) ...[
+        _groupHeader(S.tr('我的收藏'), Icons.star_rounded, favorites.length),
+        _grid(favorites),
+        const SizedBox(height: 16),
+      ],
+      for (final g in ServiceGroup.order)
+        if (groups[g]!.isNotEmpty) ...[
+          _groupHeader(S.tr(ServiceGroup.titleOf(g)), ServiceGroup.iconOf(g),
+              groups[g]!.length),
+          _grid(groups[g]!, patch: ServiceGroup.order.indexOf(g) + 1),
           const SizedBox(height: 16),
         ],
-        for (final g in ServiceGroup.order)
-          if ((groups[g] ?? const <ToolModel>[]).isNotEmpty) ...[
-            _groupHeader(S.tr(ServiceGroup.titleOf(g)), ServiceGroup.iconOf(g)),
-            _grid(groups[g]!, patch: ServiceGroup.order.indexOf(g) + 1),
-            const SizedBox(height: 16),
-          ],
-      ],
-    );
+    ];
   }
 
-  Widget _groupHeader(String title, IconData icon) => Padding(
+  Widget _groupHeader(String title, IconData icon, int count) => Padding(
         padding: const EdgeInsets.only(bottom: 9, left: 2),
         child: Row(children: [
           Icon(icon,
@@ -917,10 +975,20 @@ class _ToolboxPageState extends State<ToolboxPage> {
           Flexible(
               child: Text(title,
                   style: TextStyle(
-                    fontSize: AppTheme.fontTitle,
+                    fontSize: context.tokens.isAiry
+                        ? AppTheme.fontBody + 1
+                        : AppTheme.fontTitle,
                     fontWeight: FontWeight.w700,
                     color: context.textPrimary,
                   ))),
+          if (context.tokens.isAiry)
+            Padding(
+              padding: const EdgeInsets.only(left: 7),
+              child: Text('$count',
+                  style: TextStyle(
+                      color: context.textSecondary,
+                      fontSize: AppTheme.fontSmall)),
+            ),
         ]),
       );
 
@@ -933,15 +1001,17 @@ class _ToolboxPageState extends State<ToolboxPage> {
         color: t.useHardShadow ? t.cardStrokeColor : context.borderColor,
         width: t.useHardShadow ? t.smallBorderWidth : 1,
       );
+      final singleLast = t.isAiry && columns == 2 && tools.length.isOdd;
+      final end = singleLast ? tools.length - 1 : tools.length;
       final grid = Table(
         border: TableBorder(horizontalInside: line, verticalInside: line),
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
         children: [
-          for (var offset = 0; offset < tools.length; offset += columns)
+          for (var offset = 0; offset < end; offset += columns)
             TableRow(children: [
               for (var index = offset; index < offset + columns; index++)
                 if (index < tools.length)
-                  _groupItem(tools[index])
+                  _serviceItem(tools[index])
                 else
                   const SizedBox.shrink(),
             ]),
@@ -951,19 +1021,32 @@ class _ToolboxPageState extends State<ToolboxPage> {
         key: ValueKey('service-group-$patch'),
         radius: AppTheme.radiusLg,
         patchIndex: patch,
-        bordered: t.style.isClassic,
+        bordered: t.style.isClassic && !t.isAiry,
         clipBehavior: Clip.antiAlias,
         child: t.style.isClassic
-            ? Material(type: MaterialType.transparency, child: grid)
+            ? Material(
+                type: MaterialType.transparency,
+                child: singleLast
+                    ? Column(children: [
+                        if (end > 0) ...[
+                          grid,
+                          Divider(height: 1, color: line.color),
+                        ],
+                        _serviceItem(tools.last),
+                      ])
+                    : grid,
+              )
             : grid,
       );
     });
   }
 
-  Widget _groupItem(ToolModel tool) => _TileEnter(
-        key: ValueKey<String>('grid-${tool.id}-${_pulse[tool.id] ?? 0}'),
+  Widget _serviceItem(ToolModel tool, {bool listMode = false}) => _TileEnter(
+        key: ValueKey<String>(
+            '${listMode ? 'tile' : 'grid'}-${tool.id}-${_pulse[tool.id] ?? 0}'),
         child: ServiceEntry(
           tool: tool,
+          listMode: listMode,
           favorite: _favorites.contains(tool.id),
           highlightTick: _pulse[tool.id] ?? 0,
           onTap: () => _onTap(context, tool),
@@ -972,62 +1055,93 @@ class _ToolboxPageState extends State<ToolboxPage> {
       );
 
   Future<void> _toggleFavorite(String id) async {
-    final next = List<String>.of(_favorites);
+    final before = _favorites;
+    final next = List<String>.of(before);
     if (next.contains(id)) {
       next.remove(id);
     } else {
       next.add(id);
     }
     setState(() => _favorites = next);
-    await StorageService.saveFavoriteServices(next);
+    try {
+      await StorageService.saveFavoriteServices(next);
+    } catch (_) {
+      if (mounted && identical(_favorites, next)) {
+        setState(() => _favorites = before);
+      }
+      _showSaveError();
+    }
   }
 
-  /// 服务搜索框：与下面的列表同宽，40 高，圆角与卡片一致。
   Widget _searchBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-      child: AppCard(
-        radius: AppTheme.radiusMd,
-        bordered: context.designStyle.isClassic,
-        child: SizedBox(
-            height:
-                MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) + 30,
-            child: TextField(
-              controller: _searchCtl,
-              textInputAction: TextInputAction.search,
-              onChanged: (v) => setState(() => _query = v),
-              style: TextStyle(
+    final airy = context.tokens.isAiry;
+    final side = airy ? 16.0 : 20.0;
+    final field = AppCard(
+      radius: AppTheme.radiusMd,
+      bordered: context.designStyle.isClassic && !airy,
+      child: SizedBox(
+          height: MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) +
+              (airy ? 34 : 30),
+          child: TextField(
+            controller: _searchCtl,
+            textInputAction: TextInputAction.search,
+            onChanged: (v) => setState(() => _query = v),
+            style: TextStyle(
+              fontSize: AppTheme.fontBody,
+              color: context.textPrimary,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              hintText: S.tr('搜索服务'),
+              hintStyle: TextStyle(
                 fontSize: AppTheme.fontBody,
-                color: context.textPrimary,
+                color: context.textTertiary,
               ),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                hintText: S.tr('搜索服务'),
-                hintStyle: TextStyle(
-                  fontSize: AppTheme.fontBody,
-                  color: context.textTertiary,
+              prefixIcon: Icon(Icons.search_rounded,
+                  size: 20, color: context.textTertiary),
+              suffixIcon: _query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: S.tr('清除搜索'),
+                      icon: Icon(Icons.close_rounded,
+                          size: 18, color: context.textTertiary),
+                      onPressed: () {
+                        _searchCtl.clear();
+                        setState(() => _query = '');
+                      },
+                    ),
+              filled: false,
+              contentPadding: const EdgeInsets.symmetric(vertical: 11),
+            ),
+          )),
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(side, 0, side, airy ? 14 : 10),
+      child: !airy
+          ? field
+          : Row(children: [
+              Expanded(child: field),
+              const SizedBox(width: 10),
+              AppCard(
+                radius: AppTheme.radiusMd,
+                child: IconButton(
+                  key: const ValueKey('service-layout-toggle'),
+                  tooltip: S.tr(_grouped ? '切换至竖向列表' : '切换至功能分类'),
+                  onPressed: _savingLayout || !_layoutReady
+                      ? null
+                      : () => _setLayout(!_grouped),
+                  color: context.actionColor,
+                  icon: Icon(
+                      _grouped
+                          ? Icons.format_list_bulleted_rounded
+                          : Icons.grid_view_rounded,
+                      size: 21),
                 ),
-                prefixIcon: Icon(Icons.search_rounded,
-                    size: 20, color: context.textTertiary),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: S.tr('清除搜索'),
-                        icon: Icon(Icons.close_rounded,
-                            size: 18, color: context.textTertiary),
-                        onPressed: () {
-                          _searchCtl.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-                filled: false,
-                contentPadding: const EdgeInsets.symmetric(vertical: 11),
               ),
-            )),
-      ),
+            ]),
     );
   }
 
@@ -1050,27 +1164,24 @@ class _ToolboxPageState extends State<ToolboxPage> {
   }
 
   /// 搜索无结果：说清楚为什么空、下一步能做什么。
-  Widget _noMatch() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-      children: [
-        EmptyState(
-          message: S.trArgs('没有找到「{q}」', {'q': _query.trim()}),
-          hint: S.tr('试试服务名里的关键词，比如「成绩」「电费」「课表」。'),
-          artVariant: EmptyArtVariant.search,
-          action: TextButton(
-            onPressed: () {
-              _searchCtl.clear();
-              setState(() => _query = '');
-            },
-            child: Text(S.tr('清除搜索')),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _noMatch() => ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        children: [_searchEmpty()],
+      );
 
-  /// 全部服务被隐藏时的空态：给明确出路，不是死胡同。
+  Widget _searchEmpty() => EmptyState(
+        message: S.trArgs('没有找到「{q}」', {'q': _query.trim()}),
+        hint: S.tr('试试服务名里的关键词，比如「成绩」「电费」「课表」。'),
+        artVariant: EmptyArtVariant.search,
+        action: TextButton(
+          onPressed: () {
+            _searchCtl.clear();
+            setState(() => _query = '');
+          },
+          child: Text(S.tr('清除搜索')),
+        ),
+      );
+
   Widget _emptyScroll() {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),

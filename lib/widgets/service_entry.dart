@@ -5,10 +5,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 import '../models/tool_model.dart';
+import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 import 'service_icon.dart';
 
-/// 服务页的**单个功能入口**（网页端「常用章节」那种格子，不是整行列表）。
+/// 服务页的分类格子与轻盈紫的列表行共用同一份入口和收藏状态。
 ///
 /// 为什么改格子：服务从 5 个涨到 12 个之后，整行卡片一屏只能放 6 个，
 /// 「云打印扫描件」「锡院在线课表」这种新功能要滑很久才看得到。
@@ -21,6 +22,7 @@ class ServiceEntry extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.favorite = false,
+    this.listMode = false,
     this.highlightTick = 0,
   });
 
@@ -32,6 +34,7 @@ class ServiceEntry extends StatelessWidget {
 
   /// 是否已收藏（显示实心星）。
   final bool favorite;
+  final bool listMode;
 
   /// 新功能卡片被滑掉时 +1 —— 这个格子会亮一下，表示「它落在这儿了」。
   final int highlightTick;
@@ -40,18 +43,36 @@ class ServiceEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final tint = context.textPrimary;
     final t = context.tokens;
+    final color = serviceIconColor(context, tool.group, tint);
+    final icon = ServiceIcon(
+      icon: tool.icon,
+      color: color,
+      logoAsset: tool.logoAsset,
+      size: !t.isAiry ? 22 : (listMode ? 19 : 17),
+    );
     final content = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 54),
+      constraints: BoxConstraints(minHeight: listMode ? 58 : 54),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: listMode
+            ? const EdgeInsets.fromLTRB(16, 4, 4, 4)
+            : t.isAiry
+                ? const EdgeInsets.symmetric(horizontal: 11, vertical: 9)
+                : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(children: [
-          ServiceIcon(
-            icon: tool.icon,
-            color: serviceIconColor(context, tool.group, tint),
-            logoAsset: tool.logoAsset,
-            size: 22,
-          ),
-          const SizedBox(width: 10),
+          if (t.isAiry)
+            Container(
+              width: listMode ? 34 : 30,
+              height: listMode ? 34 : 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: t.isDark ? .17 : .095),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+              ),
+              child: icon,
+            )
+          else
+            icon,
+          SizedBox(width: t.isAiry && !listMode ? 8 : 10),
           Expanded(
               child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -59,8 +80,9 @@ class ServiceEntry extends StatelessWidget {
             children: [
               Text(tool.name,
                   style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w500,
+                      fontSize:
+                          listMode ? AppTheme.fontBody + 1 : AppTheme.fontBody,
+                      fontWeight: t.isAiry ? FontWeight.w600 : FontWeight.w500,
                       color: tint)),
               if (tool.badgeText?.isNotEmpty ?? false)
                 Text(tool.badgeText!,
@@ -69,7 +91,18 @@ class ServiceEntry extends StatelessWidget {
                         color: context.warningColor)),
             ],
           )),
-          if (favorite)
+          if (listMode)
+            IconButton(
+              key: ValueKey('favorite-${tool.id}'),
+              onPressed: onLongPress,
+              tooltip: S.tr(favorite ? '取消收藏' : '收藏'),
+              icon: Icon(
+                favorite ? Icons.star_rounded : Icons.star_border_rounded,
+                size: 21,
+                color: favorite ? context.warningColor : context.textTertiary,
+              ),
+            )
+          else if (favorite)
             Icon(Icons.star_rounded, size: 14, color: context.warningColor),
         ]),
       ),

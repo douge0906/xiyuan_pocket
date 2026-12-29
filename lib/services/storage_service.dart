@@ -261,7 +261,10 @@ class StorageService {
 
   static Future<void> saveFavoriteServices(List<String> ids) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_kFavoriteServices, ids);
+    if (!await prefs.setStringList(_kFavoriteServices, ids)) {
+      await prefs.reload();
+      throw StateError('Could not save favorite services');
+    }
   }
 
   // ---------------- 服务页排序模式（2026-11-25） ----------------
@@ -359,7 +362,10 @@ class StorageService {
 
   static Future<void> saveServicesGrouped(bool value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kServicesGrouped, value);
+    if (!await prefs.setBool(_kServicesGrouped, value)) {
+      await prefs.reload();
+      throw StateError('Could not save service layout');
+    }
   }
 
   /// 是否已经在首次进入服务页时选过展示样式。
@@ -372,7 +378,10 @@ class StorageService {
 
   static Future<void> saveServiceLayoutChosen() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kServiceLayoutChosen, true);
+    if (!await prefs.setBool(_kServiceLayoutChosen, true)) {
+      await prefs.reload();
+      throw StateError('Could not save layout choice');
+    }
   }
 
   // ---- 我的成绩（本地缓存，仅在推送时更新） ----

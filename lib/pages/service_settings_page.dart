@@ -111,10 +111,22 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
     if (decided.add(id)) await StorageService.saveServiceDecided(decided);
   }
 
+  void _showSaveError() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(S.tr('保存失败，请重试'))),
+    );
+  }
+
   Future<void> _toggleFavorite(String id) async {
-    setState(() =>
-        _favorites.contains(id) ? _favorites.remove(id) : _favorites.add(id));
-    await StorageService.saveFavoriteServices(_favorites.toList());
+    final added = !_favorites.contains(id);
+    setState(() => added ? _favorites.add(id) : _favorites.remove(id));
+    try {
+      await StorageService.saveFavoriteServices(_favorites.toList());
+    } catch (_) {
+      if (!mounted || _favorites.contains(id) != added) return;
+      setState(() => added ? _favorites.remove(id) : _favorites.add(id));
+      _showSaveError();
+    }
   }
 
   Future<void> _setSortMode(String mode) async {
@@ -126,8 +138,14 @@ class _ServiceSettingsPageState extends State<ServiceSettingsPage> {
   Future<void> _setGrouped(bool value) async {
     if (_grouped == value) return;
     setState(() => _grouped = value);
-    await StorageService.saveServicesGrouped(value);
-    await StorageService.saveServiceLayoutChosen();
+    try {
+      await StorageService.saveServicesGrouped(value);
+      await StorageService.saveServiceLayoutChosen();
+    } catch (_) {
+      if (!mounted || _grouped != value) return;
+      setState(() => _grouped = !value);
+      _showSaveError();
+    }
   }
 
   Future<void> _onReorder(int oldIndex, int newIndex) async {

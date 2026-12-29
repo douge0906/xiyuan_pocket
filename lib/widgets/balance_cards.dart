@@ -13,6 +13,7 @@ import '../services/auth_gate.dart';
 import '../services/widget_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'app_card.dart';
+import 'profile_mask_scope.dart';
 import '../services/app_locale.dart';
 import 'liquid_chrome.dart';
 import 'style_chrome.dart';
@@ -506,6 +507,8 @@ class UserBalanceCards extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
+    final masked = ProfileMaskScope.maybeOf(context)?.value ?? false;
     final String cardValue;
     final String cardHint;
     // 一卡通：校园网内直连、校外走融合门户兜底，所以离线也能显示；
@@ -540,7 +543,9 @@ class UserBalanceCards extends StatelessWidget {
       // 「现在查不到」在界面上是同一个样子。
       elecHint = elecLoading
           ? '更新中…'
-          : (elecError != null ? '刷新失败，显示的是上次数据' : (dorm?.display ?? ''));
+          : (elecError != null
+              ? '刷新失败，显示的是上次数据'
+              : (masked && dorm != null ? '••••••' : (dorm?.display ?? '')));
     } else if (!probed) {
       // 还没探完网络：显示「获取中」，别急着说未连接校园网
       elecHint = dorm == null ? '填写宿舍号' : '获取中…';
@@ -553,14 +558,16 @@ class UserBalanceCards extends StatelessWidget {
     } else {
       elecHint = elecError ?? '暂不可用';
     }
-    return Row(
+    final balances = Row(
+      crossAxisAlignment:
+          t.isAiry ? CrossAxisAlignment.start : CrossAxisAlignment.center,
       children: [
         Expanded(
           child: _BalanceCard(
             isDark: isDark,
             icon: Icons.credit_card_rounded,
             label: '一卡通余额',
-            color: const Color(0xFF3B82F6),
+            color: t.isAiry ? t.actionInk : const Color(0xFF3B82F6),
             patchIndex: 1,
             value: cardValue,
             numericValue: cardBalance,
@@ -571,7 +578,7 @@ class UserBalanceCards extends StatelessWidget {
             refreshing: balanceRefreshing,
           ),
         ),
-        const SizedBox(width: 12),
+        if (!t.isAiry) const SizedBox(width: 12),
         Expanded(
           child: ValueListenableBuilder<ElecUnit>(
             valueListenable: ElecUnitStore.unit,
@@ -588,7 +595,7 @@ class UserBalanceCards extends StatelessWidget {
                 isDark: isDark,
                 icon: Icons.bolt_rounded,
                 label: '电费余额',
-                color: const Color(0xFFF59E0B),
+                color: t.isAiry ? t.warning : const Color(0xFFF59E0B),
                 patchIndex: 3,
                 value: shown,
                 numericValue: numeric,
@@ -600,6 +607,21 @@ class UserBalanceCards extends StatelessWidget {
           ),
         ),
       ],
+    );
+    if (!t.isAiry) return balances;
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        balances,
+        Positioned.fill(
+          top: 14,
+          bottom: 14,
+          child: IgnorePointer(
+            child: Center(child: VerticalDivider(width: 1, color: t.hairline)),
+          ),
+        ),
+      ]),
     );
   }
 }
@@ -645,144 +667,158 @@ class _BalanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final evenSwatch = TieDyePalette.swatchOf(patchIndex);
-    final Widget content = AppCard(
-      padding: const EdgeInsets.all(14),
-      radius: AppTheme.radiusLg,
-      isPedal: t.style == AppDesignStyle.stompboxGig,
-      patchIndex: patchIndex,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LayoutBuilder(builder: (context, box) {
-            final compact = box.maxWidth <
-                68 +
-                    MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) *
-                        5;
-            return Row(
-              children: [
-                if (!compact && t.useBareIcons)
-                  Icon(icon, size: 18, color: t.accent)
-                else if (!compact)
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: t.style == AppDesignStyle.stompboxGig
-                          ? DesignTokens.stompboxYellow
-                          : (t.style == AppDesignStyle.evenKeel
-                              ? null
-                              : color.withValues(alpha: 0.15)),
-                      gradient: t.style == AppDesignStyle.evenKeel
-                          ? LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                evenSwatch.boldPrimary,
-                                evenSwatch.boldAccent,
-                              ],
-                            )
-                          : null,
-                      borderRadius: BorderRadius.circular(
-                        t.style == AppDesignStyle.stompboxGig
-                            ? 0
-                            : AppTheme.radiusSm,
-                      ),
-                      border: t.style == AppDesignStyle.stompboxGig
-                          ? Border.all(
-                              color: DesignTokens.stompboxInk, width: 1.8)
-                          : null,
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(builder: (context, box) {
+          final compact = box.maxWidth <
+              68 +
+                  MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) *
+                      5;
+          return Row(
+            children: [
+              if (!compact && t.isAiry)
+                Icon(icon, size: 18, color: color)
+              else if (!compact && t.useBareIcons)
+                Icon(icon, size: 18, color: t.accent)
+              else if (!compact)
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: t.style == AppDesignStyle.stompboxGig
+                        ? DesignTokens.stompboxYellow
+                        : (t.style == AppDesignStyle.evenKeel
+                            ? null
+                            : color.withValues(alpha: 0.15)),
+                    gradient: t.style == AppDesignStyle.evenKeel
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              evenSwatch.boldPrimary,
+                              evenSwatch.boldAccent,
+                            ],
+                          )
+                        : null,
+                    borderRadius: BorderRadius.circular(
+                      t.style == AppDesignStyle.stompboxGig
+                          ? 0
+                          : AppTheme.radiusSm,
                     ),
-                    child: Icon(
-                      icon,
-                      size: 17,
-                      color: t.style == AppDesignStyle.stompboxGig
-                          ? DesignTokens.stompboxInk
-                          : (t.style == AppDesignStyle.evenKeel
-                              ? Colors.white
-                              : color),
-                    ),
+                    border: t.style == AppDesignStyle.stompboxGig
+                        ? Border.all(
+                            color: DesignTokens.stompboxInk, width: 1.8)
+                        : null,
                   ),
-                if (!compact) const SizedBox(width: 8),
-                Expanded(
-                  child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          fontWeight: FontWeight.w600,
-                          color: context.textSecondary,
-                        ),
-                      )),
+                  child: Icon(
+                    icon,
+                    size: 17,
+                    color: t.style == AppDesignStyle.stompboxGig
+                        ? DesignTokens.stompboxInk
+                        : (t.style == AppDesignStyle.evenKeel
+                            ? Colors.white
+                            : color),
+                  ),
                 ),
-                if (onRefresh != null)
-                  _RefreshDot(
-                    onTap: onRefresh!,
-                    spinning: refreshing,
-                    color: t.style.isClassic ? color : t.accent,
-                  )
-                else
-                  Icon(Icons.chevron_right,
-                      size: 16, color: context.textTertiary),
-              ],
-            );
-          }),
-          const SizedBox(height: 12),
-          if (skeleton)
-            Container(
-              width: 88,
-              height: 20,
-              decoration: BoxDecoration(
-                color: context.subtleFill,
-                borderRadius: BorderRadius.circular(6),
+              if (!compact) const SizedBox(width: 8),
+              Expanded(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      S.tr(label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        fontWeight: FontWeight.w600,
+                        color: context.textSecondary,
+                      ),
+                    )),
               ),
-            )
-          else if (!t.style.isClassic)
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: StyledAmountText(value: value, fontSize: 21),
-            )
-          else if (numericValue != null)
-            // 数值刷新时走**数字滚动**：旧数向上滚出、新数从下方滚入。
-            _RollingNumber(
-              value: numericValue!,
-              prefix: '¥ ',
-              textStyle: TextStyle(
-                fontSize: 20,
+              if (onRefresh != null)
+                _RefreshDot(
+                  onTap: onRefresh!,
+                  spinning: refreshing,
+                  color: t.style.isClassic ? color : t.accent,
+                )
+              else if (t.isAiry)
+                SizedBox(
+                  height: 40,
+                  child: Icon(Icons.chevron_right,
+                      size: 18, color: t.inkSecondary),
+                )
+              else
+                Icon(Icons.chevron_right,
+                    size: 16, color: context.textTertiary),
+            ],
+          );
+        }),
+        SizedBox(height: t.isAiry ? 2 : 12),
+        if (skeleton)
+          Container(
+            width: 88,
+            height: 20,
+            decoration: BoxDecoration(
+              color: context.subtleFill,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          )
+        else if (!t.style.isClassic)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: StyledAmountText(value: value, fontSize: 21),
+          )
+        else if (numericValue != null)
+          // 数值刷新时走**数字滚动**：旧数向上滚出、新数从下方滚入。
+          _RollingNumber(
+            value: numericValue!,
+            prefix: '¥ ',
+            textStyle: TextStyle(
+              fontSize: t.isAiry ? 23 : 20,
+              fontWeight: FontWeight.bold,
+              color: context.textPrimary,
+              letterSpacing: 0.5,
+            ),
+          )
+        else
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: t.isAiry ? 23 : 20,
                 fontWeight: FontWeight.bold,
                 color: context.textPrimary,
                 letterSpacing: 0.5,
               ),
-            )
-          else
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: context.textPrimary,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-          const SizedBox(height: 4),
-          Text(
-            hint,
-            style: TextStyle(
-              fontSize: AppTheme.fontCaption,
-              color: context.textTertiary,
             ),
           ),
-        ],
-      ),
+        const SizedBox(height: 4),
+        Text(
+          S.tr(hint),
+          style: TextStyle(
+            fontSize: AppTheme.fontCaption,
+            color: context.textTertiary,
+          ),
+        ),
+      ],
     );
+    final Widget content = t.isAiry
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 13),
+            child: body,
+          )
+        : AppCard(
+            padding: const EdgeInsets.all(14),
+            radius: AppTheme.radiusLg,
+            isPedal: t.style == AppDesignStyle.stompboxGig,
+            patchIndex: patchIndex,
+            child: body,
+          );
     if (onTap == null) return content;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -854,9 +890,20 @@ class _RefreshDotState extends State<_RefreshDot>
         : Icon(
             Icons.refresh_rounded,
             size: 14,
-            color:
-                t.isNativeChrome ? t.ink : Colors.grey.shade500,
+            color: t.isNativeChrome ? t.ink : Colors.grey.shade500,
           );
+    if (t.isAiry) {
+      return IconButton(
+        key: const ValueKey('service-card-refresh'),
+        tooltip: S.tr('刷新一卡通余额'),
+        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+        padding: EdgeInsets.zero,
+        onPressed: widget.spinning ? null : widget.onTap,
+        icon: widget.spinning
+            ? child
+            : Icon(Icons.refresh_rounded, size: 18, color: t.inkSecondary),
+      );
+    }
     if (t.isNativeChrome) {
       return LiquidChromeMetalButton(
         onTap: widget.spinning ? null : widget.onTap,

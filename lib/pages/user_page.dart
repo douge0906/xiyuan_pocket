@@ -1027,6 +1027,8 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   // ------------------------------------------------------------ 已登录页
 
   Widget _buildProfilePage(bool isDark) {
+    final t = context.tokens;
+    final side = t.isAiry ? 16.0 : 20.0;
     return Scaffold(
       backgroundColor: context.scaffoldColor,
       body: StyleAtmosphereBackdrop(
@@ -1041,11 +1043,11 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
             ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                padding: EdgeInsets.fromLTRB(side, 8, side, 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 8),
+                    if (!t.isAiry) const SizedBox(height: 8),
                     UserInfoCard(
                       key: _kBind,
                       name: _studentName,
@@ -1070,12 +1072,18 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                               trailing: Switch(
                                 key: const ValueKey('minimal-mode'),
                                 value: _minimalMode,
-                                activeTrackColor: Colors.black,
-                                activeColor: Colors.white,
-                                inactiveThumbColor: Colors.black,
-                                trackOutlineColor:
-                                    WidgetStateProperty.resolveWith((states) =>
-                                        states.contains(WidgetState.selected)
+                                activeTrackColor:
+                                    t.isAiry ? t.accent : Colors.black,
+                                activeColor:
+                                    t.isAiry ? t.ctaForeground : Colors.white,
+                                inactiveThumbColor:
+                                    t.isAiry ? t.inkSecondary : Colors.black,
+                                inactiveTrackColor: t.isAiry ? t.well : null,
+                                trackOutlineColor: t.isAiry
+                                    ? WidgetStatePropertyAll(t.hairline)
+                                    : WidgetStateProperty.resolveWith(
+                                        (states) => states
+                                                .contains(WidgetState.selected)
                                             ? (isDark
                                                 ? Colors.white70
                                                 : Colors.black)
@@ -1089,44 +1097,19 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 8),
                     _sectionTitle(S.tr('桌面小组件')),
-                    _card(
-                      patchIndex: 2,
-                      child: Builder(builder: (context) {
-                        final added = (_widgetInstalled == true ? 1 : 0) +
-                            (_examWidgetInstalled == true ? 1 : 0) +
-                            (_cardWidgetInstalled == true ? 1 : 0);
-                        // 2026-11-23：副标题按用户要求去掉 —— 右侧的
-                        // 「已添加 / 未添加」胶囊已经把状态说清了，再加一行
-                        // 小字只是把行高从 42 撑到 62，卡片显得空。
-                        return _widgetEntry(
-                          icon: Icons.widgets_rounded,
-                          title: S.tr('桌面小组件'),
-                          installed: added > 0,
-                          compact: true,
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const WidgetHubPage(),
-                            ),
-                          ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 8),
-                    // 邀请同学入口放在桌面小组件入口下方：用户先看到小组件，
-                    // 再看到邀请；符合「功能入口 → 拉新入口」的层级。
-                    _card(
-                      patchIndex: 3,
-                      child: _widgetEntry(
-                        icon: Icons.people_alt_rounded,
-                        title: S.tr('邀请同学'),
-                        // 2026-12-08：副标题「让更多人使用到掌上锡院吧！」已删 ——
-                        // 用户明确要求这两行入口不要小字。额度规则仍只在
-                        // invite_page 里说明，入口保持单行。
-                        installed: null,
-                        compact: true,
-                        onTap: () => _openInvite(context),
-                      ),
-                    ),
+                    if (t.isAiry)
+                      _card(
+                        child: Column(children: [
+                          _desktopWidgets(),
+                          _divider(),
+                          _inviteLink(),
+                        ]),
+                      )
+                    else ...[
+                      _card(patchIndex: 2, child: _desktopWidgets()),
+                      const SizedBox(height: 8),
+                      _card(patchIndex: 3, child: _inviteLink()),
+                    ],
                     const SizedBox(height: 8),
                     _sectionTitle(S.tr('关于')),
                     _card(
@@ -1150,6 +1133,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                           // 交流群号从首页头部搬来：它属于「关于」，
                           // 不该占着首屏最贵的位置。
                           _listTile(
+                            muted: true,
                             icon: Icons.groups_rounded,
                             title: S.tr('QQ内测交流群'),
                             trailing: Text('853204403',
@@ -1167,6 +1151,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                               ),
                             ),
                             child: _listTile(
+                              muted: true,
                               icon: Icons.auto_awesome_rounded,
                               title: S.tr('再看一遍快速开始'),
                               trailing: Icon(Icons.chevron_right,
@@ -1177,6 +1162,7 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
                           InkWell(
                             onTap: _openSettings,
                             child: _listTile(
+                              muted: true,
                               icon: Icons.settings_rounded,
                               title: S.tr('设置'),
                               trailing: Icon(Icons.chevron_right,
@@ -1200,6 +1186,42 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
   }
 
   // ------------------------------------------------------------ 页面小工具
+
+  Widget _desktopWidgets() {
+    final added = (_widgetInstalled == true ? 1 : 0) +
+        (_examWidgetInstalled == true ? 1 : 0) +
+        (_cardWidgetInstalled == true ? 1 : 0);
+    // 2026-11-23：副标题按用户要求去掉 —— 右侧的
+    // 「已添加 / 未添加」胶囊已经把状态说清了，再加一行
+    // 小字只是把行高从 42 撑到 62，卡片显得空。
+    return _widgetEntry(
+      icon: context.tokens.isAiry
+          ? Icons.widgets_outlined
+          : Icons.widgets_rounded,
+      title: S.tr('桌面小组件'),
+      installed: added > 0,
+      compact: true,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const WidgetHubPage(),
+        ),
+      ),
+    );
+  }
+
+  // 邀请同学仍在桌面小组件入口下方。
+  Widget _inviteLink() => _widgetEntry(
+        icon: context.tokens.isAiry
+            ? Icons.people_outline_rounded
+            : Icons.people_alt_rounded,
+        title: S.tr('邀请同学'),
+        // 2026-12-08：副标题「让更多人使用到掌上锡院吧！」已删 ——
+        // 用户明确要求这两行入口不要小字。额度规则仍只在
+        // invite_page 里说明，入口保持单行。
+        installed: null,
+        compact: true,
+        onTap: () => _openInvite(context),
+      );
 
   Widget _sectionTitle(String text) => Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 6, top: 10),
@@ -1228,6 +1250,34 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     required VoidCallback onTap,
     bool compact = false,
   }) {
+    final t = context.tokens;
+    if (t.isAiry) {
+      return InkWell(
+        onTap: onTap,
+        child: _listTile(
+          icon: icon,
+          title: title,
+          muted: installed == null,
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (installed != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: installed ? t.successWash : t.accentWash,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: Text(installed ? S.tr('已添加') : S.tr('未添加'),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontCaption,
+                        color: installed ? t.success : t.actionInk)),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Icon(Icons.chevron_right, color: context.textTertiary),
+          ]),
+        ),
+      );
+    }
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTheme.radiusMd),
@@ -1298,7 +1348,12 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
         child: child,
       );
 
-  Widget _divider() => Divider(height: 1, color: context.borderColor);
+  Widget _divider() => Divider(
+        height: 1,
+        indent: context.tokens.isAiry ? 48 : null,
+        endIndent: context.tokens.isAiry ? 16 : null,
+        color: context.borderColor,
+      );
 
   /// 列表行：**固定 52 高**（原来用 ListTile，高度随内容浮动 →
   /// 几个「框框」高度不一致）。与身份卡共用同一行高。
@@ -1306,15 +1361,23 @@ class _UserPageState extends State<UserPage> with WidgetsBindingObserver {
     required IconData icon,
     required String title,
     required Widget trailing,
+    bool muted = false,
   }) =>
-      SizedBox(
-        height: UserInfoCard.rowHeight,
+      ConstrainedBox(
+        constraints: context.tokens.isAiry
+            ? const BoxConstraints(minHeight: UserInfoCard.rowHeight)
+            : const BoxConstraints.tightFor(height: UserInfoCard.rowHeight),
         child: Padding(
-          padding:
-              const EdgeInsets.symmetric(horizontal: UserInfoCard.rowPadding),
+          padding: EdgeInsets.symmetric(
+              horizontal: UserInfoCard.rowPadding,
+              vertical: context.tokens.isAiry ? 2 : 0),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: context.actionColor),
+              Icon(icon,
+                  size: 20,
+                  color: context.tokens.isAiry && muted
+                      ? context.textSecondary
+                      : context.actionColor),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(title,

@@ -5,6 +5,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/campus_card_header.dart';
 import '../../widgets/deer_art.dart';
 import '../../widgets/liquid_chrome.dart';
+import '../../widgets/profile_mask_scope.dart';
 
 // 「我的」页的各张卡片。
 //
@@ -37,9 +38,10 @@ class UserTitleHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final airy = context.tokens.isAiry;
     return Padding(
       padding: EdgeInsets.fromLTRB(
-          20, MediaQuery.of(context).padding.top + 10, 8, 4),
+          airy ? 8 : 20, MediaQuery.of(context).padding.top + 10, 8, 4),
       child: Row(
         children: [
           const SizedBox(width: 48), // 与右侧齿轮等宽，保证标题真正居中
@@ -48,9 +50,9 @@ class UserTitleHeader extends StatelessWidget {
               child: Text(
                 S.tr('掌上锡院'),
                 style: TextStyle(
-                  fontSize: 26,
+                  fontSize: airy ? 21 : 26,
                   fontWeight: FontWeight.bold,
-                  letterSpacing: 3,
+                  letterSpacing: airy ? 0.5 : 3,
                   color: context.textPrimary,
                 ),
               ),
@@ -80,7 +82,9 @@ class UserTitleHeader extends StatelessWidget {
               key: const ValueKey('profile-settings'),
               onPressed: onOpenSettings,
               tooltip: S.tr('设置'),
-              icon: Icon(Icons.settings_rounded, color: context.textPrimary),
+              icon: Icon(
+                  airy ? Icons.settings_outlined : Icons.settings_rounded,
+                  color: context.textPrimary),
             ),
         ],
       ),
@@ -116,10 +120,12 @@ class UserInfoCard extends StatefulWidget {
 }
 
 class _UserInfoCardState extends State<UserInfoCard> {
-  bool _masked = false;
+  bool _localMask = false;
 
   @override
   Widget build(BuildContext context) {
+    final shared = ProfileMaskScope.maybeOf(context);
+    final masked = shared?.value ?? _localMask;
     final name = widget.name.trim();
     final id = widget.studentId.trim();
     return AppCard(
@@ -140,18 +146,24 @@ class _UserInfoCardState extends State<UserInfoCard> {
                               fontWeight: FontWeight.w600,
                               color: context.textSecondary))),
                   IconButton(
-                    tooltip: _masked ? S.tr('显示个人信息') : S.tr('隐藏个人信息'),
+                    tooltip: masked ? S.tr('显示个人信息') : S.tr('隐藏个人信息'),
                     visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _masked = !_masked),
+                    onPressed: () {
+                      if (shared == null) {
+                        setState(() => _localMask = !masked);
+                      } else {
+                        shared.value = !masked;
+                      }
+                    },
                     icon: Icon(
-                        _masked
+                        masked
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
                         size: 18,
                         color: context.textSecondary),
                   ),
                 ]),
-                Text(_masked ? '••••' : (name.isEmpty ? '—' : name),
+                Text(masked ? '••••' : (name.isEmpty ? '—' : name),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -165,7 +177,7 @@ class _UserInfoCardState extends State<UserInfoCard> {
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           color: context.textSecondary)),
-                  Text(_masked ? '••••••••' : (id.isEmpty ? '—' : id),
+                  Text(masked ? '••••••••' : (id.isEmpty ? '—' : id),
                       style: TextStyle(
                           fontSize: AppTheme.fontSmall,
                           fontWeight: FontWeight.w600,
@@ -176,21 +188,23 @@ class _UserInfoCardState extends State<UserInfoCard> {
               ],
             ),
           ),
-          _dormRow(context),
+          _dormRow(context, masked),
         ],
       ),
     );
   }
 
   /// 宿舍行：值 + 淡灰 `>`，整行可点。
-  Widget _dormRow(BuildContext context) {
+  Widget _dormRow(BuildContext context, bool masked) {
     final empty = widget.dormText.trim().isEmpty;
     final text =
-        _masked ? '••••••' : (empty ? S.tr('未填写') : widget.dormText.trim());
+        masked ? '••••••' : (empty ? S.tr('未填写') : widget.dormText.trim());
     return InkWell(
       onTap: widget.onDormTap,
-      child: SizedBox(
-        height: 56,
+      child: ConstrainedBox(
+        constraints: context.tokens.isAiry
+            ? const BoxConstraints(minHeight: UserInfoCard.rowHeight)
+            : const BoxConstraints.tightFor(height: 56),
         child: Padding(
           padding:
               const EdgeInsets.symmetric(horizontal: UserInfoCard.rowPadding),
@@ -210,7 +224,9 @@ class _UserInfoCardState extends State<UserInfoCard> {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
                   style: TextStyle(
-                    fontSize: AppTheme.fontBody,
+                    fontSize: context.tokens.isAiry
+                        ? AppTheme.fontSmall
+                        : AppTheme.fontBody,
                     fontWeight: FontWeight.w500,
                     color: empty ? context.textTertiary : context.textPrimary,
                   ),

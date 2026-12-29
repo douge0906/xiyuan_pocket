@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'widgets/app_update_notice.dart';
+import 'widgets/profile_mask_scope.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -137,6 +138,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
 
 
   final _homeKey = GlobalKey<HomePageState>();
+  final _profileMasked = ValueNotifier(false);
 
   /// 页面实例按身份存（顺序变了也不用重建）。
   late final Map<NavPage, Widget> _pages;
@@ -447,6 +449,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     AppLocale.notifier.removeListener(_onLocaleChanged);
     _widgetSub?.cancel();
     _widgetSub = null;
+    _profileMasked.dispose();
     _pageFadeCtrl.dispose();
     CourseStorage.bgRevision.removeListener(_onBgChanged);
     NavPrefs.notifier.removeListener(_onNavLayoutChanged);
@@ -556,6 +559,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
   }
 
   Color _navBackground(BuildContext context, NavPage current) {
+    if (context.tokens.isAiry) return context.surfaceColor;
     final base = context.designStyle.isClassic &&
             context.isDark &&
             AppTheme.backgroundDarkNotifier.value == null
@@ -729,10 +733,14 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
     required NavPage current,
     required bool navClear,
   }) {
+    final t = context.tokens;
     return Container(
       decoration: BoxDecoration(
         color: navClear ? Colors.transparent : _navBackground(context, current),
-        boxShadow: navClear
+        border: t.isAiry && !navClear
+            ? Border(top: BorderSide(color: t.hairline))
+            : null,
+        boxShadow: navClear || t.isAiry
             ? const []
             : [
                 BoxShadow(
@@ -744,15 +752,18 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
       ),
       child: SafeArea(
         child: SizedBox(
-          height: 56,
+          height: t.isAiry ? 60 : 56,
           child: LayoutBuilder(
             builder: (context, box) {
               final itemW = box.maxWidth / visible.length;
               final index = visible.indexOf(current);
               final isDark = Theme.of(context).brightness == Brightness.dark;
               final ink = navClear ? courseBackgroundInk(context) : null;
-              final active = ink ?? (isDark ? context.textPrimary : AppTheme.primaryColor);
-              final inactive = ink?.withValues(alpha: .70) ?? context.textSecondary;
+              final active = ink ?? context.actionColor;
+              final indicator =
+                  t.isAiry ? (itemW - 8).clamp(0.0, 48.0) : itemW - 12;
+              final inactive =
+                  ink?.withValues(alpha: .70) ?? context.textSecondary;
 
               void switchToX(double x) {
                 final target = (x / itemW).floor().clamp(0, visible.length - 1);
@@ -784,14 +795,15 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
                     AnimatedPositioned(
                       duration: UiPrefs.dur(AppTheme.durSlow),
                       curve: AppTheme.curveStandard,
-                      left: itemW * index + 6,
-                      top: 5,
-                      bottom: 5,
-                      width: itemW - 12,
+                      left: itemW * index + (itemW - indicator) / 2,
+                      top: t.isAiry ? 6 : 5,
+                      bottom: t.isAiry ? 24 : 5,
+                      width: indicator,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: active
-                              .withValues(alpha: isDark ? .14 : .08),
+                          color: t.isAiry
+                              ? t.accentWash
+                              : active.withValues(alpha: isDark ? .14 : .08),
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
@@ -887,7 +899,7 @@ class _MainAppState extends State<MainApp> with TickerProviderStateMixin {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          bodyStack,
+          ProfileMaskScope(masked: _profileMasked, child: bodyStack),
           if (useEdgeIsland)
             EdgeMagneticNavIsland(
               enableIdleBreathing: !UiPrefs.motionOff && !MediaQuery.disableAnimationsOf(context),
@@ -950,7 +962,9 @@ class _NavButton extends StatelessWidget {
                   scale: scale,
                   child: Icon(
                     selected ? page.activeIcon : page.icon,
-                    color: selected ? activeColor : inactiveColor,
+                    color: selected
+                        ? (t.isAiry ? t.actionInk : activeColor)
+                        : inactiveColor,
                     size: 24,
                   ),
                 ),

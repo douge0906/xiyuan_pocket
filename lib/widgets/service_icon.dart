@@ -6,6 +6,17 @@ import '../theme/app_theme.dart';
 /// 经典模式下同一分组共用一个图标色，其他风格使用各自的调色板。
 Color serviceIconColor(BuildContext context, String group, Color fallback) {
   if (!context.designStyle.isClassic) return fallback;
+  final t = context.tokens;
+  if (t.isAiry) {
+    return switch (group) {
+      ServiceGroup.academic => t.actionInk,
+      ServiceGroup.study => t.info,
+      ServiceGroup.tools => t.success,
+      ServiceGroup.campus => t.warning,
+      ServiceGroup.recreation => t.danger,
+      _ => fallback,
+    };
+  }
   final color = switch (group) {
     ServiceGroup.academic => const Color(0xFF7250CF),
     ServiceGroup.study => const Color(0xFF2B69BF),

@@ -23,16 +23,19 @@ class CampusCardHeader extends StatelessWidget {
       CampusScene.grades => const Color(0xFFFFAF59),
       _ => const Color(0xFF9868FE),
     };
+    final t = context.tokens;
     final dark = context.isDark;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            accent.withValues(alpha: dark ? .09 : .045),
-            accent.withValues(alpha: dark ? .27 : .22),
-          ],
+          colors: t.isAiry && scene == CampusScene.profile
+              ? [t.heroFill, t.heroGlow]
+              : [
+                  accent.withValues(alpha: dark ? .09 : .045),
+                  accent.withValues(alpha: dark ? .27 : .22),
+                ],
         ),
       ),
       child: LayoutBuilder(builder: (context, box) {
