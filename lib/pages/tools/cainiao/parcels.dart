@@ -61,6 +61,10 @@ extension _ParcelList on _CainiaoPageState {
         }
       }
     }
+    final t = context.tokens;
+    final compact = t.isAiry &&
+        (MediaQuery.sizeOf(context).width < 360 ||
+            MediaQuery.textScalerOf(context).scale(14) > 16);
     final empty = groups.isEmpty && picked.isEmpty;
     final allDone =
         !searching && count == 0 && (picked.isNotEmpty || _removed.isNotEmpty);
@@ -78,12 +82,15 @@ extension _ParcelList on _CainiaoPageState {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.fromLTRB(18, 6, 10, 6),
               decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [
-                    Color.alphaBlend(
-                        const Color(0x26794CFF), context.cardColor),
-                    Color.alphaBlend(
-                        const Color(0x14EE8AFC), context.cardColor),
-                  ]),
+                  gradient: LinearGradient(
+                      colors: t.isAiry
+                          ? [t.heroFill, t.heroGlow]
+                          : [
+                              Color.alphaBlend(
+                                  const Color(0x26794CFF), context.cardColor),
+                              Color.alphaBlend(
+                                  const Color(0x14EE8AFC), context.cardColor),
+                            ]),
                   borderRadius: AppTheme.radiusLgAll),
               child: Row(children: [
                 Expanded(
@@ -93,7 +100,8 @@ extension _ParcelList on _CainiaoPageState {
                     Text(
                         allDone
                             ? S.tr('包裹都取完啦')
-                            : S.trArgs('有 {n} 件包裹待取', {'n': count}),
+                            : S.trArgs(compact ? '待取 {n} 件' : '有 {n} 件包裹待取',
+                                {'n': count}),
                         style: TextStyle(
                             fontSize: AppTheme.fontHeading,
                             fontWeight: FontWeight.w800,
@@ -105,7 +113,7 @@ extension _ParcelList on _CainiaoPageState {
                   ],
                 )),
                 DeerArt(allDone ? EmptyArtVariant.done : EmptyArtVariant.parcel,
-                    size: 78, scenery: false),
+                    size: compact ? 64 : 78, scenery: false),
               ]),
             ),
           if (searching || !empty || _query.isNotEmpty)
@@ -218,6 +226,7 @@ extension _ParcelList on _CainiaoPageState {
   }
 
   Widget _buildSearchBar(BuildContext context) {
+    final t = context.tokens;
     final compact = MediaQuery.sizeOf(context).width < 360 ||
         MediaQuery.textScalerOf(context).scale(14) > 16;
     return Padding(
@@ -251,11 +260,21 @@ extension _ParcelList on _CainiaoPageState {
               const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           border: OutlineInputBorder(
             borderRadius: AppTheme.radiusMdAll,
-            borderSide: BorderSide(color: context.borderColor),
+            borderSide: t.isAiry
+                ? BorderSide.none
+                : BorderSide(color: context.borderColor),
           ),
+          focusedBorder: t.isAiry
+              ? OutlineInputBorder(
+                  borderRadius: AppTheme.radiusMdAll,
+                  borderSide: BorderSide(color: t.actionInk),
+                )
+              : null,
           enabledBorder: OutlineInputBorder(
             borderRadius: AppTheme.radiusMdAll,
-            borderSide: BorderSide(color: context.borderColor),
+            borderSide: t.isAiry
+                ? BorderSide.none
+                : BorderSide(color: context.borderColor),
           ),
         ),
       ),
@@ -387,6 +406,11 @@ class _ParcelCard extends StatelessWidget {
                                         style: TextStyle(
                                             fontSize: 28,
                                             letterSpacing: 1.2,
+                                            fontFeatures: context.tokens.isAiry
+                                                ? const [
+                                                    FontFeature.tabularFigures()
+                                                  ]
+                                                : null,
                                             fontWeight: FontWeight.w800,
                                             color: context.actionColor)))),
                             const SizedBox(width: 10),
@@ -437,51 +461,64 @@ class _ParcelCard extends StatelessWidget {
           ]),
           const SizedBox(height: 6),
           Divider(height: 1, color: context.borderColor),
-          Row(children: [
-            Expanded(
-                child: InkWell(
-                    onTap: onCopyWaybill,
-                    borderRadius: AppTheme.radiusSmAll,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 44),
-                      child: Row(children: [
-                        Flexible(
-                            child: Text(parcel.waybillNo,
-                                style: TextStyle(
-                                    fontSize: AppTheme.fontSmall,
-                                    color: context.textSecondary))),
-                        if (onCopyWaybill != null) ...[
-                          const SizedBox(width: 5),
-                          Icon(Icons.copy_outlined,
-                              size: 14, color: context.textSecondary),
-                        ],
-                      ]),
-                    ))),
-            if (onPicked != null) ...[
-              const SizedBox(width: 8),
-              Tooltip(
-                  message: S.tr('标记已取件'),
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.check_circle_outline_rounded,
-                        size: 18),
-                    onPressed: onPicked,
-                    style: TextButton.styleFrom(
-                      foregroundColor: context.actionColor,
-                      backgroundColor:
-                          context.actionColor.withValues(alpha: .06),
-                      minimumSize: const Size(44, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                    ),
-                    label: Text(S.tr('标记已取'),
-                        style: const TextStyle(
-                            fontSize: AppTheme.fontSmall,
-                            fontWeight: FontWeight.w600)),
-                  )),
-            ],
-          ]),
+          _footer(context),
         ],
       ),
     );
+  }
+
+  Widget _footer(BuildContext context) {
+    final waybill = InkWell(
+        onTap: onCopyWaybill,
+        borderRadius: AppTheme.radiusSmAll,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+                child: Text(parcel.waybillNo,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary))),
+            if (onCopyWaybill != null) ...[
+              const SizedBox(width: 5),
+              Icon(Icons.copy_outlined, size: 14, color: context.textSecondary),
+            ],
+          ]),
+        ));
+    final picked = Tooltip(
+        message: S.tr('标记已取件'),
+        child: TextButton.icon(
+          icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+          onPressed: onPicked,
+          style: TextButton.styleFrom(
+            foregroundColor: context.actionColor,
+            backgroundColor: context.actionColor.withValues(alpha: .06),
+            minimumSize: const Size(44, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+          ),
+          label: Text(S.tr('标记已取'),
+              style: const TextStyle(
+                  fontSize: AppTheme.fontSmall, fontWeight: FontWeight.w600)),
+        ));
+    if (context.tokens.isAiry) {
+      // 以实际字宽决定是否另起一行，避免运单号和已取按钮互相挤压。
+      return OverflowBar(
+        spacing: 8,
+        alignment: MainAxisAlignment.spaceBetween,
+        overflowAlignment: OverflowBarAlignment.end,
+        children: [
+          if (parcel.waybillNo.isNotEmpty)
+            Tooltip(
+                message: onCopyWaybill == null ? '' : S.tr('复制运单号'),
+                child: waybill),
+          if (onPicked != null) picked,
+        ],
+      );
+    }
+    return Row(children: [
+      Expanded(child: waybill),
+      if (onPicked != null) ...[const SizedBox(width: 8), picked],
+    ]);
   }
 }
 

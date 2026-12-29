@@ -254,11 +254,15 @@ class _LoginDialogState extends State<_LoginDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final compact =
+        keyboard > 0 && MediaQuery.sizeOf(context).height - keyboard < 500;
     return PopScope(
       canPop: !_blocked,
       child: EntryDialog(
         key: ValueKey(_selecting),
         title: S.tr(_selecting ? '选择淘宝账号' : '登录淘宝'),
+        pinActionAboveKeyboard: !_selecting,
         action: S.tr('登录'),
         onSave: _submit,
         busy: _blocked,
@@ -284,17 +288,19 @@ class _LoginDialogState extends State<_LoginDialog> {
                         }),
               ),
           ] else ...[
-            Row(children: [
-              const DeerArt(EmptyArtVariant.lock, scenery: false, size: 56),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Text(S.tr('短信登录淘宝，仅读取本人的包裹和身份码。'),
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          color: context.textSecondary,
-                          height: 1.5))),
-            ]),
-            const SizedBox(height: 14),
+            if (!compact) ...[
+              Row(children: [
+                const DeerArt(EmptyArtVariant.lock, scenery: false, size: 56),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Text(S.tr('短信登录淘宝，仅读取本人的包裹和身份码。'),
+                        style: TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            color: context.textSecondary,
+                            height: 1.5))),
+              ]),
+              const SizedBox(height: 14),
+            ],
             TextField(
                 controller: _phone,
                 onChanged: (value) {

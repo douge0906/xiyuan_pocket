@@ -436,10 +436,14 @@ class _CainiaoPageState extends State<CainiaoPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return StyledPageScaffold(
       appBar: AppBar(
+        backgroundColor: t.isAiry ? t.canvas : null,
+        foregroundColor: t.isAiry ? t.ink : null,
+        scrolledUnderElevation: t.isAiry ? 0 : null,
         centerTitle: true,
-        titleSpacing: 16,
+        titleSpacing: t.isAiry ? 6 : 16,
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -453,6 +457,11 @@ class _CainiaoPageState extends State<CainiaoPage> with WidgetsBindingObserver {
             Flexible(
               child: Text(
                 S.tr('菜鸟驿站'),
+                style: t.isAiry
+                    ? const TextStyle(
+                        fontSize: AppTheme.fontHeading,
+                        fontWeight: FontWeight.bold)
+                    : null,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -507,7 +516,9 @@ class _CainiaoPageState extends State<CainiaoPage> with WidgetsBindingObserver {
       margin: const EdgeInsets.fromLTRB(16, 6, 16, 10),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: context.actionColor.withValues(alpha: .075),
+        color: context.tokens.isAiry
+            ? context.tokens.well
+            : context.actionColor.withValues(alpha: .075),
         borderRadius: AppTheme.radiusLgAll,
       ),
       child: Row(

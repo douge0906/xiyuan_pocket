@@ -7,14 +7,20 @@ class _CainiaoWelcome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = context.actionColor;
+    final t = context.tokens;
+    final compact = t.isAiry &&
+        (MediaQuery.sizeOf(context).width < 360 ||
+            MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) > 17);
+    final accent = t.isAiry ? t.ctaFill : context.actionColor;
     final intro = Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+      padding: t.isAiry
+          ? const EdgeInsets.fromLTRB(16, 8, 16, 22)
+          : const EdgeInsets.fromLTRB(20, 12, 20, 22),
       child: Column(children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(t.isAiry ? t.radiusLg : 24),
           child: AspectRatio(
-            aspectRatio: 1.8,
+            aspectRatio: compact ? 2.05 : 1.8,
             child: CustomPaint(
               painter: _StationSky(context.isDark),
               child: const FractionallySizedBox(
@@ -27,7 +33,7 @@ class _CainiaoWelcome extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 22),
+        SizedBox(height: compact ? 12 : 22),
         Text(S.tr('小鹿陪你取快递'),
             textAlign: TextAlign.center,
             style: TextStyle(
@@ -35,32 +41,32 @@ class _CainiaoWelcome extends StatelessWidget {
                 fontSize: AppTheme.fontDisplay,
                 fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
-        Text(S.tr('登录淘宝，查看你名下的驿站包裹'),
+        Text(S.tr(compact ? '登录淘宝查看本人包裹' : '登录淘宝，查看你名下的驿站包裹'),
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: AppTheme.fontBody,
                 height: 1.5,
                 color: context.textSecondary)),
-        const SizedBox(height: 24),
+        SizedBox(height: compact ? 14 : 24),
         AppCard(
           radius: AppTheme.radiusLg,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+          padding: EdgeInsets.all(compact ? 14 : 18),
           child: Column(children: [
             _WelcomeFeature(
                 icon: Icons.inventory_2_outlined,
-                color: const Color(0xFF7541E4),
+                color: t.isAiry ? t.actionInk : const Color(0xFF7541E4),
                 title: S.tr('按驿站取件'),
-                detail: S.tr('按站点分组，轻点就能复制取件码')),
-            const SizedBox(height: 20),
+                detail: S.tr(compact ? '按站点分组，轻点复制取件码' : '按站点分组，轻点就能复制取件码')),
+            SizedBox(height: compact ? 14 : 20),
             _WelcomeFeature(
                 icon: Icons.image_outlined,
-                color: const Color(0xFF138779),
+                color: t.isAiry ? t.success : const Color(0xFF138779),
                 title: S.tr('查看入库照片'),
                 detail: S.tr('点开放大，核对包裹外观')),
-            const SizedBox(height: 20),
+            SizedBox(height: compact ? 14 : 20),
             _WelcomeFeature(
                 icon: Icons.qr_code_scanner_rounded,
-                color: const Color(0xFFCE6B10),
+                color: t.isAiry ? t.warning : const Color(0xFFCE6B10),
                 title: S.tr('出示身份码'),
                 detail: S.tr('条形码和二维码随时切换')),
           ]),
@@ -68,7 +74,9 @@ class _CainiaoWelcome extends StatelessWidget {
       ]),
     );
     final footer = Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      padding: t.isAiry
+          ? const EdgeInsets.fromLTRB(16, 8, 16, 16)
+          : const EdgeInsets.fromLTRB(20, 8, 20, 20),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (notice != null) ...[
           Text(S.tr(notice!),
@@ -86,7 +94,9 @@ class _CainiaoWelcome extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                   backgroundColor: accent,
-                  foregroundColor: AppTheme.foregroundOn(accent),
+                  foregroundColor: t.isAiry
+                      ? t.ctaForeground
+                      : AppTheme.foregroundOn(accent),
                   shape: RoundedRectangleBorder(
                       borderRadius: AppTheme.radiusMdAll)),
               child: Text(S.tr('用淘宝账号登录'),
@@ -95,13 +105,13 @@ class _CainiaoWelcome extends StatelessWidget {
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w700)),
             )),
-        const SizedBox(height: 14),
+        SizedBox(height: compact ? 10 : 14),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(Icons.verified_user_outlined,
               size: 15, color: context.textSecondary),
           const SizedBox(width: 5),
           Flexible(
-              child: Text(S.tr('直连淘宝与菜鸟 · 登录态仅保存在本机'),
+              child: Text(S.tr(compact ? '登录态仅保存在本机' : '直连淘宝与菜鸟 · 登录态仅保存在本机'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
@@ -139,7 +149,9 @@ class _WelcomeFeature extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = context.isDark ? Color.lerp(color, Colors.white, .45)! : color;
+    final ink = context.isDark && !context.tokens.isAiry
+        ? Color.lerp(color, Colors.white, .45)!
+        : color;
     return Row(children: [
       Container(
           width: 44,
