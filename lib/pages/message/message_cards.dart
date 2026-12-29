@@ -50,7 +50,7 @@ class MessageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = context.isDark;
     final t = context.tokens;
-    final rowBg = t.style.isClassic
+    final rowBg = t.style.isClassic && !t.isAiry
         ? (isDark ? context.surfaceColor : Colors.white)
         : t.surface;
     final cardRadius = t.style == AppDesignStyle.stompboxGig
@@ -60,6 +60,22 @@ class MessageCard extends StatelessWidget {
     final isEven = t.style == AppDesignStyle.evenKeel;
     final swatch = TieDyePalette.swatchOf(message.key.hashCode);
 
+    final metadata = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppTheme.gapSm,
+      runSpacing: 3,
+      children: [
+        if (showBadge && (message.badge ?? '').isNotEmpty)
+          _badge(context, message.badge!),
+        Text(
+          message.date.isNotEmpty ? message.date : S.tr('日期未知'),
+          style: TextStyle(
+            fontSize: AppTheme.fontSmall,
+            color: context.textSecondary,
+          ),
+        ),
+      ],
+    );
     final Widget inkBody = Material(
       color: (MsgStyle.card && !t.style.isClassic)
           ? Colors.transparent
@@ -77,11 +93,13 @@ class MessageCard extends StatelessWidget {
         splashColor: AppTheme.primaryColor.withValues(alpha: 0.12),
         highlightColor: AppTheme.primaryColor.withValues(alpha: 0.08),
         child: Container(
-          padding: MsgStyle.card
-              ? const EdgeInsets.symmetric(
-                  horizontal: AppTheme.gapLg, vertical: 10)
-              : const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-          decoration: (MsgStyle.card && t.style.isClassic)
+          padding: t.isAiry
+              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 14)
+              : MsgStyle.card
+                  ? const EdgeInsets.symmetric(
+                      horizontal: AppTheme.gapLg, vertical: 10)
+                  : const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+          decoration: (MsgStyle.card && t.style.isClassic && !t.isAiry)
               ? BoxDecoration(
                   borderRadius: AppTheme.radiusLgAll,
                   border: Border.all(color: context.borderColor, width: 1),
@@ -108,6 +126,10 @@ class MessageCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (t.isAiry) ...[
+                      metadata,
+                      const SizedBox(height: 6),
+                    ],
                     if (pinned || starred || followed)
                       Padding(
                           padding: const EdgeInsets.only(bottom: 4),
@@ -130,7 +152,7 @@ class MessageCard extends StatelessWidget {
                           ])),
                     Text(
                       message.title,
-                      maxLines: 2,
+                      maxLines: t.isAiry ? 3 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         // 标题：fontTitle / 主文字色；未读加粗一档，区分更清晰。
@@ -138,29 +160,15 @@ class MessageCard extends StatelessWidget {
                         fontWeight:
                             isUnread ? FontWeight.w700 : FontWeight.w600,
                         height: 1.4,
-                        color: context.textPrimary,
+                        color: t.isAiry && !isUnread
+                            ? t.inkSecondary
+                            : context.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: AppTheme.gapSm),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      runSpacing: 3,
-                      children: [
-                        if (showBadge && (message.badge ?? '').isNotEmpty) ...[
-                          _badge(context, message.badge!),
-                          const SizedBox(width: AppTheme.gapSm),
-                        ],
-                        Text(
-                          message.date.isNotEmpty ? message.date : S.tr('日期未知'),
-                          style: TextStyle(
-                            // 日期：fontSmall / 次级文字色（与标题主色、
-                            // 箭头弱色形成「主 - 次 - 弱」三层对比）。
-                            fontSize: AppTheme.fontSmall,
-                            color: context.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+                    if (!t.isAiry) ...[
+                      const SizedBox(height: AppTheme.gapSm),
+                      metadata,
+                    ],
                   ],
                 ),
               ),
@@ -185,12 +193,13 @@ class MessageCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              Icon(
-                Icons.chevron_right_rounded,
-                // 箭头：最弱层级，不抢标题。
-                color: context.textTertiary,
-                size: 22,
-              ),
+              if (!t.isAiry)
+                Icon(
+                  Icons.chevron_right_rounded,
+                  // 箭头：最弱层级，不抢标题。
+                  color: context.textTertiary,
+                  size: 22,
+                ),
             ],
           ),
         ),
@@ -217,14 +226,19 @@ class MessageCard extends StatelessWidget {
           vertical: AppTheme.gapXs,
         ),
         decoration: BoxDecoration(
-          color: context.subtleFill,
+          color: context.tokens.isAiry
+              ? context.tokens.accentWash
+              : context.subtleFill,
           borderRadius: AppTheme.radiusSmAll,
         ),
         child: Text(
           text,
           style: TextStyle(
             fontSize: AppTheme.fontCaption,
-            color: context.textSecondary,
+            fontWeight: context.tokens.isAiry ? FontWeight.w600 : null,
+            color: context.tokens.isAiry
+                ? context.tokens.actionInk
+                : context.textSecondary,
           ),
         ),
       );

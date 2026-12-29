@@ -101,6 +101,7 @@ class _NotificationPageState extends State<NotificationPage>
 
   // ---------------- 教程锚点（v2.0.0）----------------
   final GlobalKey _kTabsRow = GlobalKey();
+  final GlobalKey _selectedChip = GlobalKey();
   final GlobalKey _kAddChannelBtn = GlobalKey();
 
   // ---------------- 消息栏目样式（两套，默认纯白） ----------------
@@ -503,6 +504,23 @@ class _NotificationPageState extends State<NotificationPage>
     final tabs = _tabs;
     if (i < 0 || i >= tabs.length) return;
     _repo.setActive(tabs[i].id);
+    if (context.tokens.isAiry) {
+      // 横滑消息列表时，让已选栏目也进入可视范围，不移动外层主导航。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final chip = _selectedChip.currentContext;
+        if (chip == null || !mounted) return;
+        final target = chip.findRenderObject();
+        if (target == null || !target.attached) return;
+        Scrollable.of(chip).position.ensureVisible(
+              target,
+              alignment: .5,
+              duration: MediaQuery.disableAnimationsOf(chip)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+            );
+      });
+    }
     if (animate && _tabPageController.hasClients) {
       _tabPageController.animateToPage(i,
           duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
@@ -565,6 +583,28 @@ class _NotificationPageState extends State<NotificationPage>
   // ---------------- 视图 ----------------
 
   Widget _buildHeader() {
+    final tokens = context.tokens;
+    Widget airyAction(String tip, IconData icon, VoidCallback? action,
+            {bool selected = false}) =>
+        IconButton(
+          tooltip: tip,
+          onPressed: action,
+          icon: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: selected ? tokens.accentWash : tokens.surface,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon,
+                size: 19,
+                color: selected
+                    ? tokens.actionInk
+                    : action == null
+                        ? tokens.inkTertiary.withValues(alpha: .45)
+                        : tokens.inkSecondary),
+          ),
+        );
     Widget chrome(String label, IconData icon, VoidCallback? action,
             {bool solid = false}) =>
         Padding(
@@ -590,7 +630,9 @@ class _NotificationPageState extends State<NotificationPage>
         );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      padding: tokens.isAiry
+          ? const EdgeInsets.fromLTRB(16, 6, 8, 6)
+          : const EdgeInsets.fromLTRB(20, 16, 20, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -604,9 +646,10 @@ class _NotificationPageState extends State<NotificationPage>
                       mode == '全部' ? S.tr('消息通知') : mode,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: AppTheme.fontDisplay,
-                        fontWeight: FontWeight.bold,
+                        fontWeight:
+                            tokens.isAiry ? FontWeight.w800 : FontWeight.bold,
                         letterSpacing: -0.5,
                       ),
                     )),
@@ -632,13 +675,26 @@ class _NotificationPageState extends State<NotificationPage>
                           }),
                     style: TextStyle(
                       fontSize: AppTheme.fontSmall,
-                      color: context.textTertiary,
+                      color: tokens.isAiry
+                          ? tokens.inkSecondary
+                          : context.textTertiary,
                     ),
                   ),
               ],
             ),
           ),
-          if (context.tokens.isNativeChrome) ...[
+          if (tokens.isAiry) ...[
+            airyAction(
+                '消息筛选',
+                mode == '全部'
+                    ? Icons.filter_list_rounded
+                    : Icons.filter_alt_rounded,
+                _pickMode,
+                selected: mode != '全部'),
+            airyAction(S.tr('全部标为已读'), Icons.done_all_rounded,
+                _hasUnread ? _markAllRead : null),
+            airyAction(S.tr('消息设置'), Icons.settings_outlined, _openSettings),
+          ] else if (context.tokens.isNativeChrome) ...[
             chrome(
                 '消息筛选',
                 mode == '全部'
@@ -735,6 +791,30 @@ class _NotificationPageState extends State<NotificationPage>
 
   Widget _buildFilterChips() {
     final tabs = _tabs;
+    if (context.tokens.isAiry) {
+      final current = _currentTabIndex;
+      // 栏目数量有限。全部排在一行，横滑到最末页时也能立刻找到对应的标签。
+      return SingleChildScrollView(
+        key: _kTabsRow,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(children: [
+          for (var i = 0; i < tabs.length; i++)
+            Padding(
+              key: current == i ? _selectedChip : null,
+              padding: const EdgeInsets.only(right: 8),
+              child: _chipShell(
+                selected: current == i,
+                onTap: () {
+                  if (current != i) _switchTo(i, animate: true);
+                },
+                label: tabs[i].name,
+              ),
+            ),
+          _buildAddChannelButton(),
+        ]),
+      );
+    }
     return SizedBox(
       key: _kTabsRow,
       height: 44,
@@ -802,9 +882,9 @@ class _NotificationPageState extends State<NotificationPage>
       child: FilterChip(
         selected: selected,
         showCheckmark: false,
-        backgroundColor: context.cardColor,
+        backgroundColor: t.isAiry ? t.surface : context.cardColor,
         selectedColor: selBg,
-        side: t.style == AppDesignStyle.evenKeel
+        side: t.isAiry || t.style == AppDesignStyle.evenKeel
             ? BorderSide.none
             : BorderSide(
                 color: isStomp ? t.cardStrokeColor : context.borderColor,
@@ -860,6 +940,7 @@ class _NotificationPageState extends State<NotificationPage>
   }
 
   Widget _buildSearchBox() {
+    final t = context.tokens;
     final field = TextField(
       controller: _searchController,
       onChanged: _onSearchChanged,
@@ -887,7 +968,9 @@ class _NotificationPageState extends State<NotificationPage>
       ),
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+      padding: t.isAiry
+          ? const EdgeInsets.fromLTRB(16, 6, 16, 0)
+          : const EdgeInsets.fromLTRB(20, 10, 20, 0),
       child: context.tokens.isNativeChrome
           ? LiquidChromeSurface(
               borderRadius: AppTheme.radiusMd,
@@ -897,9 +980,11 @@ class _NotificationPageState extends State<NotificationPage>
           : Container(
               constraints: const BoxConstraints(minHeight: 44),
               decoration: BoxDecoration(
-                color: context.cardColor,
-                borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-                border: Border.all(color: context.borderColor),
+                color: t.isAiry ? t.surface : context.cardColor,
+                borderRadius: BorderRadius.circular(
+                    t.isAiry ? t.radiusLg : AppTheme.radiusMd),
+                border:
+                    t.isAiry ? null : Border.all(color: context.borderColor),
               ),
               child: field,
             ),
@@ -1010,7 +1095,9 @@ class _NotificationPageState extends State<NotificationPage>
           physics: const AlwaysScrollableScrollPhysics(),
           // 无缝白底：左右不留页面边距（行内自带 20），分割线贯通到屏幕两侧
           padding: MsgStyle.card
-              ? const EdgeInsets.fromLTRB(14, 10, 14, 24)
+              ? (context.tokens.isAiry
+                  ? const EdgeInsets.fromLTRB(16, 8, 16, 24)
+                  : const EdgeInsets.fromLTRB(14, 10, 14, 24))
               : const EdgeInsets.fromLTRB(0, 4, 0, 24),
           itemCount: state.items.length + (daily ? 2 : 1),
           separatorBuilder: (_, i) => (daily
@@ -1160,7 +1247,11 @@ class _NotificationPageState extends State<NotificationPage>
       padding: const EdgeInsets.fromLTRB(11, 8, 11, 8),
       decoration: BoxDecoration(
         // 轻量化：底色更透、描边更淡、阴影几乎不要 —— 状态条不该抢内容。
-        color: isDark ? const Color(0xD91E1E1E) : const Color(0xD9FFFFFF),
+        color: context.tokens.isAiry
+            ? context.tokens.surface
+            : isDark
+                ? const Color(0xD91E1E1E)
+                : const Color(0xD9FFFFFF),
         borderRadius: BorderRadius.circular(AppTheme.radiusMd),
         border: Border.all(
             color: isDark
@@ -1280,7 +1371,11 @@ class _NotificationPageState extends State<NotificationPage>
       constraints: const BoxConstraints(maxWidth: 340),
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xE61E1E1E) : const Color(0xE6FFFFFF),
+        color: context.tokens.isAiry
+            ? context.tokens.surface
+            : isDark
+                ? const Color(0xE61E1E1E)
+                : const Color(0xE6FFFFFF),
         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
         border: Border.all(color: context.borderColor),
       ),
@@ -1329,7 +1424,7 @@ class _NotificationPageState extends State<NotificationPage>
               Column(
                 children: [
                   _buildHeader(),
-                  const SizedBox(height: 12),
+                  if (!context.tokens.isAiry) const SizedBox(height: 12),
                   _buildFilterChips(),
                   _buildSearchBox(),
                   const SizedBox(height: 4),
