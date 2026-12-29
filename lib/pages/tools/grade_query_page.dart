@@ -194,12 +194,17 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return StyledPageScaffold(
+      safeBottom: true,
       appBar: AppBar(
         title: Text(S.tr('成绩查询'),
-            style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.styledBarColor,
-        foregroundColor: context.actionColor,
+            style: TextStyle(
+                fontSize: t.isAiry ? AppTheme.fontHeading : null,
+                fontWeight: FontWeight.bold)),
+        backgroundColor: t.isAiry ? t.canvas : context.styledBarColor,
+        foregroundColor: t.isAiry ? t.ink : context.actionColor,
+        scrolledUnderElevation: t.isAiry ? 0 : null,
         elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
         // 右上角只留刷新。
         //
@@ -228,7 +233,9 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                   child: RefreshIndicator(
                     onRefresh: _query,
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                      padding: t.isAiry
+                          ? const EdgeInsets.fromLTRB(16, 8, 16, 32)
+                          : const EdgeInsets.fromLTRB(20, 16, 20, 32),
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
                         // 2026-11-04（m19335 #1）：学期选择器撤掉 ——
@@ -279,7 +286,9 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     final name = (state.student['xm'] ?? '').toString().trim();
     final time = DateTime.tryParse(state.savedAt);
     // 英文标签较长，窄屏时让两项指标各占半行，避免单词在中间截断。
-    final separateToggle = (AppLocale.current == AppLanguage.en &&
+    final airy = context.tokens.isAiry;
+    final separateToggle = (airy && _compactFilters) ||
+        (AppLocale.current == AppLanguage.en &&
             MediaQuery.sizeOf(context).width < 480) ||
         MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) > 18;
     return AppCard(
@@ -293,6 +302,13 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (airy &&
+                    (_semesterFilter.isNotEmpty || _keyword.trim().isNotEmpty))
+                  Text(S.tr('统计全部学期'),
+                      style: TextStyle(
+                          color: context.tokens.actionInk,
+                          fontSize: AppTheme.fontSmall,
+                          fontWeight: FontWeight.w600)),
                 Row(children: [
                   Flexible(
                       child: Text(S.trArgs('{tag}课绩点', {'tag': mainTag}),
@@ -352,6 +368,12 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
             child: Column(children: [
               Row(children: [
                 _metric(S.trArgs('{tag}加权', {'tag': mainTag}), main.avgText),
+                if (airy)
+                  Container(
+                      width: 1,
+                      height: 28,
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                      color: context.tokens.hairline),
                 _metric(S.trArgs('{tag}学分', {'tag': mainTag}),
                     main.isEmpty ? '—' : creditText(main.credits)),
                 if (!every.isEmpty && !separateToggle)
@@ -493,6 +515,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       if (courses.isNotEmpty) hits.add(MapEntry(sem, courses));
     }
 
+    final airy = context.tokens.isAiry;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -501,14 +524,22 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
         // 两者并排一行。原来选择器是左对齐的一行小字、搜索框单独占整块卡片，
         // 视觉重心全在搜索上，用户找不到切换学期的地方。
         if (sections.isNotEmpty)
-          Row(
-            children: [
-              Flexible(child: _buildSemesterSelector(sections)),
-              const SizedBox(width: 8),
-              Expanded(child: _buildSearchField()),
-            ],
-          ),
-        if (sections.isNotEmpty) const SizedBox(height: 10),
+          if (airy && _compactFilters) ...[
+            _buildSemesterSelector(sections),
+            const SizedBox(height: 8),
+            _buildSearchField(),
+          ] else
+            Row(
+              children: [
+                if (airy)
+                  Flexible(flex: 4, child: _buildSemesterSelector(sections))
+                else
+                  Flexible(child: _buildSemesterSelector(sections)),
+                const SizedBox(width: 8),
+                Expanded(flex: airy ? 5 : 1, child: _buildSearchField()),
+              ],
+            ),
+        if (sections.isNotEmpty && !airy) const SizedBox(height: 10),
         if (sections.isEmpty)
           _emptyState(Icons.school_outlined, S.tr('暂无成绩数据'))
         else if (total == 0)
@@ -525,6 +556,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
   /// 窄屏优先显示当前学期，点开后仍通过 [showSemesterPicker] 选择。
   Widget _buildSemesterSelector(List<Map<String, dynamic>> sections) {
+    final t = context.tokens;
     final label = _semesterFilter.isEmpty ? S.tr('全部学期') : _semesterFilter;
     final count = _semesterFilter.isEmpty
         ? sections.length
@@ -536,26 +568,33 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+          borderRadius:
+              BorderRadius.circular(t.isAiry ? t.radiusMd : AppTheme.radiusSm),
           onTap: sections.isEmpty ? null : () => _pickSemesterFilter(sections),
           child: Container(
             // 2026-11-30：加一圈 1px 描边，让它一眼是「可以点的筛选器」，
             // 而不是一行带下划箭头的文字。
+            constraints: t.isAiry ? const BoxConstraints(minHeight: 48) : null,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
-              color: context.surfaceColor,
-              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-              border: Border.all(color: context.borderColor),
+              color: t.isAiry && _semesterFilter.isNotEmpty
+                  ? t.accentWash
+                  : context.surfaceColor,
+              borderRadius: BorderRadius.circular(
+                  t.isAiry ? t.radiusMd : AppTheme.radiusSm),
+              border: t.isAiry ? null : Border.all(color: context.borderColor),
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: t.isAiry ? MainAxisSize.max : MainAxisSize.min,
               children: [
-                if (!_compactFilters) ...[
+                if (!_compactFilters || t.isAiry) ...[
                   Icon(Icons.event_note_rounded,
-                      size: 15, color: context.textTertiary),
+                      size: t.isAiry ? 18 : 15,
+                      color: t.isAiry ? t.actionInk : context.textTertiary),
                   const SizedBox(width: 5),
                 ],
                 Flexible(
+                  fit: t.isAiry ? FlexFit.tight : FlexFit.loose,
                   child: Text(label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -565,7 +604,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                           color: context.textPrimary)),
                 ),
                 const SizedBox(width: 4),
-                if (!_compactFilters)
+                if (t.isAiry ? _semesterFilter.isEmpty : !_compactFilters)
                   Text('($count)',
                       style: TextStyle(
                           fontSize: AppTheme.fontCaption,
@@ -669,6 +708,8 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       Map<String, dynamic> sem, List<Map<String, dynamic>> visible) {
     final courses = _semesterCourses(sem);
     final all = courses.length;
+    final t = context.tokens;
+    final filtering = t.isAiry && _keyword.trim().isNotEmpty;
     final name = (sem['name'] ?? '').toString();
     final muted = context.textSecondary;
 
@@ -685,6 +726,7 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
     final onlyElectives =
         courses.isNotEmpty && eleOnly.length == courses.length;
     final summaryText = [
+      if (filtering) S.tr('整个学期'),
       S.trArgs(
           '{tag}绩点 {g}', {'tag': reqTag, 'g': stats.gpa.toStringAsFixed(2)}),
       S.trArgs('{tag}加权 {a}', {'tag': reqTag, 'a': stats.avgText}),
@@ -706,14 +748,17 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
 
     return Container(
       margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+      padding: t.isAiry
+          ? const EdgeInsets.fromLTRB(14, 6, 14, 5)
+          : const EdgeInsets.fromLTRB(10, 4, 10, 10),
       decoration: BoxDecoration(
         // 学期分组内已有课程卡，非经典风格让底层纹理透出，不叠加第二层玻璃。
         color: context.designStyle.isClassic
             ? context.surfaceColor
             : context.surfaceColor.withValues(alpha: .42),
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-        border: Border.all(color: context.borderColor),
+        borderRadius:
+            BorderRadius.circular(t.isAiry ? t.radiusLg : AppTheme.radiusMd),
+        border: t.isAiry ? null : Border.all(color: context.borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -735,10 +780,21 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(S.trArgs('{n} 门', {'n': all}),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        color: context.textTertiary)),
+                if (filtering)
+                  Expanded(
+                    child: Text(
+                      S.trArgs('匹配 {n} / {all} 门',
+                          {'n': visible.length, 'all': all}),
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall, color: t.actionInk),
+                    ),
+                  )
+                else
+                  Text(S.trArgs('{n} 门', {'n': all}),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          color: context.textTertiary)),
               ],
             ),
           ),
@@ -750,14 +806,17 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                   fontSize: AppTheme.fontSmall, height: 1.35, color: muted),
             ),
           ),
-          for (final c in shown) _buildCourseTile(c),
+          for (final c in shown) ...[
+            if (t.isAiry) Divider(height: 1, color: t.hairline),
+            _buildCourseTile(c),
+          ],
           if (hiddenCount > 0)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: TextButton(
                 onPressed: () => setState(() => _expandedSems.add(name)),
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 34),
+                  minimumSize: Size(0, context.tokens.isAiry ? 44 : 34),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
                 child: Text(S.trArgs('展开全部（还有 {n} 门）', {'n': hiddenCount}),
@@ -833,8 +892,15 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
   /// 现在压成 38 高的单行、不带排序菜单，与学期选择器并排。
   /// 排序本来就要点两次才用得上，默认顺序保留教务返回顺序（学期内按课程号）。
   Widget _buildSearchField() {
+    final t = context.tokens;
+    final radius =
+        BorderRadius.circular(t.isAiry ? t.radiusMd : AppTheme.radiusSm);
+    final textHeight =
+        MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall);
     return SizedBox(
-      height: MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) + 26,
+      height: t.isAiry
+          ? (textHeight + 30).clamp(48.0, double.infinity)
+          : textHeight + 26,
       child: TextField(
         controller: _search,
         onChanged: (v) => setState(() => _keyword = v),
@@ -845,16 +911,18 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
           fillColor: context.surfaceColor,
           prefixIcon:
               Icon(Icons.search_rounded, size: 17, color: context.textTertiary),
-          prefixIconConstraints:
-              const BoxConstraints(minWidth: 32, minHeight: 32),
+          prefixIconConstraints: t.isAiry
+              ? const BoxConstraints(minWidth: 40, minHeight: 48)
+              : const BoxConstraints(minWidth: 32, minHeight: 32),
           suffixIcon: _keyword.isEmpty
               ? null
               : IconButton(
                   tooltip: S.tr('清除搜索'),
                   icon: const Icon(Icons.close_rounded, size: 15),
                   padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  constraints: t.isAiry
+                      ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                      : const BoxConstraints(minWidth: 30, minHeight: 30),
                   onPressed: () {
                     _search.clear();
                     setState(() => _keyword = '');
@@ -862,15 +930,19 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
                 ),
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            borderSide: BorderSide(color: context.borderColor),
+            borderRadius: radius,
+            borderSide: t.isAiry
+                ? BorderSide.none
+                : BorderSide(color: context.borderColor),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-            borderSide: BorderSide(color: context.borderColor),
+            borderRadius: radius,
+            borderSide: t.isAiry
+                ? BorderSide.none
+                : BorderSide(color: context.borderColor),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+            borderRadius: radius,
             borderSide: BorderSide(color: context.actionColor),
           ),
         ),
@@ -895,58 +967,68 @@ class _GradeQueryPageState extends ConsumerState<GradeQueryPage> {
       if (teacher.isNotEmpty) teacher,
     ].join(' · ');
 
+    final airy = context.tokens.isAiry;
+    final line = Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name.isEmpty ? S.tr('未知课程') : name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontTitle,
+                  fontWeight: FontWeight.w600,
+                  color: context.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                meta,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTheme.fontSmall,
+                  height: 1.35,
+                  color: context.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        // 展示教务原始结果。文字等级和长成绩不挤出课程名。
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * .29,
+          ),
+          child: Text(
+            score,
+            textAlign: airy ? TextAlign.end : null,
+            style: TextStyle(
+              fontSize:
+                  airy && _scoreNum(score) == null ? AppTheme.fontBody : 22,
+              fontWeight: FontWeight.w700,
+              fontFeatures: airy ? const [FontFeature.tabularFigures()] : null,
+              color: _scoreColor(score),
+            ),
+          ),
+        ),
+      ],
+    );
+    if (airy) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 12),
+        child: line,
+      );
+    }
     return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       radius: AppTheme.radiusMd,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name.isEmpty ? S.tr('未知课程') : name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontTitle,
-                    fontWeight: FontWeight.w600,
-                    color: context.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  meta,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    height: 1.35,
-                    color: context.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                score,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: _scoreColor(score),
-                ),
-              ),
-              // 2026-11-04（m18409 #5）：不再标「不及格」——
-              // 及格与否是学校认定的事，分数本身已经把话说清楚了。
-            ],
-          ),
-        ],
-      ),
+      child: line,
     );
   }
 
