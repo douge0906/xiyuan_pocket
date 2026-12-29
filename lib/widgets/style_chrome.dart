@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../theme/page_tint.dart';
 import 'hand_drawn_backgrounds.dart';
+import 'deer_art.dart';
 import 'bisque_drip_chrome.dart';
 import 'lilac_bento_chrome.dart';
 import 'liquid_chrome.dart';
@@ -408,7 +409,9 @@ class DesignStyleMiniPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = DesignTokens.of(style,
-        isDark: isDark, nativeFinish: AppTheme.nativeFinish);
+        isDark: isDark,
+        nativeFinish: AppTheme.nativeFinish,
+        airyClassic: context.tokens.isAiry);
     return ClipRRect(
       borderRadius:
           BorderRadius.circular(style == AppDesignStyle.stompboxGig ? 2 : 10),
@@ -922,6 +925,46 @@ class DesignStyleMiniPreview extends StatelessWidget {
           ],
         );
 
+      case AppDesignStyle.classic when t.isAiry:
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: [t.heroFill, t.heroGlow]),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final (length, color) in [
+                        (.45, t.actionInk),
+                        (.91, t.ink),
+                        (.62, t.inkTertiary),
+                      ])
+                        FractionallySizedBox(
+                          widthFactor: length,
+                          child: Container(
+                              height: 3,
+                              margin: const EdgeInsets.symmetric(vertical: 2),
+                              decoration: BoxDecoration(
+                                  color: color,
+                                  borderRadius: BorderRadius.circular(2))),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Flexible(
+                    child: FittedBox(
+                        child: CampusDeer(CampusScene.home, width: 60))),
+              ],
+            ),
+          ),
+        );
       case AppDesignStyle.classic:
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
@@ -1246,7 +1289,8 @@ class DesignStyleMiniPreview extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              Container(width: 12, height: 4, color: t.ink),
+              Container(
+                  width: 12, height: 4, color: t.isAiry ? t.accent : t.ink),
               for (var i = 0; i < 3; i++)
                 Container(width: 8, height: 4, color: t.hairline),
             ],

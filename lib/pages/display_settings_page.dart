@@ -14,8 +14,10 @@ import '../widgets/design_style_picker.dart';
 
 /// 应用级风格、主题与背景设置。
 class DisplaySettingsPage extends StatefulWidget {
-  const DisplaySettingsPage({super.key, this.locate = false, this.night});
+  const DisplaySettingsPage(
+      {super.key, this.locate = false, this.night, this.locateTrial = false});
   final bool locate;
+  final bool locateTrial;
   final bool? night;
 
   @override
@@ -24,6 +26,7 @@ class DisplaySettingsPage extends StatefulWidget {
 
 class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   final _backgroundKey = GlobalKey();
+  final _trialKey = GlobalKey();
   ThemeMode _mode = ThemeMode.light;
   AppDesignStyle _designStyle = AppTheme.designStyle;
   ({bool dark, Color color})? _preview;
@@ -32,17 +35,34 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.locate) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final target = _backgroundKey.currentContext;
-        if (mounted && target != null) {
-          Scrollable.ensureVisible(target, alignment: .15);
-        }
-      });
-    }
     _mode = AppTheme.currentMode;
     _designStyle = AppTheme.designStyle;
     _radiusScale = AppTheme.radiusScale;
+  }
+
+  bool _located = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 搜索结果页跳转时，输入法可能还在收起。按最终可视高度定位一次。
+    if (_located ||
+        !(widget.locate || widget.locateTrial) ||
+        MediaQuery.viewInsetsOf(context).bottom > 0) {
+      return;
+    }
+    _located = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target =
+          (widget.locateTrial ? _trialKey : _backgroundKey).currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(target,
+          alignment: .15,
+          alignmentPolicy: widget.locateTrial
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+              : ScrollPositionAlignmentPolicy.explicit);
+    });
   }
 
   bool _savingTrial = false;
@@ -433,6 +453,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
     final editingDark = widget.night ?? isDark;
     final preview = _preview?.dark == editingDark ? _preview?.color : null;
     return StyledPageScaffold(
+      safeBottom: true,
       previewTint: preview,
       appBar: AppBar(
         title: Text(S.t('sec_display'),
@@ -443,15 +464,7 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
         scrolledUnderElevation: 0,
       ),
       body: SingleChildScrollView(
-        // 2026-11-03：底部 padding 叠上系统手势条高度。
-        // 原来是死值 32，targetSdk 35 强制 edge-to-edge 之后，
-        // 末行（例如设置页的备案号）会被导航条压住。
-        padding: EdgeInsets.fromLTRB(
-          20,
-          8,
-          20,
-          MediaQuery.of(context).padding.bottom + 32,
-        ),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -472,9 +485,17 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
             ])),
             SettingsSectionLabel(S.t('display_style')),
             if (_designStyle.isClassic) ...[
-              _airyTrial(),
+              KeyedSubtree(key: _trialKey, child: _airyTrial()),
               if (!AppTheme.isAiry) _backgroundGuide(),
-            ],
+            ] else if (widget.locateTrial)
+              Padding(
+                key: _trialKey,
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(S.tr('选择默认经典后，可在此试用轻盈紫。'),
+                    style: TextStyle(
+                        color: context.textSecondary,
+                        fontSize: AppTheme.fontBody)),
+              ),
             DesignStylePicker(
                 selected: _designStyle, onChanged: _applyDesignStyle),
             if (!_designStyle.isClassic)

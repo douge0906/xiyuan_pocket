@@ -31,8 +31,10 @@ class SettingsSectionLabel extends StatelessWidget {
         style: TextStyle(
           fontSize: AppTheme.fontSmall,
           fontWeight: FontWeight.w600,
-          letterSpacing: 1.2,
-          color: context.textTertiary,
+          letterSpacing: context.tokens.isAiry ? .2 : 1.2,
+          color: context.tokens.isAiry
+              ? context.textSecondary
+              : context.textTertiary,
         ),
       ),
     );
@@ -88,8 +90,13 @@ List<Widget> settingsWithDividers(BuildContext context, List<Widget> rows) {
       out.add(Divider(
         height: 1,
         thickness: t.dividerThickness,
-        indent: t.style.isClassic ? 48 : t.dividerIndent,
-        color: context.borderColor,
+        indent: t.isAiry
+            ? 54
+            : t.style.isClassic
+                ? 48
+                : t.dividerIndent,
+        endIndent: t.isAiry ? 14 : null,
+        color: t.isAiry ? t.hairline : context.borderColor,
       ));
     }
     out.add(rows[i]);
@@ -163,25 +170,59 @@ class _SettingsRow extends StatelessWidget {
   final String? value;
   final String? preview;
 
+  Widget _leading(BuildContext context) {
+    final t = context.tokens;
+    if (!t.isAiry) {
+      return Icon(icon,
+          size: 20,
+          color:
+              t.useBareIcons ? context.textSecondary : context.settingsAccent);
+    }
+    final tone = switch (icon) {
+      Icons.notifications_active_outlined ||
+      Icons.notifications_none_rounded ||
+      Icons.wb_sunny_outlined ||
+      Icons.campaign_outlined =>
+        t.warning,
+      Icons.sync_rounded ||
+      Icons.privacy_tip_outlined ||
+      Icons.checklist_rtl_rounded ||
+      Icons.system_update_outlined =>
+        t.success,
+      Icons.widgets_outlined ||
+      Icons.view_compact_outlined ||
+      Icons.translate_rounded ||
+      Icons.description_outlined ||
+      Icons.mail_outline_rounded =>
+        t.info,
+      Icons.favorite_border_rounded => t.danger,
+      _ => t.actionInk,
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        color: tone.withValues(alpha: context.isDark ? .16 : .09),
+      ),
+      child: SizedBox.square(
+          dimension: 30, child: Icon(icon, color: tone, size: 18)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final airy = context.tokens.isAiry;
     final label = Text(title,
         style:
             TextStyle(fontSize: AppTheme.fontBody, color: context.textPrimary));
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+        padding: EdgeInsets.symmetric(
+            horizontal: airy ? 14 : 16, vertical: airy ? 4 : 2),
         child: Row(
           children: [
-            Icon(
-              icon,
-              size: 20,
-              color: context.tokens.useBareIcons
-                  ? context.textSecondary
-                  : context.settingsAccent,
-            ),
-            const SizedBox(width: 12),
+            _leading(context),
+            SizedBox(width: airy ? 10 : 12),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
@@ -201,21 +242,35 @@ class _SettingsRow extends StatelessWidget {
                           ])
                     : value == null || value!.isEmpty
                         ? label
-                        : LayoutBuilder(
-                            builder: (context, box) => Row(children: [
-                                  Expanded(child: label),
-                                  const SizedBox(width: 8),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                        maxWidth: box.maxWidth * .48),
-                                    child: Text(value!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                            fontSize: AppTheme.fontSmall,
-                                            color: context.textTertiary)),
-                                  ),
-                                ])),
+                        : airy
+                            ? Wrap(
+                                spacing: 8,
+                                runSpacing: 2,
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  label,
+                                  Text(value!,
+                                      style: TextStyle(
+                                          fontSize: AppTheme.fontSmall,
+                                          color: context.textSecondary)),
+                                ],
+                              )
+                            : LayoutBuilder(
+                                builder: (context, box) => Row(children: [
+                                      Expanded(child: label),
+                                      const SizedBox(width: 8),
+                                      ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                            maxWidth: box.maxWidth * .48),
+                                        child: Text(value!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                                fontSize: AppTheme.fontSmall,
+                                                color: context.textTertiary)),
+                                      ),
+                                    ])),
               ),
             ),
             const SizedBox(width: 8),

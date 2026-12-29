@@ -76,12 +76,18 @@ class _SettingsPageState extends State<SettingsPage> {
     super.dispose();
   }
 
+  void _clearSearch({bool unfocus = false}) {
+    if (unfocus) FocusScope.of(context).unfocus();
+    _search.clear();
+    setState(() => _query = '');
+  }
+
   List<Widget> _matches() {
     final links = <String, Widget>{
       '应用背景 · 主题色与手绘背景': const DisplaySettingsPage(locate: true),
       '日间背景': const DisplaySettingsPage(locate: true, night: false),
       '夜间背景': const DisplaySettingsPage(locate: true, night: true),
-      '轻盈紫': const DisplaySettingsPage(),
+      '轻盈紫': const DisplaySettingsPage(locateTrial: true),
       '界面风格 · 外观与深色模式': const DisplaySettingsPage(),
       '课表背景 · 课程样式': const CourseTableSettingsPage.appearance(),
       '首页 · 布局管理': const HomeLayoutSettingsPage(),
@@ -128,6 +134,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (widget.signedIn) '退出登录': _confirmLogout,
     };
     final aliases = <String, String>{
+      '轻盈紫': '轻盈紫 紫色 试用 配色 airy violet preview',
       S.t('set_language'): '语言 语种 中文 英语 英文 language english',
       S.t('set_font'): '字体 字型 系统默认 楷体 宋体 font',
       for (final name in ['五子棋 · 游戏反馈', '斗地主 · 游戏反馈'])
@@ -139,7 +146,8 @@ class _SettingsPageState extends State<SettingsPage> {
       '清理缓存与本机数据': '存储 清空 清除数据 清除缓存 重置 空间',
       '导航栏与布局管理': '底部导航 tab 标签栏 排序 侧边磁吸 灵动条 导航岛',
       '模式选择': '极简模式 普通模式 精简',
-      '界面风格 · 外观与深色模式': '界面与显示 暗色 黑夜 主题 经典 Native 原生 stompbox gig even keel bisque drip stub club lilac bento 液态铬 液态玻璃 材质 chrome glass 粗陶 票根 丁香便当 UI',
+      '界面风格 · 外观与深色模式':
+          '界面与显示 暗色 黑夜 主题 经典 皮肤 theme appearance display dark mode classic Native 原生 stompbox gig even keel bisque drip stub club lilac bento 液态铬 液态玻璃 材质 chrome glass 粗陶 票根 丁香便当 UI',
       '应用背景 · 主题色与手绘背景': '壁纸 背景图 渐变 颜色 自定义',
       '课表背景 · 课程样式': '课程表 课程背景 透明度 行高 配色 wakeup 周次 调课方式 可视化调课 表单调课',
       '首页 · 布局管理': '首页个性化 首页设置 首页卡片 首页排序',
@@ -157,7 +165,11 @@ class _SettingsPageState extends State<SettingsPage> {
       S.tr('赞助与致谢'): '赞助者名单 微信赞赏码 打赏 支持掌上锡院 赞助与致谢 sponsor support',
       '退出登录': '注销 登出 账号',
     };
-    final results = SettingsIndex.find(_query, actions.keys, aliases);
+    // 路由始终用原始键。把翻译加入索引，以免英文搜索能看到却点不开。
+    final results = SettingsIndex.find(_query, actions.keys, {
+      for (final name in actions.keys)
+        name: '${aliases[name] ?? ''} ${S.tr(name)}',
+    });
     if (results.isEmpty) {
       return [
         Padding(
@@ -165,23 +177,22 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(children: [
               const DeerArt(EmptyArtVariant.search, size: 92),
               const SizedBox(height: 12),
-              const Text('未找到相关设置'),
+              Text(S.tr('未找到相关设置'), textAlign: TextAlign.center),
               TextButton(
-                  onPressed: () {
-                    _search.clear();
-                    setState(() => _query = '');
-                  },
-                  child: const Text('查看全部设置'))
+                  onPressed: () => _clearSearch(unfocus: true),
+                  child: Text(S.tr('查看全部设置')))
             ]))
       ];
     }
     return [
-      SettingsSectionLabel('找到 ${results.length} 项'),
+      SettingsSectionLabel(S.trArgs('找到 {n} 项', {'n': results.length})),
       SettingsCard(
           children: settingsWithDividers(context, [
         for (final name in results)
           SettingsEntryRow(
-              icon: name == S.t('set_language')
+              icon: name == '轻盈紫' || name.startsWith('界面风格')
+                  ? Icons.palette_outlined
+                  : name == S.t('set_language')
                   ? Icons.translate_rounded
                   : name == S.t('set_font')
                       ? Icons.font_download_outlined
@@ -190,7 +201,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           : name.contains('背景')
                               ? Icons.wallpaper_outlined
                               : Icons.tune_rounded,
-              title: name,
+              title: S.tr(name),
               onTap: () {
                 FocusScope.of(context).unfocus();
                 actions[name]!();
@@ -267,25 +278,26 @@ class _SettingsPageState extends State<SettingsPage> {
               ignoring: _working,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
                   if (_working) const LinearProgressIndicator(),
                   TextField(
                       controller: _search,
+                      textInputAction: TextInputAction.search,
                       onChanged: (v) =>
                           setState(() => _query = v.trim().toLowerCase()),
                       decoration: InputDecoration(
-                          hintText: '搜索设置',
+                          hintText: S.tr('搜索设置'),
                           filled: true,
                           fillColor: context.cardColor,
-                          prefixIcon: const Icon(Icons.search),
+                          prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _query.isEmpty
                               ? null
                               : IconButton(
-                                  icon: const Icon(Icons.clear),
-                                  onPressed: () {
-                                    _search.clear();
-                                    setState(() => _query = '');
-                                  }))),
+                                  tooltip: S.tr('清除搜索'),
+                                  icon: const Icon(Icons.clear_rounded),
+                                  onPressed: _clearSearch))),
                   if (_query.isNotEmpty)
                     ..._matches()
                   else ...[
@@ -334,12 +346,12 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                         SettingsEntryRow(
                           icon: Icons.notifications_none_rounded,
-                          title: '锡小鹿提醒',
+                          title: S.tr('锡小鹿提醒'),
                           onTap: () => _push(const BriefSettingsPage()),
                         ),
                         SettingsEntryRow(
                           icon: Icons.sync_rounded,
-                          title: '数据同步',
+                          title: S.tr('数据同步'),
                           onTap: () => _push(const SyncSettingsPage()),
                         ),
                       ]),
