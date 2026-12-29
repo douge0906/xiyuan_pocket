@@ -2154,14 +2154,21 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
       onTap: () => setState(() => _tablePanelOpen = !_tablePanelOpen),
       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        padding: EdgeInsets.symmetric(
+            horizontal: t.isAiry ? 9 : 7, vertical: t.isAiry ? 6 : 3),
         decoration: BoxDecoration(
-          border: Border.all(color: fg.withValues(alpha: 0.28)),
+          color: t.isAiry ? t.accentWash : null,
+          border:
+              t.isAiry ? null : Border.all(color: fg.withValues(alpha: 0.28)),
           borderRadius: BorderRadius.circular(AppTheme.radiusSm),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (t.isAiry && MediaQuery.sizeOf(context).width >= 360) ...[
+              Icon(Icons.layers_outlined, size: 15, color: fg),
+              const SizedBox(width: 4),
+            ],
             Flexible(
               child: Text(
                 _tableName,
@@ -3026,10 +3033,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     // 原先这里手写 0xFF1E1E1E，改主题深色底色时不会跟着变（2026-11-01 修）。
     final surfaceColor = context.surfaceColor;
     final now = DateTime.now();
-    final currentWeek = CourseStorage.teachingWeek(now, _effectiveStart);
-    final weekOffset = _selectedWeek - currentWeek;
-    final monday =
-        now.subtract(Duration(days: now.weekday - 1 - weekOffset * 7));
+    final monday = CourseStorage.mondayOf(_effectiveStart)
+        .add(Duration(days: (_selectedWeek - 1) * 7));
 
     // 🔴 与网格用**同一个周次**（_selectedWeek）：
     //    之前用 currentWeek（当前自然周）→ 用户翻到别的周时，
@@ -3038,6 +3043,9 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         _courses.where((c) => c.occursOn(_todayWeekday, _selectedWeek)).length;
 
     final dates = CourseDayHeader(
+      weekInHeader: context.tokens.isAiry,
+      isCurrentWeek: !context.tokens.isAiry ||
+          DateUtils.isSameDay(CourseStorage.mondayOf(now), monday),
       selectedWeek: _selectedWeek,
       todayWeekday: _todayWeekday,
       semesterStart: _effectiveStart,
@@ -3080,8 +3088,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                                         context.textPrimary))),
                     ])
                   else
-                    _buildHomeHeader(
-                        context, isDark, surfaceColor, now, monday, todayCount),
+                    _buildHomeHeader(context, isDark, surfaceColor, now, monday,
+                        todayCount, dates),
                   // 多课表：头部下方**向下展开**的切换面板（收起时不占高度）
                   _buildTablePanel(surfaceColor),
                   WeekExamBar(exams: _visibleExams(_selectedWeek)),
@@ -3237,7 +3245,12 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                   week, exam.day.weekday, _todayWeekday)))
           .whereType<Course>(),
     ];
+    final day = CourseStorage.mondayOf(_effectiveStart)
+        .add(Duration(days: (week - 1) * 7 + _todayWeekday - 1));
+    final current = DateUtils.isSameDay(DateTime.now(), day);
     final grid = CourseWeekGrid(
+      isCurrentWeek: !context.tokens.isAiry || current,
+      outlineDate: current ? day : null,
       blocks: _blocks,
       todayWeekday: _todayWeekday,
       selectedWeek: week,
@@ -3311,6 +3324,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     DateTime now,
     DateTime monday,
     int todayCount,
+    CourseDayHeader dates,
   ) {
     final t = context.tokens;
     // 深色面板上的默认主题色也是深灰，前景需单独校正，不改用户配色。
@@ -3320,6 +3334,8 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
     final isStomp = t.style == AppDesignStyle.stompboxGig;
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
     final hasBgImg = CourseBackground.image != null;
+    final airyInk =
+        t.isAiry && !hasBgImg ? courseBackgroundInk(context) ?? t.ink : t.ink;
 
     Widget actionBtn({
       Key? key,
@@ -3373,7 +3389,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
         );
       }
       return SizedBox.square(
-          dimension: 42,
+          dimension: t.isAiry ? 44 : 42,
           child: IconButton(
             key: key,
             style: IconButton.styleFrom(
@@ -3405,6 +3421,150 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
             radius: t.radiusMd,
           );
 
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        actionBtn(
+          key: _kAlarmBtn,
+          icon: Icon(
+            Icons.alarm_rounded,
+            size: isStomp ? 18 : 22,
+            color: t.isAiry ? airyInk : (isStomp ? t.ink : headerInk),
+          ),
+          tooltip: S.tr('上课提醒'),
+          onPressed: () {
+            Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const NotificationReminderPage()));
+          },
+        ),
+        actionBtn(
+          icon: _syncing
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    valueColor: AlwaysStoppedAnimation(headerInk),
+                  ),
+                )
+              : Icon(
+                  Icons.file_download_outlined,
+                  size: isStomp ? 18 : 22,
+                  color: t.isAiry
+                      ? airyInk
+                      : t.style.isClassic
+                          ? (isDark
+                              ? Colors.grey.shade500
+                              : const Color(0xFF6B7280))
+                          : t.ink,
+                ),
+          tooltip: S.tr('导入课表'),
+          onPressed: _syncing ? null : _showImportSheet,
+        ),
+        actionBtn(
+          key: _kMoreBtn,
+          icon: Icon(
+            t.isAiry ? Icons.settings_outlined : Icons.settings_rounded,
+            size: isStomp ? 18 : 22,
+            color: t.isAiry
+                ? airyInk
+                : (t.style.isClassic ? context.textSecondary : t.ink),
+          ),
+          tooltip: S.tr('课表设置'),
+          onPressed: _openCourseSettings,
+        ),
+      ],
+    );
+    if (t.isAiry) {
+      final date = monday.add(Duration(days: now.weekday - 1));
+      final week = _selectedWeek > CourseStorage.weekCountCache
+          ? S.tr('学期末')
+          : S.trArgs('第{n}周', {'n': _selectedWeek});
+      final day = S.tr(courseDayLabels[date.weekday - 1]);
+      final label = date.year == now.year
+          ? S.trArgs('{m}月{d}日', {'m': date.month, 'd': date.day})
+          : '${date.year}/${date.month}/${date.day}';
+      return Container(
+        margin: hasBgImg ? const EdgeInsets.fromLTRB(10, 4, 10, 6) : null,
+        padding: EdgeInsets.fromLTRB(hasBgImg ? 12 : 16, 2, 8, 6),
+        decoration: !hasBgImg
+            ? null
+            : BoxDecoration(
+                color: _topPanelColor(surfaceColor),
+                borderRadius: AppTheme.radiusMdAll,
+              ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                child: InkWell(
+                  key: const ValueKey('course-week-picker'),
+                  borderRadius: AppTheme.radiusSmAll,
+                  onTap: () => dates.pickWeek(context),
+                  child: SizedBox(
+                    height: 44,
+                    child: FittedBox(
+                      alignment: Alignment.centerLeft,
+                      fit: BoxFit.scaleDown,
+                      child: Row(children: [
+                        Text(week,
+                            style: TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.w800,
+                                color: airyInk)),
+                        const SizedBox(width: 3),
+                        Icon(Icons.keyboard_arrow_down_rounded,
+                            size: 22, color: airyInk),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            actions,
+          ]),
+          Row(children: [
+            Flexible(flex: 5, child: _buildTableChip(t.actionInk)),
+            const SizedBox(width: 8),
+            Flexible(
+              flex: 3,
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    S.trArgs(
+                        DateUtils.isSameDay(now, date)
+                            ? '今日 {n} 门'
+                            : '当天 {n} 门',
+                        {'n': todayCount}),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: airyInk.withValues(alpha: .80)),
+                  )),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 6,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text('$label · $day',
+                      style: TextStyle(
+                          color: airyInk.withValues(alpha: .80),
+                          fontSize: AppTheme.fontSmall)),
+                ),
+              ),
+            ),
+          ]),
+          if (_courses.isNotEmpty && !_hintDismissed)
+            Align(
+                alignment: Alignment.centerRight, child: _courseHint(airyInk)),
+        ]),
+      );
+    }
+
     final Widget headerContent =
         Column(mainAxisSize: MainAxisSize.min, children: [
       Row(children: [
@@ -3429,56 +3589,7 @@ class _CourseTableHomePageState extends ConsumerState<CourseTableHomePage> {
                     ),
                   ),
                 ))),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            actionBtn(
-              key: _kAlarmBtn,
-              icon: Icon(
-                Icons.alarm_rounded,
-                size: isStomp ? 18 : 22,
-                color: isStomp ? t.ink : headerInk,
-              ),
-              tooltip: S.tr('上课提醒'),
-              onPressed: () {
-                Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const NotificationReminderPage()));
-              },
-            ),
-            actionBtn(
-              icon: _syncing
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        valueColor: AlwaysStoppedAnimation(headerInk),
-                      ),
-                    )
-                  : Icon(
-                      Icons.file_download_outlined,
-                      size: isStomp ? 18 : 22,
-                      color: t.style.isClassic
-                          ? (isDark
-                              ? Colors.grey.shade500
-                              : const Color(0xFF6B7280))
-                          : t.ink,
-                    ),
-              tooltip: S.tr('导入课表'),
-              onPressed: _syncing ? null : _showImportSheet,
-            ),
-            actionBtn(
-              key: _kMoreBtn,
-              icon: Icon(
-                Icons.settings_rounded,
-                size: isStomp ? 18 : 22,
-                color: t.style.isClassic ? context.textSecondary : t.ink,
-              ),
-              tooltip: S.tr('课表设置'),
-              onPressed: _openCourseSettings,
-            ),
-          ],
-        ),
+        actions,
       ]),
       Row(children: [
         Flexible(child: _buildTableChip(headerInk)),

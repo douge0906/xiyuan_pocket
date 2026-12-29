@@ -20,6 +20,7 @@ import 'timetable_upload_page.dart';
 import '../../services/widget_sync_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/course_background.dart';
+import '../../widgets/course_display_scope.dart';
 import '../../widgets/course_bg_color_picker.dart';
 import 'course_bg_crop_page.dart';
 import '../../widgets/course_grid_widgets.dart';
@@ -29,6 +30,7 @@ import '../../widgets/entry_dialog.dart';
 import '../user/user_cards.dart';
 
 part 'course_table_settings_rows.dart';
+part 'course_table_settings_airy.dart';
 
 enum _Section {
   layout('布局'),
@@ -41,7 +43,7 @@ enum _Section {
   final String title;
 }
 
-/// 调节项即时生效。试用整套方案时，所有外观调节都先保留在预览中。
+/// 轻盈紫或试用整套方案时，外观调节先保留在预览中。其余沿用即时生效。
 class CourseTableSettingsPage extends StatefulWidget {
   const CourseTableSettingsPage({
     super.key,
@@ -98,6 +100,11 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   String? _activeSlider;
 
   Map<String, dynamic>? _beforePreview;
+  CourseDisplay? _draft;
+  CourseDisplay get _values => _draft ?? CourseStorage.display;
+  AiryCoursePreset? _airyPreset;
+  Set<String>? _draftKeys;
+  bool _useAiryBackground = false;
   File? _draftImage;
   bool _onlyThisTable = false;
   bool _applyingPreview = false;
@@ -124,8 +131,9 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   Map<String, Map<String, dynamic>> _presets = {};
   _Section _tab = _Section.layout;
 
-  Color get _selectionColor =>
-      context.isDark ? context.textPrimary : context.actionColor;
+  Color get _selectionColor => context.tokens.isAiry
+      ? context.tokens.actionInk
+      : (context.isDark ? context.textPrimary : context.actionColor);
   bool get _showGridLines => _display['showGridLines'] != false;
   bool get _showOtherWeeks => _display['showOtherWeeks'] == true;
   String get _bgPath => (_display['backgroundImage'] ?? '').toString();
@@ -237,7 +245,12 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   }
 
   void _showDisplay(Map<String, dynamic> next) {
-    CourseStorage.applyDisplayToCache(next);
+    if (_beforePreview != null && (AppTheme.isAiry || _draft != null)) {
+      _draft = CourseDisplay.fromMap(next);
+    } else {
+      _draft = null;
+      CourseStorage.applyDisplayToCache(next);
+    }
     setState(() => _display = next);
   }
 
@@ -259,6 +272,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     if (globalPatch.isEmpty && localPatch.isEmpty) return Future.value();
     if (_beforePreview case final before?) {
       _beforePreview = {...before, ...globalPatch};
+      if (_draft != null) CourseStorage.applyDisplayToCache(_beforePreview!);
     }
     final global = _globalDisplay = {..._globalDisplay, ...globalPatch};
     final local = _tableOverrides = {..._tableOverrides, ...localPatch};
@@ -276,7 +290,9 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     return write;
   }
 
-  Future<void> _updateDisplay(Map<String, dynamic> patch) async {
+  Future<void> _updateDisplay(Map<String, dynamic> patch,
+      {bool confirmed = false}) async {
+    if (!confirmed) _stageVisuals(patch.keys);
     _showDisplay({..._display, ...patch});
     try {
       await _persistDisplay(patch.keys.toSet());
@@ -295,6 +311,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
 
   void _liveSlider(String key, double value) {
     _activeSlider = key;
+    _stageVisuals([key]);
     _showDisplay({..._display, key: value});
   }
 
@@ -316,7 +333,11 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
 
   void _selectPreviewScheme(CourseColorScheme scheme) {
     if (_applyingPreview) return;
-    if (_beforePreview == null) _onlyThisTable = _hasTableAppearance;
+    _draftKeys = null;
+    _airyPreset = null;
+    if (_beforePreview == null) {
+      _onlyThisTable = AppTheme.isAiry || _hasTableAppearance;
+    }
     final before = _beforePreview ??= Map<String, dynamic>.of(_display);
     _previewExpanded = true;
     _activeSlider = null;
@@ -329,6 +350,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
     final before = _beforePreview;
     if (before == null || _applyingPreview) return;
     _beforePreview = null;
+    _draftKeys = null;
+    _airyPreset = null;
     _activeSlider = null;
     _removeDraftImage();
     _showDisplay(before);
@@ -346,24 +369,37 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   Future<void> _applyPreview() async {
     if (_beforePreview == null || _applyingPreview) return;
     final appearance = CourseStorage.localAppearanceOf(_display);
+    final keys = _draftKeys;
+    if (keys != null) appearance.removeWhere((key, _) => !keys.contains(key));
     final id = _tableId;
     final onlyThisTable = _onlyThisTable;
     setState(() => _applyingPreview = true);
     try {
       await _displayWrites;
       if (onlyThisTable) {
-        await CourseStorage.saveTableAppearance(id, null,
-            overrides: appearance);
+        await CourseStorage.saveTableAppearance(
+            id, keys == null ? null : _boundPreset,
+            overrides: {if (keys != null) ..._tableOverrides, ...appearance});
       } else {
-        final global =
-            CourseStorage.applyAppearance(_globalDisplay, appearance);
+        // 只微调卡片时不写入“已主动选择配色”的迁移标记。
+        final global = keys != null && !keys.contains('scheme')
+            ? {..._globalDisplay, ...appearance}
+            : CourseStorage.applyAppearance(_globalDisplay, appearance);
         await CourseStorage.saveDisplaySettings(global);
         if (_hasTableAppearance) {
-          await CourseStorage.saveTableAppearance(id, null);
+          if (keys == null) {
+            await CourseStorage.saveTableAppearance(id, null);
+          } else {
+            await CourseStorage.saveTableAppearance(id, _boundPreset,
+                overrides: {..._tableOverrides, ...appearance});
+          }
         }
       }
       _removeDraftImage(keep: appearance['backgroundImage'] as String?);
       _beforePreview = null;
+      _draftKeys = null;
+      _airyPreset = null;
+      _draft = null;
       _activeSlider = null;
       if (!mounted) return;
       await _reloadAppearance();
@@ -386,7 +422,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   @override
   void dispose() {
     if (_beforePreview case final before?) {
-      CourseStorage.applyDisplayToCache(before);
+      if (_draft == null) CourseStorage.applyDisplayToCache(before);
       if (!_applyingPreview) _removeDraftImage();
     }
     super.dispose();
@@ -554,7 +590,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           patch.containsKey('backgroundImage'))
         'backgroundImage': next['backgroundImage'],
       'schemeUserPicked': true,
-    });
+    }, confirmed: true);
   }
 
   Future<void> _setBinding(String? name,
@@ -773,6 +809,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
         await image.delete();
         return;
       }
+      _stageVisuals(['backgroundImage', 'backgroundColor']);
       if (_beforePreview != null) {
         _removeDraftImage();
         _draftImage = image;
@@ -837,6 +874,27 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                 // 用户 m06905 第 2 条：右上角导出按钮，向左下方弹三种导出方式。
                 // 页内「完整方案」板块原样保留，两处入口等价（用户要求「做好适配」）。
                 actions: [
+                  if (_tab != _Section.data &&
+                      context.tokens.isAiry &&
+                      !_loading)
+                    Tooltip(
+                      message: S.tr('整表对照'),
+                      excludeFromSemantics: true,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          foregroundColor: context.actionColor,
+                        ),
+                        onPressed: _compareWeek,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 70),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(S.tr('整表对照')),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (_tab != _Section.data)
                     IconButton(
                       tooltip: S.tr(_previewExpanded ? '收起预览' : '展开预览'),
@@ -1082,13 +1140,13 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             _switchTile(
               icon: Icons.view_agenda_outlined,
               title: S.tr('简洁表头'),
-              value: CourseStorage.compactHeaderCache,
+              value: _values.compactHeader,
               onChanged: (v) => _set('compactHeader', v),
             ),
             _switchTile(
               icon: Icons.last_page_rounded,
               title: S.tr('今天排在最后'),
-              value: CourseStorage.todayLastCache,
+              value: _values.todayLast,
               onChanged: (v) => _set('todayLast', v),
             ),
             _sliderTile(
@@ -1129,13 +1187,13 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             _switchTile(
               icon: Icons.text_format_rounded,
               title: S.tr('彩色白字卡'),
-              value: CourseStorage.chalkCardsCache,
+              value: _values.chalkCards,
               onChanged: (v) => _set('chalkCards', v),
             ),
             _switchTile(
               icon: Icons.label_outline_rounded,
               title: S.tr('单双周与非本周标签'),
-              value: CourseStorage.weekLabelsCache,
+              value: _values.weekLabels,
               onChanged: (v) => _set('weekLabels', v),
             ),
             _sliderTile(
@@ -1251,7 +1309,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             _sliderTile(
               icon: Icons.format_size_rounded,
               title: S.tr('课程卡字号'),
-              value: CourseStorage.cardFontScaleCache,
+              value: _values.cardFontScale,
               min: 0.85,
               max: 1.3,
               divisions: 9,
@@ -1263,7 +1321,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               _choiceRow<int>(
                 icon: Icons.notes_rounded,
                 title: S.tr('课程名最大行数'),
-                value: CourseStorage.cardMaxLinesCache,
+                value: _values.cardMaxLines,
                 options: const [
                   (1, '1 行'),
                   (2, '2 行'),
@@ -1274,7 +1332,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             _choiceRow<String>(
               icon: Icons.short_text_rounded,
               title: S.tr('超出宽度时'),
-              value: CourseStorage.cardOverflowCache,
+              value: _values.cardOverflow,
               options: const [
                 ('ellipsis', '省略号'),
                 ('clip', '直接裁剪'),
@@ -1286,7 +1344,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               _choiceRow<String>(
                 icon: Icons.low_priority_rounded,
                 title: S.tr('空间不足时优先显示'),
-                value: CourseStorage.classroomFirstOnCardCache
+                value: _values.classroomFirstOnCard
                     ? 'classroom'
                     : 'name',
                 options: const [('name', '课程名'), ('classroom', '教室')],
@@ -1433,7 +1491,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
       for (final entry in CourseStorage.defaultAppearance().entries)
         if (keys == null || keys.contains(entry.key)) entry.key: entry.value,
       if (keys == null) 'schemeUserPicked': true,
-    });
+    }, confirmed: _beforePreview == null);
     if (mounted && _beforePreview == null) _toast(S.tr('已恢复默认设置'));
   }
 
@@ -1534,6 +1592,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
               selected: CourseSchemeChoices.matching(_display),
               onSelected: _selectPreviewScheme,
             ),
+            if (context.tokens.isAiry) _airyChoices(),
           ],
         ),
       );
@@ -1549,7 +1608,9 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
           subtitle: Text(
               _onlyThisTable
                   ? _tableName
-                  : S.tr(_hasTableAppearance ? '本表改为跟随全局外观' : '设为全局外观'),
+                  : S.tr(_hasTableAppearance
+                      ? (_draftKeys == null ? '本表改为跟随全局外观' : '同步修改全局和本表')
+                      : '设为全局外观'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis),
           dense: true,
@@ -1574,7 +1635,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             Divider(height: 1, color: context.borderColor),
             Row(
               children: [
-                Flexible(
+                Expanded(
                     child: TextButton(
                   onPressed: _applyingPreview ? null : _cancelPreview,
                   style: TextButton.styleFrom(
@@ -1592,9 +1653,14 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 10),
-                      backgroundColor: _selectionColor,
-                      foregroundColor:
-                          context.isDark ? context.surfaceColor : Colors.white,
+                      backgroundColor: context.tokens.isAiry
+                          ? context.tokens.ctaFill
+                          : _selectionColor,
+                      foregroundColor: context.tokens.isAiry
+                          ? context.tokens.ctaForeground
+                          : (context.isDark
+                              ? context.surfaceColor
+                              : Colors.white),
                     ),
                     child: Text(
                         S.tr(_applyingPreview
@@ -1628,14 +1694,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
             fit: BoxFit.scaleDown,
             child: SizedBox(
               width: logicalWidth,
-              child: CourseStylePreview(
-                maxHeight: height * logicalWidth / width,
-                courses: _previewCourses,
-                week: _previewWeek,
-                monday: _previewMonday,
-                todayWeekday: _previewToday,
-                blocks: _previewBlocks,
-              ),
+              child: _previewGrid(_values, height * logicalWidth / width),
             ),
           );
         }),
@@ -1878,8 +1937,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                     height: 13,
                     margin: const EdgeInsets.symmetric(horizontal: 1.5),
                     decoration: BoxDecoration(
-                      color: courseColorFor(c, s,
-                          chalk: CourseStorage.chalkCardsCache),
+                      color: courseColorFor(c, s, chalk: _values.chalkCards),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -2024,8 +2082,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   /// 课表背景色（与背景图**二选一**）。
   Widget _colorTile() {
     final argb = _bgColor;
-    final end = CourseStorage.gradientEndCache;
-    final gradient = CourseStorage.bgGradientCache;
+    final end = _values.gradientEnd;
+    final gradient = _values.bgGradient;
     final imgOn = _bgPath.isNotEmpty;
     return Column(
       children: [
@@ -2065,10 +2123,8 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                           child: CourseColorCanvas(
                             color: Color(argb),
                             endColor: end == null ? null : Color(end),
-                            strength: gradient
-                                ? CourseStorage.bgGradientStrengthCache
-                                : 0,
-                            style: CourseStorage.bgGradientStyleCache,
+                            strength: gradient ? _values.bgGradientStrength : 0,
+                            style: _values.bgGradientStyle,
                           )),
                     ),
                   const SizedBox(width: 6),
@@ -2089,7 +2145,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                   initial: argb,
                   end: end,
                   gradient: gradient,
-                  gradientStyle: CourseStorage.bgGradientStyleCache,
+                  gradientStyle: _values.bgGradientStyle,
                   onPair: (start, last, enabled, reset) => _updateDisplay({
                     'backgroundColor': start,
                     'gradientEnd': last,
@@ -2098,7 +2154,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                     if (reset) 'bgGradientStrength': 1.0,
                     if (reset) 'bgGradientStyle': 'vertical',
                   }),
-                  onEndChanged: (value) => _showDisplay({
+                  onEndChanged: (value) => _liveBackground({
                     ..._display,
                     'backgroundColor': argb ?? CourseStorage.mistTop,
                     'gradientEnd': value,
@@ -2110,7 +2166,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
                   onGradientStrengthChanged: (v) =>
                       _liveSlider('bgGradientStrength', v),
                   onGradientStrengthCommitted: _commitSliders,
-                  onChanged: (v) => _showDisplay({
+                  onChanged: (v) => _liveBackground({
                     ..._display,
                     'backgroundColor': v,
                     'backgroundImage': ''
@@ -2156,7 +2212,7 @@ class _CourseTableSettingsPageState extends State<CourseTableSettingsPage> {
   Widget _imageIntensityTile() => _sliderTile(
         icon: Icons.opacity_rounded,
         title: S.tr('背景图可见度'),
-        value: 1 - CourseStorage.backgroundDimCache,
+        value: 1 - _values.backgroundDim,
         min: 0.05,
         max: 1,
         divisions: 19,

@@ -9,11 +9,13 @@ import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
 import 'course_date_picker.dart';
 import 'course_background.dart';
+import 'course_display_scope.dart';
 
 /// 按课表实际绘制的底色计算日期、节次和导航栏的文字颜色。
 Color? courseBackgroundInk(BuildContext context) {
-  final bg = CourseStorage.backgroundColorCache;
-  if (bg == null || CourseBackground.image != null) return null;
+  final display = CourseDisplayScope.of(context);
+  final bg = display.backgroundColor;
+  if (bg == null || CourseBackground.imageFor(display) != null) return null;
   return CourseBackground.inkFor(
       CourseBackground.displayColor(context, Color(bg)));
 }
@@ -22,12 +24,11 @@ Color? courseBackgroundInk(BuildContext context) {
 ///
 /// 2026-11-04 审查 P3：删掉死常量 `kCourseTimeColWidth`（48.0）——
 /// 全仓只有它自己的定义和一句历史注释引用它，真正生效的是下面的
-/// [activeTimeColWidth]。留着会让人以为改常量能调列宽。
+/// [display.activeTimeColWidth]。留着会让人以为改常量能调列宽。
 
 /// 运行时的时间列宽：设置里开了「隐藏节次时间」就归零（2026-10-13）；
 /// 否则读「课表布局 → 时间列宽度」滑杆（v1.6.4，默认 48）。
-double get activeTimeColWidth =>
-    CourseStorage.hideSectionTimeCache ? 0.0 : CourseStorage.timeColWidthCache;
+double get activeTimeColWidth => CourseStorage.display.activeTimeColWidth;
 const List<String> courseDayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 class CourseDayHeader extends StatelessWidget {
@@ -38,6 +39,8 @@ class CourseDayHeader extends StatelessWidget {
   final ValueChanged<int> onWeekChanged;
   final bool isDark;
   final bool preview;
+  final bool weekInHeader;
+  final bool isCurrentWeek;
 
   const CourseDayHeader({
     super.key,
@@ -48,14 +51,17 @@ class CourseDayHeader extends StatelessWidget {
     required this.onWeekChanged,
     required this.isDark,
     this.preview = false,
+    this.weekInHeader = false,
+    this.isCurrentWeek = true,
   });
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     // 直接由开学日期正向推算第 N 周的周一，避免「今天回推」跨学期错乱（9.7 bug 修复）
-    final firstDay = CourseStorage.firstVisibleDay(
-        semesterStart, selectedWeek, todayWeekday);
-    if (CourseStorage.compactHeaderCache) {
+    final firstDay =
+        display.firstVisibleDay(semesterStart, selectedWeek, todayWeekday);
+    if (display.compactHeader) {
       return _simpleDates(context, firstDay);
     }
     final t = context.tokens;
@@ -63,39 +69,66 @@ class CourseDayHeader extends StatelessWidget {
     final surfaceColor = t.style.isClassic ? context.cardColor : t.canvas;
     // 日期栏透出全屏背景（非经典风格下直接透出各自画布/Native 雾光）
     final hasFullBg = !t.style.isClassic ||
-        CourseStorage.backgroundImageCache.isNotEmpty ||
-        CourseStorage.backgroundColorCache != null;
-    // 🔴 2026-11-04 审查 P1：设置里开启「隐藏节次时间」后 `activeTimeColWidth`
-    //    变成 0.0，而「第 N 周 ▾」原本正好放在这个宽度为 0 的盒子��� ——
+        display.backgroundImage.isNotEmpty ||
+        display.backgroundColor != null;
+    // 🔴 2026-11-04 审查 P1：设置里开启「隐藏节次时间」后 `display.activeTimeColWidth`
+    //    变成 0.0，而「第 N 周 ▾」原本正好放在这个宽度为 0 的盒子里 ——
     //    命中区归零、再也点不到。而 `_pickWeek` 里的「调整」按钮是 App 内
     //    **唯一**能改开学日期的入口（另一个调用者只由它触发）。用户一旦打开
     //    这个开关又没记住路径，就永远无法纠正开学日期。
     //    现在：时间列隐藏时把周次按钮浮到日期栏左上角（44 宽、带底色），
     //    不占布局空间，也不会与下面的网格错位。
-    final thumbWidth = activeTimeColWidth;
-    final floatingWeek = thumbWidth <= 0;
+    final thumbWidth = display.activeTimeColWidth;
+    final floatingWeek = thumbWidth <= 0 && !weekInHeader;
 
     final ink = courseBackgroundInk(context);
     final accent = ink ?? (t.style.isClassic ? context.actionColor : t.accent);
 
     final row = Row(
       children: [
-        if (!floatingWeek)
+        if (thumbWidth > 0)
           SizedBox(
             width: thumbWidth,
-            child: _weekButton(context),
+            child: weekInHeader
+                ? InkWell(
+                    onTap: preview ? null : () => pickWeek(context),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                            display.hideDateRow
+                                ? S.tr('节次')
+                                : S.trArgs('{n}月', {'n': firstDay.month}),
+                            style: TextStyle(
+                              fontSize: AppTheme.fontSmall,
+                              fontWeight: FontWeight.w600,
+                              color: ink ?? t.inkSecondary,
+                            )),
+                      ),
+                    ),
+                  )
+                : _weekButton(context),
           ),
         for (int i = 0; i < 7; i++)
           Expanded(
             child: Builder(builder: (context) {
-              final weekday = CourseStorage.weekdayAt(i, todayWeekday);
-              final isToday = weekday == todayWeekday;
-              final showTodayBg = isToday && CourseStorage.highlightTodayCache;
+              final weekday = display.weekdayAt(i, todayWeekday);
+              final isToday = weekday == todayWeekday &&
+                  isCurrentWeek &&
+                  (!t.isAiry || display.highlightToday);
+              final showTodayBg = isToday && display.highlightToday;
               final Color dayTextColor;
               final Color dateTextColor;
               BoxDecoration? cellDecor;
 
-              if (showTodayBg && isStomp) {
+              if (showTodayBg && t.isAiry) {
+                cellDecor = BoxDecoration(
+                  color: t.ctaFill,
+                  borderRadius: AppTheme.radiusMdAll,
+                );
+                dayTextColor = t.ctaForeground;
+                dateTextColor = t.ctaForeground;
+              } else if (showTodayBg && isStomp) {
                 cellDecor = BoxDecoration(
                   color: t.isDark
                       ? DesignTokens.stompboxYellow
@@ -176,7 +209,7 @@ class CourseDayHeader extends StatelessWidget {
                     Text(
                       S.tr(courseDayLabels[weekday - 1]),
                       style: TextStyle(
-                        fontSize: AppTheme.fontBody,
+                        fontSize: t.isAiry ? 12.5 : AppTheme.fontBody,
                         height: 1.1,
                         fontWeight: isToday
                             ? (isStomp ? FontWeight.w900 : FontWeight.bold)
@@ -184,7 +217,7 @@ class CourseDayHeader extends StatelessWidget {
                         color: dayTextColor,
                       ),
                     ),
-                    if (!CourseStorage.hideDateRowCache) ...[
+                    if (!display.hideDateRow) ...[
                       const SizedBox(height: 1),
                       Text(
                         '${firstDay.add(Duration(days: i)).month}/${firstDay.add(Duration(days: i)).day}',
@@ -213,9 +246,13 @@ class CourseDayHeader extends StatelessWidget {
               }
 
               return Container(
-                margin: (!t.style.isClassic && !isStomp && showTodayBg)
-                    ? const EdgeInsets.symmetric(horizontal: 2, vertical: 1)
-                    : EdgeInsets.zero,
+                padding:
+                    t.isAiry ? const EdgeInsets.symmetric(horizontal: 2) : null,
+                margin: t.isAiry
+                    ? const EdgeInsets.symmetric(horizontal: 1, vertical: 3)
+                    : (!t.style.isClassic && !isStomp && showTodayBg)
+                        ? const EdgeInsets.symmetric(horizontal: 2, vertical: 1)
+                        : EdgeInsets.zero,
                 decoration: cellDecor,
                 child: dayColumn,
               );
@@ -226,7 +263,7 @@ class CourseDayHeader extends StatelessWidget {
 
     return Container(
       // v1.6.4：日期栏高度可调（课表布局滑杆，默认 56）
-      height: CourseStorage.dateRowHeightCache,
+      height: display.dateRowHeight,
       decoration: BoxDecoration(
         color: hasFullBg ? Colors.transparent : surfaceColor,
         border: Border(
@@ -263,17 +300,18 @@ class CourseDayHeader extends StatelessWidget {
 
   /// 「第 N 周 ▾」按钮（点击打开周次 / 开学日期面板）。
   Widget _simpleDates(BuildContext context, DateTime firstDay) {
+    final display = CourseDisplayScope.of(context);
     final ink = courseBackgroundInk(context) ?? context.textPrimary;
     final muted = ink.withValues(alpha: .59);
-    final showDate = !CourseStorage.hideDateRowCache;
-    final anchor = firstDay.add(
-        Duration(days: CourseStorage.columnOf(todayWeekday, todayWeekday)));
+    final showDate = !display.hideDateRow;
+    final anchor = firstDay
+        .add(Duration(days: display.columnOf(todayWeekday, todayWeekday)));
     return SizedBox(
-        height: CourseStorage.dateRowHeightCache,
+        height: display.dateRowHeight,
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (activeTimeColWidth > 0)
+          if (display.activeTimeColWidth > 0)
             SizedBox(
-                width: activeTimeColWidth,
+                width: display.activeTimeColWidth,
                 child: InkWell(
                     onTap: preview ? null : () => pickWeek(context),
                     child: Center(
@@ -292,7 +330,8 @@ class CourseDayHeader extends StatelessWidget {
           for (var i = 0; i < 7; i++)
             Expanded(child: Builder(builder: (context) {
               final date = firstDay.add(Duration(days: i));
-              final current = CourseStorage.highlightTodayCache &&
+              final current = isCurrentWeek &&
+                  display.highlightToday &&
                   date.weekday == todayWeekday;
               final label = courseDayLabels[date.weekday - 1];
               final title = AppLocale.current == AppLanguage.en
@@ -401,6 +440,22 @@ class CourseDayHeader extends StatelessWidget {
     );
   }
 
+  Widget _weekList(BuildContext context, GlobalKey? selected,
+      IndexedWidgetBuilder buildWeek) {
+    final count = CourseStorage.weekPageCount(todayWeekday);
+    if (selected == null) {
+      return ListView.builder(
+          shrinkWrap: true, itemCount: count, itemBuilder: buildWeek);
+    }
+    // 教学周有明确上限。首帧就构建所选周，按实际行高定位，兼容大字和学期末。
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [for (var i = 0; i < count; i++) buildWeek(context, i)],
+      ),
+    );
+  }
+
   void pickWeek(BuildContext context) {
     final ink = context.textPrimary;
     final sub = context.textSecondary;
@@ -408,6 +463,15 @@ class CourseDayHeader extends StatelessWidget {
         CourseStorage.teachingWeek(DateTime.now(), semesterStart);
     final startStr =
         '${semesterStart.year}-${semesterStart.month.toString().padLeft(2, '0')}-${semesterStart.day.toString().padLeft(2, '0')}';
+    final selected = context.tokens.isAiry ? GlobalKey() : null;
+    if (selected != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final row = selected.currentContext;
+        if (row != null && row.mounted) {
+          Scrollable.ensureVisible(row, alignment: .5);
+        }
+      });
+    }
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -517,12 +581,10 @@ class CourseDayHeader extends StatelessWidget {
                 const Divider(height: 1),
                 const SizedBox(height: 4),
                 Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    // 2026-11-04 审查 P3：原来写死 25，与表单的
-                    // kMaxCourseWeeks 各写一份；调整上限时两边会分叉。
-                    itemCount: CourseStorage.weekPageCount(todayWeekday),
-                    itemBuilder: (_, i) {
+                  child: _weekList(
+                    ctx,
+                    selected,
+                    (_, i) {
                       final week = i + 1;
                       final isCurrent = week == currentWeek;
                       final isSelected = week == selectedWeek;
@@ -532,6 +594,8 @@ class CourseDayHeader extends StatelessWidget {
                       final dateText =
                           '${wm.month}/${wm.day} - ${wm.add(const Duration(days: 6)).month}/${wm.add(const Duration(days: 6)).day}';
                       return ListTile(
+                        key: isSelected ? selected : null,
+                        selected: selected != null && isSelected,
                         dense: true,
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 8),

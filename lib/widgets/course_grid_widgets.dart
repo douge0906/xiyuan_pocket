@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../models/course_model.dart';
 import '../../theme/app_theme.dart';
-import '../services/course_storage.dart';
+import '../models/course_block.dart';
+import 'course_display_scope.dart';
+import 'course_next_outline.dart';
 import '../services/app_locale.dart';
 import '../../widgets/course_day_header.dart';
 import 'bisque_drip_chrome.dart';
@@ -13,6 +15,8 @@ import 'liquid_chrome.dart';
 import 'liquid_glass.dart';
 import 'stub_club_chrome.dart';
 import 'tie_dye_patchwork.dart';
+
+export '../models/course_block.dart';
 
 /// 网格线颜色（v1.3.0：连续深浅，0 最淡 → 1 最深）。
 ///
@@ -41,95 +45,10 @@ Color gridLineColorFor(BuildContext context, double depth) {
 //
 // 主类通过构造参数传入 onOpenAdd / onOpenDetail 回调用，语义不变。
 
-/// 以默认节次为骨架覆盖用户保存的时刻，并保留额外节次。
-List<CourseBlock> mergeCourseBlocks(List<Map<String, dynamic>>? saved) {
-  if (saved == null || saved.isEmpty) return kDefaultCourseBlocks;
-    final rest = <int, CourseBlock>{};
-    for (final j in saved) {
-      final b = CourseBlock.fromJson(j);
-      rest[b.start] = b;
-    }
-    final merged = <CourseBlock>[];
-    for (final def in kDefaultCourseBlocks) {
-      final s = rest.remove(def.start);
-      if (s == null) {
-        merged.add(def);
-      } else {
-        // label / period / start / end 取骨架的（用户只改时刻，不改结构）
-        merged.add(CourseBlock(
-          label: def.label,
-          period: def.period,
-          start: def.start,
-          end: def.end,
-          time: s.time,
-        ));
-      }
-    }
-    // 默认表里没有的节次（用户自己加过的）保留，排在最后
-    merged.addAll(rest.values);
-  return merged;
-}
-
-/// 节次块：每个块代表相邻的两节课（如 1-2 节）
-class CourseBlock {
-  final String label;
-  final int period; // 0=上午 1=下午 2=晚上
-  final int start;
-  final int end;
-  final String time;
-
-  const CourseBlock({
-    required this.label,
-    required this.period,
-    required this.start,
-    required this.end,
-    required this.time,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'label': label,
-        'period': period,
-        'start': start,
-        'end': end,
-        'time': time,
-      };
-
-  factory CourseBlock.fromJson(Map<String, dynamic> j) => CourseBlock(
-        label: (j['label'] as String?) ?? '',
-        period: (j['period'] as int?) ?? 0,
-        start: (j['start'] as int?) ?? 1,
-        end: (j['end'] as int?) ?? 1,
-        time: (j['time'] as String?) ?? '',
-      );
-}
-
-
-/// 默认上课时间块：12 节课，每节课一个单节块。
-///
-/// ⚠️ 课程表单允许选到第 12 节（`course_form_sheet.dart` 的 List.generate(12)），
-///    `course_storage._defaultSlotEnd` 与 `course_reminder_service._defaultSlotStart`
-///    也都有第 12 节。这里少一块会让第 12 节的课在网格上 indexWhere 返回 -1 被静默跳过
-///    → 课存进去了但课表上看不见（v1.0.9 修正）。
-/// period: 0=上午 1=下午 2=晚上
-const List<CourseBlock> kDefaultCourseBlocks = [
-  CourseBlock(label: '1', period: 0, start: 1, end: 1, time: '08:00\n08:45'),
-  CourseBlock(label: '2', period: 0, start: 2, end: 2, time: '08:55\n09:40'),
-  CourseBlock(label: '3', period: 0, start: 3, end: 3, time: '10:10\n10:55'),
-  CourseBlock(label: '4', period: 0, start: 4, end: 4, time: '11:05\n11:50'),
-  CourseBlock(label: '5', period: 1, start: 5, end: 5, time: '13:45\n14:30'),
-  CourseBlock(label: '6', period: 1, start: 6, end: 6, time: '14:40\n15:25'),
-  CourseBlock(label: '7', period: 1, start: 7, end: 7, time: '15:55\n16:40'),
-  CourseBlock(label: '8', period: 1, start: 8, end: 8, time: '16:50\n17:35'),
-  CourseBlock(label: '9', period: 2, start: 9, end: 9, time: '18:45\n19:30'),
-  CourseBlock(label: '10', period: 2, start: 10, end: 10, time: '19:40\n20:25'),
-  CourseBlock(label: '11', period: 2, start: 11, end: 11, time: '20:35\n21:20'),
-  CourseBlock(label: '12', period: 2, start: 12, end: 12, time: '21:40\n22:25'),
-];
-
-
 class CourseBlockRow extends StatelessWidget {
   final CourseBlock block;
   final int todayWeekday;
+  final bool isCurrentWeek;
   final bool isDark;
 
   /// v1.1.1：背景图开启时，格子底色必须透明，否则会把背景图整片遮住
@@ -144,6 +63,7 @@ class CourseBlockRow extends StatelessWidget {
     super.key,
     required this.block,
     required this.todayWeekday,
+    this.isCurrentWeek = true,
     required this.isDark,
     this.transparent = false,
     required this.onOpenAdd,
@@ -152,11 +72,12 @@ class CourseBlockRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // 2026-10-13：设置里开了「隐藏节次时间」就不渲染这一列
-        if (!CourseStorage.hideSectionTimeCache)
+        if (!display.hideSectionTime)
           CourseTimeCell(
             block: block,
             isDark: isDark,
@@ -165,9 +86,10 @@ class CourseBlockRow extends StatelessWidget {
           ),
         for (int d = 0; d < 7; d++)
           CourseDayCell(
-            weekday: CourseStorage.weekdayAt(d, todayWeekday),
+            weekday: display.weekdayAt(d, todayWeekday),
             block: block,
-            isToday: CourseStorage.weekdayAt(d, todayWeekday) == todayWeekday,
+            isToday: isCurrentWeek &&
+                display.weekdayAt(d, todayWeekday) == todayWeekday,
             isDark: isDark,
             transparent: transparent,
             onOpenAdd: onOpenAdd,
@@ -191,24 +113,25 @@ class CourseTimeCell extends StatelessWidget {
   /// 背景图开启时透出底图。
   final bool transparent;
 
-  /// 列宽覆盖（v1.6.5）：null = 跟随「时间列宽度」设置 [activeTimeColWidth]；
+  /// 列宽覆盖（v1.6.5）：null = 跟随「时间列宽度」设置 [display.activeTimeColWidth]；
   /// 预览里传缩放后的宽度，保证与网格其它部分对齐。
   final double? width;
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     final times = block.time.split('\n');
     final start = times.isNotEmpty ? times[0] : '';
     final end = times.length > 1 ? times[1] : '';
     final t = context.tokens;
     final ink =
         transparent || !t.style.isClassic ? courseBackgroundInk(context) : null;
-    final compact = CourseStorage.compactHeaderCache;
+    final compact = display.compactHeader;
     final fg = ink ?? (compact ? context.textPrimary : t.inkSecondary);
     final subFg = ink?.withValues(alpha: .82) ?? t.inkSecondary;
-    final showLines = CourseStorage.showGridLinesCache;
+    final showLines = display.showGridLines;
     return Container(
-      width: width ?? activeTimeColWidth,
+      width: width ?? display.activeTimeColWidth,
       decoration: BoxDecoration(
         color: (transparent || !t.style.isClassic)
             ? Colors.transparent
@@ -216,11 +139,10 @@ class CourseTimeCell extends StatelessWidget {
         border: showLines
             ? Border(
                 right: BorderSide(
-                    color: gridLineColorFor(
-                        context, CourseStorage.gridLineDepthCache),
+                    color: gridLineColorFor(context, display.gridLineDepth),
                     width: t.style == AppDesignStyle.stompboxGig
                         ? 1.5
-                        : CourseStorage.gridLineWidthCache))
+                        : display.gridLineWidth))
             : null,
       ),
       child: FittedBox(
@@ -294,32 +216,30 @@ class CourseDayCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     final t = context.tokens;
-    final showLines = CourseStorage.showGridLinesCache;
+    final showLines = display.showGridLines;
     return Expanded(
       child: GestureDetector(
         onTap: () => onOpenAdd(weekday, block.start, block.end),
         behavior: HitTestBehavior.translucent,
         child: Container(
           decoration: BoxDecoration(
-            color: isToday &&
-                    CourseStorage.highlightTodayCache &&
-                    !CourseStorage.compactHeaderCache
+            color: isToday && display.highlightToday && !display.compactHeader
                 ? (t.style == AppDesignStyle.stompboxGig
                     ? DesignTokens.stompboxYellow.withValues(alpha: 0.14)
                     : (t.style.isClassic ? AppTheme.primaryColor : t.accent)
                         .withValues(alpha: 0.05))
                 : ((transparent || !t.style.isClassic)
                     ? Colors.transparent
-                    : (CourseStorage.backgroundColorCache != null
+                    : (display.backgroundColor != null
                         ? Colors.transparent
                         : context.surfaceColor)),
             border: showLines
                 ? Border(
                     right: BorderSide(
-                        color: gridLineColorFor(
-                            context, CourseStorage.gridLineDepthCache),
-                        width: CourseStorage.gridLineWidthCache))
+                        color: gridLineColorFor(context, display.gridLineDepth),
+                        width: display.gridLineWidth))
                 : null,
           ),
         ),
@@ -399,9 +319,12 @@ int _indexForSlot(List<CourseBlock> blocks, int slot, {required bool isEnd}) {
 class CourseWeekGrid extends StatelessWidget {
   final List<CourseBlock> blocks;
   final int todayWeekday;
+  final bool isCurrentWeek;
   final int selectedWeek;
   final List<Course> courses;
   final Set<String> examIds;
+  // 仅课表主页传入，预览和其他周次不显示下一节提示。
+  final DateTime? outlineDate;
   final bool isDark;
   final Color surfaceColor;
   final void Function(int weekday, int startSlot, int endSlot) onOpenAdd;
@@ -428,9 +351,11 @@ class CourseWeekGrid extends StatelessWidget {
     super.key,
     required this.blocks,
     required this.todayWeekday,
+    this.isCurrentWeek = true,
     required this.selectedWeek,
     required this.courses,
     this.examIds = const {},
+    this.outlineDate,
     required this.isDark,
     required this.surfaceColor,
     required this.onOpenAdd,
@@ -447,28 +372,36 @@ class CourseWeekGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         // 去除时段分隔横栏（上午/下午/晚上）：每节课一行等高分摊，叠加卡片按节次索引定位。
         // v1.3.0：横向网格线的厚度跟着「网格线粗细」滑杆走（关网格线时为 0），
         // 行高分配同步扣减，保证 n 行 + (n-1) 条线恰好铺满可用高度。
-        final showGridLines = CourseStorage.showGridLinesCache;
-        final lineW = CourseStorage.gridLineWidthCache;
+        final showGridLines = display.showGridLines;
+        final lineW = display.gridLineWidth;
         final dividerHeight = showGridLines ? lineW : 0.0;
         // v1.6.4：课节高度滑杆（0 = 自动均分，与改造前完全一致；>0 = 固定行高，
         // 超出可用高度时由课表页外面的滚动容器兜住）。
         final fixedRow =
-            useFixedRowHeight ? CourseStorage.rowHeightCache * previewScale : 0.0;
+            useFixedRowHeight ? display.rowHeight * previewScale : 0.0;
         final rowHeight = fixedRow > 0
             ? fixedRow
             : (constraints.maxHeight - (blocks.length - 1) * dividerHeight) / blocks.length;
         // v1.6.5：预览按 previewScale 缩小时间列宽（保证预览里各部件对齐）
-        final timeColW = activeTimeColWidth * previewScale;
+        final timeColW = display.activeTimeColWidth * previewScale;
         final dayWidth = (constraints.maxWidth - timeColW) / 7;
-        final gridLineColor =
-            gridLineColorFor(context, CourseStorage.gridLineDepthCache);
+        final gridLineColor = gridLineColorFor(context, display.gridLineDepth);
 
         final overlays = <Widget>[];
+        final outlineDay = isCurrentWeek &&
+                context.tokens.isAiry &&
+                display.highlightToday &&
+                !display.chalkCards &&
+                display.blockBorderWidth == 0
+            ? outlineDate
+            : null;
+        final upcoming = <DateTime, Rect?>{};
         final suspended = <int, List<Course>>{};
         // v1.6.0：同一时段多门课不再直接叠放（后面的盖住前面的，看着像 App 出错）
         // —— 聚成「冲突组」：组内轮播显示 + 点击进解决弹窗。按星期收集后，
@@ -492,10 +425,8 @@ class CourseWeekGrid extends StatelessWidget {
 
           // 今天排在最后时，同一屏会跨两个教学周。每列用实际日期判断单双周。
           for (var wd = 1; wd <= 7; wd++) {
-            final week =
-                CourseStorage.weekOfColumn(selectedWeek, wd, todayWeekday);
-            if (selectedWeek > CourseStorage.weekCountCache &&
-                week == selectedWeek) {
+            final week = display.weekOfColumn(selectedWeek, wd, todayWeekday);
+            if (selectedWeek > display.weekCount && week == selectedWeek) {
               continue;
             }
             if (course.exceptions.contains(week * 10 + wd)) {
@@ -506,7 +437,8 @@ class CourseWeekGrid extends StatelessWidget {
             }
             final active = course.occursOn(wd, week);
             if (!active) {
-              if (activeOnly || !CourseStorage.showOtherWeeksCache ||
+              if (activeOnly ||
+                  !display.showOtherWeeks ||
                   examIds.contains(course.id)) {
                 continue;
               }
@@ -528,8 +460,7 @@ class CourseWeekGrid extends StatelessWidget {
 
         for (final entry in byWeekday.entries) {
           final wd = entry.key;
-          final cellWeek =
-              CourseStorage.weekOfColumn(selectedWeek, wd, todayWeekday);
+          final cellWeek = display.weekOfColumn(selectedWeek, wd, todayWeekday);
           final items = entry.value..sort((a, b) => a.startIdx - b.startIdx);
           // 🔴 2026-11-04（用户 m20950 #4）：「显示的非本周课程无法触发冲突切换」。
           //    上一轮为了让非本周课不参与冲突判定，把它们**各自单独成组** →
@@ -571,13 +502,25 @@ class CourseWeekGrid extends StatelessWidget {
                   ]
                 : g;
             final cellCourses = displayOrder.map((e) => e.course).toList();
+            final left =
+                timeColW + display.columnOf(wd, todayWeekday) * dayWidth;
+            // 考试、冲突、停课、非本周和用户自己的边框均保持原样。
+            if (outlineDay != null && wd == todayWeekday) {
+              final rect = Rect.fromLTWH(left, top, dayWidth, height)
+                  .deflate(display.blockMargin);
+              for (final item in g.where((item) => item.active)) {
+                final at = blocks[item.startIdx].startOn(outlineDay);
+                if (at == null) continue;
+                upcoming[at] =
+                    hasExam || g.length > 1 || rect.isEmpty ? null : rect;
+              }
+            }
             overlays.add(Positioned(
               // 加 key：组增删/重排时避免 State 串到别的格子（轮播停在别人的 _i）
               key: ValueKey('cell-$wd-${g.first.startIdx}-${g.first.endIdx}-'
                   '${cellCourses.first.id}'),
               top: top,
-              left: timeColW +
-                  CourseStorage.columnOf(wd, todayWeekday) * dayWidth,
+              left: left,
               width: dayWidth,
               height: height,
               child: cellCourses.length == 1
@@ -622,7 +565,7 @@ class CourseWeekGrid extends StatelessWidget {
         // 停课只在网格显示，不参与冲突、提醒、课次或日程计算。
         for (final entry in suspended.entries) {
           final day = entry.key;
-          final week = CourseStorage.weekOfColumn(selectedWeek, day, todayWeekday);
+          final week = display.weekOfColumn(selectedWeek, day, todayWeekday);
           final rows = entry.value..sort((a,b)=>a.startSlot.compareTo(b.startSlot));
           for (var i=0; i<rows.length;) {
             final row = rows[i++];
@@ -635,7 +578,7 @@ class CourseWeekGrid extends StatelessWidget {
             final first=_indexForSlot(blocks,row.startSlot,isEnd:false);
             final last=_indexForSlot(blocks,end,isEnd:true);
             final covered=byWeekday[day]?.any((v)=>v.startIdx<=last && v.endIdx>=first)??false;
-            final left=timeColW+CourseStorage.columnOf(day,todayWeekday)*dayWidth;
+            final left=timeColW+display.columnOf(day,todayWeekday)*dayWidth;
             final badge=covered?math.min(dayWidth,30.0):dayWidth;
             overlays.add(Positioned(
               top:first*(rowHeight+dividerHeight),
@@ -680,8 +623,8 @@ class CourseWeekGrid extends StatelessWidget {
         // 🔴 背景已统一提升到**页面层**（course_table_home_page 的 Stack 底层）：
         // 网格这里必须透明，否则会和页面层叠两层 → 色差 + 滚动错位。
         final hasFullBg = !context.designStyle.isClassic ||
-            CourseStorage.backgroundImageCache.isNotEmpty ||
-            CourseStorage.backgroundColorCache != null;
+            display.backgroundImage.isNotEmpty ||
+            display.backgroundColor != null;
 
         return Container(
           color: hasFullBg ? Colors.transparent : surfaceColor,
@@ -706,6 +649,7 @@ class CourseWeekGrid extends StatelessWidget {
                         child: CourseBlockRow(
                           block: blocks[i],
                           todayWeekday: todayWeekday,
+                          isCurrentWeek: isCurrentWeek,
                           isDark: isDark,
                           transparent: hasFullBg,
                           onOpenAdd: onOpenAdd,
@@ -717,6 +661,7 @@ class CourseWeekGrid extends StatelessWidget {
                         child: CourseBlockRow(
                           block: blocks[i],
                           todayWeekday: todayWeekday,
+                          isCurrentWeek: isCurrentWeek,
                           isDark: isDark,
                           transparent: hasFullBg,
                           onOpenAdd: onOpenAdd,
@@ -737,6 +682,8 @@ class CourseWeekGrid extends StatelessWidget {
               // （_WeekGrid 就是这个顺序，我之前写反了）。
               ...gridLines,
               ...overlays,
+              if (upcoming.isNotEmpty)
+                CourseNextOutline(cells: upcoming, radius: display.blockRadius),
             ],
           ),
         );
@@ -765,16 +712,18 @@ class CourseCardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final t = context.tokens;
 
-    final chalk = CourseStorage.chalkCardsCache;
-    final rawBg = courseColorFor(course.colorValue, CourseStorage.schemeCache,
-        chalk: chalk);
+    final chalk = display.chalkCards;
+    final airy = t.isAiry && !chalk;
+    final rawBg =
+        courseColorFor(course.colorValue, display.scheme, chalk: chalk);
     final weekType = course.weekType == CourseWeekType.every
         ? CourseWeekTypeX.fromOldText(course.weeks)
         : course.weekType;
-    final badge = !CourseStorage.weekLabelsCache
+    final badge = !display.weekLabels
         ? null
         : dimmed
             ? S.tr('非本周')
@@ -784,13 +733,13 @@ class CourseCardWidget extends StatelessWidget {
     final paletteIdx = (course.name.hashCode ^ course.colorValue).abs() %
         t.accentPalette.length;
 
-    double radius = CourseStorage.blockRadiusCache;
-    final pad = CourseStorage.blockPadCache;
-    final outerMargin = CourseStorage.blockMarginCache;
-    final opacity = CourseStorage.blockOpacityCache;
-    double borderW = CourseStorage.blockBorderWidthCache;
-    bool dashed = CourseStorage.blockBorderDashedCache;
-    final dashDensity = CourseStorage.blockDashDensityCache;
+    double radius = display.blockRadius;
+    final pad = display.blockPad;
+    final outerMargin = display.blockMargin;
+    final opacity = display.blockOpacity;
+    double borderW = display.blockBorderWidth;
+    bool dashed = display.blockBorderDashed;
+    final dashDensity = display.blockDashDensity;
     Color borderColor = isDark
         ? Colors.white.withValues(alpha: 0.25)
         : Colors.black.withValues(alpha: 0.30);
@@ -803,7 +752,7 @@ class CourseCardWidget extends StatelessWidget {
       final fill =
           isDark ? Color.lerp(rawBg, const Color(0xff111b30), .33)! : rawBg;
       surface = fill.withValues(
-          alpha: opacity * (dimmed ? 1 - CourseStorage.otherWeeksDimCache : 1));
+          alpha: opacity * (dimmed ? 1 - display.otherWeeksDim : 1));
       fg = Colors.white.withValues(alpha: dimmed ? .60 : 1);
       borderColor = Colors.white.withValues(alpha: dimmed ? .34 : .72);
     } else if (t.style == AppDesignStyle.stompboxGig) {
@@ -926,7 +875,7 @@ class CourseCardWidget extends StatelessWidget {
       ];
     } else {
       surface = dimmed
-          ? otherWeekGrayFor(rawBg, CourseStorage.otherWeeksDimCache, isDark)
+          ? otherWeekGrayFor(rawBg, display.otherWeeksDim, isDark)
           : rawBg;
       final pageBg = context.scaffoldColor;
       final solid = surface.a < 1.0 ? Color.alphaBlend(surface, pageBg) : surface;
@@ -966,20 +915,20 @@ class CourseCardWidget extends StatelessWidget {
                   box.maxHeight >= 48;
               final availH = (box.maxHeight.isFinite ? box.maxHeight : 240.0) -
                   (showBadge ? 16 : 0);
-              final scale = CourseStorage.cardFontScaleCache;
-              final gap = chalk ? 5.0 : 1.5;
-              final overflow = switch (CourseStorage.cardOverflowCache) {
+              final scale = display.cardFontScale;
+              final gap = chalk ? 5.0 : (airy && availH >= 64 ? 4.0 : 1.5);
+              final overflow = switch (display.cardOverflow) {
                 'clip' => TextOverflow.clip,
                 'fade' => TextOverflow.fade,
                 _ => TextOverflow.ellipsis,
               };
 
-              final order = CourseStorage.cardFieldOrderCache;
-              final showName = CourseStorage.showNameOnCardCache;
+              final order = display.cardFieldOrder;
+              final showName = display.showNameOnCard;
               final showTeacher = course.teacher.isNotEmpty &&
-                  CourseStorage.showTeacherOnCardCache;
+                  display.showTeacherOnCard;
               final showClassroom = course.classroom.isNotEmpty &&
-                  CourseStorage.showClassroomOnCardCache;
+                  display.showClassroomOnCard;
               final rendered = <String>[
                 for (final key in order)
                   if ((key == 'name' && showName) ||
@@ -989,7 +938,8 @@ class CourseCardWidget extends StatelessWidget {
               ];
               final labels = {
                 'name': course.name,
-                'classroom': '@${course.classroom}',
+                'classroom':
+                    t.isAiry ? course.classroom : '@${course.classroom}',
                 'teacher': course.teacher,
               };
               final whiteStyle = TextStyle(
@@ -1016,10 +966,29 @@ class CourseCardWidget extends StatelessWidget {
                         color: fg,
                         height: 1.25,
                       ),
-                'classroom': subStyle,
-                'teacher': subStyle,
+                'classroom': airy
+                    ? subStyle.copyWith(fontWeight: FontWeight.w700)
+                    : subStyle,
+                'teacher': airy
+                    ? subStyle.copyWith(
+                        fontSize: 10.0 * scale,
+                        color: fg.withValues(alpha: .84))
+                    : subStyle,
               };
 
+              // 四字课程名在窄列里按两字一行排列，避免最后一个字单独掉到下一行。
+              // 仅调整可用宽度，保留课程原文、用户字号和最大行数。
+              final availableWidth =
+                  box.maxWidth.isFinite ? box.maxWidth : 180.0;
+              final em = styles['name']!.fontSize!;
+              final balanceName = t.isAiry &&
+                  display.cardMaxLines >= 2 &&
+                  course.name.length == 4 &&
+                  course.name.codeUnits
+                      .every((c) => c >= 0x3400 && c <= 0x9fff) &&
+                  availableWidth >= 2.1 * em &&
+                  availableWidth < 4 * em;
+              final nameWidth = balanceName ? 2.3 * em : availableWidth;
               final inherited = DefaultTextStyle.of(ctx);
               final lineHeights = <String, List<double>>{};
               for (final key in rendered) {
@@ -1028,13 +997,13 @@ class CourseCardWidget extends StatelessWidget {
                       text: labels[key],
                       style: inherited.style.merge(styles[key])),
                   maxLines: key == 'name'
-                      ? CourseStorage.cardMaxLinesCache
+                      ? display.cardMaxLines
                       : key == 'teacher'
                           ? 1
                           : null,
                   textDirection: Directionality.of(ctx),
                   textHeightBehavior: inherited.textHeightBehavior,
-                )..layout(maxWidth: box.maxWidth.isFinite ? box.maxWidth : 180);
+                )..layout(maxWidth: key == 'name' ? nameWidth : availableWidth);
                 lineHeights[key] = painter
                     .computeLineMetrics()
                     .map((line) => line.height)
@@ -1067,7 +1036,7 @@ class CourseCardWidget extends StatelessWidget {
               }
 
               // 保留顺序与展示顺序分开。字段缺失时，只压缩实际存在的字段。
-              final classroomFirst = CourseStorage.classroomFirstOnCardCache;
+              final classroomFirst = display.classroomFirstOnCard;
               while (usedHeight() > availH) {
                 if (teacherLines > 0) {
                   teacherLines = 0;
@@ -1095,13 +1064,17 @@ class CourseCardWidget extends StatelessWidget {
                 if (children.isNotEmpty) {
                   children.add(SizedBox(height: gap));
                 }
-                children.add(Text(
+                final label = Text(
                   labels[key]!,
                   style: styles[key],
                   maxLines: lines,
+                  textAlign: airy ? TextAlign.center : null,
                   overflow: overflow,
                   textScaler: TextScaler.noScaling,
-                ));
+                );
+                children.add(balanceName && key == 'name' && lines > 1
+                    ? SizedBox(width: nameWidth, child: label)
+                    : label);
               }
 
               if (showBadge) {
@@ -1124,7 +1097,8 @@ class CourseCardWidget extends StatelessWidget {
                 )));
               }
               return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment:
+                    airy ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 mainAxisSize: showBadge ? MainAxisSize.max : MainAxisSize.min,
                 children: children,
               );
@@ -1452,6 +1426,7 @@ class _ConflictCellState extends State<ConflictCell>
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     if (widget.courses.isEmpty) return const SizedBox.shrink();
     // 双保险：即便 didUpdateWidget 尚未跑到，也保证下标不越界。
     final course = widget.courses[_i % widget.courses.length];
@@ -1468,9 +1443,8 @@ class _ConflictCellState extends State<ConflictCell>
     //    于是在浅色课程卡上画出了一条**近黑色**的进度条，用户反馈
     //    「冲突加载进度条也是黑的」（2026-11-04 m18409 #2）。
     //    改成叠 32% 黑：同色相、深一档，看得清但不抢眼。
-    final cardBase = courseColorFor(
-        course.colorValue, CourseStorage.schemeCache,
-        chalk: CourseStorage.chalkCardsCache);
+    final cardBase = courseColorFor(course.colorValue, display.scheme,
+        chalk: display.chalkCards);
     final trackFg =
         Color.alphaBlend(Colors.black.withValues(alpha: 0.32), cardBase);
     return Stack(

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../services/course_storage.dart';
+import 'course_display_scope.dart';
 import '../theme/app_theme.dart';
 import 'style_chrome.dart';
 import 'native_atmosphere_cache.dart';
@@ -14,8 +15,10 @@ class CourseBackground extends StatelessWidget {
   final Widget child;
   final Color? fallbackColor;
 
-  static File? get image {
-    final path = CourseStorage.backgroundImageCache;
+  static File? get image => imageFor(CourseStorage.display);
+
+  static File? imageFor(CourseDisplay display) {
+    final path = display.backgroundImage;
     if (path.isEmpty) return null;
     final file = File(path);
     return file.existsSync() ? file : null;
@@ -44,13 +47,14 @@ class CourseBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     return LayoutBuilder(builder: (context, constraints) {
       // 列表项里的课表预览高度无界，不能把整页氛围缓存挂到它上面；
       // 仅整页有界画布才由外层宿主统一承载缓存，局部预览沿用原局部背景。
       final pageAreaBounded =
           constraints.hasBoundedWidth && constraints.hasBoundedHeight;
-      final imageFile = image;
-      final argb = CourseStorage.backgroundColorCache;
+      final imageFile = imageFor(display);
+      final argb = display.backgroundColor;
       final fallback = fallbackColor ?? context.scaffoldColor;
       final tokens = context.tokens;
       final defaultNativeBackdrop = pageAreaBounded &&
@@ -67,13 +71,12 @@ class CourseBackground extends StatelessWidget {
                   ? RepaintBoundary(
                       child: CourseColorCanvas(
                         color: Color(argb),
-                        endColor: CourseStorage.gradientEndCache == null
+                        endColor: display.gradientEnd == null
                             ? null
-                            : Color(CourseStorage.gradientEndCache!),
-                        strength: CourseStorage.bgGradientCache
-                            ? CourseStorage.bgGradientStrengthCache
-                            : 0,
-                        style: CourseStorage.bgGradientStyleCache,
+                            : Color(display.gradientEnd!),
+                        strength:
+                            display.bgGradient ? display.bgGradientStrength : 0,
+                        style: display.bgGradientStyle,
                       ),
                     )
                   : defaultNativeBackdrop
@@ -96,8 +99,7 @@ class CourseBackground extends StatelessWidget {
             Positioned.fill(
               child: ColoredBox(
                 color: context.surfaceColor.withValues(
-                  alpha: (CourseStorage.backgroundDimCache +
-                          (context.isDark ? 0.06 : 0))
+                  alpha: (display.backgroundDim + (context.isDark ? 0.06 : 0))
                       .clamp(0.0, 0.95),
                 ),
               ),
@@ -114,16 +116,15 @@ class CourseBackground extends StatelessWidget {
         // 底图预模糊后的缓存，而不是每张卡片每帧实时 BackdropFilter。
         final source = Color(argb);
         final base = CourseBackground.displayColor(context, source);
-        final endCache = CourseStorage.gradientEndCache;
+        final endCache = display.gradientEnd;
         final end = endCache == null
             ? null
             : CourseBackground.displayColor(context, Color(endCache));
-        final rawStrength = CourseStorage.bgGradientCache
-            ? CourseStorage.bgGradientStrengthCache
-            : 0.0;
+        final rawStrength =
+            display.bgGradient ? display.bgGradientStrength : 0.0;
         final strength =
             rawStrength.clamp(0.0, 1.0) * (end == null ? source.a : 1.0);
-        final styleId = CourseStorage.bgGradientStyleCache;
+        final styleId = display.bgGradientStyle;
         if (!pageAreaBounded) return stack;
         return NativeAtmosphereHost(
           enabled: true,

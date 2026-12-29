@@ -1,5 +1,18 @@
 /// 课表设置与课表组件的补充文案。
 const Map<String, String> enCourseUi = {
+  '当天 {n} 门': '{n} classes',
+  '整表对照': 'Compare week',
+  '整周预览 · 示例课程': 'Sample timetable',
+  '调整前': 'Before',
+  '调整后': 'After',
+  '仅改卡片': 'Cards only',
+  '完整外观': 'Full style',
+  '同步修改全局和本表': 'Apply changes globally and to this timetable',
+  '使用浅紫渐变背景': 'Use violet gradient',
+  '先看效果，点应用才会保存。仅改卡片保留配色和背景。':
+      'Preview before applying. Cards only keeps your colors and background.',
+  '调整网格、配色和课程信息顺序，可保留原背景。':
+      'Change the grid, colors and field order. Keep your background if you wish.',
   '选择外观': 'Choose appearance',
   '日常': 'Everyday',
   '易读': 'Easy to read',
@@ -242,6 +255,7 @@ const Map<String, String> enCourseUi = {
   '周五': 'Fri',
   '周六': 'Sat',
   '周日': 'Sun',
+  '{n}月': 'M{n}',
   '第{n}周': 'Week {n}',
   '选择周数': 'Select Week',
   '点击「调整」可修改开学日期，周次随之变化':

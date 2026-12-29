@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/course_model.dart';
 import '../services/app_locale.dart';
-import '../services/course_storage.dart';
+import 'course_display_scope.dart';
 import '../theme/app_theme.dart';
 import 'course_background.dart';
 import 'course_day_header.dart';
@@ -18,6 +18,7 @@ class CourseStylePreview extends StatelessWidget {
     required this.todayWeekday,
     this.blocks = kDefaultCourseBlocks,
     this.maxHeight = double.infinity,
+    this.fullWeek = false,
   });
 
   final List<Course> courses;
@@ -26,6 +27,7 @@ class CourseStylePreview extends StatelessWidget {
   final int todayWeekday;
   final List<CourseBlock> blocks;
   final double maxHeight;
+  final bool fullWeek;
 
   static List<Course> _fallback() => const [
         Course(
@@ -83,25 +85,30 @@ class CourseStylePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final display = CourseDisplayScope.of(context);
     final visible = courses
         .where((course) =>
             (List.generate(7, (i) => i + 1).any((wd) => course.occursOn(
-                    wd, CourseStorage.weekOfColumn(week, wd, todayWeekday))) ||
-                CourseStorage.showOtherWeeksCache) &&
+                    wd, display.weekOfColumn(week, wd, todayWeekday))) ||
+                display.showOtherWeeks) &&
             blocks.any((block) => _overlaps(course, block)))
         .toList();
-    final showExample = visible.isEmpty;
-    final previewWeek = showExample ? 3 : week;
+    final showExample = visible.isEmpty && (!fullWeek || courses.isEmpty);
+    final previewWeek = showExample && !fullWeek ? 3 : week;
     final data = showExample ? _fallback() : visible;
-    final timeBlocks =
-        showExample ? kDefaultCourseBlocks.take(2).toList() : blocks;
+    final timeBlocks = !showExample
+        ? blocks
+        : fullWeek
+            ? kDefaultCourseBlocks
+            : kDefaultCourseBlocks.take(2).toList();
     final firstPeriod = timeBlocks
         .where((block) => data.any((course) => _overlaps(course, block)))
         .firstOrNull
         ?.period;
     final previewPeriod = showExample ? 0 : (firstPeriod ?? 0);
-    final shownBlocks =
-        timeBlocks.where((block) => block.period == previewPeriod).toList();
+    final shownBlocks = fullWeek
+        ? timeBlocks
+        : timeBlocks.where((block) => block.period == previewPeriod).toList();
     final displayed = shownBlocks.isEmpty
         ? <Course>[]
         : [
@@ -114,12 +121,11 @@ class CourseStylePreview extends StatelessWidget {
                       .clamp(shownBlocks.first.start, shownBlocks.last.end),
                 ),
           ];
-    final lines = CourseStorage.showGridLinesCache
-        ? CourseStorage.gridLineWidthCache
-        : 0.0;
-    final row = CourseStorage.rowHeightCache;
-    final gridHeight =
-        (maxHeight - CourseStorage.dateRowHeightCache).clamp(40.0, 156.0);
+    final lines = display.showGridLines ? display.gridLineWidth : 0.0;
+    final row = display.rowHeight;
+    final gridHeight = fullWeek && maxHeight.isFinite
+        ? (maxHeight - display.dateRowHeight).clamp(40.0, double.infinity)
+        : (maxHeight - display.dateRowHeight).clamp(40.0, 156.0);
     final contentHeight = row >= 12
         ? row * shownBlocks.length + lines * (shownBlocks.length - 1)
         : gridHeight;
@@ -127,9 +133,10 @@ class CourseStylePreview extends StatelessWidget {
     final count =
         ((gridHeight + lines) / (row + lines).clamp(1.0, double.infinity))
             .floor();
-    final viewport = row >= 12 && count > 0 && gridHeight < contentHeight
-        ? count * (row + lines) - lines
-        : contentHeight.clamp(0.0, gridHeight);
+    final viewport =
+        !fullWeek && row >= 12 && count > 0 && gridHeight < contentHeight
+            ? count * (row + lines) - lines
+            : contentHeight.clamp(0.0, gridHeight);
     return ClipRRect(
       borderRadius: AppTheme.radiusSmAll,
       child: CourseBackground(
@@ -147,6 +154,7 @@ class CourseStylePreview extends StatelessWidget {
                 onWeekChanged: (_) {},
                 isDark: context.isDark,
                 preview: true,
+                weekInHeader: context.tokens.isAiry,
               ),
               if (shownBlocks.isEmpty)
                 Padding(

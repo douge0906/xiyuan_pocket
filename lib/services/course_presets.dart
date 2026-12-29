@@ -118,3 +118,43 @@ class SchemePreset {
   }
 }
 
+/// 沿用已有课程配色，不能作为第四种 CourseColorScheme 写入旧备份。
+/// 这里仅给出用户主动选择的差量，不修改已存方案或课程自身的颜色。
+enum AiryCoursePreset {
+  cards,
+  full;
+
+  static const _cards = <String, dynamic>{
+    'blockRadius': 9.0,
+    'blockMargin': 1.7,
+    'blockPad': 2.5,
+    'blockBorderWidth': 0.0,
+    'blockOpacity': 0.78,
+  };
+
+  static const background = <String, dynamic>{
+    'backgroundColor': 0xFFF8F7FF,
+    'gradientEnd': 0xFFEDEFFC,
+    'bgGradient': true,
+    'bgGradientStrength': 0.9,
+    'bgGradientStyle': 'vertical',
+    'backgroundDim': 0.72,
+  };
+
+  Map<String, dynamic> patch({bool includeBackground = false}) {
+    if (this == cards) return _cards;
+    final defaults = CourseStorage.appearanceOfDisplay(
+        CourseStorage.defaultDisplaySettings());
+    defaults.removeWhere((key, _) => background.containsKey(key));
+    return {
+      ...defaults,
+      ..._cards,
+      'scheme': CourseColorScheme.standard.name,
+      'timeColWidth': 40.0,
+      'dateRowHeight': 49.0,
+      'gridLineWidth': 0.7,
+      'gridLineDepth': 0.21,
+      if (includeBackground) ...background,
+    };
+  }
+}

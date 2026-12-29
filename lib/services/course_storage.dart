@@ -11,6 +11,7 @@ import 'widget_sync_service.dart';
 import 'course_reminder_service.dart';
 
 part 'course_presets.dart';
+part 'course_display.dart';
 
 /// 课程表本地存储：用 SharedPreferences 持久化课程列表（自主添加 + 教务导入）
 class CourseStorage {
@@ -850,6 +851,7 @@ class CourseStorage {
   // ---------------- 上课时间块（可自定义） ----------------
 
   static const String _kTimeBlocks = 'course_time_blocks';
+  static final timeRevision = ValueNotifier<int>(0);
 
   /// 读取自定义上课时间块；未设置返回 null（页面回退默认表）。
   static Future<List<Map<String, dynamic>>?> loadTimeBlocks() async {
@@ -868,6 +870,7 @@ class CourseStorage {
   static Future<void> saveTimeBlocks(List<Map<String, dynamic>> blocks) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kTimeBlocks, jsonEncode(blocks));
+    timeRevision.value++;
     // 🔴 上课时间变了 → 小组件显示的时刻也得跟着变。
     //    之前漏了这一步：改完时间 App 里立刻变，桌面小组件要等下次
     //    「App 回到前台」才更新，用户看到的就是「两边不同步」。
@@ -887,34 +890,42 @@ class CourseStorage {
   //    后果是别人的课表被我的教务覆盖；默认关掉更安全，用户想要自动更新
   //    可在课表设置页手动打开。手动刷新（右上角刷新键）不受影响。
 
+  static final display = CourseDisplay._defaults();
+
   /// 网格线开关的**内存缓存**：供网格绘制组件（course_grid_widgets）直接读取，
   /// 避免「页面 → 网格 → 单元格」逐层传参。由课表页加载/刷新显示设置时同步更新。
-  static bool showGridLinesCache = true;
+  static bool get showGridLinesCache => display.showGridLines;
+  static set showGridLinesCache(bool value) => display.showGridLines = value;
 
   /// 「显示非本周课程」开关的内存缓存（理由同 showGridLinesCache）。
-  static bool showOtherWeeksCache = false;
+  static bool get showOtherWeeksCache => display.showOtherWeeks;
+  static set showOtherWeeksCache(bool value) => display.showOtherWeeks = value;
 
   /// 非本周课程的**颜色清淡度**（0.45~0.85，越大越淡：底色向页面背景色混合的
   /// 比例；v1.5.0 新增，默认 0.75 比原来的写死 0.62 更清淡 —— 用户要求）。
   ///
   /// v1.6.9：语义从「向背景色混合」改为**「淡灰的深浅」** —— 非本周课程统一转成
   /// 淡灰色（保留各课原色的明暗差异），这个值越大灰越淡。滑杆标题与取值范围不变。
-  static double otherWeeksDimCache = 0.75;
+  static double get otherWeeksDimCache => display.otherWeeksDim;
+  static set otherWeeksDimCache(double value) => display.otherWeeksDim = value;
 
   /// 课节色块**色彩方案**的内存缓存（v1.6.9）：方案一 / 方案二（柔彩）/ 方案三。
   /// 只在渲染期参与颜色转换（见 [courseColorFor]），不改课程数据。
   /// 2026-11-03：默认「方案二」，与 [defaultDisplaySettings] 保持一致。
-  static CourseColorScheme schemeCache = CourseColorScheme.soft;
+  static CourseColorScheme get schemeCache => display.scheme;
+  static set schemeCache(CourseColorScheme value) => display.scheme = value;
 
   // ---- 课表布局（v1.6.4，仿掌上徐工的「课表网格」组）----
 
   /// 课节高度（每行高，px）。**0 = 自动**（按可用高度均分，等同改造前行为）。
-  static double rowHeightCache = 0;
+  static double get rowHeightCache => display.rowHeight;
+  static set rowHeightCache(double value) => display.rowHeight = value;
 
   /// 时间列宽度（px）。开了「隐藏节次时间」时由 activeTimeColWidth 归零。
   // 2026-11-04（m20950 #2）：兜底值 48 → 38，与 `defaultDisplaySettings()` 对齐。
   // 48 会让 7 天均分后（每列约 46dp）的课程块窄到放不下教室名。
-  static double timeColWidthCache = 38;
+  static double get timeColWidthCache => display.timeColWidth;
+  static set timeColWidthCache(double value) => display.timeColWidth = value;
 
   /// 日期栏（周次 + 一周日期那行）高度（px）。
   /// 背景相关设置变化时自增 —— app 外层要据此重算导航栏透明态。
@@ -924,54 +935,59 @@ class CourseStorage {
   /// 于是出现「进课表不透明、切走再回来才透明」（2026-10-26）。
   static final ValueNotifier<int> bgRevision = ValueNotifier<int>(0);
 
-  static double dateRowHeightCache = 48;
+  static double get dateRowHeightCache => display.dateRowHeight;
+  static set dateRowHeightCache(double value) => display.dateRowHeight = value;
 
   /// 课表背景图路径的内存缓存（空串 = 无背景图）。理由同上。
-  static String backgroundImageCache = '';
+  static String get backgroundImageCache => display.backgroundImage;
+  static set backgroundImageCache(String value) =>
+      display.backgroundImage = value;
 
   /// 课表背景渐变。仅在已选择背景颜色时生效。
-  static bool bgGradientCache = true;
-  static int? gradientEndCache;
-  static bool compactHeaderCache = false;
-  static bool todayLastCache = false;
-  static bool chalkCardsCache = false;
-  static bool weekLabelsCache = false;
+  static bool get bgGradientCache => display.bgGradient;
+  static set bgGradientCache(bool value) => display.bgGradient = value;
+  static int? get gradientEndCache => display.gradientEnd;
+  static set gradientEndCache(int? value) => display.gradientEnd = value;
+  static bool get compactHeaderCache => display.compactHeader;
+  static set compactHeaderCache(bool value) => display.compactHeader = value;
+  static bool get todayLastCache => display.todayLast;
+  static set todayLastCache(bool value) => display.todayLast = value;
+  static bool get chalkCardsCache => display.chalkCards;
+  static set chalkCardsCache(bool value) => display.chalkCards = value;
+  static bool get weekLabelsCache => display.weekLabels;
+  static set weekLabelsCache(bool value) => display.weekLabels = value;
 
-  /// 显示顺序与教务周分离。末列为今天时，今天以后的星期属于上一个教学周。
   static int weekdayAt(int column, int today) =>
-      todayLastCache ? (column + today) % 7 + 1 : column + 1;
+      display.weekdayAt(column, today);
   static int columnOf(int weekday, int today) =>
-      todayLastCache ? (weekday - today - 1) % 7 : weekday - 1;
-  // 一周的最后几天会顺延到下一屏，不改变教务、提醒所使用的教学周数。
-  static int weekPageCount(int today) =>
-      weekCountCache + (todayLastCache && today != DateTime.sunday ? 1 : 0);
+      display.columnOf(weekday, today);
+  static int weekPageCount(int today) => display.weekPageCount(today);
   static DateTime firstVisibleDay(DateTime start, int week, int today) =>
-      DateTime(
-          start.year,
-          start.month,
-          start.day -
-              start.weekday +
-              1 +
-              (week - 1) * 7 -
-              (todayLastCache ? 7 - today : 0));
-
+      display.firstVisibleDay(start, week, today);
   static int weekOfColumn(int week, int weekday, int today) =>
-      todayLastCache && weekday > today ? week - 1 : week;
+      display.weekOfColumn(week, weekday, today);
 
   static const mistTop = 0xFFE8E8F4;
   static const mistBottom = 0xFFBECEE5;
 
   /// 0 为纯色，1 为当前样式在可读范围内的最大强度。
-  static double bgGradientStrengthCache = 0.78;
-  static String bgGradientStyleCache = 'vertical';
+  static double get bgGradientStrengthCache => display.bgGradientStrength;
+  static set bgGradientStrengthCache(double value) =>
+      display.bgGradientStrength = value;
+  static String get bgGradientStyleCache => display.bgGradientStyle;
+  static set bgGradientStyleCache(String value) =>
+      display.bgGradientStyle = value;
 
   /// 背景图**蒙层浓度**（0~1）：越大越遮图 → 整张表更"深"。
   /// 用户要「有人想深一点」，所以做成连续可调（2026-10-26）。
-  static double backgroundDimCache = 0.72;
+  static double get backgroundDimCache => display.backgroundDim;
+  static set backgroundDimCache(double value) => display.backgroundDim = value;
 
   /// 课表**背景色**（ARGB，null = 未设置）。与背景图**二选一**，
   /// 设置页里选色会清图、选图会清色（2026-10-26 用户要求）。
-  static int? backgroundColorCache;
+  static int? get backgroundColorCache => display.backgroundColor;
+  static set backgroundColorCache(int? value) =>
+      display.backgroundColor = value;
 
   /// 用户可调的「本学期显示几周」（2026-11-04 用户 m19892 #4）。
   ///
@@ -981,7 +997,8 @@ class CourseStorage {
   ///
   /// 注意区分两者：[kMaxCourseWeeks] 是**协议硬上限**（周次解析、越界保护必须
   /// 按它算，教务下发「1-30周」时不能真造 30 页），这里只是**显示周数**。
-  static int weekCountCache = kDefaultWeekCount;
+  static int get weekCountCache => display.weekCount;
+  static set weekCountCache(int value) => display.weekCount = value;
 
   /// 显示周数的合法范围。
   static const int minWeekCount = 16;
@@ -994,42 +1011,67 @@ class CourseStorage {
   // 缺字段自动补默认；旧的三档值在 loadDisplaySettings 里一次性换算。
 
   /// 网格线粗细（0.5~2.5px）与深浅（0~1 连续，越大越深）。
-  static double gridLineWidthCache = 1.0;
-  static double gridLineDepthCache = 0.5;
+  static double get gridLineWidthCache => display.gridLineWidth;
+  static set gridLineWidthCache(double value) => display.gridLineWidth = value;
+  static double get gridLineDepthCache => display.gridLineDepth;
+  static set gridLineDepthCache(double value) => display.gridLineDepth = value;
 
   /// 课程块圆角（0~24px 连续）。
-  static double blockRadiusCache = 6;
+  static double get blockRadiusCache => display.blockRadius;
+  static set blockRadiusCache(double value) => display.blockRadius = value;
 
   /// 课程块内边距（0~8px：文字到块边的距离）。
-  static double blockPadCache = 3.0;
+  static double get blockPadCache => display.blockPad;
+  static set blockPadCache(double value) => display.blockPad = value;
 
   /// 课程块块间距（0~6px：块到格子的距离）。
-  static double blockMarginCache = 1.8;
+  static double get blockMarginCache => display.blockMargin;
+  static set blockMarginCache(double value) => display.blockMargin = value;
 
   /// 课程块不透明度（0.1~1.0 连续）。
-  static double blockOpacityCache = 1.0;
+  static double get blockOpacityCache => display.blockOpacity;
+  static set blockOpacityCache(double value) => display.blockOpacity = value;
 
   /// 课程块边框：粗细 0~2px（0 = 无边框）、虚线开关、虚线密度 0.5~2×（越大越密）。
-  static double blockBorderWidthCache = 0.8;
-  static bool blockBorderDashedCache = false;
-  static double blockDashDensityCache = 1.0;
+  static double get blockBorderWidthCache => display.blockBorderWidth;
+  static set blockBorderWidthCache(double value) =>
+      display.blockBorderWidth = value;
+  static bool get blockBorderDashedCache => display.blockBorderDashed;
+  static set blockBorderDashedCache(bool value) =>
+      display.blockBorderDashed = value;
+  static double get blockDashDensityCache => display.blockDashDensity;
+  static set blockDashDensityCache(double value) =>
+      display.blockDashDensity = value;
 
   /// 课程卡内是否显示任课老师 / 教室。
-  static bool showTeacherOnCardCache = true;
-  static bool showClassroomOnCardCache = true;
-  static bool showNameOnCardCache = true;
+  static bool get showTeacherOnCardCache => display.showTeacherOnCard;
+  static set showTeacherOnCardCache(bool value) =>
+      display.showTeacherOnCard = value;
+  static bool get showClassroomOnCardCache => display.showClassroomOnCard;
+  static set showClassroomOnCardCache(bool value) =>
+      display.showClassroomOnCard = value;
+  static bool get showNameOnCardCache => display.showNameOnCard;
+  static set showNameOnCardCache(bool value) => display.showNameOnCard = value;
 
   /// 今天列高亮（2026-10-29）。
-  static bool highlightTodayCache = true;
+  static bool get highlightTodayCache => display.highlightToday;
+  static set highlightTodayCache(bool value) => display.highlightToday = value;
 
   /// 课程卡字号倍率（0.85~1.3）、课程名最大行数（1~3）、省略方式。
-  static double cardFontScaleCache = 1.0;
-  static int cardMaxLinesCache = 2;
-  static String cardOverflowCache = 'ellipsis';
+  static double get cardFontScaleCache => display.cardFontScale;
+  static set cardFontScaleCache(double value) => display.cardFontScale = value;
+  static int get cardMaxLinesCache => display.cardMaxLines;
+  static set cardMaxLinesCache(int value) => display.cardMaxLines = value;
+  static String get cardOverflowCache => display.cardOverflow;
+  static set cardOverflowCache(String value) => display.cardOverflow = value;
 
   /// 卡片字段顺序：name / teacher / classroom。
-  static List<String> cardFieldOrderCache = const ['name', 'classroom', 'teacher'];
-  static bool classroomFirstOnCardCache = false;
+  static List<String> get cardFieldOrderCache => display.cardFieldOrder;
+  static set cardFieldOrderCache(List<String> value) =>
+      display.cardFieldOrder = value;
+  static bool get classroomFirstOnCardCache => display.classroomFirstOnCard;
+  static set classroomFirstOnCardCache(bool value) =>
+      display.classroomFirstOnCard = value;
 
   static List<String> cardFieldOrder(Object? value) {
     const fallback = ['name', 'classroom', 'teacher'];
@@ -1041,15 +1083,20 @@ class CourseStorage {
   }
 
   /// 隐藏左侧节次时间列 / 隐藏日期栏里的「月/日」。
-  static bool hideSectionTimeCache = false;
-  static bool hideDateRowCache = false;
+  static bool get hideSectionTimeCache => display.hideSectionTime;
+  static set hideSectionTimeCache(bool value) =>
+      display.hideSectionTime = value;
+  static bool get hideDateRowCache => display.hideDateRow;
+  static set hideDateRowCache(bool value) => display.hideDateRow = value;
 
   /// 「进入 App 自动更新课表」开关的内存缓存（理由同上）。
   ///
   /// 默认**关**（2026-10-13 用户要求改，原为默认开）：自动同步一旦写错表
   /// （见 CourseTable.kind），后果是别人的课表被我的教务覆盖；默认关更安全。
   /// 想要自动更新可在课表设置页手动打开；手动刷新（右上角刷新键）不受影响。
-  static bool autoUpdateOnLaunchCache = false;
+  static bool get autoUpdateOnLaunchCache => display.autoUpdateOnLaunch;
+  static set autoUpdateOnLaunchCache(bool value) =>
+      display.autoUpdateOnLaunch = value;
 
   static Map<String, dynamic> defaultDisplaySettings() => <String, dynamic>{
         'compactHeader': false,
@@ -1352,72 +1399,17 @@ class CourseStorage {
   /// 课表设置页改动滑杆时缓存必须**立即**更新（顶部实时预览 + 返回课表都读它），
   /// 不能等返回课表页时才同步。
   static void applyDisplayToCache(Map<String, dynamic> s) {
-    double d(Object? v, double fb) {
-      final parsed = double.tryParse('$v');
-      return parsed != null && parsed.isFinite ? parsed : fb;
-    }
-    showGridLinesCache = s['showGridLines'] != false;
-    showOtherWeeksCache = s['showOtherWeeks'] == true;
-    otherWeeksDimCache = d(s['otherWeeksDim'], 0.75).clamp(0.45, 0.85);
-    schemeCache = CourseColorScheme.parse(s['scheme']);
-    rowHeightCache = d(s['rowHeight'], 0).clamp(0, 120);
-    timeColWidthCache = d(s['timeColWidth'], 38).clamp(28, 72);
-    dateRowHeightCache = d(s['dateRowHeight'], 48).clamp(36, 88);
-    weekCountCache = d(s['weekCount'], kDefaultWeekCount.toDouble())
-        .round()
-        .clamp(minWeekCount, maxWeekCount);
-    final prevImg = backgroundImageCache;
-    final prevColor = backgroundColorCache;
-    final prevEnd = gradientEndCache;
-    final end = s['gradientEnd'];
-    gradientEndCache = end is int && end >= 0 && end <= 0xFFFFFFFF ? end : null;
-    compactHeaderCache = s['compactHeader'] == true;
-    todayLastCache = s['todayLast'] == true;
-    chalkCardsCache = s['chalkCards'] == true;
-    weekLabelsCache = s['weekLabels'] == true;
-    backgroundImageCache = (s['backgroundImage'] ?? '').toString();
-    final bgc = s['backgroundColor'];
-    backgroundColorCache = bgc is num ? bgc.toInt() : null;
-    backgroundDimCache = d(s['backgroundDim'], 0.72).clamp(0.0, 0.95);
-    // 默认开启（用户反馈纯色太平，渐变观感更好）
-    bgGradientCache = s['bgGradient'] != false;
-    bgGradientStrengthCache =
-        d(s['bgGradientStrength'], 0.78).clamp(0.0, 1.0);
-    bgGradientStyleCache = switch (s['bgGradientStyle']) {
-      'diagonal' => 'diagonal',
-      'glow' => 'glow',
-      _ => 'vertical',
-    };
-    // 只在背景真的变了才通知：否则每次拖滑杆都会重建外层，直接卡
-    if (prevImg != backgroundImageCache ||
-        prevColor != backgroundColorCache ||
-        prevEnd != gradientEndCache) {
+    final oldBackground =
+        (display.backgroundImage, display.backgroundColor, display.gradientEnd);
+    display._read(s);
+    if (oldBackground !=
+        (
+          display.backgroundImage,
+          display.backgroundColor,
+          display.gradientEnd
+        )) {
       bgRevision.value++;
     }
-    gridLineWidthCache = d(s['gridLineWidth'], 1.0).clamp(0.5, 2.5);
-    gridLineDepthCache = d(s['gridLineDepth'], 0.5).clamp(0, 1);
-    blockRadiusCache = d(s['blockRadius'], 6).clamp(0, 24);
-    blockPadCache = d(s['blockPad'], 3.0).clamp(0, 8);
-    blockMarginCache = d(s['blockMargin'], 1.8).clamp(0, 6);
-    blockOpacityCache = d(s['blockOpacity'], 1.0).clamp(0.35, 1);
-    blockBorderWidthCache = d(s['blockBorderWidth'], 0.8).clamp(0, 2);
-    blockBorderDashedCache = s['blockBorderDashed'] == true;
-    blockDashDensityCache = d(s['blockDashDensity'], 1.0).clamp(0.5, 2);
-    showTeacherOnCardCache = s['showTeacherOnCard'] != false;
-    showClassroomOnCardCache = s['showClassroomOnCard'] != false;
-    showNameOnCardCache = s['showNameOnCard'] != false;
-    highlightTodayCache = s['highlightToday'] != false;
-    cardFontScaleCache = d(s['cardFontScale'], 1.0).clamp(0.85, 1.3);
-    cardMaxLinesCache =
-        (int.tryParse('${s['cardMaxLines']}') ?? 2).clamp(1, 3);
-    final overflow = (s['cardOverflow'] ?? 'ellipsis').toString();
-    cardOverflowCache =
-        ['ellipsis', 'clip', 'fade'].contains(overflow) ? overflow : 'ellipsis';
-    cardFieldOrderCache = cardFieldOrder(s['cardFieldOrder']);
-    classroomFirstOnCardCache = s['cardPriority'] == 'classroom';
-    hideSectionTimeCache = s['hideSectionTime'] == true;
-    hideDateRowCache = s['hideDateRow'] == true;
-    autoUpdateOnLaunchCache = s['autoUpdateOnLaunch'] != false;
   }
 
   static Future<void> saveDisplaySettings(Map<String, dynamic> s) async {
