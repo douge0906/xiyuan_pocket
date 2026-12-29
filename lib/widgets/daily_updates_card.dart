@@ -22,7 +22,8 @@ import 'app_card.dart';
 import 'deer_state.dart';
 
 class DeerShortcut extends StatelessWidget {
-  const DeerShortcut({super.key});
+  const DeerShortcut({super.key, this.compact = false});
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
@@ -46,7 +47,10 @@ class DeerShortcut extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 4),
           foregroundColor: context.textPrimary,
         ),
-        icon: const DeerState(DeerMood.daily, size: 38),
+        icon: compact
+            ? Icon(Icons.notifications_none_rounded,
+                size: 19, color: context.actionColor)
+            : const DeerState(DeerMood.daily, size: 38),
         label: const Text('锡小鹿 · 今日提醒',
             style: TextStyle(
                 fontSize: AppTheme.fontSmall, fontWeight: FontWeight.w600)),

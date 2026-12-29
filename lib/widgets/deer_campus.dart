@@ -2,6 +2,7 @@ part of 'deer_art.dart';
 
 /// 小鹿手上的道具和页面内容一一对应。背景与前景独立于空状态插图。
 enum CampusScene {
+  home(EmptyArtVariant.book),
   profile(EmptyArtVariant.identity),
   login(EmptyArtVariant.lock),
   services(EmptyArtVariant.search),
@@ -66,6 +67,8 @@ extension _CampusDrawing on _DeerDrawing {
     oval(101, 118, 176, 16, shade.withValues(alpha: dark ? .30 : .14));
     oval(100, 117, 111, 9, shade.withValues(alpha: .22));
     switch (scene) {
+      case CampusScene.home:
+        _schoolBell();
       case CampusScene.login:
       case CampusScene.profile:
         _campusGate();
@@ -102,6 +105,30 @@ extension _CampusDrawing on _DeerDrawing {
     }
     sparkle(57, 41, 7, _gold);
     sparkle(141, 20, 6, dark ? _lilac : _violet);
+  }
+
+  void _schoolBell() {
+    // 早课的闹钟和摞起来的教材。
+    c.save();
+    c.translate(37, 77);
+    c.rotate(-.22);
+    line(-13, 16, -21, 26, _teal, 6);
+    line(13, 16, 21, 26, _teal, 6);
+    oval(-16, -19, 20, 15, _gold);
+    oval(16, -19, 20, 15, _gold);
+    oval(0, 0, 49, 49, _mint);
+    oval(0, 0, 37, 37, _white);
+    line(-7, -9, 0, 0, _teal, 4);
+    line(0, 0, 10, -4, _teal, 4);
+    c.restore();
+    for (var i = 0; i < 3; i++) {
+      final x = i == 1 ? 136.0 : 142.0;
+      final y = 102.0 - 16 * i;
+      rect(x, y, 46, 15, 4, [_mint, _rose, _gold][i]);
+      rect(x + 12, y + 4, 34, 7, 2, _white);
+    }
+    sparkle(163, 40, 11, _gold);
+    sparkle(25, 31, 7, _mint);
   }
 
   void _campusGate() {

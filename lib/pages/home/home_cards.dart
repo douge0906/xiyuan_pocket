@@ -31,6 +31,7 @@ class HomeTodayOverview extends StatelessWidget {
     required this.todoTotal,
     required this.nextExam,
     this.courseLabel,
+    this.courseSummary,
     this.onCourses,
     this.onTodos,
     this.onExam,
@@ -45,6 +46,7 @@ class HomeTodayOverview extends StatelessWidget {
   /// 最近一场考试（无则显示「暂无考试」）。
   final ExamCountdown? nextExam;
   final String? courseLabel;
+  final Widget? courseSummary;
   final VoidCallback? onCourses, onTodos, onExam;
 
   @override
@@ -133,6 +135,56 @@ class HomeTodayOverview extends StatelessWidget {
       );
     }
 
+    if (t.isAiry) {
+      Widget metric(String main, String sub, VoidCallback? onTap,
+          String tooltip, Color tone,
+          {double? progress}) {
+        return Expanded(
+          child: _OverviewItem(
+            icon: Icons.circle,
+            iconColor: tone,
+            onTap: onTap,
+            tooltip: S.tr(tooltip),
+            main: main,
+            sub: sub,
+            titleColor: t.ink,
+            subColor: t.inkSecondary,
+            progress: progress,
+            progressColor: tone,
+            compact: true,
+          ),
+        );
+      }
+
+      final rule = Container(width: 1, height: 32, color: t.hairline);
+      return Padding(
+        padding: HomeScale.block,
+        child: Material(
+          color: t.surface,
+          borderRadius: AppTheme.radiusLgAll,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              if (courseSummary != null) courseSummary!,
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                child: Row(children: [
+                  metric('$todayCourseCount', courseLabel ?? S.tr('今天课程'),
+                      onCourses, '查看该周课表', t.actionInk),
+                  rule,
+                  metric('$todoDone/$todoTotal', S.tr('待办完成'), onTodos,
+                      '查看当天待办', t.success,
+                      progress: todoTotal > 0 ? todoDone / todoTotal : null),
+                  rule,
+                  metric(examMain, examSub, onExam, '查看考试安排', t.warning),
+                ]),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: HomeScale.block, // v1.5.1 压缩：原 bottom 16
       child: Container(
@@ -915,7 +967,9 @@ class _OverviewItem extends StatelessWidget {
     this.progress,
     this.figureWeight = FontWeight.bold,
     this.progressColor,
+    this.compact = false,
   });
+  final bool compact;
 
   final IconData icon;
   final Color iconColor;
@@ -936,8 +990,10 @@ class _OverviewItem extends StatelessWidget {
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 20, color: iconColor),
-        const SizedBox(height: 4),
+        if (!compact) ...[
+          Icon(icon, size: 20, color: iconColor),
+          const SizedBox(height: 4),
+        ],
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,

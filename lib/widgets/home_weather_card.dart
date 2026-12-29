@@ -34,7 +34,7 @@ class _HomeWeatherCardState extends State<HomeWeatherCard>
     final w = weather;
     final tint = weatherTint(context, w?.code ?? 3, isDay: w?.isDay ?? true);
     final isDark = context.isDark;
-    if (!context.designStyle.isClassic) {
+    if (!context.designStyle.isClassic || context.tokens.isAiry) {
       return AppCard(
         radius: AppTheme.radiusLg,
         patchIndex: 3,

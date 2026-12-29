@@ -59,7 +59,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
       AppDesignStyle.bisqueDrip => t.ctaFill,
       AppDesignStyle.stubClub => StubClubPalette.tomato,
       AppDesignStyle.lilacBento => LilacBentoPalette.lime,
-      AppDesignStyle.classic => ink,
+      AppDesignStyle.classic => t.isAiry ? t.ctaFill : ink,
     };
     final activeLabelColor = switch (t.style) {
       AppDesignStyle.native => t.isNativeGlass ? t.ctaForeground : LiquidChromePalette.rimBright,
@@ -69,7 +69,9 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
       AppDesignStyle.bisqueDrip => t.ctaForeground,
       AppDesignStyle.stubClub => StubClubPalette.canvas,
       AppDesignStyle.lilacBento => LilacBentoPalette.ink,
-      AppDesignStyle.classic => isDark ? const Color(0xFF111827) : Colors.white,
+      AppDesignStyle.classic => t.isAiry
+          ? t.ctaForeground
+          : (isDark ? const Color(0xFF111827) : Colors.white),
     };
     final activeSubColor = switch (t.style) {
       AppDesignStyle.native =>
@@ -80,8 +82,9 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
       AppDesignStyle.stubClub => StubClubPalette.canvas.withValues(alpha: 0.82),
       AppDesignStyle.lilacBento =>
         LilacBentoPalette.ink.withValues(alpha: 0.78),
-      AppDesignStyle.classic =>
-        isDark ? const Color(0xFF111827) : Colors.white70,
+      AppDesignStyle.classic => t.isAiry
+          ? t.ctaForeground
+          : (isDark ? const Color(0xFF111827) : Colors.white70),
     };
     final pillRadius = switch (t.style) {
       AppDesignStyle.stompboxGig => 0.0,
@@ -93,7 +96,7 @@ class _HomeWeekStripState extends State<HomeWeekStrip> {
       AppDesignStyle.classic => AppTheme.radiusMd,
     };
     final todayDotColor =
-        t.style.isClassic ? const Color(0xFF3B82F6) : t.accent;
+        t.style.isClassic && !t.isAiry ? const Color(0xFF3B82F6) : t.accent;
 
     final strip = LayoutBuilder(
       builder: (_, box) {

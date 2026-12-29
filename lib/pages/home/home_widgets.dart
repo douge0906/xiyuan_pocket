@@ -128,13 +128,13 @@ class TodoTimelineItem extends StatelessWidget {
     // 手机上看着不像提示、更像「另一类卡片」；一列里只有一条深色，
     // 视觉重量也压过了标题。现在卡片一律 surfaceColor，
     // 时间远近只靠排序表达（`date` 参数仍保留：完成态是按天判定的）。
-    final priorityColor = switch (todo.priority) {
-      2 => AppTheme.danger,
-      1 => AppTheme.warning,
-      _ => context.borderColor,
-    };
-
     final t = context.tokens;
+    final font = DefaultTextStyle.of(context).style;
+    final priorityColor = switch (todo.priority) {
+      2 => t.isAiry ? t.danger : AppTheme.danger,
+      1 => t.isAiry ? t.warning : AppTheme.warning,
+      _ => t.isAiry ? t.accentWash : context.borderColor,
+    };
     final stompOff = t.useHardShadow ? t.hardShadowOffset : 0.0;
     final content = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -168,7 +168,9 @@ class TodoTimelineItem extends StatelessWidget {
               AnimatedDefaultTextStyle(
                 duration: const Duration(milliseconds: 300),
                 style: TextStyle(
-                  fontSize: HomeScale.body,
+                  fontFamily: font.fontFamily,
+                  fontFamilyFallback: font.fontFamilyFallback,
+                  fontSize: t.isAiry ? AppTheme.fontBody : HomeScale.body,
                   fontWeight: FontWeight.bold,
                   color: context.textPrimary,
                   decoration: TextDecoration.none,
@@ -188,6 +190,8 @@ class TodoTimelineItem extends StatelessWidget {
                   child: AnimatedDefaultTextStyle(
                     duration: const Duration(milliseconds: 300),
                     style: TextStyle(
+                      fontFamily: font.fontFamily,
+                      fontFamilyFallback: font.fontFamilyFallback,
                       fontSize: HomeScale.meta,
                       color: context.textSecondary,
                       decoration: TextDecoration.none,

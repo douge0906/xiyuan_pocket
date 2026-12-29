@@ -6,6 +6,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'home/home_cards.dart';
+import 'home/course_summary_tile.dart';
+import '../models/course_block.dart';
+import '../models/course_day_summary.dart';
 import '../widgets/home_week_strip.dart';
 import '../widgets/daily_updates_card.dart';
 import '../widgets/home_todo_list.dart';
@@ -99,6 +102,8 @@ class HomePageState extends ConsumerState<HomePage>
 
   // 今日概览
   int _todayCourseCount = 0;
+  CourseDaySummary? _summary;
+  int _overviewSeq = 0;
   int _todayTodoTotal = 0;
   int _todayTodoDone = 0;
   ExamCountdown? _nextExam;
@@ -126,6 +131,9 @@ class HomePageState extends ConsumerState<HomePage>
   @override
   void initState() {
     super.initState();
+    AppTheme.appearance.addListener(_overviewOptionsChanged);
+    HomePrefs.notifier.addListener(_overviewOptionsChanged);
+    CourseStorage.timeRevision.addListener(_overviewOptionsChanged);
     todoChanges.addListener(_refreshLearning);
     // 语言切换：问候语要立刻跟着变（首页是被 IndexedStack 保活的同一实例）。
     AppLocale.notifier.addListener(_onLocaleChanged);
@@ -249,24 +257,44 @@ class HomePageState extends ConsumerState<HomePage>
     }
   }
 
-  /// 计算今日概览：今天上课门数 + 最近一场考试倒计时。
+  void _overviewOptionsChanged() {
+    if (mounted && AppTheme.isAiry && HomePrefs.isShown(HomePrefs.idOverview)) {
+      unawaited(_loadOverview());
+    }
+  }
+
+  /// 快速换日或切换课表时，仅提交最后一次请求的数据。
   Future<void> _loadOverview() async {
-      // 课表取自 courseProvider（应用内唯一数据源）——
-      // 别的页面改了课表，这里会通过下面的 ref.listen 自动重算
-      final courseState = ref.read(courseProvider);
-      final selected = _selectedDate;
-      if (!_dayStats.containsKey(_dayKey(selected))) {
-        await _ensureStats();
-      }
-      if (!mounted || !_sameDay(selected, _selectedDate)) return;
-      final snap = _dayStats[_dayKey(selected)];
+    final request = ++_overviewSeq;
+    final courseState = ref.read(courseProvider);
+    final selected = _selectedDate;
+    if (!_dayStats.containsKey(_dayKey(selected))) {
+      await _ensureStats();
+    }
+    if (!mounted ||
+        request != _overviewSeq ||
+        !_sameDay(selected, _selectedDate)) {
+      return;
+    }
+    final snap = _dayStats[_dayKey(selected)];
     final week = CourseStorage.scheduledWeek(
         selected, _semesterStart ?? courseState.semesterStart);
-      final count = snap?.courseCount ??
-          courseState.courses
-              .where((c) => c.occursOn(selected.weekday, week))
-              .length;
+    final count = snap?.courseCount ??
+        courseState.courses
+            .where((c) => c.occursOn(selected.weekday, week))
+            .length;
     final now = DateTime.now();
+    final summary = AppTheme.isAiry &&
+            HomePrefs.isShown(HomePrefs.idOverview) &&
+            !courseState.loading
+        ? CourseDaySummary.forDay(
+            day: selected,
+            now: now,
+            week: week,
+            courses: courseState.courses,
+            blocks: mergeCourseBlocks(await CourseStorage.loadTimeBlocks()),
+          )
+        : null;
     final exams = ExamStorage.upcoming(_examRows, now, selected: selected);
     final exam = exams.firstOrNull;
     final allTodos = await TodoRepository.instance.getAll();
@@ -275,15 +303,21 @@ class HomePageState extends ConsumerState<HomePage>
     final todayTodos =
         allTodos.where((task) => task.occursOn(selected, now: now)).toList();
     final boundaries = [
+      summary?.refreshAt,
       for (final item in exams) ...[item.startsAt, item.endsAt],
       for (final task in todayTodos)
         if (task.isLearningWork && !task.completed) task.dueAt,
     ].whereType<DateTime>().where((time) => time.isAfter(now)).toList()
       ..sort();
     final done = todayTodos.where((t) => t.isDoneOn(selected)).length;
-    if (!mounted || !_sameDay(selected, _selectedDate)) return;
+    if (!mounted ||
+        request != _overviewSeq ||
+        !_sameDay(selected, _selectedDate)) {
+      return;
+    }
     setState(() {
-      _todayCourseCount = count;
+      _summary = summary;
+      _todayCourseCount = summary?.count ?? count;
       _nextExam = exam;
       _nextBoundary = boundaries.firstOrNull;
       _todayTodoTotal = todayTodos.length;
@@ -313,6 +347,9 @@ class HomePageState extends ConsumerState<HomePage>
 
   @override
   void dispose() {
+    AppTheme.appearance.removeListener(_overviewOptionsChanged);
+    HomePrefs.notifier.removeListener(_overviewOptionsChanged);
+    CourseStorage.timeRevision.removeListener(_overviewOptionsChanged);
     todoChanges.removeListener(_refreshLearning);
     ExamStorage.revision.removeListener(_refreshExamDays);
     ChaoxingSyncService.revision.removeListener(_refreshLearning);
@@ -681,8 +718,11 @@ class HomePageState extends ConsumerState<HomePage>
   Widget build(BuildContext context) {
     // 课表一变就立刻重算今日概览（旧做法是回到页面时靠 RouteObserver 重载）
     ref.listen<CourseState>(courseProvider, (prev, next) {
-      if (!identical(prev?.courses, next.courses)) {
+      if (!identical(prev?.courses, next.courses) ||
+          prev?.semesterStart != next.semesterStart ||
+          prev?.loading != next.loading) {
         // 课程加载/增删发生变化：旧统计全部失效，必须重算。
+        _summary = null;
         _statsEpoch++;
         _dayStats.clear();
         _ensureStats();
@@ -954,7 +994,11 @@ else
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   spacing: 14,
                                   children: [
-                                    const DeerShortcut(),
+                                    DeerShortcut(
+                                      compact: t.isAiry &&
+                                          HomePrefs.isShown(
+                                              HomePrefs.idOverview),
+                                    ),
                                     HomeCampusNetStatus(
                                       isDark: isDark,
                                       status: _campusNetStatus,
@@ -995,6 +1039,15 @@ else
                                 isDark: isDark,
                                 loaded: _overviewLoaded,
                                 todayCourseCount: _todayCourseCount,
+                                courseSummary: t.isAiry &&
+                                        _summary != null &&
+                                        _sameDay(_summary!.day, _selectedDate)
+                                    ? CourseSummaryTile(
+                                        summary: _summary!,
+                                        onTap: () => openCourseWeek(
+                                            context, _selectedDate),
+                                      )
+                                    : null,
                                 todoDone: _todayTodoDone,
                                 todoTotal: _todayTodoTotal,
                                 nextExam: _nextExam,
