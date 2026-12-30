@@ -49,6 +49,7 @@ void main() {
   Future<void> show(WidgetTester t,
       {bool dark = false,
       bool small = false,
+      double? scale,
       Future<Map<String, dynamic>> Function()? result}) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = Size(small ? 320 : 390, 1250);
@@ -73,7 +74,13 @@ void main() {
             sections: [
               EmptyClassroomSection(
                   index: 1, period: '上午', time: '08:00-08:45'),
-              EmptyClassroomSection(index: 2, period: '上午', time: '08:55-09:40')
+              EmptyClassroomSection(
+                  index: 2, period: '上午', time: '08:55-09:40'),
+              EmptyClassroomSection(
+                  index: 3, period: '上午', time: '10:10-10:55'),
+              EmptyClassroomSection(
+                  index: 4, period: '上午', time: '11:05-11:50'),
+              EmptyClassroomSection(index: 6, period: '下午', time: '14:40-15:25')
             ],
           ).toJson()
         };
@@ -101,8 +108,8 @@ void main() {
         child: MaterialApp(
           theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
           builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(small ? 1.4 : 1)),
+              data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(scale ?? (small ? 1.4 : 1))),
               child: child!),
           home: const EmptyClassroomPage(),
         )));
@@ -214,6 +221,81 @@ void main() {
     expect(find.text(S.tr('这个时段没有空闲教室')), findsOneWidget);
     expect(find.text(S.tr('查询空教室')), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('英文横屏给节次列表留出空间，整组选中和单独取消可交叉使用', (t) async {
+    await AppLocale.setLanguage(AppLanguage.en);
+    await show(t, scale: 1.6);
+    await tap(t, find.text(S.tr('节次')));
+    t.view.physicalSize = const Size(740, 360);
+    await t.pumpAndSettle();
+    final first = find.textContaining('08:00-08:45');
+    final all = find.textContaining('Morning');
+    expect(first.hitTestable(), findsOneWidget);
+    expect(all.hitTestable(), findsOneWidget);
+    expect(find.textContaining('上午'), findsNothing);
+    await tap(t, all);
+    await tap(t, first);
+    await tap(t, find.text(S.tr('确定')));
+    t.view.physicalSize = const Size(390, 1250);
+    await t.pumpAndSettle();
+    await tap(t, find.text(S.tr('查询空教室')));
+    expect(pickedSlots, [2, 3, 4]);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('教务可选节次不连续时不提交无效节次，重新勾选后可查', (t) async {
+    await show(t);
+    await tap(t, find.text('节次'));
+    await tap(t, find.text('13:45-14:30'));
+    await tap(t, find.text('确定'));
+    await tap(t, find.text('查询空教室'));
+    expect(queryCalls, 0);
+    expect(find.text('教务提供的周次或节次有变化，请确认后重新查询'), findsOneWidget);
+    await tap(t, find.text('节次'));
+    expect(find.text('13:45-14:30'), findsNothing);
+    await tap(t, find.text('14:40-15:25'));
+    await tap(t, find.text('确定'));
+    await tap(t, find.text('查询空教室'));
+    expect(pickedSlots, [6]);
+    expect(queryCalls, 1);
+  });
+
+  testWidgets('320 双倍字号完整显示节次时间，关闭弹窗不提交草稿', (t) async {
+    await show(t, small: true, scale: 2);
+    await tap(t, find.text('节次'));
+    t.view.physicalSize = const Size(320, 690);
+    await t.pumpAndSettle();
+    final time = find.text('08:00-08:45');
+    expect(time.hitTestable(), findsOneWidget);
+    expect(t.getBottomRight(time).dx, lessThan(310));
+    await tap(t, time);
+    await tap(t, find.byTooltip('关闭'));
+    expect(find.text('请选择节次'), findsOneWidget);
+    expect(queryCalls, 0);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('横屏楼号搜索在键盘上方可用，提交搜索可收起键盘再选楼', (t) async {
+    await AppLocale.setLanguage(AppLanguage.en);
+    await show(t, scale: 1.6);
+    await tap(t, find.text(S.tr('楼号')));
+    t.view.physicalSize = const Size(740, 360);
+    t.view.padding = FakeViewPadding.zero;
+    await t.pumpAndSettle();
+    addTearDown(t.view.resetViewInsets);
+    await t.enterText(find.byType(TextField), 'B');
+    t.view.viewInsets = const FakeViewPadding(bottom: 199);
+    await t.pumpAndSettle();
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    await tap(t, find.text('笃学楼'));
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('笃学楼'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('只收到总数不误报为空闲教室为零', (t) async {

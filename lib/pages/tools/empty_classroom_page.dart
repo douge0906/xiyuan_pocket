@@ -240,17 +240,14 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
       final currentWeek = ref.read(courseProvider).currentWeek;
       final week =
           currentWeek >= 1 && currentWeek <= options.weekMax ? currentWeek : 1;
-      final maxSlot =
-          options.sections.isEmpty ? 0 : options.sections.last.index;
+      final available =
+          options.sections.map((section) => section.index).toSet();
       setState(() {
         _options = options;
-        // 真实上限回来后，把选项加载前多选的周次/节次裁掉；否则会提交
-        // 教务不存在的周次或节次，表现为“筛选条件明明选了却查不到”。
+        // 教务返回的节次可能有缺号。删掉已不可选的节次，避免用户无法取消它。
         _weeks.removeWhere((w) => w < 1 || w > options.weekMax);
         if (_weeks.isEmpty) _weeks.add(week);
-        if (maxSlot > 0) {
-          _slots.removeWhere((s) => s < 1 || s > maxSlot);
-        }
+        if (available.isNotEmpty) _slots.retainAll(available);
         if (_weekdays.isEmpty) _weekdays.add(DateTime.now().weekday);
       });
     } catch (e) {
@@ -1266,6 +1263,106 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
   }
 }
 
+/// 选项占用弹窗的可用高度。横屏打开键盘时让标题让位给搜索框。
+class _ClassroomPicker extends StatelessWidget {
+  const _ClassroomPicker({
+    required this.title,
+    required this.children,
+    this.search,
+    this.actions,
+  });
+  final String title;
+  final List<Widget> children;
+  final Widget? search;
+  final Widget? actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final close = IconButton(
+      tooltip: S.tr('关闭'),
+      onPressed: () => Navigator.of(context).pop(),
+      icon: Icon(Icons.close_rounded, size: 20, color: context.textTertiary),
+    );
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: AppTheme.radiusLgAll,
+        side: BorderSide(color: context.borderColor),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400, maxHeight: 640),
+        child: LayoutBuilder(builder: (context, box) {
+          final tight = box.maxHeight < 220;
+          final header = Padding(
+            padding: EdgeInsets.fromLTRB(16, box.maxHeight < 400 ? 2 : 8, 6, 4),
+            child: Row(children: [
+              Expanded(
+                child: Text(title,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontTitle,
+                        fontWeight: FontWeight.w600,
+                        color: context.textPrimary)),
+              ),
+              close,
+            ]),
+          );
+          return Column(mainAxisSize: MainAxisSize.min, children: [
+            if (!tight) header else const SizedBox.shrink(),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                primary: false,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                children: [
+                  if (search != null)
+                    Row(children: [Expanded(child: search!), if (tight) close])
+                  else if (tight)
+                    header,
+                  ...children,
+                  if (tight && actions != null) actions!,
+                ],
+              ),
+            ),
+            if (!tight && actions != null) actions!,
+          ]);
+        }),
+      ),
+    );
+  }
+}
+
+class _PickerActions extends StatelessWidget {
+  const _PickerActions({required this.onClear, required this.selection});
+  final VoidCallback onClear;
+  final Set<int> selection;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+      child: OverflowBar(
+        alignment: MainAxisAlignment.spaceBetween,
+        spacing: 8,
+        children: [
+          TextButton(onPressed: onClear, child: Text(S.tr('清空'))),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(selection),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.primaryColor,
+              foregroundColor: AppTheme.onPrimaryColor,
+              minimumSize: const Size(0, 44),
+              shape: RoundedRectangleBorder(borderRadius: AppTheme.radiusMdAll),
+            ),
+            child: Text(S.tr('确定')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MultiPickerDialog extends StatefulWidget {
   const _MultiPickerDialog({
     required this.title,
@@ -1290,98 +1387,35 @@ class _MultiPickerDialogState extends State<_MultiPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppTheme.radiusLgAll,
-        side: BorderSide(color: context.borderColor),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360, maxHeight: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return _ClassroomPicker(
+      title: widget.title,
+      actions: _PickerActions(
+          onClear: () => setState(_draft.clear), selection: _draft),
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: TextStyle(
-                        fontSize: AppTheme.fontTitle,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: S.tr('关闭'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close_rounded,
-                        size: 20, color: context.textTertiary),
-                  ),
-                ],
+            if (widget.quickLabel != null && widget.onQuick != null)
+              TextButton(
+                onPressed: () => setState(() => _draft
+                  ..clear()
+                  ..addAll(widget.onQuick!())),
+                child: Text(widget.quickLabel!),
               ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final item in widget.items)
-                      ChoiceChip(
-                        label: Text(item.label),
-                        selected: _draft.contains(item.value),
-                        showCheckmark: false,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => setState(() {
-                          if (!_draft.add(item.value)) {
-                            _draft.remove(item.value);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
+            for (final item in widget.items)
+              ChoiceChip(
+                label: Text(item.label),
+                selected: _draft.contains(item.value),
+                showCheckmark: false,
+                onSelected: (_) => setState(() {
+                  if (!_draft.add(item.value)) _draft.remove(item.value);
+                }),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (widget.quickLabel != null && widget.onQuick != null)
-                    TextButton(
-                      onPressed: () => setState(() => _draft
-                        ..clear()
-                        ..addAll(widget.onQuick!())),
-                      child: Text(widget.quickLabel!),
-                    ),
-                  TextButton(
-                    onPressed: () => setState(_draft.clear),
-                    child: Text(S.tr('清空')),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(_draft),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: AppTheme.onPrimaryColor,
-                      minimumSize: const Size(0, 42),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: AppTheme.radiusMdAll,
-                      ),
-                    ),
-                    child: Text(S.tr('确定')),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -1411,121 +1445,89 @@ class _SectionPickerDialogState extends State<_SectionPickerDialog> {
           .add(s);
     }
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppTheme.radiusLgAll,
-        side: BorderSide(color: context.borderColor),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360, maxHeight: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      S.tr('选择节次'),
-                      style: TextStyle(
-                        fontSize: AppTheme.fontTitle,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: S.tr('关闭'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close_rounded,
-                        size: 20, color: context.textTertiary),
-                  ),
-                ],
+    return _ClassroomPicker(
+      title: S.tr('选择节次'),
+      actions: _PickerActions(
+          onClear: () => setState(_draft.clear), selection: _draft),
+      children: [
+        for (final entry in groups.entries)
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(
+                    () => _draft.addAll(entry.value.map((e) => e.index))),
+                icon: const Icon(Icons.done_all_rounded, size: 18),
+                label: Text(S.trArgs('全选{k}', {'k': entry.key})),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+            LayoutBuilder(builder: (context, box) {
+              final large =
+                  MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) >
+                      16;
+              final width = large || box.maxWidth < 286
+                  ? box.maxWidth
+                  : (box.maxWidth - 8) / 2;
+              return Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final s in entry.value)
+                  SizedBox(width: width, child: _slot(context, s)),
+              ]);
+            }),
+            const SizedBox(height: 6),
+          ]),
+      ],
+    );
+  }
+
+  Widget _slot(BuildContext context, EmptyClassroomSection slot) {
+    final t = context.tokens;
+    final chosen = _draft.contains(slot.index);
+    final ink = chosen ? t.actionInk : t.ink;
+    final radius = BorderRadius.circular(t.radiusSm);
+    return Semantics(
+      button: true,
+      selected: chosen,
+      child: Material(
+        color: chosen ? t.accentWash : t.well,
+        shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: chosen ? t.actionInk : t.hairline)),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => setState(() {
+            if (!_draft.add(slot.index)) _draft.remove(slot.index);
+          }),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
               child: Wrap(
-                spacing: 8,
-                children: [
-                  for (final entry in groups.entries)
-                    TextButton(
-                      onPressed: () => setState(
-                          () => _draft.addAll(entry.value.map((e) => e.index))),
-                      child: Text(S.trArgs('全选{k}', {'k': entry.key})),
-                    ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final entry in groups.entries) ...[
-                      Text(
-                        entry.key,
-                        style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          color: context.textTertiary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final s in entry.value)
-                            ChoiceChip(
-                              label: Text("${S.trArgs('第{n}节', {
-                                    'n': s.index
-                                  })} ${s.time}"),
-                              selected: _draft.contains(s.index),
-                              showCheckmark: false,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) => setState(() {
-                                if (!_draft.add(s.index)) {
-                                  _draft.remove(s.index);
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
+                spacing: 6,
+                alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
+                runAlignment: WrapAlignment.center,
                 children: [
-                  TextButton(
-                    onPressed: () => setState(_draft.clear),
-                    child: Text(S.tr('清空')),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(_draft),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      foregroundColor: AppTheme.onPrimaryColor,
-                      minimumSize: const Size(0, 42),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: AppTheme.radiusMdAll,
-                      ),
-                    ),
-                    child: Text(S.tr('确定')),
-                  ),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (chosen) ...[
+                      Icon(Icons.check_rounded, size: 15, color: ink),
+                      const SizedBox(width: 3),
+                    ],
+                    Flexible(
+                        child: Text(S.trArgs('第{n}节', {'n': slot.index}),
+                            style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: ink,
+                                fontSize: AppTheme.fontSmall))),
+                  ]),
+                  if (slot.time.isNotEmpty)
+                    Text(slot.time,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: AppTheme.fontSmall, color: ink)),
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1546,7 +1548,6 @@ class _BuildingPickerDialog extends StatefulWidget {
 }
 
 class _BuildingPickerDialogState extends State<_BuildingPickerDialog> {
-  late String _value = widget.initialValue;
   final _search = TextEditingController();
 
   @override
@@ -1564,82 +1565,31 @@ class _BuildingPickerDialogState extends State<_BuildingPickerDialog> {
           b.value.toLowerCase().contains(keyword);
     }).toList();
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppTheme.radiusLgAll,
-        side: BorderSide(color: context.borderColor),
+    return _ClassroomPicker(
+      title: S.tr('选择楼号'),
+      search: LocalResultSearch(
+        controller: _search,
+        hint: S.tr('按名称或编码搜索'),
+        onChanged: () => setState(() {}),
       ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360, maxHeight: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      S.tr('选择楼号'),
-                      style: TextStyle(
-                        fontSize: AppTheme.fontTitle,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: S.tr('关闭'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close_rounded,
-                        size: 20, color: context.textTertiary),
-                  ),
-                ],
-              ),
+      children: [
+        if (filtered.isEmpty)
+          Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(S.tr('没有匹配的楼号'),
+                  style: TextStyle(color: context.textSecondary)))
+        else
+          for (final b in filtered)
+            RadioListTile<String>(
+              contentPadding: EdgeInsets.zero,
+              title: Text(b.isAll ? S.tr('全部楼号') : b.label),
+              value: b.value,
+              groupValue: widget.initialValue,
+              onChanged: (v) {
+                if (v != null) Navigator.of(context).pop(v);
+              },
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                controller: _search,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: S.tr('按名称或编码搜索'),
-                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: AppTheme.radiusMdAll,
-                  ),
-                ),
-              ),
-            ),
-            Flexible(
-              child: filtered.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(S.tr('没有匹配的楼号'),
-                          style: TextStyle(color: context.textSecondary)))
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: filtered.length,
-                      itemBuilder: (ctx, i) {
-                        final b = filtered[i];
-                        return RadioListTile<String>(
-                          title: Text(b.isAll ? S.tr('全部楼号') : b.label),
-                          value: b.value,
-                          groupValue: _value,
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() => _value = v);
-                            Navigator.of(context).pop(v);
-                          },
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
