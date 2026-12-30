@@ -21,6 +21,7 @@ import 'services/widget_sync_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/hand_drawn_backgrounds.dart';
 import 'widgets/tap_haptics.dart';
+import 'widgets/android_navigation_contrast.dart';
 import 'services/campus_net_monitor.dart';
 import 'services/net_mode.dart';
 import 'services/background_reschedule.dart' as background;
@@ -314,7 +315,9 @@ class _XiYuanToolboxAppState extends State<XiYuanToolboxApp>
                     .clamp(0.8, 2.5),
               ),
             ),
-            child: TapHapticsScope(child: child!),
+            child: AndroidNavigationContrast(
+              child: TapHapticsScope(child: child!),
+            ),
           ),
           home: const MainApp(),
         ),
