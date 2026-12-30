@@ -425,12 +425,18 @@ class StudyArchive {
   List<StudyCourse> get allCourses =>
       blocks.expand((b) => b.courses).toList();
 
-  /// 按状态筛选后的板块（空板块自动剔除）。
-  List<StudyBlock> filtered(Set<StudyState> states) {
-    if (states.isEmpty) return blocks;
+  /// 状态与课程名、课号取交集。未筛选时保留原始顺序和无明细的板块。
+  List<StudyBlock> filtered(Set<StudyState> states, {String keyword = ''}) {
+    final key = keyword.trim().toLowerCase();
+    if (states.isEmpty && key.isEmpty) return blocks;
     final out = <StudyBlock>[];
     for (final b in blocks) {
-      final kept = b.courses.where((c) => states.contains(c.state)).toList();
+      final kept = b.courses.where((c) {
+        if (states.isNotEmpty && !states.contains(c.state)) return false;
+        return key.isEmpty ||
+            c.name.toLowerCase().contains(key) ||
+            c.courseNo.toLowerCase().contains(key);
+      }).toList();
       if (kept.isNotEmpty) out.add(b.copyWith(courses: kept));
     }
     return _sortBlocks(out);

@@ -2,6 +2,25 @@
 // 新增文案时：页面里包 `S.tr('中文')`，这里补一条 `'中文': 'English'`。
 
 const Map<String, String> enTools = {
+  // 我的学业
+  '在 {n} 门明细中搜课名或课号': 'Search {n} courses',
+  '请到「我的」登录后查看教务培养方案': 'Sign in under Me to see your study plan.',
+  '请先登录统一认证账号': 'Sign in with your campus account first',
+  '学业总览': 'Overview',
+  '教务系统': 'Academic system',
+  '仅显示本机课表': 'Local timetable only',
+  '搜课程名或课程号': 'Course name or code',
+  '教务暂未配置培养方案，修读状态由课表推导。':
+      'No study plan is available. Status is inferred from the timetable.',
+  '本机课表': 'Local timetable',
+  '以下课程来自本机课表，无法据此判断学分和通过情况。':
+      'The local timetable does not confirm credits or pass status.',
+  '学校配置完成后，可在这里重新读取。': 'Refresh here once your school has added a study plan.',
+  '共 {n} 门课': '{n} courses',
+  '整个板块通过 {pass} / {total} 门': 'Section total · {pass} of {total} passed',
+  '已修·替代': 'Substituted',
+  '课程详情': 'Course details',
+  '账号已切换，请重新打开页面': 'Account changed. Reopen this page.',
   // 空教室查询
   '教务只返回了总数，请缩小查询范围后重试': 'Only the room count was returned. Narrow your search and try again.',
   '查询条件': 'Search options',

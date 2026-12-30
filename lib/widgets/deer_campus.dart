@@ -9,6 +9,7 @@ enum CampusScene {
   grades(EmptyArtVariant.report),
   card(EmptyArtVariant.wallet),
   classroom(EmptyArtVariant.classroom),
+  study(EmptyArtVariant.book),
   electricity(null);
 
   const CampusScene(this.prop);
@@ -83,6 +84,8 @@ extension _CampusDrawing on _DeerDrawing {
         _notebooks();
       case CampusScene.card:
         _payCard();
+      case CampusScene.study:
+        _study();
       case CampusScene.classroom:
         _classroom();
       case CampusScene.electricity:
@@ -98,7 +101,9 @@ extension _CampusDrawing on _DeerDrawing {
       c.restore();
     }
 
-    if (scene == CampusScene.grades) {
+    if (scene == CampusScene.study) {
+      _graduationCap();
+    } else if (scene == CampusScene.grades) {
       // 尖端指向成绩单的铅笔。
       line(141, 111, 175, 74, _amber, 11);
       line(138, 110, 171, 74, _gold, 6);
@@ -231,6 +236,59 @@ extension _CampusDrawing on _DeerDrawing {
           ..lineTo(181, 39),
         _teal,
         4);
+  }
+
+  void _study() {
+    // 左边的三本书用不同书签区分，右侧是系着缎带的卷轴。
+    for (final i in [0, 1, 2]) {
+      final x = 15.0 + i * 5, y = 104.0 - i * 15;
+      rect(x, y, 58, 15, 5, [_violet, _teal, _amber][i]);
+      rect(x + 4, y + 3, 52, 9, 3, _white);
+      rect(x + 12, y + 6, 9, 11, 2, i == 1 ? _gold : _rose);
+    }
+    c.save();
+    c.translate(162, 85);
+    c.rotate(.4);
+    rect(-16, -37, 32, 74, 6, _gold);
+    rect(-12, -36, 24, 70, 5, _white);
+    oval(0, -35, 32, 10, _amber);
+    oval(0, -35, 20, 5, _white);
+    rect(-17, -4, 34, 12, 3, _rose);
+    for (final side in [-1, 1]) {
+      line(0, 4, side * 9, 19, _rose, 6);
+    }
+    oval(0, 3, 18, 18, _amber);
+    oval(0, 2, 13, 13, _gold);
+    sparkle(0, 2, 5, _white);
+    c.restore();
+    sparkle(28, 42, 11, _gold);
+    oval(183, 28, 6, 6, _mint);
+  }
+
+  void _graduationCap() {
+    c.save();
+    c.translate(99, 26);
+    c.rotate(-.13);
+    const navy = Color(0xFF30316D);
+    rect(-17, 1, 34, 16, 6, navy);
+    fill(
+        Path()
+          ..moveTo(-32, 1)
+          ..lineTo(0, -10)
+          ..lineTo(32, 1)
+          ..lineTo(0, 11)
+          ..close(),
+        const Color(0xFF494AA0));
+    stroke(
+        Path()
+          ..moveTo(0, 0)
+          ..lineTo(23, 6)
+          ..lineTo(23, 19),
+        _gold,
+        2.8);
+    oval(0, 0, 7, 5, _gold);
+    line(23, 17, 23, 23, _amber, 6);
+    c.restore();
   }
 
   void _classroom() {
