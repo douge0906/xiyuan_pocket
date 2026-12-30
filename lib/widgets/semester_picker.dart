@@ -11,7 +11,7 @@ import '../theme/app_theme.dart';
 /// **和待办里一致的滚轮选择器**，并且标签缩短成 `26-27-1` 这种写法。
 ///
 /// 样式沿用 `add_todo_dialog.dart` 里那套：`CupertinoPicker` +
-/// `itemExtent 34` + `useMagnifier 1.04` + 上下 `ShaderMask` 渐隐，
+/// `itemExtent 40` + `useMagnifier 1.04` + 上下 `ShaderMask` 渐隐，
 /// 不画分隔线（外框已有 1px 边框）。**纯白底**，不跟随深色模式 ——
 /// 用户明确要求过「选择类弹窗统一用白色」。
 ///
@@ -78,119 +78,126 @@ class _SemesterWheelDialogState extends State<_SemesterWheelDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final compact =
+        mq.size.height - mq.viewInsets.vertical - mq.padding.vertical < 422;
+    final accent = AppTheme.primaryColor;
+    Widget caption(String label, {Color? color}) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(S.tr(label),
+            maxLines: 1,
+            style: TextStyle(
+                fontSize: AppTheme.fontBody,
+                color: color,
+                fontWeight: FontWeight.w600)));
     return Dialog(
       backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+      surfaceTintColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(
+          horizontal: compact ? 16 : 24, vertical: compact ? 10 : 40),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         side: BorderSide(color: widget.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      S.tr(widget.title),
-                      style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight: FontWeight.w600,
-                          color: widget.ink),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close_rounded,
-                        size: 20, color: widget.sub),
-                    tooltip: S.tr('关闭'),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: Color(0xFFE8E8EE)),
-            // 滚轮：一行 40，上下各露半行，提示「可以上下转」。
-            SizedBox(
-              height: 200,
-              child: ShaderMask(
-                shaderCallback: (rect) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.white,
-                    Colors.white,
-                    Colors.transparent,
-                  ],
-                  stops: [0.0, 0.18, 0.82, 1.0],
-                ).createShader(rect),
-                blendMode: BlendMode.dstIn,
-                child: CupertinoPicker(
-                  scrollController: _ctrl,
-                  itemExtent: 40,
-                  useMagnifier: true,
-                  magnification: 1.04,
-                  selectionOverlay: const SizedBox.shrink(),
-                  onSelectedItemChanged: (i) => setState(() => _index = i),
-                  children: [
-                    for (final label in widget.labels)
-                      Center(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w500,
-                            color: widget.ink,
-                          ),
-                        ),
+        child: LayoutBuilder(builder: (ctx, box) {
+          // 优先保留可操作的滚轮和确认行。分屏或键盘正在收起时，标题退让。
+          final header = box.maxHeight >= 186;
+          return Semantics(
+              namesRoute: true,
+              label: header ? null : S.tr(widget.title),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (header) ...[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(18, compact ? 4 : 12, 8, 4),
+                    child: Row(children: [
+                      Expanded(
+                          child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: caption(widget.title, color: widget.ink))),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: Icon(Icons.close_rounded,
+                            size: 20, color: widget.sub),
+                        tooltip: S.tr('关闭'),
+                        visualDensity: VisualDensity.compact,
                       ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: Text(S.tr('取消'),
-                          style: TextStyle(
-                              fontSize: AppTheme.fontBody,
-                              color: Colors.grey.shade600)),
-                    ),
+                    ]),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pop(_index),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppTheme.primaryColor,
-                        minimumSize: const Size(0, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppTheme.radiusMd),
-                        ),
-                      ),
-                      child: Text(S.tr('确定'),
-                          style: const TextStyle(
-                              fontSize: AppTheme.fontBody,
-                              fontWeight: FontWeight.w600)),
-                    ),
-                  ),
+                  Divider(height: 1, color: widget.border),
                 ],
-              ),
-            ),
-          ],
-        ),
+                Flexible(child: _wheel()),
+                Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        14, compact ? 4 : 8, 14, compact ? 6 : 12),
+                    child: Row(children: [
+                      Expanded(
+                          child: TextButton(
+                              onPressed: () => Navigator.of(context).pop(),
+                              child:
+                                  caption('取消', color: Colors.grey.shade700))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: FilledButton(
+                              onPressed: () =>
+                                  Navigator.of(context).pop(_index),
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: accent,
+                                  foregroundColor:
+                                      AppTheme.foregroundOn(accent),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                  minimumSize: const Size(0, 44),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                          AppTheme.radiusMd))),
+                              child: caption('确定'))),
+                    ])),
+              ]));
+        }),
       ),
     );
+  }
+
+  Widget _wheel() {
+    return SizedBox(
+        height: 200,
+        child: ShaderMask(
+            shaderCallback: (rect) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.white,
+                      Colors.white,
+                      Colors.transparent
+                    ],
+                    stops: [
+                      0.0,
+                      0.18,
+                      0.82,
+                      1.0
+                    ]).createShader(rect),
+            blendMode: BlendMode.dstIn,
+            child: CupertinoPicker(
+                scrollController: _ctrl,
+                itemExtent: 40,
+                useMagnifier: true,
+                magnification: 1.04,
+                selectionOverlay: const SizedBox.shrink(),
+                onSelectedItemChanged: (i) => _index = i,
+                children: [
+                  for (final label in widget.labels)
+                    Center(
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(label,
+                                style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w500,
+                                    color: widget.ink)))),
+                ])));
   }
 }
 
