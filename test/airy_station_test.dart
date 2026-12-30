@@ -87,6 +87,39 @@ void main() {
         expect(t.takeException(), isNull);
       }, () => MockClient((_) async => fail('展示说明不应发起请求')));
     });
+
+    testWidgets('驿站横屏或分屏时先显示完整登录按钮 · ${language.name}', (t) async {
+      await AppLocale.setLanguage(language);
+      addTearDown(() => AppLocale.setLanguage(AppLanguage.zh));
+      await http.runWithClient(() async {
+        await show(t, scale: 2);
+        t.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+        addTearDown(t.view.resetPadding);
+        for (final size in const [
+          Size(740, 360),
+          Size(568, 320),
+          Size(320, 360),
+          Size(390, 480),
+          Size(740, 360),
+        ]) {
+          t.view.physicalSize = size;
+          await t.pumpAndSettle();
+          final action = find.widgetWithText(FilledButton, S.tr('用淘宝账号登录'));
+          expect(action.hitTestable(), findsOneWidget, reason: '$size');
+          expect(
+              t.getBottomLeft(action).dy, lessThanOrEqualTo(size.height - 16),
+              reason: '$size');
+          expect(find.text(S.tr('登录态仅保存在本机')).hitTestable(), findsOneWidget,
+              reason: '$size');
+          expect(find.byType(DeerArt), findsOneWidget);
+          expect(t.takeException(), isNull);
+        }
+        await t.tap(find.text(S.tr('用淘宝账号登录')));
+        await t.pumpAndSettle();
+        expect(find.text(S.tr('继续登录')).hitTestable(), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }, () => MockClient((_) async => fail('查看说明无需联网')));
+    });
   }
 
   testWidgets('长运单与已取操作不重叠，清除搜索及撤销后恢复包裹', (t) async {

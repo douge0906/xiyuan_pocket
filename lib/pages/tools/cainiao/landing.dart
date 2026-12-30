@@ -6,53 +6,70 @@ class _CainiaoWelcome extends StatelessWidget {
   final VoidCallback onLogin;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: _layout);
+
+  Widget _layout(BuildContext context, BoxConstraints bounds) {
+    final low = bounds.maxHeight < 460;
+    final sideBySide = low && bounds.maxWidth >= 500;
+    final stacked = low && !sideBySide;
     final t = context.tokens;
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
-    final compact = largeText ||
+    final compact = low ||
+        largeText ||
         t.isAiry &&
             (MediaQuery.sizeOf(context).width < 360 ||
                 MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) > 17);
     final accent = t.isAiry ? t.ctaFill : context.actionColor;
+    final illustration = ClipRRect(
+      borderRadius: BorderRadius.circular(t.isAiry ? t.radiusLg : 24),
+      child: AspectRatio(
+        aspectRatio: compact ? 2.05 : 1.8,
+        child: CustomPaint(
+          painter: _StationSky(context.isDark),
+          child: const FractionallySizedBox(
+            heightFactor: .91,
+            alignment: Alignment(0, -.4),
+            child: FittedBox(
+                child:
+                    DeerArt(EmptyArtVariant.parcel, size: 224, scenery: false)),
+          ),
+        ),
+      ),
+    );
     final intro = Padding(
       padding: t.isAiry
           ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
           : const EdgeInsets.fromLTRB(20, 12, 20, 0),
       child: Column(children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(t.isAiry ? t.radiusLg : 24),
-          child: AspectRatio(
-            aspectRatio: compact ? 2.05 : 1.8,
-            child: CustomPaint(
-              painter: _StationSky(context.isDark),
-              child: const FractionallySizedBox(
-                heightFactor: .91,
-                alignment: Alignment(0, -.4),
-                child: FittedBox(
-                    child: DeerArt(EmptyArtVariant.parcel,
-                        size: 224, scenery: false)),
-              ),
-            ),
-          ),
-        ),
-        SizedBox(height: compact ? 12 : 22),
-        if (!largeText) ...[
-          Text(S.tr('小鹿陪你取快递'),
+        // 分屏时为按钮及本机存储说明留出空间，插画保持比例。
+        if (stacked && largeText && bounds.maxHeight < 320)
+          const DeerArt(EmptyArtVariant.parcel, size: 44, scenery: false)
+        else if (stacked)
+          ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: bounds.maxHeight * .30),
+              child: illustration)
+        else
+          illustration,
+        if (!stacked || !largeText) ...[
+          SizedBox(height: compact ? 12 : 22),
+          if (!largeText && !low) ...[
+            Text(S.tr('小鹿陪你取快递'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: context.textPrimary,
+                    fontSize: AppTheme.fontDisplay,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+          ],
+          Text(S.tr(compact ? '登录淘宝查看本人包裹' : '登录淘宝，查看你名下的驿站包裹'),
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: context.textPrimary,
-                  fontSize: AppTheme.fontDisplay,
-                  fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
+                  fontSize: AppTheme.fontBody,
+                  height: 1.5,
+                  fontWeight: largeText ? FontWeight.w600 : null,
+                  color:
+                      largeText ? context.textPrimary : context.textSecondary)),
         ],
-        Text(S.tr(compact ? '登录淘宝查看本人包裹' : '登录淘宝，查看你名下的驿站包裹'),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: AppTheme.fontBody,
-                height: 1.5,
-                fontWeight: largeText ? FontWeight.w600 : null,
-                color:
-                    largeText ? context.textPrimary : context.textSecondary)),
       ]),
     );
     final margin = t.isAiry ? 16.0 : 20.0;
@@ -128,22 +145,28 @@ class _CainiaoWelcome extends StatelessWidget {
         ]),
       ]),
     );
-    return LayoutBuilder(builder: (context, constraints) {
-      // 大字或低矮窗口下，先提供登录和存储说明，再介绍用法。
-      final short = constraints.maxHeight < 460 || largeText;
-      return Center(
-          child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: short
-                  ? SingleChildScrollView(
-                      child: Column(children: [intro, footer, features]))
-                  : Column(children: [
-                      Expanded(
-                          child: SingleChildScrollView(
-                              child: Column(children: [intro, features]))),
-                      footer,
-                    ])));
-    });
+    // 可用高度变小时，避免让插画把登录按钮挤出首屏。
+    final scrollTogether = low || largeText;
+    return Center(
+        child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: sideBySide ? 800 : 520),
+            child: scrollTogether
+                ? SingleChildScrollView(
+                    child: Column(children: [
+                    if (sideBySide)
+                      Row(children: [
+                        Expanded(flex: 4, child: intro),
+                        Expanded(flex: 5, child: footer),
+                      ])
+                    else ...[intro, footer],
+                    features,
+                  ]))
+                : Column(children: [
+                    Expanded(
+                        child: SingleChildScrollView(
+                            child: Column(children: [intro, features]))),
+                    footer,
+                  ])));
   }
 }
 
