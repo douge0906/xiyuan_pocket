@@ -120,8 +120,10 @@ void main() {
         child: MaterialApp(
           theme: dark ? AppTheme.darkTheme : AppTheme.lightTheme,
           builder: (ctx, child) => MediaQuery(
-              data: MediaQuery.of(ctx)
-                  .copyWith(textScaler: TextScaler.linear(small ? 1.4 : 1)),
+              data: MediaQuery.of(ctx).copyWith(
+                  textScaler: small
+                      ? const TextScaler.linear(1.4)
+                      : MediaQuery.textScalerOf(ctx)),
               child: child!),
           home: const MyStudyPage(),
         )));
@@ -201,6 +203,36 @@ void main() {
     expect(find.text('92'), findsNothing);
     expect(find.text('EL-102'), findsNothing);
     expect(find.text('示例专业'), findsNothing);
+  });
+
+  testWidgets('详情打开时跟随系统字号重排，滚动读完成绩再恢复原字号', (t) async {
+    await show(t, cached: _study);
+    await tap(t, find.text('模拟电子技术基础'));
+    t.view.physicalSize = const Size(360, 640);
+    await t.pumpAndSettle();
+    final label = find.text('课程号');
+    final code = find.text('EL-102');
+    final close = find.byType(CloseButton);
+    expect(
+        t.getTopLeft(code).dx, greaterThanOrEqualTo(t.getTopRight(label).dx));
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    await t.pumpAndSettle();
+    expect(
+        t.getTopLeft(code).dy, greaterThanOrEqualTo(t.getBottomLeft(label).dy));
+    expect(t.getTopLeft(code).dx, t.getTopLeft(label).dx);
+    final closeAt = t.getCenter(close);
+    await t.ensureVisible(find.text('92'));
+    await t.pumpAndSettle();
+    expect(t.getCenter(close), closeAt);
+    expect(t.getBottomLeft(find.text('92')).dy, lessThan(640 - 48));
+    t.platformDispatcher.textScaleFactorTestValue = 1;
+    await t.pumpAndSettle();
+    expect(
+        t.getTopLeft(code).dx, greaterThanOrEqualTo(t.getTopRight(label).dx));
+    await tap(t, close);
+    expect(code, findsNothing);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('网络失败时显示本机课表并区分尚未查到和明确未配置', (t) async {

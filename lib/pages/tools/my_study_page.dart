@@ -1182,7 +1182,7 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
           child: revision != _revision
               ? Text(S.tr('账号已切换，请重新打开页面'))
               : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(c.name,
                         style: TextStyle(
@@ -1192,24 +1192,29 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                             color: context.textPrimary)),
                     const SizedBox(height: 10),
                     _detailRow(
+                        context,
                         S.tr('修读状态'),
                         S.tr(c.state.label) +
                             (c.stateFromServer ? '' : S.tr('（客户端推导）'))),
                     if (c.courseNo.isNotEmpty)
-                      _detailRow(S.tr('课程号'), c.courseNo),
-                    _detailRow(S.tr('课程性质'), c.nature.isEmpty ? '—' : c.nature),
-                    _detailRow(
-                        S.tr('课程类别'), c.category.isEmpty ? '—' : c.category),
-                    _detailRow(S.tr('学分'), creditText(c.credits)),
-                    if (c.hours.isNotEmpty) _detailRow(S.tr('学时'), c.hours),
+                      _detailRow(context, S.tr('课程号'), c.courseNo),
+                    _detailRow(context, S.tr('课程性质'),
+                        c.nature.isEmpty ? '—' : c.nature),
+                    _detailRow(context, S.tr('课程类别'),
+                        c.category.isEmpty ? '—' : c.category),
+                    _detailRow(context, S.tr('学分'), creditText(c.credits)),
+                    if (c.hours.isNotEmpty)
+                      _detailRow(context, S.tr('学时'), c.hours),
                     if (c.studyYear.isNotEmpty || c.studyTerm.isNotEmpty)
                       _detailRow(
+                          context,
                           S.tr('修读学期'),
                           [c.studyYear, c.studyTerm]
                               .where((e) => e.isNotEmpty)
                               .join(' ')),
                     if (c.suggestYear.isNotEmpty || c.suggestTerm.isNotEmpty)
                       _detailRow(
+                          context,
                           S.tr('建议学期'),
                           [c.suggestYear, c.suggestTerm]
                               .where((e) => e.isNotEmpty)
@@ -1218,10 +1223,12 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
                       const SizedBox(height: 4),
                       Container(height: 0.6, color: context.borderColor),
                       const SizedBox(height: 4),
-                      if (c.score.isNotEmpty) _detailRow(S.tr('成绩'), c.score),
+                      if (c.score.isNotEmpty)
+                        _detailRow(context, S.tr('成绩'), c.score),
                       if (c.maxScore.isNotEmpty && c.maxScore != c.score)
-                        _detailRow(S.tr('最高成绩'), c.maxScore),
-                      if (c.gpa.isNotEmpty) _detailRow(S.tr('绩点'), c.gpa),
+                        _detailRow(context, S.tr('最高成绩'), c.maxScore),
+                      if (c.gpa.isNotEmpty)
+                        _detailRow(context, S.tr('绩点'), c.gpa),
                     ],
                   ],
                 ),
@@ -1230,7 +1237,8 @@ class _MyStudyPageState extends ConsumerState<MyStudyPage> {
     );
   }
 
-  Widget _detailRow(String label, String value) {
+  // 从弹窗自身订阅字号变化，系统切换大字时无需关闭并重开。
+  static Widget _detailRow(BuildContext context, String label, String value) {
     final size = MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall);
     final english = AppLocale.current == AppLanguage.en;
     if ((english && size > 16) || size > 23) {
