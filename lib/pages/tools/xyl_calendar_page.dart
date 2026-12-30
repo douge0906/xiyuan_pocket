@@ -277,7 +277,28 @@ class _XylCalendarPageState extends State<XylCalendarPage>
 
   List<String> _reminders() {
     final today = _today;
+    // 报到周还没有课。以校历标注的第 1 周周一为准，寒假衔接第二学期。
+    final start = DateUtils.addDaysToDate(
+        _termStart, 7 * _rows.indexWhere((row) => row.week == '1'));
+    final untilClass = _days(today, start);
+    if (untilClass > 0) {
+      return [
+        untilClass == 1
+            ? S.tr('明天开课')
+            : S.trArgs('距开课 {n} 天', {'n': untilClass})
+      ];
+    }
     final vacation = _vacation;
+    if (_term == 0 &&
+        !today.isBefore(vacation) &&
+        today.isBefore(_term2Start)) {
+      final remaining = _days(today, _term2Start);
+      return [
+        remaining == 1
+            ? S.tr('明天开课')
+            : S.trArgs('距下学期开课 {n} 天', {'n': remaining})
+      ];
+    }
     final days = _days(today, vacation);
     final items = <String>[];
     if (days == 1) {

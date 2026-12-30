@@ -111,6 +111,8 @@ void main() {
     await tap(t, find.text('第二学期'));
     expect(find.text('2027 年 2 月'), findsOneWidget);
     expect(find.textContaining('尚未开始'), findsOneWidget);
+    expect(find.text('距开课 54 天'), findsOneWidget);
+    expect(find.textContaining('距暑假'), findsNothing);
     await tap(t, find.byTooltip('回到今天'));
     expect(find.text('2026 年 12 月'), findsOneWidget);
     expect(find.text('30').hitTestable(), findsOneWidget);
@@ -120,6 +122,20 @@ void main() {
         findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  for (final (d, label) in [
+    (DateTime(2026, 9, 1), '距开课 6 天'),
+    (DateTime(2026, 9, 6), '明天开课'),
+    (DateTime(2027, 1, 17), '明天放寒假'),
+    (DateTime(2027, 1, 18), '距下学期开课 35 天'),
+    (DateTime(2027, 2, 21), '明天开课'),
+    (DateTime(2027, 2, 22), '距暑假 133 天'),
+  ]) {
+    testWidgets('只提示最近的校历节点 $d · $label', (t) async {
+      await show(t, d);
+      expect(find.text(label), findsOneWidget);
+    });
+  }
 
   for (final (d, s) in [
     (DateTime(2026, 9, 1), '报到周'),
