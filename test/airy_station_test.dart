@@ -93,7 +93,7 @@ void main() {
       addTearDown(() => AppLocale.setLanguage(AppLanguage.zh));
       await http.runWithClient(() async {
         await show(t, scale: 2);
-        t.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+        t.view.padding = const FakeViewPadding(top: 24, bottom: 48);
         addTearDown(t.view.resetPadding);
         for (final size in const [
           Size(740, 360),
@@ -107,9 +107,12 @@ void main() {
           final action = find.widgetWithText(FilledButton, S.tr('用淘宝账号登录'));
           expect(action.hitTestable(), findsOneWidget, reason: '$size');
           expect(
-              t.getBottomLeft(action).dy, lessThanOrEqualTo(size.height - 16),
+              t.getBottomLeft(action).dy, lessThanOrEqualTo(size.height - 48),
               reason: '$size');
-          expect(find.text(S.tr('登录态仅保存在本机')).hitTestable(), findsOneWidget,
+          final security = find.text(S.tr('登录态仅保存在本机'));
+          expect(security.hitTestable(), findsOneWidget, reason: '$size');
+          expect(
+              t.getBottomLeft(security).dy, lessThanOrEqualTo(size.height - 48),
               reason: '$size');
           expect(find.byType(DeerArt), findsOneWidget);
           expect(t.takeException(), isNull);

@@ -351,7 +351,7 @@ const Map<String, String> enToolsB = {
   '待取 {n} 件': '{n} to pick up',
   '登录淘宝查看本人包裹': 'Sign in to see your parcels',
   '按站点分组，轻点复制取件码': 'Grouped by station. Tap to copy.',
-  '登录态仅保存在本机': 'Login kept on this device',
+  '登录态仅保存在本机': 'Session kept locally',
   '复制运单号': 'Copy tracking number',
   '图片不可用': 'Image unavailable',
   '没有匹配的包裹': 'No matching parcels',

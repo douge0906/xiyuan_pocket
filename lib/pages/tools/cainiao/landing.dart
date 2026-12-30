@@ -14,6 +14,9 @@ class _CainiaoWelcome extends StatelessWidget {
     final stacked = low && !sideBySide;
     final t = context.tokens;
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
+    // 三键导航占用的安全区比手势模式高。短窗口仍保留双行英文按钮与隐私说明。
+    final tight = largeText && bounds.maxHeight < 280;
+    final mini = tight && stacked;
     final compact = low ||
         largeText ||
         t.isAiry &&
@@ -42,15 +45,13 @@ class _CainiaoWelcome extends StatelessWidget {
           : const EdgeInsets.fromLTRB(20, 12, 20, 0),
       child: Column(children: [
         // 分屏时为按钮及本机存储说明留出空间，插画保持比例。
-        if (stacked && largeText && bounds.maxHeight < 320)
-          const DeerArt(EmptyArtVariant.parcel, size: 44, scenery: false)
-        else if (stacked)
+        if (stacked)
           ConstrainedBox(
               constraints: BoxConstraints(maxHeight: bounds.maxHeight * .30),
               child: illustration)
         else
           illustration,
-        if (!stacked || !largeText) ...[
+        if (!tight && (!stacked || !largeText)) ...[
           SizedBox(height: compact ? 12 : 22),
           if (!largeText && !low) ...[
             Text(S.tr('小鹿陪你取快递'),
@@ -100,9 +101,8 @@ class _CainiaoWelcome extends StatelessWidget {
       ),
     );
     final footer = Padding(
-      padding: t.isAiry
-          ? const EdgeInsets.fromLTRB(16, 8, 16, 16)
-          : const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      padding: EdgeInsets.fromLTRB(
+          margin, tight ? 2 : 8, margin, tight ? 6 : margin),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (notice != null) ...[
           Text(S.tr(notice!),
@@ -117,8 +117,8 @@ class _CainiaoWelcome extends StatelessWidget {
               onPressed: onLogin,
               style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 54),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: 14, vertical: tight ? 6 : 14),
                   backgroundColor: accent,
                   foregroundColor: t.isAiry
                       ? t.ctaForeground
@@ -131,16 +131,25 @@ class _CainiaoWelcome extends StatelessWidget {
                       fontSize: AppTheme.fontTitle,
                       fontWeight: FontWeight.w700)),
             )),
-        SizedBox(height: compact ? 10 : 14),
+        SizedBox(
+            height: tight
+                ? 4
+                : compact
+                    ? 10
+                    : 14),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(Icons.verified_user_outlined,
-              size: 15, color: context.textSecondary),
+          if (mini)
+            const DeerArt(EmptyArtVariant.parcel, size: 44, scenery: false)
+          else
+            Icon(Icons.verified_user_outlined,
+                size: 15, color: context.textSecondary),
           const SizedBox(width: 5),
           Flexible(
               child: Text(S.tr(compact ? '登录态仅保存在本机' : '直连淘宝与菜鸟 · 登录态仅保存在本机'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: AppTheme.fontSmall,
+                      height: tight ? 1.25 : null,
                       color: context.textSecondary))),
         ]),
       ]),
@@ -155,10 +164,13 @@ class _CainiaoWelcome extends StatelessWidget {
                     child: Column(children: [
                     if (sideBySide)
                       Row(children: [
-                        Expanded(flex: 4, child: intro),
-                        Expanded(flex: 5, child: footer),
+                        Expanded(flex: tight ? 1 : 4, child: intro),
+                        Expanded(flex: tight ? 2 : 5, child: footer),
                       ])
-                    else ...[intro, footer],
+                    else ...[
+                      if (!mini) intro,
+                      footer,
+                    ],
                     features,
                   ]))
                 : Column(children: [
