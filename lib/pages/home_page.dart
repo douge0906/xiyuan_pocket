@@ -481,7 +481,7 @@ class HomePageState extends ConsumerState<HomePage>
       // 🔴 重复待办的 date 只是「起始日」，按它精确匹配会让重复待办
       //    次日就消失（日历页用 occursOn 是对的，两处口径必须一致）。
       final today = all.where((t) => t.occursOn(target)).toList();
-      _sortTodos(today);
+      _sortTodos(today, target);
       setState(() {
         _todos = today;
         _dataDay = target;
@@ -496,28 +496,13 @@ class HomePageState extends ConsumerState<HomePage>
     }
   }
 
-  /// 待办排序逻辑：未完成在前、已完成置底；同组内按提醒时间升序，
-  /// 全天/无提醒时间的排在有时间的后面，让时间线自然呈现一天的先后顺序。
-  ///
-  /// 2026-11-03：增加「排序方式」切换（`_sortMode`）。两种：
-  ///   · `time`（默认）—— 原来的纯时间序，时间线感最强；
-  ///   · `priority` —— 先按优先级（紧急 → 重要 → 普通），同档内再按时间。
-  /// 为什么值得加：待办一多，「今天三件事先干哪件」是真实决策，
-  /// 而优先级在列表里只能靠左边那条色条看，排不到前面就等于白设。
-  void _sortTodos(List<Todo> list) {
+  /// 优先级模式先排紧急程度，同档与时间模式都按当天显示的钟点排序。
+  void _sortTodos(List<Todo> list, DateTime day) {
     list.sort((a, b) {
-      // 完成不改变位置：只按时间排，完成项仍留在原来的位置。
-      //
-      // 🔴 时间口径与**显示**保持一致：`reminderTime ?? dueAt`。
-      //    原来只看 reminderTime → 新版弹窗新增的待办（时间在 dueAt）
-      //    会被当成「全天」排到最后一组，与用户看到的时刻对不上。
-      // 三级兜底到 date —— 永远非空，所以不用再判 null。
       if (_sortMode == 'priority' && a.priority != b.priority) {
-        return b.priority.compareTo(a.priority); // 2 紧急 > 1 重要 > 0 普通
+        return b.priority.compareTo(a.priority);
       }
-      final at = a.reminderTime ?? a.dueAt ?? a.date;
-      final bt = b.reminderTime ?? b.dueAt ?? b.date;
-      return at.compareTo(bt);
+      return a.compareTimeOn(b, day);
     });
   }
 

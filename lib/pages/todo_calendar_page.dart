@@ -156,23 +156,9 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     return names;
   }
 
-  List<Todo> _todosOf(DateTime day) {
-    final list = _all.where((t) => t.occursOn(day)).toList()
-      ..sort((a, b) {
-        // 🔴 时间口径与首页统一：`reminderTime ?? dueAt`。
-        //
-        // 原来这里用 `dueAt ?? date`，首页用 `reminderTime ?? dueAt` ——
-        // 同一份数据两个页面排序结果不同，同一条待办在日历和首页的
-        // 相对位置对不上，用户会以为数据乱了。
-        //
-        // 重复待办的 date 只是**起始日**，排序时用 dueAt/reminderTime
-        // （当天具体时刻）才符合「这一天的时间线」直觉。
-        final ad = a.reminderTime ?? a.dueAt ?? a.date;
-        final bd = b.reminderTime ?? b.dueAt ?? b.date;
-        return ad.compareTo(bd);
-      });
-    return list;
-  }
+  List<Todo> _todosOf(DateTime day) =>
+      _all.where((t) => t.occursOn(day)).toList()
+        ..sort((a, b) => a.compareTimeOn(b, day));
 
   void _shiftMonth(int delta) {
     setState(() => _month = DateTime(_month.year, _month.month + delta));
@@ -490,11 +476,7 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
 
   Widget _todoLine(Todo t) {
     final done = t.isDoneOn(_selected);
-    // 与 _todosOf 的排序口径保持一致（reminderTime ?? dueAt）。
-    // 课程待办只写 reminderTime 不写 dueAt，只看 dueAt 会全部显示成「全天」。
-    final t0 = t.isLearningWork && !DateUtils.isSameDay(_selected, t.dueAt)
-        ? null
-        : t.reminderTime ?? t.dueAt;
+    final t0 = t.displayTimeOn(_selected);
     final time = t0 != null
         ? '${t0.hour.toString().padLeft(2, '0')}:'
             '${t0.minute.toString().padLeft(2, '0')}'

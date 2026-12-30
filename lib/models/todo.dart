@@ -162,6 +162,31 @@ class Todo {
     }
   }
 
+  /// 首页与待办日历显示的时刻。跨日作业只在截止当天标出时间。
+  /// 重复任务沿用首日的钟点，调用方不应拿返回值的日期判断归属。
+  DateTime? displayTimeOn(DateTime day) {
+    final due = dueAt;
+    if (isLearningWork &&
+        (due == null ||
+            due.year != day.year ||
+            due.month != day.month ||
+            due.day != day.day)) {
+      return null;
+    }
+    return reminderTime ?? due;
+  }
+
+  /// 排序只看展示的时、分，全天项放最后，勾选完成不改变位置。
+  int compareTimeOn(Todo other, DateTime day) {
+    int minutes(Todo task) {
+      final at = task.displayTimeOn(day);
+      return at == null ? 24 * 60 : at.hour * 60 + at.minute;
+    }
+
+    final order = minutes(this).compareTo(minutes(other));
+    return order != 0 ? order : compositeKey.compareTo(other.compositeKey);
+  }
+
   /// 这一天是否已完成。
   ///
   /// - 重复任务：看 [completedDates] 里有没有这一天；
