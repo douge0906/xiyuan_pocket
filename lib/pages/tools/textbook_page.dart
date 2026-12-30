@@ -1,26 +1,28 @@
 import 'dart:async';
-import '../../services/storage_service.dart';
 
 import 'package:flutter/material.dart';
-import '../../widgets/empty_state_art.dart';
-import '../../widgets/state_views.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/academic_term.dart';
 import '../../providers/user_config_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/app_locale.dart';
+import '../../services/auth_gate.dart';
+import '../../services/campus/jwgl_client.dart' show CampusException;
+import '../../services/storage_service.dart';
 import '../../services/textbook_storage.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/style_chrome.dart';
-import '../../widgets/semester_picker.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/campus_card_header.dart';
+import '../../widgets/deer_art.dart';
+import '../../widgets/empty_state_art.dart';
+import '../../widgets/local_result_search.dart';
+import '../../widgets/semester_picker.dart';
+import '../../widgets/state_views.dart';
+import '../../widgets/style_chrome.dart';
 
-/// 我的教材。
-///
-/// 数据来自教务处「教材预订」（`选课 → 教材预订`），**客户端直抓**：
-/// 先打开业务页拿 csrftoken，再 POST 查询接口，解析正方返回的 JSON。
-/// 学期可选（默认当前学期），结果缓存在本地，下次进入先显示再刷新。
+/// 查询教务「教材预订」。从课表进入时，只在该课程的教材里检索。
 class TextbookPage extends ConsumerStatefulWidget {
   const TextbookPage({super.key, this.courseName});
   final String? courseName;
@@ -29,15 +31,27 @@ class TextbookPage extends ConsumerStatefulWidget {
   ConsumerState<TextbookPage> createState() => _TextbookPageState();
 }
 
+final textbookApiProvider = Provider((ref) => ApiService.fetchTextbooks);
+
 class _TextbookPageState extends ConsumerState<TextbookPage> {
   final _revision = StorageService.accountRevision.value;
   bool get _sameAccount => _revision == StorageService.accountRevision.value;
+  bool get _active => mounted && _sameAccount;
+  final _search = TextEditingController();
+  final _scroll = ScrollController();
+  // 统一学年口径。1 月仍属上一年第一学期。
+  final _options = recentAcademicTerms(8);
+  int _termIndex = 0;
+  AcademicTerm get _term => _options[_termIndex];
+  String get _selectedLabel => shortTermLabel(_term);
+
   bool _checking = true;
   bool _credentialBound = false;
-
   bool _loading = false;
   int _seconds = 0;
   Timer? _timer;
+  Timer? _copyReset;
+  Map<String, dynamic>? _copied;
 
   List<Map<String, dynamic>> _books = [];
   String? _semester;
@@ -45,374 +59,419 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
   DateTime? _cacheUpdatedAt;
   String? _errorText;
 
-  /// 已选学期（学年码 / 学期码，3=第1学期、12=第2学期）
-  String _xnm = '';
-  String _xqm = '';
-
   @override
   void initState() {
     super.initState();
-    final current = _semesterOptions().first;
-    _xnm = current.xnm;
-    _xqm = current.xqm;
+    StorageService.accountRevision.addListener(_clearOwner);
     _bootstrap();
+  }
+
+  void _resetResults() {
+    _copyReset?.cancel();
+    _copied = null;
+    _search.clear();
+    _books = [];
+    _semester = null;
+    _fromCache = false;
+    _cacheUpdatedAt = null;
+    _errorText = null;
+  }
+
+  void _clearOwner() {
+    _timer?.cancel();
+    setState(() {
+      _resetResults();
+      _credentialBound = false;
+      _checking = false;
+      _loading = false;
+    });
   }
 
   @override
   void dispose() {
+    StorageService.accountRevision.removeListener(_clearOwner);
+    _search.dispose();
+    _scroll.dispose();
+    _copyReset?.cancel();
     _timer?.cancel();
     super.dispose();
   }
 
-  /// 可选学期：当前学期往前共 8 个（4 学年）。
-  ///
-  /// 学期码唯一真源见 `models/academic_term.dart`（1 月的寒假属秋季学期）。
-  static List<({String xnm, String xqm, String label})> _semesterOptions() {
-    return [
-      for (final t in recentAcademicTerms(8))
-        (
-          xnm: t.xnm,
-          xqm: t.xqm,
-          label: shortTermLabel(t),
-        ),
-    ];
-  }
-
-  String get _selectedLabel {
-    for (final o in _semesterOptions()) {
-      if (o.xnm == _xnm && o.xqm == _xqm) return o.label;
-    }
-    return S.trArgs('{xnm} 学年', {'xnm': _xnm});
-  }
-
   Future<void> _bootstrap() async {
-    await _load();
-    await _loadCache();
-    if (mounted &&
-        _sameAccount &&
-        _credentialBound &&
-        _books.isEmpty &&
-        !_loading) {
-      unawaited(_query());
-    }
-  }
-
-  Future<void> _load() async {
     final config = await ref.read(userConfigProvider.notifier).ensureLoaded();
-    if (!mounted || !_sameAccount) return;
-    final bound = config.username.trim().isNotEmpty;
-    setState(() {
-      _credentialBound = bound;
-      _checking = false;
-    });
+    if (!_active) return;
+    _credentialBound = config.username.trim().isNotEmpty;
+    if (_credentialBound) await _readCache();
+    if (!_active) return;
+    setState(() => _checking = false);
+    if (_credentialBound && _books.isEmpty) await _query();
   }
 
-  Future<void> _loadCache() async {
-    final year = _xnm, term = _xqm;
-    final cached = await TextbookStorage.loadBooks(year: year, term: term);
-    if (cached.isEmpty || !mounted || !_sameAccount) return;
-    final semester = await TextbookStorage.loadSemester(year: _xnm, term: _xqm);
-    final updatedAt =
-        await TextbookStorage.loadUpdatedAt(year: _xnm, term: _xqm);
-    if (!mounted || !_sameAccount || _xnm != year || _xqm != term) return;
-    setState(() {
-      _books = cached;
-      _semester = semester;
-      _fromCache = true;
-      _cacheUpdatedAt = updatedAt;
-    });
-  }
-
-  void _startTimer() {
-    _seconds = 0;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _seconds++);
-    });
-  }
-
-  void _stopTimer() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  Future<void> _query() async {
-    // 🔴 重入保护：连点刷新会并发查询，后完成的旧请求覆盖新学期的数据
-    //    （教材缓存是单槽，不按学期分键）→ 看到别的学期的教材。
-    if (_loading) return;
-    setState(() {
-      _loading = true;
-      _errorText = null;
-    });
-    _startTimer();
-
-    var fallbackApplied = false;
-    try {
-      final resp = await ApiService.fetchTextbooks(xnm: _xnm, xqm: _xqm);
-      final data = resp['data'] as Map<String, dynamic>? ?? {};
-      final rawList = (data['books'] as List<dynamic>?) ?? [];
-      final parsed =
-          rawList.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      await TextbookStorage.saveBooks(parsed,
-          year: _xnm,
-          term: _xqm,
-          revision: _revision,
-          semester: data['semester'] as String?);
-      if (!mounted || !_sameAccount) return;
-      setState(() {
-        _books = parsed;
-        _semester = data['semester'] as String?;
-        _fromCache = false;
-        _cacheUpdatedAt = null;
-      });
-      if (parsed.isEmpty) _toast(S.tr('本学期暂无教材信息'));
-    } catch (e) {
-      final msg = e.toString().replaceFirst('Exception: ', '').trim();
-      // 查询失败但本地有缓存 → 继续展示缓存（不把已有内容清空）
-      final cached = await TextbookStorage.loadBooks(year: _xnm, term: _xqm);
-      if (cached.isNotEmpty && mounted) {
-        final semester =
-            await TextbookStorage.loadSemester(year: _xnm, term: _xqm);
-        final updatedAt =
-            await TextbookStorage.loadUpdatedAt(year: _xnm, term: _xqm);
-        fallbackApplied = true;
-        if (!mounted || !_sameAccount) return;
-        setState(() {
-          _books = cached;
-          _semester = semester;
-          _fromCache = true;
-          _cacheUpdatedAt = updatedAt;
-        });
-      } else if (mounted) {
-        final text = msg.isEmpty ? S.tr('查询失败，请稍后重试') : msg;
-        setState(() => _errorText = text);
-        // 失败必须有明确反馈（否则用户会觉得「点了没反应」）
-        _toast(text);
-      }
-    } finally {
-      _stopTimer();
-      if (mounted) setState(() => _loading = false);
-    }
-    if (fallbackApplied) {
-      _toast(S.tr('教务系统暂时无法访问，已显示上次缓存的教材信息'));
-    }
+  Future<void> _readCache() async {
+    final term = _term;
+    final saved =
+        await TextbookStorage.loadSnapshot(year: term.xnm, term: term.xqm);
+    if (!_active || term != _term || saved.books.isEmpty) return;
+    _books = saved.books;
+    _semester = saved.semester;
+    _cacheUpdatedAt = saved.updatedAt;
+    _fromCache = true;
   }
 
   Future<void> _pickSemester() async {
-    final options = _semesterOptions();
-    var currentIndex = 0;
-    for (var i = 0; i < options.length; i++) {
-      if (options[i].xnm == _xnm && options[i].xqm == _xqm) currentIndex = i;
+    if (!_canQuery) return;
+    // 清除搜索框自己的焦点，避免滚轮关闭后输入法盖住新学期的列表。
+    FocusManager.instance.primaryFocus?.unfocus();
+    final picked = await showSemesterPicker(context,
+        labels: _options.map(shortTermLabel).toList(),
+        currentIndex: _termIndex);
+    if (picked == null || !_active || !_canQuery) return;
+    if (picked != _termIndex) {
+      setState(() {
+        _termIndex = picked;
+        _resetResults();
+        _checking = true;
+      });
+      await _readCache();
+      if (!_active) return;
+      setState(() => _checking = false);
     }
-    final picked = await showSemesterPicker(
-      context,
-      labels: options.map((o) => o.label).toList(),
-      currentIndex: currentIndex,
-    );
-    if (picked == null || !mounted || _loading || !_sameAccount) return;
-    setState(() {
-      _xnm = options[picked].xnm;
-      _xqm = options[picked].xqm;
-      // 换了学期，之前的结果不属于它，清掉等重新查询
-      _books = [];
-      _semester = null;
-      _fromCache = false;
-      _cacheUpdatedAt = null;
-      _errorText = null;
-    });
     await _query();
   }
 
+  bool get _canQuery =>
+      _sameAccount && _credentialBound && !_checking && !_loading;
+
+  Future<void> _query() async {
+    // 学期和账号同时限定本次请求。刷新时仍可检索已有记录。
+    if (!mounted || !_canQuery) return;
+    final term = _term;
+    setState(() {
+      _loading = true;
+      _seconds = 0;
+      _errorText = null;
+    });
+    if (_books.isEmpty) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (_active) setState(() => _seconds++);
+      });
+    }
+    try {
+      final resp =
+          await ref.read(textbookApiProvider)(xnm: term.xnm, xqm: term.xqm);
+      if (!_active || _term != term) return;
+      final data = resp['data'];
+      if (data is! Map || data['success'] == false || data['books'] is! List) {
+        throw const FormatException();
+      }
+      final parsed = (data['books'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final semester = data['semester']?.toString().trim();
+      await TextbookStorage.saveBooks(parsed,
+          year: term.xnm,
+          term: term.xqm,
+          revision: _revision,
+          semester: semester);
+      if (!_active || _term != term) return;
+      setState(() {
+        _books = parsed;
+        _semester = semester;
+        _fromCache = false;
+        _cacheUpdatedAt = null;
+        if (_visibleBooks.isEmpty) _search.clear();
+      });
+    } catch (e) {
+      if (!_active || _term != term) return;
+      // 不把 URL、堆栈或教务响应原文带到页面。
+      final auth = e is CampusException && e.needRelogin ||
+          e.toString() == 'Exception: ${AuthGate.loginRequiredMessage}';
+      final message = S.tr(auth
+          ? '请到「我的」重新登录后刷新教材'
+          : _books.isEmpty
+              ? '查询失败，请稍后重试'
+              : '未能刷新，已保留上次的教材记录');
+      setState(() => _errorText = message);
+      if (_scroll.hasClients && _scroll.offset > 24) _toast(message);
+    } finally {
+      _timer?.cancel();
+      if (_active && _term == term) setState(() => _loading = false);
+    }
+  }
+
   void _toast(String msg) {
-    if (!mounted || !_sameAccount) return;
+    if (!_active) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  Future<void> _copyBook(Map<String, dynamic> row) async {
+    if (!_active) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: _field(row, 'book')));
+      if (!_active || !_books.contains(row)) return;
+      _copyReset?.cancel();
+      setState(() => _copied = row);
+      _copyReset = Timer(const Duration(seconds: 3), () {
+        if (_active) setState(() => _copied = null);
+      });
+    } catch (_) {
+      if (!_active || !_books.contains(row)) return;
+      _copyReset?.cancel();
+      setState(() => _copied = null);
+      _toast(S.tr('教材信息复制失败，请重试'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     return StyledPageScaffold(
       appBar: AppBar(
-        title: Text(S.tr('我的教材'),
-            style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.styledBarColor,
-        foregroundColor: context.actionColor,
-        elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
+        title: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(S.tr('我的教材'),
+                style: const TextStyle(fontWeight: FontWeight.bold))),
+        backgroundColor: t.isAiry ? t.canvas : context.styledBarColor,
+        foregroundColor: t.isAiry ? t.ink : context.actionColor,
+        scrolledUnderElevation: t.isAiry ? 0 : null,
+        elevation: 0,
         actions: [
-          IconButton(
-            onPressed: _loading ? null : _query,
-            tooltip: S.tr('刷新教材'),
-            // 2026-10-13：加载中不再在 AppBar 里也转一圈 —— 正文已有
-            // 「正在获取教材信息，已等待 N 秒」的整块加载提示，同屏两个指示很吵。
-            icon: const Icon(Icons.refresh_rounded),
-          ),
+          if (_sameAccount && _credentialBound)
+            IconButton(
+                onPressed: _canQuery ? _query : null,
+                tooltip: S.tr('刷新教材'),
+                icon: const Icon(Icons.refresh_rounded)),
         ],
       ),
-      body: _checking
-          ? const LoadingState()
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-              children: [
-                _buildSemesterRow(),
-                const SizedBox(height: 16),
-                ..._buildBody(),
-              ],
-            ),
+      body: SafeArea(top: false, child: _body()),
     );
   }
 
-  /// 学期选择（点击弹出选择面板）—— 与考试页同一形态。
-  Widget _buildSemesterRow() {
-    return AppCard(
-      radius: AppTheme.radiusMd,
-      bordered: true,
-      clipBehavior: Clip.antiAlias,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: _loading ? null : _pickSemester,
-          borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                Icon(Icons.date_range_rounded,
-                    size: 20, color: context.textSecondary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _selectedLabel,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w600,
-                      color: context.textPrimary,
-                    ),
-                  ),
-                ),
-                Icon(Icons.keyboard_arrow_down_rounded,
-                    size: 22, color: context.textSecondary),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _buildBody() {
-    if (_loading && _books.isEmpty) {
-      return [
-        Padding(
-          padding: const EdgeInsets.only(top: 60),
-          child: Column(
-            children: [
-              const CircularProgressIndicator(strokeWidth: 2.5),
-              const SizedBox(height: 14),
-              Text(S.trArgs('正在获取教材信息，已等待 {n} 秒', {'n': _seconds}),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: context.textSecondary)),
-            ],
-          ),
-        ),
-      ];
+  Widget _body() {
+    if (!_sameAccount) {
+      return AppEmptyState(
+          variant: EmptyArtVariant.lock, title: S.tr('账号已切换，请重新打开页面'));
     }
+    if (_checking) return const LoadingState();
+    if (!_credentialBound) {
+      return AppEmptyState(
+          variant: EmptyArtVariant.lock,
+          title: S.tr('请先登录统一认证账号'),
+          subtitle: S.tr('请到「我的」登录后查看教材'));
+    }
+    final airy = context.tokens.isAiry;
+    final all = _visibleBooks;
+    final filtered = _matches(all);
+    final gap = airy ? 16.0 : 20.0;
+    final conciseHint =
+        MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) * 14 >
+            MediaQuery.sizeOf(context).width - gap * 2 - 60;
+    return CustomScrollView(
+        controller: _scroll,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverToBoxAdapter(
+              child: Padding(
+                  padding: EdgeInsets.fromLTRB(gap, airy ? 12 : 16, gap, 12),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _selector(all.length),
+                        if (_loading && _books.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          LinearProgressIndicator(
+                              semanticsLabel: S.tr('刷新教材'), minHeight: 3),
+                        ],
+                        if (_errorText != null && _books.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Semantics(
+                              liveRegion: true,
+                              child: Text(_errorText!,
+                                  style: TextStyle(
+                                      color: context.dangerColor,
+                                      fontSize: AppTheme.fontSmall))),
+                        ],
+                        if (all.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Semantics(
+                              hint: conciseHint ? S.tr('搜教材、课程或教师') : null,
+                              child: LocalResultSearch(
+                                  controller: _search,
+                                  hint:
+                                      S.tr(conciseHint ? '查找教材' : '搜教材、课程或教师'),
+                                  onChanged: () => setState(() {}))),
+                          if (_search.text.trim().isNotEmpty &&
+                              filtered.isNotEmpty)
+                            Padding(
+                                padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                                child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                        S.trArgs('找到 {n} 条，共 {total} 条', {
+                                          'n': filtered.length,
+                                          'total': all.length
+                                        }),
+                                        style: TextStyle(
+                                            color: context.textSecondary,
+                                            fontSize: AppTheme.fontSmall)))),
+                        ]
+                      ]))),
+          if (filtered.isEmpty)
+            SliverToBoxAdapter(child: _emptyState(searching: all.isNotEmpty))
+          else
+            SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: gap),
+                sliver: SliverList.builder(
+                    itemCount: filtered.length,
+                    itemBuilder: (_, index) =>
+                        _buildBookCard(filtered[index]))),
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
+        ]);
+  }
 
-    if (_errorText != null && _books.isEmpty) {
-      return [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: context.cardColor,
-            borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-            border:
-                Border.all(color: context.dangerColor.withValues(alpha: 0.45)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_rounded,
-                      size: 20, color: context.dangerColor),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _errorText!,
+  String get _source {
+    if (!_fromCache) return S.tr('教务系统');
+    final stamp = _cacheUpdatedAt?.toLocal();
+    if (stamp == null) return S.tr('本机缓存');
+    String two(int n) => n.toString().padLeft(2, '0');
+    return S.trArgs('缓存于 {time}', {
+      'time':
+          '${stamp.month}/${stamp.day} ${two(stamp.hour)}:${two(stamp.minute)}'
+    });
+  }
+
+  Widget _selector(int count) {
+    final t = context.tokens;
+    final illustrated = t.isAiry && count > 0;
+    final fg = illustrated ? t.actionInk : context.textPrimary;
+    final title = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.date_range_rounded, size: illustrated ? 17 : 20, color: fg),
+      const SizedBox(width: 7),
+      Expanded(
+          child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(_selectedLabel,
                       style: TextStyle(
                           fontSize: AppTheme.fontBody,
-                          height: 1.5,
-                          color: context.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 42,
-                child: OutlinedButton(
-                  onPressed: _loading ? null : _query,
-                  child: Text(S.tr('重新获取')),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ];
-    }
-
-    if (_visibleBooks.isEmpty) {
-      return [_emptyState()];
-    }
-
-    return [
-      if (_semester != null)
+                          fontWeight: FontWeight.w600,
+                          color: fg))))),
+      const SizedBox(width: 4),
+      Icon(Icons.keyboard_arrow_down_rounded, size: 21, color: fg)
+    ]);
+    final muted =
+        TextStyle(color: context.textSecondary, fontSize: AppTheme.fontSmall);
+    final showSemester =
+        count > 0 && !illustrated && _semester?.isNotEmpty == true;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      AppCard(
+          radius: illustrated ? AppTheme.radiusLg : AppTheme.radiusMd,
+          bordered: !t.isAiry,
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(
+              label: S.tr('选择学期'),
+              button: true,
+              child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                      onTap: _canQuery ? _pickSemester : null,
+                      child: illustrated
+                          ? CampusCardHeader(
+                              scene: CampusScene.textbooks,
+                              actions: Text(_source, style: muted),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    ConstrainedBox(
+                                        constraints:
+                                            const BoxConstraints(maxWidth: 148),
+                                        child: title),
+                                    const SizedBox(height: 6),
+                                    FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                            S.trArgs('{n} 条教材记录', {'n': count}),
+                                            style: TextStyle(
+                                                fontSize: 22,
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.25,
+                                                color: t.ink))),
+                                  ]))
+                          : Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 14),
+                              child: title))))),
+      if (!illustrated && (_fromCache || showSemester))
         Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            children: [
-              Flexible(
-                child: Text(_semester!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      fontWeight: FontWeight.w600,
-                      color: context.textSecondary,
-                    )),
-              ),
-              if (_fromCache) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: context.warningColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  ),
-                  child: Text(
-                    _cacheUpdatedAt == null
-                        ? S.tr('缓存')
-                        : S.trArgs('缓存 {m}/{d}', {
-                            'm': _cacheUpdatedAt!.month,
-                            'd': _cacheUpdatedAt!.day,
-                          }),
-                    style: TextStyle(
-                        fontSize: AppTheme.fontSmall,
-                        fontWeight: FontWeight.w600,
-                        color: context.textPrimary),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      for (final b in _visibleBooks) _buildBookCard(b),
-    ];
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+            child: Text(
+                [
+                  if (showSemester) _semester!,
+                  if (_fromCache) _source,
+                ].join(' · '),
+                style: muted)),
+    ]);
+  }
+
+  Widget _emptyState({required bool searching}) {
+    if (searching) {
+      return AppEmptyState(
+          variant: EmptyArtVariant.search,
+          compact: true,
+          title: S.tr('没有找到匹配的教材'),
+          actionLabel: S.tr('清除搜索'),
+          onAction: () {
+            FocusScope.of(context).unfocus();
+            setState(_search.clear);
+          });
+    }
+    if (_loading && _books.isEmpty) {
+      return Padding(
+          padding: const EdgeInsets.fromLTRB(28, 60, 28, 8),
+          child: Column(children: [
+            const CircularProgressIndicator(strokeWidth: 2.5),
+            const SizedBox(height: 14),
+            Text(S.trArgs('正在获取教材信息，已等待 {n} 秒', {'n': _seconds}),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: AppTheme.fontSmall, color: context.textSecondary))
+          ]));
+    }
+    if (_errorText != null && _books.isEmpty) {
+      return AppEmptyState(
+          variant: EmptyArtVariant.offline,
+          title: _errorText!,
+          actionLabel: S.tr('重新获取'),
+          onAction: _query);
+    }
+    final course = widget.courseName?.trim() ?? '';
+    return AppEmptyState(
+        variant: EmptyArtVariant.book,
+        title: S.tr('暂无教材'),
+        subtitle: course.isNotEmpty
+            ? S.trArgs('本学期未查到「{course}」的教材', {'course': course})
+            : S.tr('本学期没有查到教材预订记录'),
+        actionLabel: S.tr('选择学期'),
+        onAction: _canQuery ? _pickSemester : null);
+  }
+
+  static String _field(Map<String, dynamic> row, String key) =>
+      row[key]?.toString().trim() ?? '';
+
+  List<Map<String, dynamic>> _matches(List<Map<String, dynamic>> books) {
+    final query = _search.text.trim().toLowerCase();
+    if (query.isEmpty) return books;
+    final words = query.split(RegExp(r'\s+'));
+    return books.where((b) {
+      final text = ['name', 'book', 'teacher']
+          .map((k) => _field(b, k))
+          .join(' ')
+          .toLowerCase();
+      return words.every(text.contains);
+    }).toList();
   }
 
   /// 实际展示的教材：**只保留「当前选中的学期」且「确实有教材」的条目**。
@@ -424,18 +483,18 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
   /// 过滤刻意保守：**只有条目确实带了学期字段、且与选中值不一致时才剔除**；
   /// 拿不到学期字段的条目一律保留 —— 否则一旦教务返回的字段名对不上，会把内容全过滤光。
   List<Map<String, dynamic>> get _visibleBooks {
-    final sem = _xnm.trim();
-    final term = _xqm.trim();
+    final sem = _term.xnm;
+    final term = _term.xqm;
     final filtered = _books.where((b) {
       if (widget.courseName != null &&
-          (b['name'] ?? '').toString().trim() != widget.courseName) {
+          _field(b, 'name') != widget.courseName!.trim()) {
         return false;
       }
       // ① 没有教材信息 → 不显示
-      if ((b['book'] ?? '').toString().trim().isEmpty) return false;
+      if (_field(b, 'book').isEmpty) return false;
       // ② 学期不匹配 → 不显示（字段缺失时不参与判断）
-      final bs = (b['semester'] ?? '').toString().trim();
-      final bt = (b['term'] ?? '').toString().trim();
+      final bs = _field(b, 'semester');
+      final bt = _field(b, 'term');
       if (bs.isNotEmpty && !_sameSemester(bs, sem)) return false;
       if (bt.isNotEmpty && !_sameTerm(bt, term)) return false;
       return true;
@@ -456,8 +515,8 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
   static bool _sameTerm(String got, String want) {
     if (got == want) return true;
     int? norm(String s) {
-      if (s.contains('一') || s == '1' || s == '3') return 1;
-      if (s.contains('二') || s == '2' || s == '12') return 2;
+      if (s.contains('一') || s == '第1学期' || s == '1' || s == '3') return 1;
+      if (s.contains('二') || s == '第2学期' || s == '2' || s == '12') return 2;
       return null;
     }
 
@@ -466,116 +525,93 @@ class _TextbookPageState extends ConsumerState<TextbookPage> {
     return g != null && g == w;
   }
 
-  /// 单条教材卡片：课程名 + 征订状态 / 性质·教师 / 教材信息 / 上课地点。
   Widget _buildBookCard(Map<String, dynamic> b) {
+    final t = context.tokens;
     final muted = context.textSecondary;
-    final name = (b['name'] ?? '').toString().trim();
-    final teacher = (b['teacher'] ?? '').toString().trim();
-    final nature = (b['nature'] ?? '').toString().trim();
-    final book = (b['book'] ?? '').toString().trim();
-    final classroom = (b['classroom'] ?? '').toString().trim();
-    final status = (b['status'] ?? '').toString().trim();
+    final name = _field(b, 'name');
+    final teacher = _field(b, 'teacher');
+    final nature = _field(b, 'nature');
+    final book = _field(b, 'book');
+    final copied = identical(_copied, b);
+    final room = _field(b, 'classroom');
+    final status = _field(b, 'status');
     final meta = [
       if (nature.isNotEmpty) nature,
-      if (teacher.isNotEmpty) teacher,
+      if (teacher.isNotEmpty) teacher
     ].join(' · ');
-
+    final ink = t.isAiry ? t.actionInk : context.actionColor;
+    final small =
+        TextStyle(color: muted, fontSize: AppTheme.fontSmall, height: 1.45);
     return AppCard(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      radius: AppTheme.radiusMd,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  name.isEmpty ? S.tr('未知课程') : name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontTitle,
-                    fontWeight: FontWeight.w700,
-                    color: context.textPrimary,
-                  ),
-                ),
-              ),
-              if (status.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: muted.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  ),
-                  child: Text(status,
-                      style: TextStyle(
-                          fontSize: AppTheme.fontSmall,
-                          fontWeight: FontWeight.w600,
-                          color: muted)),
-                ),
-              ],
-            ],
-          ),
+        radius: t.isAiry ? AppTheme.radiusLg : AppTheme.radiusMd,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        margin: const EdgeInsets.only(bottom: 12),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(name.isEmpty ? S.tr('未知课程') : name,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontTitle,
+                        fontWeight: FontWeight.w700,
+                        color: context.textPrimary)),
+                if (status.isNotEmpty)
+                  Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                          color: muted.withValues(alpha: .09),
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSm)),
+                      child: Text(status,
+                          style: small.copyWith(fontWeight: FontWeight.w500))),
+              ]),
           if (meta.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.school_outlined, size: 15, color: muted),
+            const SizedBox(height: 4),
+            Text(meta, style: small),
+          ],
+          const SizedBox(height: 10),
+          Container(
+              decoration: t.isAiry
+                  ? BoxDecoration(
+                      color: t.actionInk
+                          .withValues(alpha: context.isDark ? .11 : .055),
+                      borderRadius: BorderRadius.circular(t.radiusSm))
+                  : null,
+              padding: t.isAiry ? const EdgeInsets.only(left: 10) : null,
+              child: Row(children: [
+                Icon(Icons.auto_stories_outlined, size: 18, color: ink),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(meta,
-                      style:
-                          TextStyle(fontSize: AppTheme.fontBody, color: muted)),
-                ),
-              ],
-            ),
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(book,
+                            style: TextStyle(
+                                color: context.textPrimary,
+                                fontSize: AppTheme.fontBody,
+                                height: 1.45)))),
+                Semantics(
+                    liveRegion: copied,
+                    child: IconButton(
+                        onPressed: () => _copyBook(b),
+                        tooltip: S.tr(copied ? '已复制教材信息' : '复制教材信息'),
+                        icon: Icon(
+                            copied ? Icons.check_rounded : Icons.copy_rounded,
+                            color: ink,
+                            size: copied ? 23 : 18)))
+              ])),
+          if (room.isNotEmpty) ...[
+            const SizedBox(height: 9),
+            Row(children: [
+              Icon(Icons.place_outlined, color: muted, size: 16),
+              const SizedBox(width: 4),
+              Expanded(child: Text(room, style: small))
+            ]),
           ],
-          if (book.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.menu_book_outlined, size: 15, color: muted),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(book,
-                      style:
-                          TextStyle(fontSize: AppTheme.fontBody, color: muted)),
-                ),
-              ],
-            ),
-          ],
-          if (classroom.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Icon(Icons.place_outlined, size: 15, color: muted),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(classroom,
-                      style:
-                          TextStyle(fontSize: AppTheme.fontBody, color: muted)),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _emptyState() {
-    return EmptyState(
-      icon: Icons.menu_book_rounded,
-      // 教材 → 一本翻开的书。
-      artVariant: EmptyArtVariant.book,
-      message: S.tr('暂无教材'),
-      hint: _semester == null
-          ? S.tr('点右上角刷新获取本学期教材')
-          : S.trArgs('{semester} 暂无教材预订信息', {'semester': _semester}),
-    );
+        ]));
   }
 }

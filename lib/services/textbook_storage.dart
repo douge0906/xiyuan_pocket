@@ -38,11 +38,27 @@ class TextbookStorage {
     return {};
   }
 
-  static Future<List<Map<String, dynamic>>> loadBooks(
-      {String? year, String? term}) async {
-    final rows = (await _read(year, term))['books'];
-    return rows is List ? rows.whereType<Map<String, dynamic>>().toList() : [];
+  /// 同一次解码读取列表和来源。刷新与读取并发时，不会把旧列表配上新时间。
+  static Future<
+      ({
+        List<Map<String, dynamic>> books,
+        String? semester,
+        DateTime? updatedAt
+      })> loadSnapshot({String? year, String? term}) async {
+    final raw = await _read(year, term);
+    final rows = raw['books'];
+    return (
+      books: rows is List
+          ? rows.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[],
+      semester: raw['semester']?.toString(),
+      updatedAt: DateTime.tryParse(raw['at'].toString()),
+    );
   }
+
+  static Future<List<Map<String, dynamic>>> loadBooks(
+          {String? year, String? term}) async =>
+      (await loadSnapshot(year: year, term: term)).books;
 
   static Future<String?> loadSemester({String? year, String? term}) async =>
       (await _read(year, term))['semester']?.toString();

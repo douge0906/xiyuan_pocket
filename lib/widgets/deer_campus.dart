@@ -11,6 +11,7 @@ enum CampusScene {
   classroom(EmptyArtVariant.classroom),
   study(EmptyArtVariant.book),
   calendar(EmptyArtVariant.calendar),
+  textbooks(EmptyArtVariant.book),
   electricity(null);
 
   const CampusScene(this.prop);
@@ -85,6 +86,8 @@ extension _CampusDrawing on _DeerDrawing {
         _notebooks();
       case CampusScene.card:
         _payCard();
+      case CampusScene.textbooks:
+        _textbooks();
       case CampusScene.calendar:
         _calendar();
       case CampusScene.study:
@@ -239,6 +242,52 @@ extension _CampusDrawing on _DeerDrawing {
           ..lineTo(181, 39),
         _teal,
         4);
+  }
+
+  void _textbooks() {
+    // 暖色台灯照向翻开的课本。左侧书脊与书签不盖住鹿角。
+    c.save();
+    c.translate(18, 114);
+    c.rotate(-.055);
+    rect(-4, -51, 15, 53, 3, _teal);
+    rect(-1, -43, 9, 3, 1, _mint);
+    rect(-1, -7, 9, 3, 1, _mint);
+    rect(12, -63, 16, 65, 3, _rose);
+    rect(16, -56, 8, 20, 2, _white);
+    line(17, -10, 23, -10, _white, 2.5);
+    c.restore();
+    c.save();
+    c.translate(48, 114);
+    c.rotate(.22);
+    rect(-5, -51, 15, 52, 3, _gold);
+    rect(-2, -43, 9, 3, 1, _amber);
+    rect(-2, -36, 9, 3, 1, _amber);
+    c.restore();
+    oval(161, 112, 54, 11, _amber);
+    line(165, 110, 180, 78, _teal, 6);
+    line(180, 78, 160, 51, _teal, 6);
+    oval(180, 78, 11, 11, _mint);
+    oval(180, 78, 5, 5, _white);
+    c.save();
+    c.translate(153, 56);
+    c.rotate(.45);
+    oval(0, 14, 40, 38, _gold.withValues(alpha: dark ? .20 : .28));
+    oval(0, 10, 17, 17, _gold);
+    rect(-5, -18, 10, 9, 4, _amber);
+    fill(
+        Path()
+          ..moveTo(-21, 8)
+          ..lineTo(-11, -9)
+          ..quadraticBezierTo(0, -18, 11, -9)
+          ..lineTo(21, 8)
+          ..close(),
+        _amber);
+    line(-20, 8, 20, 8, _gold, 5);
+    line(7, -4, 12, 3, _white, 3);
+    c.restore();
+    sparkle(28, 34, 10, _gold);
+    sparkle(182, 42, 7, _rose);
+    sparkle(150, 89, 6, _gold);
   }
 
   void _calendar() {
