@@ -1,4 +1,6 @@
 import '../../widgets/empty_state_art.dart';
+import '../../widgets/campus_card_header.dart';
+import '../../widgets/deer_art.dart';
 import '../../widgets/feature_tip.dart';
 import '../../services/study_agenda.dart';
 import '../../services/storage_service.dart';
@@ -19,22 +21,23 @@ import '../../widgets/app_card.dart';
 /// 数据取自学校官方《2026～2027学年校历》，两学期各 25 行（周次行 + 假期行）。
 /// 配色沿用官方校历的习惯并映射到 App 语义色：
 ///   - 周一~周五：正文色；周六/周日：红色；假期期间的 7 天全部红色
-///   - 周次 / 寒假 / 暑假：蓝色（info），与官方一致
-///   - 今天：蓝色实心圆（沿用 App 日期选择器的圆形高亮语言）
+///   - 周次 / 寒假 / 暑假与今天的圆形标记沿用信息色，轻盈紫试用时使用主题色。
 ///
-/// 2026-12-11：视觉层重做。数据、学期判定、当前周判定全部不变，只做三件事：
-///   1) 把写死的颜色/字号/间距换成 `AppTheme` 与 `context` 语义令牌；
-///   2) 顶部概览卡改成「学年 + 学期 + 当前周 + 进度」的一行信息；
-///   3) 学期切换换成带滑块的 segmented，表格当前周加左侧竖条，图例换真色块。
 class XylCalendarPage extends StatefulWidget {
-  const XylCalendarPage({super.key, this.monthly = false});
+  const XylCalendarPage(
+      {super.key,
+      this.monthly = false,
+      this.now = DateTime.now,
+      this.loadAgenda = StudyAgenda.load});
+  final DateTime Function() now;
+  final Future<StudyAgenda> Function() loadAgenda;
   final bool monthly;
 
   @override
   State<XylCalendarPage> createState() => _XylCalendarPageState();
 }
 
-/// 一行 = 一周。month 仅在该月第一行填字，其余留空（与官方校历合并单元格一致）。
+/// 每行一周，跨月时按实际日期展示两个月。
 class _CalRow {
   final String month;
   final String week;
@@ -53,7 +56,8 @@ class _CalRow {
   });
 }
 
-class _XylCalendarPageState extends State<XylCalendarPage> {
+class _XylCalendarPageState extends State<XylCalendarPage>
+    with WidgetsBindingObserver {
   /// 第一学期第一行（含开学前那一周）的周一。
   static final DateTime _term1Start = DateTime(2026, 8, 31);
   static final DateTime _term2Start = DateTime(2027, 2, 22);
@@ -144,8 +148,8 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
   void initState() {
     super.initState();
     _monthly = widget.monthly;
-    _term = _resolveDefaultTerm();
-    _selectTerm(_term);
+    WidgetsBinding.instance.addObserver(this);
+    _selectTerm(_termFor(_today) ?? 0);
     StorageService.accountRevision.addListener(_refreshAgenda);
     ExamStorage.revision.addListener(_refreshAgenda);
     todoChanges.addListener(_refreshAgenda);
@@ -159,88 +163,260 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
   late DateTime _month;
   @override
   void dispose() {
+    _scroll.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     StorageService.accountRevision.removeListener(_refreshAgenda);
     ExamStorage.revision.removeListener(_refreshAgenda);
     todoChanges.removeListener(_refreshAgenda);
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      setState(() {});
+      _refreshAgenda();
+    }
+  }
+
   Future<void> _refreshAgenda() async {
     final seq = ++_seq;
     if (_agenda != null) setState(() => _agenda = null);
-    final a = await StudyAgenda.load();
+    if (!_personal) return;
+    final a = await widget.loadAgenda();
     if (mounted && seq == _seq) setState(() => _agenda = a);
   }
 
+  bool get _english => AppLocale.current == AppLanguage.en;
+  final _todayAnchor = GlobalKey();
+  final _scroll = ScrollController();
+  Color get _calendarAccent =>
+      context.tokens.isAiry ? context.tokens.ctaFill : context.infoColor;
+  DateTime get _today => DateUtils.dateOnly(widget.now());
   DateTime get _last =>
       DateUtils.addDaysToDate(_termStart, 7 * _rows.length - 1);
+  DateTime get _vacation => DateUtils.addDaysToDate(
+      _termStart, _rows.indexWhere((r) => r.vacation) * 7);
+
+  static int _days(DateTime from, DateTime to) =>
+      DateTime.utc(to.year, to.month, to.day)
+          .difference(DateTime.utc(from.year, from.month, from.day))
+          .inDays;
+
+  static int? _termFor(DateTime date) {
+    for (var i = 0; i < 2; i++) {
+      final start = i == 0 ? _term1Start : _term2Start;
+      final span = (i == 0 ? _term1 : _term2).length * 7;
+      final delta = _days(start, date);
+      if (delta >= 0 && delta < span) return i;
+    }
+    return null;
+  }
+
   void _selectTerm(int term) {
     _term = term;
-    final today = DateUtils.dateOnly(DateTime.now());
+    final today = _today;
     final initial = today.isBefore(_termStart) || today.isAfter(_last)
         ? DateUtils.addDaysToDate(_termStart, 6)
         : today;
     _month = DateTime(initial.year, initial.month);
   }
 
+  void _goToday() {
+    final term = _termFor(_today);
+    if (term == null) return;
+    setState(() => _selectTerm(term));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _todayAnchor.currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(target,
+          alignment: .4,
+          curve: AppTheme.curveStandard,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : UiPrefs.dur(const Duration(milliseconds: 280)));
+    });
+  }
+
+  String _monthName(int n) => _english
+      ? const [
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec'
+        ][n - 1]
+      : '$n';
+
+  String _dateLabel(DateTime date) =>
+      S.trArgs('{m} 月 {d} 日', {'m': _monthName(date.month), 'd': date.day});
+
+  String _status() {
+    final today = _today;
+    if (today.isBefore(_termStart)) return S.tr('尚未开始');
+    if (today.isAfter(_last)) return S.tr('已结束');
+    final row = _rows[_days(_termStart, today) ~/ 7];
+    if (row.vacation) return S.tr(row.week);
+    if (row.week.isEmpty) return S.tr('报到周');
+    return S.trArgs('第 {n} 周', {'n': row.week});
+  }
+
+  int? _currentWeekIndex() {
+    final days = _days(_termStart, _today);
+    return days < 0 || days >= 7 * _rows.length
+        ? null
+        : int.tryParse(_rows[days ~/ 7].week);
+  }
+
+  List<String> _reminders() {
+    final today = _today;
+    final vacation = _vacation;
+    final days = _days(today, vacation);
+    final items = <String>[];
+    if (days == 1) {
+      items.add(S.tr(_term == 0 ? '明天放寒假' : '明天放暑假'));
+    } else if (days > 1) {
+      items.add(S.trArgs(_term == 0 ? '距寒假 {n} 天' : '距暑假 {n} 天', {'n': days}));
+    }
+    if (!_personal || _agenda == null || days <= 0) return items;
+    for (final exam in ExamStorage.upcoming(_agenda!.exams, widget.now())) {
+      final date = DateUtils.addDaysToDate(today, exam.daysLeft);
+      if (exam.daysLeft < 0 ||
+          date.isBefore(_termStart) ||
+          !date.isBefore(vacation)) {
+        continue;
+      }
+      final diff = _days(today, CourseStorage.mondayOf(date));
+      items.add(diff <= 0
+          ? S.tr('本周有考试')
+          : diff <= 7
+              ? S.tr('下周有考试')
+              : S.trArgs('距最近考试周 {n} 天', {'n': diff}));
+      break;
+    }
+    return items;
+  }
+
+  Widget _personalToggle() {
+    final missing =
+        _agenda?.unavailable.map(S.tr).join(_english ? ', ' : '、') ?? '';
+    return SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(S.tr('个人日程')),
+        subtitle: Text(!_personal
+            ? S.tr('个人日程已隐藏')
+            : _agenda == null
+                ? S.tr('正在读取本机日程')
+                : missing.isNotEmpty
+                    ? S.trArgs('{items}暂不可用', {'items': missing})
+                    : S.tr(_monthly ? '圆点表示当天有课程、考试或未完成待办' : '点日期查看课表或加待办')),
+        value: _personal,
+        onChanged: (v) {
+          setState(() => _personal = v);
+          _refreshAgenda();
+        });
+  }
+
+  Widget _dateButton(DateTime date,
+      {required Widget child,
+      required bool today,
+      String? holiday,
+      bool marked = false}) {
+    return Semantics(
+      key: today ? _todayAnchor : null,
+      button: true,
+      label: [
+        _dateLabel(date),
+        if (today) S.tr('今天'),
+        if (holiday != null) S.tr(holiday),
+        if (marked) S.tr('有日程')
+      ].join(' · '),
+      child: InkWell(
+        onTap: () => _openDay(date),
+        borderRadius: BorderRadius.circular(context.tokens.radiusSm),
+        child: ExcludeSemantics(child: child),
+      ),
+    );
+  }
+
   Widget _monthView(BuildContext context) {
     final next = DateTime(_month.year, _month.month + 1);
     final offset = _month.weekday - 1;
     final count = DateUtils.getDaysInMonth(_month.year, _month.month);
+    final todayDate = _today;
+    final accent = _calendarAccent;
+    final holidays = <String>[];
+
     Widget cell(int n) {
       if (n < 1 || n > count) return const SizedBox.shrink();
       final date = DateTime(_month.year, _month.month, n);
       if (date.isBefore(_termStart) || date.isAfter(_last)) {
         return const SizedBox.shrink();
       }
-      final row = _rows[date.difference(_termStart).inDays ~/ 7];
+      final row = _rows[_days(_termStart, date) ~/ 7];
       final holiday =
           row.holidayCol == date.weekday - 1 ? row.holidayName : null;
+      if (holiday != null) {
+        holidays.add('${_dateLabel(date)} · ${S.tr(holiday)}');
+      }
       final marked = _personal && (_agenda?.day(date).isNotEmpty ?? false);
-      final today = DateUtils.isSameDay(date, DateTime.now());
-      return Semantics(
-          button: true,
-          label: '${date.month} 月 $n 日 ${holiday ?? ''} ${marked ? '有日程' : ''}',
-          child: InkWell(
-              onTap: () => _openDay(date),
-              child: Container(
-                  decoration: BoxDecoration(
-                      color: today
-                          ? context.actionColor.withValues(alpha: .12)
-                          : null,
-                      borderRadius:
-                          BorderRadius.circular(context.tokens.radiusMd)),
-                  padding: const EdgeInsets.symmetric(vertical: 7),
-                  child: Column(children: [
-                    FittedBox(
-                        child: Text(holiday ?? '$n',
-                            style: TextStyle(
-                                fontWeight:
-                                    today ? FontWeight.w800 : FontWeight.w500,
-                                color: row.vacation ||
-                                        date.weekday > 5 ||
-                                        holiday != null
-                                    ? context.dangerColor
-                                    : context.textPrimary))),
-                    const SizedBox(height: 4),
-                    Container(
-                        height: 5,
-                        width: 5,
-                        decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: marked
-                                ? context.infoColor
-                                : Colors.transparent))
-                  ]))));
+      final today = DateUtils.isSameDay(date, todayDate);
+      final red = row.vacation || date.weekday > 5 || holiday != null;
+      return _dateButton(date,
+          today: today,
+          holiday: holiday,
+          marked: marked,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child:
+                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Container(
+                  height: 34,
+                  width: 34,
+                  alignment: Alignment.center,
+                  decoration: today
+                      ? BoxDecoration(shape: BoxShape.circle, color: accent)
+                      : null,
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('$n',
+                          style: TextStyle(
+                              fontSize: AppTheme.fontBody,
+                              fontWeight: today || holiday != null
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: today
+                                  ? AppTheme.foregroundOn(accent)
+                                  : red
+                                      ? context.dangerColor
+                                      : context.textPrimary)))),
+              SizedBox(
+                  height: 9,
+                  child: Center(
+                      child: Container(
+                          width: 5,
+                          height: 5,
+                          decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: marked ? accent : Colors.transparent))))
+            ]),
+          ));
     }
 
     return AppCard(
         radius: AppTheme.radiusLg,
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
         child: Column(children: [
           Row(children: [
             IconButton(
-                tooltip: '上月',
+                tooltip: S.tr('上月'),
                 onPressed: _month.isAfter(_termStart)
                     ? () => setState(
                         () => _month = DateTime(_month.year, _month.month - 1))
@@ -249,55 +425,63 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
             Expanded(
                 child: Center(
                     child: FittedBox(
-                        child: Text('${_month.year} 年 ${_month.month} 月',
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                            S.trArgs('{year} 年 {m} 月', {
+                              'year': _month.year,
+                              'm': _monthName(_month.month)
+                            }),
                             style: const TextStyle(
+                                fontSize: AppTheme.fontTitle,
                                 fontWeight: FontWeight.w700))))),
             IconButton(
-                tooltip: '下月',
+                tooltip: S.tr('下月'),
                 onPressed: next.isAfter(_last)
                     ? null
                     : () => setState(() => _month = next),
                 icon: const Icon(Icons.chevron_right)),
           ]),
-          Row(children: [
-            for (final d in '一二三四五六日'.split(''))
-              Expanded(
-                  child: Center(
-                      child: Text(d,
-                          style: TextStyle(color: context.textSecondary))))
-          ]),
+          _weekdayRow(month: true),
+          const SizedBox(height: 5),
           for (int start = 1 - offset; start <= count; start += 7)
             Row(children: [
               for (int i = 0; i < 7; i++) Expanded(child: cell(start + i))
             ]),
-          SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('个人日程'),
-              subtitle: Text(_agenda == null
-                  ? '正在读取本机日程'
-                  : _agenda!.unavailable.isEmpty
-                      ? '圆点表示当天有课程、考试或未完成待办'
-                      : '${_agenda!.unavailable.join('、')}暂不可用'),
-              value: _personal,
-              onChanged: (v) => setState(() => _personal = v)),
+          if (holidays.isNotEmpty)
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(holidays.join('    '),
+                    style: TextStyle(
+                        color: context.dangerColor,
+                        fontSize: AppTheme.fontSmall,
+                        fontWeight: FontWeight.w600))),
+          Divider(color: context.borderColor, height: 14),
+          _personalToggle(),
         ]));
   }
 
   Future<void> _openDay(DateTime date) async {
-    final row = _rows[date.difference(_termStart).inDays ~/ 7];
+    final row = _rows[_days(_termStart, date) ~/ 7];
     final epoch = StorageService.accountRevision.value;
     if (_personal && _agenda == null) {
       await _refreshAgenda();
-      if (!mounted || epoch != StorageService.accountRevision.value) return;
+      if (!mounted ||
+          epoch != StorageService.accountRevision.value ||
+          _termFor(date) != _term ||
+          _agenda == null) {
+        return;
+      }
     }
     final result = await showDialog<int>(
         context: context,
         builder: (ctx) => ActionPanel(
-            title: '${date.month} 月 ${date.day} 日',
+            title: _dateLabel(date),
             caption: [
               if (row.week.isNotEmpty)
-                row.vacation ? row.week : '第 ${row.week} 周',
-              if (row.holidayCol == date.weekday - 1) row.holidayName!
+                row.vacation
+                    ? S.tr(row.week)
+                    : S.trArgs('第 {n} 周', {'n': row.week}),
+              if (row.holidayCol == date.weekday - 1) S.tr(row.holidayName!)
             ].join(' · '),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -313,10 +497,10 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
                               children: [
                                 if (lines.isEmpty)
                                   _agenda == null
-                                      ? const Text('正在读取本机日程')
-                                      : const AppEmptyState(
+                                      ? Text(S.tr('正在读取本机日程'))
+                                      : AppEmptyState(
                                           variant: EmptyArtVariant.calendar,
-                                          title: '当天暂无可显示的日程',
+                                          title: S.tr('当天暂无可显示的日程'),
                                           compact: true),
                                 for (final line in lines)
                                   Padding(
@@ -329,11 +513,11 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
                   FilledButton.icon(
                       onPressed: () => Navigator.pop(ctx, 1),
                       icon: const Icon(Icons.calendar_view_week_outlined),
-                      label: const Text('查看该周课表')),
+                      label: Text(S.tr('查看该周课表'), textAlign: TextAlign.center)),
                   TextButton.icon(
                       onPressed: () => Navigator.pop(ctx, 2),
                       icon: const Icon(Icons.add_task),
-                      label: const Text('添加待办'))
+                      label: Text(S.tr('添加待办'), textAlign: TextAlign.center))
                 ])));
     if (!mounted || epoch != StorageService.accountRevision.value) return;
     if (result == 2) await openTodoDraft(context, date: date);
@@ -346,107 +530,140 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
 
   DateTime get _termStart => _term == 0 ? _term1Start : _term2Start;
 
-  /// 今天落在哪个学期就默认显示哪个学期，都不在则显示第一学期。
-  int _resolveDefaultTerm() {
-    final now = DateUtils.dateOnly(DateTime.now());
-    for (var i = 0; i < 2; i++) {
-      final rows = i == 0 ? _term1 : _term2;
-      final start = i == 0 ? _term1Start : _term2Start;
-      final end = start.add(Duration(days: rows.length * 7 - 1));
-      if (!now.isBefore(start) && !now.isAfter(end)) return i;
-    }
-    return 0;
-  }
-
-  /// 当前教学周（1 起）。今天不在教学周内返回 null。
-  int? _currentWeekIndex() {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    for (var i = 0; i < _rows.length; i++) {
-      final monday = _termStart.add(Duration(days: i * 7));
-      final inRow = !today.isBefore(monday) &&
-          today.isBefore(monday.add(const Duration(days: 7)));
-      if (!inRow) continue;
-      final int? w = int.tryParse(_rows[i].week);
-      if (w == null) return null; // 假期行
-      // 开学前那一周（week 为空）不计周次
-      return _rows[i].week.isEmpty ? null : w;
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
+    final airy = t.isAiry;
+    final reminders = _reminders();
+    final gap = airy ? 12.0 : AppTheme.gapMd;
     return StyledPageScaffold(
       appBar: AppBar(
         actions: [
-          FeatureTip(FeatureHelp.calendar, child: TextButton(
-              onPressed: () => setState(() => _monthly = !_monthly),
-              child: Text(_monthly ? '学期视图' : '月视图')))
+          if (_termFor(_today) != null)
+            IconButton(
+                tooltip: S.tr('回到今天'),
+                onPressed: _goToday,
+                icon: const Icon(Icons.today_rounded)),
+          FeatureTip(FeatureHelp.calendar,
+              child: TextButton(
+                  onPressed: () {
+                    _scroll.jumpTo(0);
+                    setState(() => _monthly = !_monthly);
+                  },
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 86),
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(S.tr(_monthly ? '学期视图' : '月视图')))))),
         ],
-        title: Text(S.tr('无锡学院校历'),
-            style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: context.styledBarColor,
-        foregroundColor: context.actionColor,
-        elevation: 0, // 2026-10-13：原 0.5 会在顶部多一道浅阴影，与全局 appBarTheme（0）不一致
+        titleSpacing: 6,
+        title: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(S.tr(_english ? '校历' : '无锡学院校历'),
+                style: const TextStyle(fontWeight: FontWeight.bold))),
+        backgroundColor: airy ? t.canvas : context.styledBarColor,
+        foregroundColor: airy ? t.ink : context.actionColor,
+        scrolledUnderElevation: airy ? 0 : null,
+        elevation: 0,
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppTheme.gapLg,
-          AppTheme.gapLg,
-          AppTheme.gapLg,
-          32,
-        ),
-        children: [
-          _buildSummaryCard(context),
-          Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Builder(builder: (_) {
-                final now = DateUtils.dateOnly(DateTime.now());
-                final vacation = _termStart.add(
-                    Duration(days: 7 * _rows.indexWhere((r) => r.vacation)));
-                final exam =
-                    ExamStorage.upcoming(_agenda?.exams ?? [], DateTime.now())
-                        .where((e) =>
-                            e.daysLeft >= 0 &&
-                            now
-                                .add(Duration(days: e.daysLeft))
-                                .isBefore(vacation) &&
-                            !now
-                                .add(Duration(days: e.daysLeft))
-                                .isBefore(_termStart))
-                        .firstOrNull;
-                final examWeek = exam == null
-                    ? null
-                    : CourseStorage.mondayOf(
-                            now.add(Duration(days: exam.daysLeft)))
-                        .difference(now)
-                        .inDays;
-                return Text([
-                  if (!vacation.isBefore(now))
-                    '距${_term == 0 ? '寒' : '暑'}假 ${vacation.difference(now).inDays} 天',
-                  if (examWeek != null)
-                    examWeek <= 0 ? '本周有考试' : '距最近考试周 $examWeek 天',
-                  '点日期查看课表或加待办'
-                ].join(' · '));
-              })),
-          const SizedBox(height: AppTheme.gapMd),
-          _buildTermSwitch(context),
-          const SizedBox(height: AppTheme.gapMd),
-          if (_monthly) _monthView(context) else _buildCalendarTable(context),
-          const SizedBox(height: AppTheme.gapMd),
-          if (!_monthly) _buildLegend(context),
-          const SizedBox(height: AppTheme.gapMd),
-          _buildNote(context),
-        ],
-      ),
+      body: SafeArea(
+          top: false,
+          child: Padding(
+              padding:
+                  EdgeInsets.symmetric(horizontal: airy ? 16 : AppTheme.gapLg),
+              child: CustomScrollView(controller: _scroll, slivers: [
+                SliverToBoxAdapter(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                      const SizedBox(height: 12),
+                      if (airy)
+                        _airyHeader(context, reminders)
+                      else ...[
+                        _buildSummaryCard(context),
+                        const SizedBox(height: 8),
+                        Text([...reminders, S.tr('点日期查看课表或加待办')].join(' · ')),
+                      ],
+                      SizedBox(height: gap),
+                      _buildTermSwitch(context),
+                      SizedBox(height: gap),
+                    ])),
+                if (_monthly)
+                  SliverToBoxAdapter(child: _monthView(context))
+                else
+                  _termSliver(context),
+                SliverToBoxAdapter(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                      if (!_monthly) ...[
+                        SizedBox(height: gap),
+                        _buildLegend(context),
+                        _personalToggle(),
+                      ],
+                      SizedBox(height: gap),
+                      _buildNote(context),
+                      const SizedBox(height: 24),
+                    ])),
+              ]))),
     );
+  }
+
+  Widget _airyHeader(BuildContext context, List<String> reminders) {
+    final t = context.tokens;
+    final week = _currentWeekIndex();
+    return AppCard(
+        radius: AppTheme.radiusLg,
+        clipBehavior: Clip.antiAlias,
+        child: CampusCardHeader(
+          scene: CampusScene.calendar,
+          actions: week == null && reminders.isEmpty
+              ? null
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (week != null)
+                    LinearProgressIndicator(
+                        semanticsLabel: S.trArgs('第 {n} 周，共 {total} 周',
+                            {'n': week, 'total': _teachingWeeks}),
+                        value: week / _teachingWeeks,
+                        minHeight: 5,
+                        color: t.ctaFill,
+                        backgroundColor: t.ctaFill.withValues(alpha: .14),
+                        borderRadius: BorderRadius.circular(4)),
+                  if (reminders.isNotEmpty) ...[
+                    if (week != null) const SizedBox(height: 7),
+                    Text(reminders.join(' · '),
+                        style: TextStyle(
+                            color: context.textSecondary,
+                            fontSize: AppTheme.fontSmall,
+                            fontWeight: FontWeight.w500)),
+                  ],
+                ]),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('2026 – 2027',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: t.actionInk,
+                        fontSize: AppTheme.fontSmall))),
+            const SizedBox(height: 4),
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(_status(),
+                    style: TextStyle(
+                        fontSize: 22,
+                        height: 1.25,
+                        fontWeight: FontWeight.w700,
+                        color: t.ink))),
+          ]),
+        ));
   }
 
   /// 顶部概览：学年 + 学期 + 当前周，右侧是本周在教学周里的位置。
   Widget _buildSummaryCard(BuildContext context) {
     final week = _currentWeekIndex();
-    final accent = context.infoColor;
+    final accent = _calendarAccent;
 
     return AppCard(
       radius: AppTheme.radiusMd,
@@ -479,11 +696,7 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
                 ),
                 const SizedBox(height: AppTheme.gapXs),
                 Text(
-                  week != null
-                      ? '${S.tr(_termNames[_term])} · ${S.trArgs('第 {n} 周', {
-                              'n': week
-                            })}'
-                      : '${S.tr(_termNames[_term])} · ${DateTime.now().isBefore(_termStart) ? '尚未开始' : DateUtils.dateOnly(DateTime.now()).isAfter(_last) ? '已结束' : DateTime.now().isBefore(_termStart.add(const Duration(days: 7))) ? '报到周' : '假期中'}',
+                  '${S.tr(_termNames[_term])} · ${_status()}',
                   style: TextStyle(
                     fontSize: AppTheme.fontSmall,
                     color: context.textSecondary,
@@ -543,204 +756,188 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     );
   }
 
-  /// 学期切换：滑块式 segmented，滑块跟手移动，避免原来的「突然变色」。
   Widget _buildTermSwitch(BuildContext context) {
     final duration = UiPrefs.dur(const Duration(milliseconds: 200));
-
+    final t = context.tokens;
     return Container(
-      height: 40,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: context.subtleFill,
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-      ),
-      child: Stack(
-        children: [
-          AnimatedAlign(
-            duration: duration,
-            curve: AppTheme.curveStandard,
-            alignment:
-                _term == 0 ? Alignment.centerLeft : Alignment.centerRight,
-            child: FractionallySizedBox(
-              widthFactor: 0.5,
-              heightFactor: 1,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: context.cardColor,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                  border: Border.all(color: context.borderColor),
-                ),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              for (var i = 0; i < 2; i++)
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _selectTerm(i)),
-                    child: Center(
-                      child: AnimatedDefaultTextStyle(
-                        duration: duration,
-                        style: TextStyle(
-                          fontSize: AppTheme.fontBody,
-                          fontWeight:
-                              _term == i ? FontWeight.w600 : FontWeight.w400,
-                          color: _term == i
-                              ? context.textPrimary
-                              : context.textSecondary,
-                        ),
-                        child: Text(S.tr(_termNames[i])),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+            color: context.subtleFill,
+            borderRadius: BorderRadius.circular(AppTheme.radiusMd)),
+        child: Stack(children: [
+          Positioned.fill(
+              child: AnimatedAlign(
+                  duration: duration,
+                  curve: AppTheme.curveStandard,
+                  alignment:
+                      _term == 0 ? Alignment.centerLeft : Alignment.centerRight,
+                  child: FractionallySizedBox(
+                      widthFactor: .5,
+                      heightFactor: 1,
+                      child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              color: context.cardColor,
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusSm),
+                              border:
+                                  Border.all(color: context.borderColor)))))),
+          Row(children: [
+            for (var i = 0; i < 2; i++)
+              Expanded(
+                  child: Semantics(
+                      button: true,
+                      selected: i == _term,
+                      child: InkWell(
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSm),
+                          onTap: () => setState(() => _selectTerm(i)),
+                          child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 9),
+                              constraints: const BoxConstraints(minHeight: 42),
+                              alignment: Alignment.center,
+                              child: Text(S.tr(_termNames[i]),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: AppTheme.fontBody,
+                                      fontWeight: i == _term
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: i == _term
+                                          ? (t.isAiry
+                                              ? t.actionInk
+                                              : context.textPrimary)
+                                          : context.textSecondary))))))
+          ])
+        ]));
   }
 
-  Widget _buildCalendarTable(BuildContext context) {
-    return AppCard(
-      radius: AppTheme.radiusMd,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppTheme.gapSm,
-        vertical: AppTheme.gapMd,
-      ),
-      child: Column(
-        children: [
-          _buildWeekdayHeader(context),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppTheme.gapXs),
-            child: Divider(height: 1, thickness: 1, color: context.borderColor),
-          ),
-          // 大字体模式下用户把系统字号拉到最大时，表格行高固定 36，会溢出。
-          // 这里对表格做上限 1.15 的缩放钳制：不影响正文页，只保住表格可读。
-          MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.15,
-            child: Column(
-              children: [
-                for (var i = 0; i < _rows.length; i++)
-                  _buildWeekRow(context, _rows[i], i),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  Widget _termSliver(BuildContext context) {
+    final t = context.tokens;
+    final today = _today;
+    final header = Column(mainAxisSize: MainAxisSize.min, children: [
+      _weekdayRow(),
+      Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Divider(height: 1, thickness: 1, color: context.borderColor)),
+    ]);
+    // 学期表每行有九列。仅密集表格限制放大倍数，点日期后可查看完整信息。
+    final grid = MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: Column(children: [
+          for (var i = 0; i < _rows.length; i++)
+            _buildWeekRow(context, _rows[i], i, today),
+        ]));
+    if (!t.isAiry) {
+      return SliverToBoxAdapter(
+          child: AppCard(
+              radius: AppTheme.radiusMd,
+              padding: const EdgeInsets.symmetric(
+                  horizontal: AppTheme.gapSm, vertical: AppTheme.gapMd),
+              child: Column(children: [header, grid])));
+    }
+    // 回到学期末或直接跳到今天时，星期仍和日期列对齐。
+    return SliverMainAxisGroup(slivers: [
+      PinnedHeaderSliver(
+          child: Container(
+              decoration: BoxDecoration(
+                  color: t.surface,
+                  borderRadius:
+                      BorderRadius.vertical(top: Radius.circular(t.radiusLg))),
+              padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+              child: header)),
+      SliverToBoxAdapter(
+          child: Container(
+              decoration: BoxDecoration(
+                  color: t.surface,
+                  borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(t.radiusLg))),
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+              child: grid)),
+    ]);
   }
 
-  Widget _buildWeekdayHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppTheme.gapXs),
-      child: Row(
-        children: [
-          const SizedBox(width: 4),
-          const SizedBox(width: _monthW),
-          const SizedBox(width: _weekW),
-          for (final w in const ['一', '二', '三', '四', '五', '六', '日'])
-            Expanded(
-              child: Center(
-                child: Text(
-                  S.tr(w),
-                  style: TextStyle(
+  Widget _weekdayRow({bool month = false}) {
+    Widget label(String name) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(S.tr(name),
+                style: TextStyle(
                     fontSize: AppTheme.fontCaption,
                     fontWeight: FontWeight.w500,
-                    color: context.textTertiary,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+                    color: context.textSecondary))));
+    return Row(children: [
+      if (!month) ...[
+        const SizedBox(width: 4),
+        SizedBox(width: _monthW, child: label(_english ? 'Mo.' : '月')),
+        SizedBox(width: _weekW, child: label(_english ? 'Wk' : '周')),
+      ],
+      for (final day in '一二三四五六日'.split(''))
+        Expanded(child: Center(child: label(day))),
+    ]);
   }
 
-  Widget _buildWeekRow(BuildContext context, _CalRow row, int rowIndex) {
-    final accent = context.infoColor;
-    final monday = _termStart.add(Duration(days: rowIndex * 7));
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+  Widget _weekLabel(double width, String name, {bool accent = false}) {
+    return SizedBox(
+        width: width,
+        child: Center(
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(name,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: accent ? _calendarAccent : context.textSecondary,
+                      fontSize:
+                          accent ? AppTheme.fontSmall : AppTheme.fontCaption,
+                      fontWeight: accent ? FontWeight.w600 : FontWeight.w500,
+                    )))));
+  }
 
-    var isCurrentWeek = false;
-    for (var i = 0; i < 7; i++) {
-      if (_sameDay(monday.add(Duration(days: i)), today)) {
-        isCurrentWeek = true;
-        break;
-      }
-    }
-
+  Widget _buildWeekRow(
+      BuildContext context, _CalRow row, int rowIndex, DateTime today) {
+    final monday = DateUtils.addDaysToDate(_termStart, rowIndex * 7);
+    final current = _days(monday, today);
+    final selected = current >= 0 && current < 7;
+    final accent = _calendarAccent;
+    final sunday = DateUtils.addDaysToDate(monday, 6);
+    // 一周跨月时以实际日期标出两个月，避免把 12 月 30 日误读成 1 月 30 日。
+    final month = monday.month == sunday.month
+        ? (_english ? _monthName(monday.month) : row.month)
+        : _english
+            ? '${_monthName(monday.month)}–${_monthName(sunday.month)}'
+            : '${monday.month}→${sunday.month}';
     return Container(
-      height: _rowH,
-      decoration: BoxDecoration(
-        color: isCurrentWeek
-            ? accent.withValues(alpha: context.isDark ? 0.18 : 0.08)
-            : null,
-        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-      ),
-      child: Row(
-        children: [
-          // 当前周左侧竖条：整行底色之外再给一个明确的「就是这行」锚点。
-          SizedBox(
-            width: 4,
-            child: isCurrentWeek
-                ? Center(
-                    child: Container(
-                      width: 3,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(1.5),
-                      ),
-                    ),
-                  )
+        height: context.tokens.isAiry ? 44 : _rowH,
+        decoration: BoxDecoration(
+            color: selected
+                ? accent.withValues(alpha: context.isDark ? .18 : .08)
                 : null,
-          ),
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm)),
+        child: Row(children: [
           SizedBox(
-            width: _monthW,
-            child: Center(
-              child: Text(
-                S.tr(row.month),
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: AppTheme.fontCaption,
-                  fontWeight: FontWeight.w500,
-                  color: context.textTertiary,
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            width: _weekW,
-            child: Center(
-              child: Text(
-                S.tr(row.week),
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize:
-                      row.vacation ? AppTheme.fontCaption : AppTheme.fontSmall,
-                  fontWeight: FontWeight.w600,
-                  color: accent,
-                ),
-              ),
-            ),
-          ),
-          for (var i = 0; i < 7; i++)
+              width: 4,
+              child: selected
+                  ? Center(
+                      child: Container(
+                          width: 3,
+                          height: 18,
+                          decoration: BoxDecoration(
+                              color: accent,
+                              borderRadius: BorderRadius.circular(1.5))))
+                  : null),
+          _weekLabel(_monthW, month),
+          _weekLabel(
+              _weekW, row.vacation && _english ? 'Break' : S.tr(row.week),
+              accent: true),
+          for (int i = 0; i < 7; i++)
             Expanded(
-              child: _buildDayCell(
-                context,
-                row: row,
-                colIndex: i,
-                date: monday.add(Duration(days: i)),
-                today: today,
-              ),
-            ),
-        ],
-      ),
-    );
+                child: _buildDayCell(context,
+                    row: row,
+                    colIndex: i,
+                    date: DateUtils.addDaysToDate(monday, i),
+                    today: today)),
+        ]));
   }
 
   Widget _buildDayCell(
@@ -750,57 +947,49 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
     required DateTime date,
     required DateTime today,
   }) {
-    final accent = context.infoColor;
-    final red = context.dangerColor;
-
-    final isToday = _sameDay(date, today);
-    final isRed = row.vacation || colIndex >= 5; // 假期期间 7 天全红（官方同款）
-    final isHoliday = row.holidayCol == colIndex;
-
-    final Color numColor =
-        isToday ? Colors.white : (isRed ? red : context.textPrimary);
-
-    return InkWell(
-        onTap: () => _openDay(date),
+    final accent = _calendarAccent;
+    final holiday = row.holidayCol == colIndex ? row.holidayName : null;
+    final isToday = DateUtils.isSameDay(date, today);
+    final isRed = row.vacation || colIndex >= 5;
+    return _dateButton(date,
+        today: isToday,
+        holiday: holiday,
         child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                alignment: Alignment.center,
-                decoration: isToday
-                    ? BoxDecoration(color: accent, shape: BoxShape.circle)
-                    : null,
-                child: Text(
-                  '${row.days[colIndex]}',
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    fontWeight: isToday ? FontWeight.bold : FontWeight.w500,
-                    color: numColor,
-                  ),
-                ),
-              ),
-              if (isHoliday)
-                Text(
-                  S.tr(row.holidayName!),
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: AppTheme.fontCaption - 1, // 10，压进 36 行高且仍可读
-                    height: 1.0,
-                    fontWeight: FontWeight.w600,
-                    color: red,
-                  ),
-                ),
-            ],
-          ),
-        ));
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: isToday
+                  ? BoxDecoration(color: accent, shape: BoxShape.circle)
+                  : null,
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('${row.days[colIndex]}',
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          fontWeight:
+                              isToday ? FontWeight.w700 : FontWeight.w500,
+                          color: isToday
+                              ? AppTheme.foregroundOn(accent)
+                              : isRed
+                                  ? context.dangerColor
+                                  : context.textPrimary)))),
+          if (holiday != null)
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(_english ? S.tr('节') : S.tr(holiday),
+                    style: TextStyle(
+                        fontSize: AppTheme.fontCaption - 1,
+                        height: 1,
+                        fontWeight: FontWeight.w600,
+                        color: context.dangerColor))),
+        ])));
   }
 
   /// 颜色图例：说明红色 / 蓝色 / 圆点各代表什么。
   Widget _buildLegend(BuildContext context) {
-    final accent = context.infoColor;
+    final accent = _calendarAccent;
     final red = context.dangerColor;
 
     Widget block(Color color, {bool circle = false}) => Container(
@@ -818,13 +1007,14 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
           children: [
             mark,
             const SizedBox(width: AppTheme.gapSm),
-            Text(
+            Flexible(
+                child: Text(
               S.tr(label),
               style: TextStyle(
                 fontSize: AppTheme.fontCaption,
                 color: context.textSecondary,
               ),
-            ),
+            )),
           ],
         );
 
@@ -892,7 +1082,4 @@ class _XylCalendarPageState extends State<XylCalendarPage> {
       ),
     );
   }
-
-  static bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
 }

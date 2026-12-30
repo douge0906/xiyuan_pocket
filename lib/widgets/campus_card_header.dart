@@ -19,6 +19,7 @@ class CampusCardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = switch (scene) {
+      CampusScene.calendar => const Color(0xFF63CEC0),
       CampusScene.study => const Color(0xFFFFBD80),
       CampusScene.classroom => const Color(0xFF55D7C5),
       CampusScene.card => const Color(0xFF31C5A0),

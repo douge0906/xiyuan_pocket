@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/course_model.dart';
 import '../models/todo.dart';
 import '../repositories/todo_repository.dart';
+import 'app_locale.dart';
 import 'course_storage.dart';
 import 'exam_storage.dart';
 import 'storage_service.dart';
@@ -64,19 +65,21 @@ class StudyAgenda {
       for (final e in exams)
         if (DateUtils.isSameDay(
             ExamStorage.parseDate(e['date']?.toString()), date))
-          ['考试', e['start_time'], e['name'], e['classroom']]
+          [S.tr('考试'), e['start_time'], e['name'], e['classroom']]
               .whereType<String>()
               .where((v) => v.isNotEmpty)
               .join(' · '),
       for (final c in lessons)
-        ['第 ${c.startSlot}–${c.endSlot} 节', c.name, c.classroom]
-            .where((v) => v.isNotEmpty)
-            .join(' · '),
+        [
+          S.trArgs('第 {a}–{b} 节', {'a': c.startSlot, 'b': c.endSlot}),
+          c.name,
+          c.classroom
+        ].where((v) => v.isNotEmpty).join(' · '),
       for (final t in todos)
         if ((!t.id.startsWith('course_') || t.courseEdited) &&
             t.occursOn(date) &&
             !t.isDoneOn(date))
-          '待办 · ${t.title}'
+          '${S.tr('待办')} · ${t.title}'
     ];
   }
 }

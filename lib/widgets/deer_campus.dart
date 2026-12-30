@@ -10,6 +10,7 @@ enum CampusScene {
   card(EmptyArtVariant.wallet),
   classroom(EmptyArtVariant.classroom),
   study(EmptyArtVariant.book),
+  calendar(EmptyArtVariant.calendar),
   electricity(null);
 
   const CampusScene(this.prop);
@@ -84,6 +85,8 @@ extension _CampusDrawing on _DeerDrawing {
         _notebooks();
       case CampusScene.card:
         _payCard();
+      case CampusScene.calendar:
+        _calendar();
       case CampusScene.study:
         _study();
       case CampusScene.classroom:
@@ -236,6 +239,46 @@ extension _CampusDrawing on _DeerDrawing {
           ..lineTo(181, 39),
         _teal,
         4);
+  }
+
+  void _calendar() {
+    // 小鹿手持翻页日历。两侧的朝阳和树叶区分学期更替。
+    oval(36, 55, 35, 35, _gold);
+    for (final (x, y, dx, dy) in const [
+      (11.0, 47.0, 5.0, 2.0),
+      (19.0, 34.0, 4.0, 5.0),
+      (34.0, 27.0, 0.0, 5.0),
+      (50.0, 31.0, -2.0, 5.0),
+    ]) {
+      line(x, y, x + dx, y + dy, _amber, 3.5);
+    }
+    rect(8, 65, 55, 10, 5, _white);
+    rect(17, 58, 31, 12, 6, _white);
+    for (final (x, y, r) in const [(26.0, 95.0, -.5), (42.0, 104.0, .5)]) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(r);
+      oval(0, 0, 17, 35, _mint);
+      line(0, -4, 0, 16, _teal, 2.5);
+      c.restore();
+    }
+    c.save();
+    c.translate(161, 76);
+    c.rotate(.19);
+    rect(-22, -25, 46, 60, 6, _teal);
+    rect(-18, -29, 45, 58, 6, _mint);
+    line(-5, -16, 16, -16, _white, 4);
+    for (final i in [0, 1, 2]) {
+      final y = -5.0 + i * 10;
+      oval(-8, y, 5, 5, i == 1 ? _gold : _teal);
+      line(-1, y, 13, y, _white, 3.5);
+    }
+    c.restore();
+    line(155, 110, 173, 101, _amber, 5);
+    line(173, 101, 185, 85, _amber, 5);
+    oval(176, 98, 17, 10, _gold);
+    sparkle(166, 31, 11, _rose);
+    oval(182, 44, 6, 6, _violet);
   }
 
   void _study() {
