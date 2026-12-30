@@ -625,8 +625,9 @@ class _EmptyClassroomPageState extends ConsumerState<EmptyClassroomPage> {
                             id: '3'),
                       ],
                       caption: S.tr('按今天和所选楼号查询，课间从下一节算起。'));
-                  if (mounted && choice != null)
+                  if (mounted && choice != null) {
                     await _quick(int.parse(choice));
+                  }
                 },
         ));
   }
