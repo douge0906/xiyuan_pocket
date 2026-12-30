@@ -8,14 +8,16 @@ class _CainiaoWelcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final compact = t.isAiry &&
-        (MediaQuery.sizeOf(context).width < 360 ||
-            MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) > 17);
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
+    final compact = largeText ||
+        t.isAiry &&
+            (MediaQuery.sizeOf(context).width < 360 ||
+                MediaQuery.textScalerOf(context).scale(AppTheme.fontBody) > 17);
     final accent = t.isAiry ? t.ctaFill : context.actionColor;
     final intro = Padding(
       padding: t.isAiry
-          ? const EdgeInsets.fromLTRB(16, 8, 16, 22)
-          : const EdgeInsets.fromLTRB(20, 12, 20, 22),
+          ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
+          : const EdgeInsets.fromLTRB(20, 12, 20, 0),
       child: Column(children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(t.isAiry ? t.radiusLg : 24),
@@ -34,44 +36,51 @@ class _CainiaoWelcome extends StatelessWidget {
           ),
         ),
         SizedBox(height: compact ? 12 : 22),
-        Text(S.tr('小鹿陪你取快递'),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: context.textPrimary,
-                fontSize: AppTheme.fontDisplay,
-                fontWeight: FontWeight.w800)),
-        const SizedBox(height: 6),
+        if (!largeText) ...[
+          Text(S.tr('小鹿陪你取快递'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: context.textPrimary,
+                  fontSize: AppTheme.fontDisplay,
+                  fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+        ],
         Text(S.tr(compact ? '登录淘宝查看本人包裹' : '登录淘宝，查看你名下的驿站包裹'),
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: AppTheme.fontBody,
                 height: 1.5,
-                color: context.textSecondary)),
-        SizedBox(height: compact ? 14 : 24),
-        AppCard(
-          radius: AppTheme.radiusLg,
-          padding: EdgeInsets.all(compact ? 14 : 18),
-          child: Column(children: [
-            _WelcomeFeature(
-                icon: Icons.inventory_2_outlined,
-                color: t.isAiry ? t.actionInk : const Color(0xFF7541E4),
-                title: S.tr('按驿站取件'),
-                detail: S.tr(compact ? '按站点分组，轻点复制取件码' : '按站点分组，轻点就能复制取件码')),
-            SizedBox(height: compact ? 14 : 20),
-            _WelcomeFeature(
-                icon: Icons.image_outlined,
-                color: t.isAiry ? t.success : const Color(0xFF138779),
-                title: S.tr('查看入库照片'),
-                detail: S.tr('点开放大，核对包裹外观')),
-            SizedBox(height: compact ? 14 : 20),
-            _WelcomeFeature(
-                icon: Icons.qr_code_scanner_rounded,
-                color: t.isAiry ? t.warning : const Color(0xFFCE6B10),
-                title: S.tr('出示身份码'),
-                detail: S.tr('条形码和二维码随时切换')),
-          ]),
-        ),
+                fontWeight: largeText ? FontWeight.w600 : null,
+                color:
+                    largeText ? context.textPrimary : context.textSecondary)),
       ]),
+    );
+    final margin = t.isAiry ? 16.0 : 20.0;
+    final features = Padding(
+      padding: EdgeInsets.fromLTRB(margin, compact ? 14 : 24, margin, 22),
+      child: AppCard(
+        radius: AppTheme.radiusLg,
+        padding: EdgeInsets.all(compact ? 14 : 18),
+        child: Column(children: [
+          _WelcomeFeature(
+              icon: Icons.inventory_2_outlined,
+              color: t.isAiry ? t.actionInk : const Color(0xFF7541E4),
+              title: S.tr('按驿站取件'),
+              detail: S.tr(compact ? '按站点分组，轻点复制取件码' : '按站点分组，轻点就能复制取件码')),
+          SizedBox(height: compact ? 14 : 20),
+          _WelcomeFeature(
+              icon: Icons.image_outlined,
+              color: t.isAiry ? t.success : const Color(0xFF138779),
+              title: S.tr('查看入库照片'),
+              detail: S.tr('点开放大，核对包裹外观')),
+          SizedBox(height: compact ? 14 : 20),
+          _WelcomeFeature(
+              icon: Icons.qr_code_scanner_rounded,
+              color: t.isAiry ? t.warning : const Color(0xFFCE6B10),
+              title: S.tr('出示身份码'),
+              detail: S.tr('条形码和二维码随时切换')),
+        ]),
+      ),
     );
     final footer = Padding(
       padding: t.isAiry
@@ -120,16 +129,18 @@ class _CainiaoWelcome extends StatelessWidget {
       ]),
     );
     return LayoutBuilder(builder: (context, constraints) {
-      final short = constraints.maxHeight < 460 ||
-          MediaQuery.textScalerOf(context).scale(16) > 24;
+      // 大字或低矮窗口下，先提供登录和存储说明，再介绍用法。
+      final short = constraints.maxHeight < 460 || largeText;
       return Center(
           child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: short
                   ? SingleChildScrollView(
-                      child: Column(children: [intro, footer]))
+                      child: Column(children: [intro, footer, features]))
                   : Column(children: [
-                      Expanded(child: SingleChildScrollView(child: intro)),
+                      Expanded(
+                          child: SingleChildScrollView(
+                              child: Column(children: [intro, features]))),
                       footer,
                     ])));
     });

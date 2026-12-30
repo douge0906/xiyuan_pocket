@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:xiyuan_pocket/pages/tools/cainiao_page.dart';
 import 'package:xiyuan_pocket/services/cainiao/cainiao_store.dart';
+import 'package:xiyuan_pocket/services/app_locale.dart';
 import 'package:xiyuan_pocket/theme/app_theme.dart';
 import 'package:xiyuan_pocket/widgets/deer_art.dart';
 
@@ -23,7 +24,8 @@ void main() {
   });
   tearDown(() => AppTheme.setAiryClassic(false));
 
-  Future<void> show(WidgetTester t, {bool dark = false}) async {
+  Future<void> show(WidgetTester t,
+      {bool dark = false, double scale = 1.4}) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 690);
     addTearDown(t.view.resetDevicePixelRatio);
@@ -33,8 +35,7 @@ void main() {
       theme: (dark ? AppTheme.darkTheme : AppTheme.lightTheme)
           .copyWith(platform: TargetPlatform.android),
       builder: (ctx, child) => MediaQuery(
-        data: MediaQuery.of(ctx)
-            .copyWith(textScaler: const TextScaler.linear(1.4)),
+        data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale)),
         child: child!,
       ),
       home: const CainiaoPage(),
@@ -68,6 +69,25 @@ void main() {
       expect(t.takeException(), isNull);
     }, () => MockClient((_) async => fail('空表单不应请求短信或登录')));
   });
+
+  for (final language in AppLanguage.values) {
+    testWidgets('320 双倍字号的驿站入口无需翻到介绍末尾 · ${language.name}', (t) async {
+      await AppLocale.setLanguage(language);
+      addTearDown(() => AppLocale.setLanguage(AppLanguage.zh));
+      await http.runWithClient(() async {
+        await show(t, scale: 2);
+        final action = find.text(S.tr('用淘宝账号登录'));
+        expect(action.hitTestable(), findsOneWidget);
+        expect(t.getBottomLeft(action).dy, lessThanOrEqualTo(690 - 48));
+        expect(t.getTopLeft(action).dy,
+            lessThan(t.getTopLeft(find.text(S.tr('按驿站取件'))).dy));
+        await t.tap(action);
+        await t.pumpAndSettle();
+        expect(find.text(S.tr('继续登录')), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }, () => MockClient((_) async => fail('展示说明不应发起请求')));
+    });
+  }
 
   testWidgets('长运单与已取操作不重叠，清除搜索及撤销后恢复包裹', (t) async {
     await CainiaoStore.saveCookies({'demo': 'fixture'});
