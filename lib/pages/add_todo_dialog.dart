@@ -612,29 +612,14 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) closePicker();
         },
-        child: Dialog(
-          backgroundColor: context.cardColor,
-          surfaceTintColor: Colors.transparent,
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-            side: BorderSide(color: border),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 410),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-              child: DatePickPanel(
+        child: taskDateDialog(
+            context,
+            DatePickPanel(
                 initial: _day,
                 first: _pickFirst,
                 last: _pickLast,
                 onCancel: closePicker,
-                onConfirm: closePicker,
-              ),
-            ),
-          ),
-        ),
+                onConfirm: closePicker)),
       );
     }
 

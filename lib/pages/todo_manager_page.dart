@@ -1,53 +1,96 @@
-import '../widgets/empty_state_art.dart';
-import '../widgets/feature_tip.dart';
-import '../widgets/settings_rows.dart';
-import '../widgets/action_panel.dart';
-import '../widgets/style_chrome.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/todo.dart';
 import '../repositories/todo_repository.dart';
+import '../services/app_locale.dart';
 import '../services/course_storage.dart';
 import '../services/notebook_store.dart';
+import '../services/storage_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/action_panel.dart';
+import '../widgets/app_card.dart';
+import '../widgets/campus_card_header.dart';
+import '../widgets/deer_art.dart';
+import '../widgets/empty_state_art.dart';
+import '../widgets/feature_tip.dart';
+import '../widgets/settings_rows.dart';
+import '../widgets/state_views.dart';
+import '../widgets/style_chrome.dart';
+import '../widgets/managed_task_card.dart';
+import '../widgets/task_confirmation.dart';
+import 'add_todo_dialog.dart';
+import 'date_pick_dialog.dart';
 import 'study_links.dart';
 import 'tools/notebook_page.dart';
 
-class TodoPreferencesPage extends StatelessWidget {
+class TodoPreferencesPage extends StatefulWidget {
   const TodoPreferencesPage({super.key});
   @override
-  Widget build(BuildContext context) => StyledPageScaffold(
-      appBar: AppBar(
-          backgroundColor: context.styledBarColor,
-          scrolledUnderElevation: 0,
-          centerTitle: true,
-          title: const Text('默认待办提醒')),
-      body: FutureBuilder<SharedPreferences>(
-          future: SharedPreferences.getInstance(),
-          builder: (ctx, s) {
-            final p = s.data;
-            if (p == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              SettingsCard(
-                  children: settingsWithDividers(context, [
-                for (final n in [-1, 0, 5, 10, 15, 30, 60, 120, 1440])
-                  ListTile(
-                      title: Text(n < 0
-                          ? '不提醒'
-                          : n == 0
-                              ? '截止时提醒'
-                              : '提前 $n 分钟'),
-                      trailing: (p.getInt('todo_advance') ?? 0) == n
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () async {
-                        await p.setInt('todo_advance', n);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      })
-              ]))
-            ]);
-          }));
+  State<TodoPreferencesPage> createState() => _TodoPreferences();
+}
+
+class _TodoPreferences extends State<TodoPreferencesPage> {
+  late final _prefs = SharedPreferences.getInstance();
+  bool _saving = false;
+
+  Future<void> _save(SharedPreferences prefs, int minutes) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      if (await prefs.setInt('todo_advance', minutes)) {
+        if (mounted) Navigator.pop(context);
+        return;
+      }
+    } catch (_) {
+      // 保持页面开启，允许用户重试。
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(S.tr('保存失败，请重试'))));
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+      canPop: !_saving,
+      child: StyledPageScaffold(
+          safeBottom: true,
+          appBar: AppBar(
+              backgroundColor: context.styledBarColor,
+              scrolledUnderElevation: 0,
+              centerTitle: true,
+              title: FittedBox(
+                  fit: BoxFit.scaleDown, child: Text(S.tr('默认待办提醒')))),
+          body: FutureBuilder<SharedPreferences>(
+              future: _prefs,
+              builder: (ctx, s) {
+                if (s.hasError) return Center(child: Text(S.tr('无法读取待办')));
+                final p = s.data;
+                if (p == null) return const LoadingState();
+                final selected = p.getInt('todo_advance') ?? 0;
+                return ListView(padding: const EdgeInsets.all(16), children: [
+                  Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                      child: Text(S.tr('新增待办时默认使用，可在每条待办中单独修改。'),
+                          style: TextStyle(
+                              color: context.textSecondary,
+                              fontSize: AppTheme.fontBody,
+                              height: 1.55))),
+                  SettingsCard(
+                      children: settingsWithDividers(context, [
+                    for (final minutes in {...todoReminderOptions, selected})
+                      ListTile(
+                          key: ValueKey('task-default-$minutes'),
+                          title: Text(todoReminderLabel(minutes)),
+                          selected: minutes == selected,
+                          selectedColor: context.actionColor,
+                          trailing: minutes == selected
+                              ? const Icon(Icons.check_circle_rounded)
+                              : null,
+                          onTap: _saving ? null : () => _save(p, minutes)),
+                  ]))
+                ]);
+              })));
 }
 
 DateTime todoDay(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -61,6 +104,33 @@ Todo moveTodo(Todo t, DateTime date) {
       reminderTime: t.reminderTime?.add(delta));
 }
 
+enum _Filter {
+  pending('待处理'),
+  yesterday('昨日未完成'),
+  overdue('逾期'),
+  archived('已归档');
+
+  const _Filter(this.key);
+  final String key;
+}
+
+enum _Op {
+  complete('完成', Icons.done_rounded),
+  restore('恢复', Icons.undo_rounded),
+  tomorrow('明天', Icons.next_plan_outlined),
+  move('改期', Icons.edit_calendar_outlined),
+  delete('删除', Icons.delete_outline_rounded);
+
+  const _Op(this.key, this.icon);
+  final String key;
+  final IconData icon;
+}
+
+bool _overdue(Todo task, DateTime now) =>
+    !task.completed &&
+    (task.dueAt?.isBefore(now) ??
+        DateUtils.dateOnly(task.date).isBefore(DateUtils.dateOnly(now)));
+
 class TodoManagerPage extends StatefulWidget {
   const TodoManagerPage({super.key});
   @override
@@ -68,253 +138,480 @@ class TodoManagerPage extends StatefulWidget {
 }
 
 class _Manager extends State<TodoManagerPage> {
-  final repo = TodoRepository.instance;
-  List<Todo> tasks = [];
-  String filter = '待处理';
-  final selected = <String>{};
-  bool busy = false;
+  final _repo = TodoRepository.instance;
+  final _selected = <String>{};
+  final _scroll = ScrollController();
+  final _chips = ScrollController();
+  List<Todo> _tasks = [];
+  Set<String> _labels = {};
+  _Filter _filter = _Filter.pending;
+  String? _label;
+  bool _busy = false, _loading = true, _failed = false;
+  int _request = 0;
+  int get _account => StorageService.accountRevision.value;
+  bool _current(int account) => mounted && account == _account;
+
   @override
   void initState() {
     super.initState();
-    load();
+    StorageService.accountRevision.addListener(_reset);
+    todoChanges.addListener(_onChange);
+    _load();
   }
 
-  Future<void> load() async {
-    final all = await repo.getAll();
-    if (mounted) {
+  @override
+  void dispose() {
+    StorageService.accountRevision.removeListener(_reset);
+    todoChanges.removeListener(_onChange);
+    _scroll.dispose();
+    _chips.dispose();
+    super.dispose();
+  }
+
+  void _onChange() {
+    if (!_busy) _load();
+  }
+
+  void _reset() {
+    setState(() {
+      _loading = true;
+      _failed = _busy = false;
+      _tasks = [];
+      _labels = {};
+      _filter = _Filter.pending;
+      _label = null;
+      _selected.clear();
+    });
+    _load();
+  }
+
+  Future<void> _load() async {
+    final request = ++_request;
+    try {
+      final all = await _repo.getAll();
+      if (!mounted || request != _request) return;
+      final list = all.where((t) => t.isManualOneOff).toList()
+        ..sort((a, b) {
+          final byDay =
+              DateUtils.dateOnly(a.date).compareTo(DateUtils.dateOnly(b.date));
+          if (byDay != 0) return byDay;
+          final dueA = a.dueAt, dueB = b.dueAt;
+          if (dueA == null && dueB != null) return 1;
+          if (dueB == null && dueA != null) return -1;
+          final byDue = dueA != null && dueB != null ? dueA.compareTo(dueB) : 0;
+          return byDue != 0 ? byDue : a.compositeKey.compareTo(b.compositeKey);
+        });
       setState(() {
-        tasks = all.where((e) => e.isManualOneOff).toList()
-          ..sort((a, b) => (a.dueAt ?? a.date).compareTo(b.dueAt ?? b.date));
-        selected.clear();
+        _tasks = list;
+        _labels = {
+          for (final t in list) ...[t.category, t.tag]
+        }..remove('');
+        if (_label != null && !_labels.contains(_label)) {
+          _label = null;
+          if (_chips.hasClients) _chips.jumpTo(0);
+          if (_scroll.hasClients) _scroll.jumpTo(0);
+        }
+        _loading = _failed = false;
+        _selected.clear();
+      });
+    } catch (_) {
+      if (!mounted || request != _request) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+        _selected.clear();
       });
     }
   }
 
-  Future<void> change(List<Todo> list, String action) async {
-    if (busy || list.isEmpty) return;
-    setState(() => busy = true);
+  void _notice(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _apply(
+      int account, List<Todo> tasks, Todo? Function(Todo) change,
+      {bool permission = false}) async {
+    if (!_current(account) || _busy || tasks.isEmpty) return;
+    setState(() => _busy = true);
     try {
-      final today = todoDay(DateTime.now());
-      DateTime? target;
-      if (action == '改期') {
-        target = await showDatePicker(
-            context: context,
-            firstDate: today,
-            lastDate: DateTime(today.year + 5),
-            initialDate: today);
-        if (target == null) return;
+      final granted = !permission || await _repo.ensureNotificationPermission();
+      if (!_current(account)) return;
+      final saved = await _repo.editManual(tasks, change,
+          isCurrent: () => _current(account));
+      if (!_current(account)) return;
+      if (saved) todoChanges.value++;
+      await _load();
+      if (!_current(account)) return;
+      if (!saved) {
+        _notice(S.tr('待办已变化，已重新加载，请核对后再试'));
+      } else if (!granted) {
+        _notice(S.tr('提醒已保存，但通知权限未开启 —— 到系统设置里允许通知才会响'));
       }
-      if (action == '删除') {
-        if (!mounted) return;
-        final ok = await showDialog<bool>(
-            context: context,
-            builder: (c) => AlertDialog(
-                    title: const Row(children: [
-                      Expanded(child: Text('删除待办')),
-                      CloseButton()
-                    ]),
-                    content: Text('删除选中的 ${list.length} 项待办？'),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(c, true),
-                          child: const Text('删除'))
-                    ]));
-        if (ok != true) return;
-      }
-      final current = {for (final e in await repo.getAll()) e.compositeKey: e};
-      for (final item in list) {
-        final t = current[item.compositeKey];
-        if (t == null) continue;
-        switch (action) {
-          case '完成':
-          case '恢复':
-            if (t.completed != (action == '完成')) await repo.toggleComplete(t);
-          case '删除':
-            await repo.delete(t);
-          case '明天':
-          case '改期':
-            await repo.update(
-                moveTodo(t, target ?? today.add(const Duration(days: 1))));
-        }
-      }
+    } catch (_) {
+      if (!_current(account)) return;
       todoChanges.value++;
-      await load();
+      await _load();
+      if (_current(account)) _notice(S.tr('未能完成操作，请核对清单后重试'));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (_current(account)) setState(() => _busy = false);
     }
   }
 
-  Future<void> edit(Todo t) async {
-    final v = await Navigator.push<Todo>(
-        context, MaterialPageRoute(builder: (_) => _Steps(t)));
-    if (v != null && mounted) {
-      if (v.extraLeads.isNotEmpty || v.reminderTime != null) {
-        await repo.ensureNotificationPermission();
-      }
-      await repo.update(v);
-      todoChanges.value++;
-      await load();
+  Future<void> _change(List<Todo> tasks, _Op op) async {
+    if (_busy || tasks.isEmpty) return;
+    final account = _account;
+    final today = todoDay(DateTime.now());
+    final tomorrow = DateUtils.addDaysToDate(today, 1);
+    DateTime? picked;
+    if (op == _Op.move) {
+      picked = await pickTaskDate(context,
+          initial: tasks.length == 1 ? tasks.single.date : today);
+      if (picked == null || !_current(account)) return;
+    } else if (op == _Op.delete) {
+      final confirmed = await confirmTaskAction(
+          context,
+          S.tr('删除待办'),
+          tasks.length == 1
+              ? S.trArgs('删除「{name}」？', {'name': tasks.single.title})
+              : S.trArgs('删除选中的 {n} 项待办？', {'n': tasks.length}),
+          S.tr('删除'));
+      if (!confirmed || !_current(account)) return;
     }
+    await _apply(
+        account,
+        tasks,
+        (t) => switch (op) {
+              _Op.complete => t.completed
+                  ? t
+                  : t.copyWith(completed: true, completedDay: t.dayKey),
+              _Op.restore => !t.completed
+                  ? t
+                  : t.copyWith(completed: false, clearCompletedDay: true),
+              _Op.delete => null,
+              _Op.tomorrow || _Op.move => moveTodo(t, picked ?? tomorrow),
+            });
+  }
+
+  Future<void> _more(Todo task) async {
+    final account = _account;
+    final key = await pickAction(context, task.title, [
+      for (final op in [
+        task.completed ? _Op.restore : _Op.complete,
+        _Op.tomorrow,
+        _Op.move,
+        _Op.delete
+      ])
+        panelItem(S.tr(op == _Op.tomorrow ? '推迟到明天' : op.key), op.icon,
+            id: op.name),
+    ]);
+    if (key != null && _current(account)) {
+      await _change([task], _Op.values.byName(key));
+    }
+  }
+
+  Future<void> _edit(Todo task) async {
+    final account = _account;
+    final value = await Navigator.push<Todo>(
+        context, MaterialPageRoute(builder: (_) => _Steps(task)));
+    if (value == null || !_current(account)) return;
+    await _apply(account, [task], (_) => value,
+        permission: value.extraLeads.isNotEmpty || value.reminderTime != null);
+  }
+
+  void _selectFilter(_Filter filter, [String? label]) {
+    setState(() {
+      _filter = filter;
+      _label = label;
+      _selected.clear();
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (label == null && filter == _Filter.pending && _chips.hasClients) {
+      _chips.jumpTo(0);
+    }
+  }
+
+  bool _match(Todo t, DateTime now, DateTime yesterday) {
+    if (_label != null) return t.category == _label || t.tag == _label;
+    return switch (_filter) {
+      _Filter.pending => !t.completed,
+      _Filter.yesterday =>
+        !t.completed && DateUtils.isSameDay(t.date, yesterday),
+      _Filter.overdue => _overdue(t, now),
+      _Filter.archived => t.completed,
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now(), day = todoDay(now);
-    bool match(Todo t) => switch (filter) {
-          '已归档' => t.completed,
-          '昨日未完成' => !t.completed &&
-              todoDay(t.date) == day.subtract(const Duration(days: 1)),
-          '逾期' => !t.completed &&
-              (t.dueAt ?? todoDay(t.date).add(const Duration(days: 1)))
-                  .isBefore(now),
-          '待处理' => !t.completed,
-          _ => t.category == filter || t.tag == filter,
-        };
-    final rows = tasks.where(match).toList();
+    final now = DateTime.now();
+    final yesterday = DateUtils.addDaysToDate(now, -1);
+    final rows = _tasks.where((t) => _match(t, now, yesterday)).toList();
     final active =
-        rows.where((e) => selected.contains(e.compositeKey)).toList();
+        rows.where((e) => _selected.contains(e.compositeKey)).toList();
+    final selecting = active.isNotEmpty;
+    final allSelected = selecting && active.length == rows.length;
+
+    return PopScope(
+        canPop: !_busy && !selecting,
+        onPopInvokedWithResult: (done, _) {
+          if (!done && !_busy) setState(_selected.clear);
+        },
+        child: StyledPageScaffold(
+          safeBottom: true,
+          appBar: AppBar(
+              backgroundColor: context.styledBarColor,
+              scrolledUnderElevation: 0,
+              centerTitle: true,
+              leading: selecting
+                  ? IconButton(
+                      tooltip: S.tr('结束多选'),
+                      onPressed: _busy ? null : () => setState(_selected.clear),
+                      icon: const Icon(Icons.close_rounded))
+                  : null,
+              title: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                      selecting
+                          ? S.trArgs('已选 {n} 项', {'n': active.length})
+                          : S.tr('待办管理'),
+                      style: TextStyle(
+                          color: context.textPrimary,
+                          fontSize: AppTheme.fontTitle,
+                          fontWeight: FontWeight.bold))),
+              actions: [
+                if (!selecting)
+                  IconButton(
+                      tooltip: S.tr('默认提醒'),
+                      icon: const Icon(Icons.alarm_rounded),
+                      onPressed: _busy
+                          ? null
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      const TodoPreferencesPage()))),
+                FeatureTip(FeatureHelp.tasks,
+                    child: IconButton(
+                        tooltip: S.tr(allSelected ? '取消全选' : '全选'),
+                        icon: Icon(allSelected
+                            ? Icons.deselect_rounded
+                            : Icons.select_all_rounded),
+                        onPressed: _busy || _failed || rows.isEmpty
+                            ? null
+                            : () => setState(() {
+                                  _selected.clear();
+                                  if (!allSelected) {
+                                    _selected.addAll(
+                                        rows.map((t) => t.compositeKey));
+                                  }
+                                })))
+              ]),
+          bottomNavigationBar: selecting ? _batchBar(active) : null,
+          body: _body(rows, now, selecting),
+        ));
+  }
+
+  Widget _body(List<Todo> rows, DateTime now, bool selecting) {
+    if (_loading) return const LoadingState();
+    if (_failed) {
+      return ListView(children: [
+        AppEmptyState(
+            variant: EmptyArtVariant.todo,
+            title: S.tr('无法读取待办'),
+            actionLabel: S.tr('重试'),
+            onAction: _reset)
+      ]);
+    }
+    final filters = _tasks.isNotEmpty;
+    final banner = context.tokens.isAiry &&
+        rows.isNotEmpty &&
+        MediaQuery.sizeOf(context).height > 410;
+    final list = CustomScrollView(controller: _scroll, slivers: [
+      if (banner) SliverToBoxAdapter(child: _summary(now, rows)),
+      if (filters) SliverToBoxAdapter(child: _filters()),
+      if (rows.isEmpty)
+        SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+                child: AppEmptyState(
+              variant: EmptyArtVariant.todo,
+              title: S.tr(filters ? '没有相关待办' : '还没有单次待办'),
+              subtitle: filters ? null : S.tr('回到日历可添加单次待办'),
+              actionLabel: _filter != _Filter.pending ? S.tr('查看待处理') : null,
+              onAction: _filter != _Filter.pending
+                  ? () => _selectFilter(_Filter.pending)
+                  : null,
+            )))
+      else
+        SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
+            sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (_, index) => _card(rows[index], now, selecting)))
+    ]);
+    return Column(children: [
+      if (_busy) const LinearProgressIndicator(),
+      Expanded(child: AbsorbPointer(absorbing: _busy, child: list))
+    ]);
+  }
+
+  Widget _card(Todo task, DateTime now, bool selecting) {
+    final key = task.compositeKey;
+    return ManagedTaskCard(
+      key: ValueKey(key),
+      task: task,
+      now: now,
+      selected: _selected.contains(key),
+      overdue: _overdue(task, now),
+      selecting: selecting,
+      onSelect: () => setState(() {
+        if (!_selected.remove(key)) {
+          _selected.add(key);
+        }
+      }),
+      onEdit: () => _edit(task),
+      onMore: () => _more(task),
+      onTomorrow: () => _change([task], _Op.tomorrow),
+      onComplete: () =>
+          _change([task], task.completed ? _Op.restore : _Op.complete),
+    );
+  }
+
+  Widget _summary(DateTime now, List<Todo> rows) {
+    final pending = rows.where((e) => !e.completed).length;
+    final lateCount = rows.where((t) => _overdue(t, now)).length;
+    final firstLine = _label ?? S.tr('单次待办');
+    final primary = _filter == _Filter.archived
+        ? S.trArgs('已归档 {n} 项', {'n': rows.length})
+        : pending == 0
+            ? S.tr('已全部完成')
+            : S.trArgs('待处理 {n} 项', {'n': pending});
+    final secondary = _filter == _Filter.archived
+        ? S.tr('已全部完成')
+        : lateCount > 0
+            ? S.trArgs('已逾期 {n} 项', {'n': lateCount})
+            : S.trArgs('已归档 {n} 项', {
+                'n': _label == null
+                    ? _tasks.length - pending
+                    : rows.length - pending
+              });
+    return AppCard(
+        margin: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+        clipBehavior: Clip.antiAlias,
+        radius: AppTheme.radiusLg,
+        child: CampusCardHeader(
+            scene: CampusScene.tasks,
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(firstLine,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: context.actionColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: AppTheme.fontSmall)),
+              const SizedBox(height: 5),
+              FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(primary,
+                      style: TextStyle(
+                          color: context.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: AppTheme.fontHeading))),
+              const SizedBox(height: 5),
+              Text(secondary,
+                  style: TextStyle(
+                      color: context.textSecondary,
+                      fontSize: AppTheme.fontSmall)),
+            ])));
+  }
+
+  Widget _filters() {
+    Widget choice(_Filter filter, [String? label]) {
+      final current = _filter == filter && _label == label;
+      final title = label == null ? S.tr(filter.key) : '＃$label';
+      return Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: ChoiceChip(
+            key: ValueKey(label == null
+                ? 'task-status-${filter.name}'
+                : 'task-label-$label'),
+            label: ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * .68),
+                child:
+                    Text(title, overflow: TextOverflow.ellipsis, maxLines: 1)),
+            selected: current,
+            showCheckmark: false,
+            tooltip: title,
+            onSelected: (_) => _selectFilter(filter, label),
+          ));
+    }
+
+    return SingleChildScrollView(
+        controller: _chips,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(children: [
+          for (final f in _Filter.values) choice(f),
+          for (final label in _labels) choice(_Filter.pending, label),
+        ]));
+  }
+
+  Widget _batchBar(List<Todo> active) {
     final ops = [
-      if (active.any((t) => !t.completed)) '完成',
-      if (active.any((t) => t.completed)) '恢复',
-      '明天',
-      '改期',
-      '删除'
+      if (active.any((t) => !t.completed)) _Op.complete,
+      if (active.any((t) => t.completed)) _Op.restore,
+      _Op.tomorrow,
+      _Op.move,
+      _Op.delete
     ];
-    return StyledPageScaffold(
-        appBar: AppBar(
-            backgroundColor: context.styledBarColor,
-            scrolledUnderElevation: 0,
-            centerTitle: true,
-            title: const Text('待办管理'),
-            actions: [
-              IconButton(
-                  tooltip: '默认提醒',
-                  onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const TodoPreferencesPage())),
-                  icon: const Icon(Icons.alarm)),
-              FeatureTip(FeatureHelp.tasks,
-                  child: IconButton(
-                      tooltip: '全选',
-                      icon: const Icon(Icons.select_all),
-                      onPressed: () => setState(() {
-                            if (active.length == rows.length) {
-                              selected.clear();
-                            } else {
-                              selected.addAll(rows.map((t) => t.compositeKey));
-                            }
-                          })))
-            ]),
-        bottomNavigationBar: active.isEmpty
-            ? null
-            : SafeArea(
-                child: Wrap(alignment: WrapAlignment.center, children: [
-                for (final a in ops)
-                  TextButton(
-                      onPressed: busy ? null : () => change(active, a),
-                      child: Text(a))
-              ])),
-        body: SafeArea(
-            child: Column(children: [
-          SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                for (final item in {
-                  '待处理',
-                  '昨日未完成',
-                  '逾期',
-                  '已归档',
-                  for (final t in tasks) ...[t.category, t.tag]
-                }..remove(''))
-                  Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: ChoiceChip(
-                          label: Text(item),
-                          selected: filter == item,
-                          onSelected: (_) => setState(() {
-                                filter = item;
-                                selected.clear();
-                              })))
-              ])),
-          if (busy) const LinearProgressIndicator(),
-          Expanded(
-              child: rows.isEmpty
-                  ? const AppEmptyState(
-                      variant: EmptyArtVariant.todo,
-                      title: '没有相关待办',
-                      compact: true)
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (ctx, i) {
-                        final t = rows[i];
-                        return Dismissible(
-                            key: ValueKey(t.compositeKey),
-                            background: const Align(
-                                alignment: Alignment.centerLeft,
-                                child: Icon(Icons.done)),
-                            secondaryBackground: const Align(
-                                alignment: Alignment.centerRight,
-                                child: Icon(Icons.more_horiz)),
-                            confirmDismiss: (d) async {
-                              if (d == DismissDirection.startToEnd) {
-                                await change([t], t.completed ? '恢复' : '完成');
-                              } else {
-                                final a = await pickAction(ctx, t.title, [
-                                  panelItem('推迟到明天', Icons.next_plan_outlined,
-                                      id: '明天'),
-                                  panelItem('改期', Icons.edit_calendar_outlined),
-                                  panelItem('删除', Icons.delete_outline_rounded)
-                                ]);
-                                if (a != null && mounted) await change([t], a);
-                              }
-                              return false;
-                            },
-                            child: Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(12, 4, 12, 6),
-                                child: SettingsCard(children: [
-                                  ListTile(
-                                      leading: Checkbox(
-                                          value:
-                                              selected.contains(t.compositeKey),
-                                          onChanged: (v) => setState(() {
-                                                if (v == true) {
-                                                  selected.add(t.compositeKey);
-                                                } else {
-                                                  selected
-                                                      .remove(t.compositeKey);
-                                                }
-                                              })),
-                                      title: Text(t.title),
-                                      subtitle: Text([
-                                        t.dayKey,
-                                        t.category,
-                                        t.tag,
-                                        t.linkedCourse,
-                                        if (t.steps.isNotEmpty)
-                                          '进度 ${t.checked.length}/${t.steps.length}'
-                                      ].where((e) => e.isNotEmpty).join(' · ')),
-                                      onTap: () => edit(t),
-                                      trailing: IconButton(
-                                          tooltip: '推迟到明天',
-                                          icon: const Icon(
-                                              Icons.next_plan_outlined),
-                                          onPressed: busy
-                                              ? null
-                                              : () => change([t], '明天'))),
-                                  if (t.steps.isNotEmpty)
-                                    Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                            18, 0, 18, 12),
-                                        child: LinearProgressIndicator(
-                                            value: t.checked.length /
-                                                t.steps.length,
-                                            borderRadius:
-                                                BorderRadius.circular(8)))
-                                ])));
-                      }))
-        ])));
+    return Material(
+        color: context.cardColor,
+        child: SafeArea(
+            top: false,
+            child: LayoutBuilder(builder: (context, box) {
+              final compact = box.maxHeight < 400 ||
+                  MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall) >
+                      17;
+              return Padding(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                  child: Row(children: [
+                    for (final op in ops)
+                      Expanded(
+                          child: Tooltip(
+                              message:
+                                  S.tr(op == _Op.tomorrow ? '推迟到明天' : op.key),
+                              child: TextButton(
+                                  key: ValueKey('task-batch-${op.name}'),
+                                  style: TextButton.styleFrom(
+                                      foregroundColor: op == _Op.delete
+                                          ? context.dangerColor
+                                          : context.actionColor,
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 4, horizontal: 2),
+                                      minimumSize: const Size(0, 48)),
+                                  onPressed:
+                                      _busy ? null : () => _change(active, op),
+                                  child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(op.icon, size: 21),
+                                        if (!compact) ...[
+                                          const SizedBox(height: 2),
+                                          FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(S.tr(op.key),
+                                                  style: const TextStyle(
+                                                      fontSize:
+                                                          AppTheme.fontSmall)))
+                                        ]
+                                      ]))))
+                  ]));
+            })));
   }
 }
 

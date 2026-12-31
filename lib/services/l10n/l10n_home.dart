@@ -75,6 +75,43 @@ const Map<String, String> enHome = {
   '保存待办失败，请重试': 'Could not save the task. Try again.',
   '未能读取{source}': 'Could not load {source}',
 
+  // ---- 待办管理 ----
+  '待处理': 'Pending',
+  '已归档': 'Archived',
+  '昨日未完成': 'Left from yesterday',
+  '逾期': 'Overdue',
+  '改期': 'Reschedule',
+  '推迟到明天': 'Move to tomorrow',
+  '默认待办提醒': 'Default task reminder',
+  '默认提醒': 'Default reminder',
+  '取消全选': 'Deselect all',
+  '结束多选': 'Exit selection',
+  '已选 {n} 项': '{n} selected',
+  '单次待办': 'One-time tasks',
+  '待处理 {n} 项': '{n} pending',
+  '已逾期 {n} 项': '{n} overdue',
+  '已归档 {n} 项': '{n} archived',
+  '已全部完成': 'All done',
+  '没有相关待办': 'No matching tasks',
+  '还没有单次待办': 'No one-time tasks yet',
+  '回到日历可添加单次待办': 'Add a one-time task in the calendar.',
+  '查看待处理': 'Show pending',
+  '无法读取待办': 'Could not load tasks',
+  '待办已变化，已重新加载，请核对后再试':
+      'Tasks changed. Check the refreshed list and try again.',
+  '未能完成操作，请核对清单后重试': 'Could not finish. Check the list and try again.',
+  '删除待办': 'Delete tasks',
+  '删除选中的 {n} 项待办？': 'Delete the selected tasks ({n})?',
+  '删除「{name}」？': 'Delete “{name}”?',
+  '待办操作': 'Task actions',
+  '选择「{name}」': 'Select “{name}”',
+  '子任务进度 {done}/{all}': 'Subtasks {done}/{all}',
+  '新增待办时默认使用，可在每条待办中单独修改。':
+      'Applies to new tasks. You can change it for each task.',
+  '批量处理待办': 'Manage multiple tasks',
+  '这里只显示手动添加的单次待办。右滑完成，左滑查看更多操作，勾选多项可一起处理。':
+      'Only one-time tasks you add appear here. Swipe right to complete or left for more actions. Select multiple tasks to manage them together.',
+
   // ---- 新建 / 编辑待办 ----
   '请填写待办名称': 'Please enter a task name',
   '请至少选择一个星期': 'Please select at least one weekday',

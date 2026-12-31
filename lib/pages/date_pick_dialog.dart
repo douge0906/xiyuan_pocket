@@ -3,10 +3,37 @@ import 'package:flutter/material.dart';
 import '../services/app_locale.dart';
 import '../theme/app_theme.dart';
 
+/// 新建页原地切换内容，批量改期和独立提醒则单独显示相同的选择面板。
+Widget taskDateDialog(BuildContext context, DatePickPanel panel) => Dialog(
+    backgroundColor: context.cardColor,
+    surfaceTintColor: Colors.transparent,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        side: BorderSide(color: context.borderColor)),
+    child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 410),
+        child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10), child: panel)));
+
+Future<DateTime?> pickTaskDate(BuildContext context,
+    {required DateTime initial}) {
+  final now = DateTime.now();
+  return showDialog<DateTime>(
+      context: context,
+      builder: (ctx) => taskDateDialog(
+          ctx,
+          DatePickPanel(
+              initial: initial,
+              first: DateUtils.dateOnly(now),
+              last: DateTime(now.year + 5),
+              onCancel: () => Navigator.pop(ctx),
+              onConfirm: (day) => Navigator.pop(ctx, day))));
+}
+
 /// 极简日期选择面板（2026-10-18 新增）。
 ///
-/// **不自己开弹窗**：由「新增待办」弹窗在同一盒子里切换内容，
-/// 避免两层 Dialog 叠加（下层白底会在上层四周透出一圈灰边）。
+/// 选择面板只负责日期和导航，外层处理关闭、确认和返回。
 ///
 /// 风格与全站一致：纯白底、1px 细边框、20 圆角、无阴影、只有主色 + 两级灰。
 /// 超出 [first]~[last] 的日期置灰且不可点；选中项为主色实心圆；今天为主色细环。

@@ -1,3 +1,4 @@
+import '../services/app_locale.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,7 +27,7 @@ enum FeatureHelp {
   backup(Icons.folder_zip_outlined, '换手机前先备份',
       '笔记和手动待办分别导出，导入前可预览新增数量。备份是明文文件，请妥善保管。'),
   tasks(
-      Icons.swipe_outlined, '批量处理待办', '右滑完成，左滑改期或删除。勾选多条可批量处理，重复、课程及作业请到日历管理。'),
+      Icons.swipe_outlined, '批量处理待办', '这里只显示手动添加的单次待办。右滑完成，左滑查看更多操作，勾选多项可一起处理。'),
   course(Icons.touch_app_outlined, '课表 · 调课与停课',
       '长按课程选择本次调课或停课。点停课虚影可恢复。要换调课方式，打开课表设置的「布局」。'),
   notes(Icons.note_alt_outlined, '记事本 · 草稿与回收站',
@@ -95,8 +96,8 @@ class _FeatureTipState extends State<FeatureTip> {
       if (visible && active && widget.enabled)
         Positioned.fill(
             child: CoachTipOverlay(
-          title: widget.help.title,
-          message: widget.help.text,
+          title: S.tr(widget.help.title),
+          message: S.tr(widget.help.text),
           anchorContext: context,
           onDismissed: () {
             setState(() => visible = false);
@@ -126,13 +127,13 @@ class _HelpCard extends StatelessWidget {
         Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(help.title,
+          Text(S.tr(help.title),
               style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                   color: context.textPrimary)),
           const SizedBox(height: 4),
-          Text(help.text,
+          Text(S.tr(help.text),
               style: TextStyle(
                   fontSize: 13, height: 1.45, color: context.textSecondary)),
         ])),
