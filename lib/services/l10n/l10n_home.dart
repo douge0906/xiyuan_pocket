@@ -78,8 +78,7 @@ const Map<String, String> enHome = {
   // ---- 新建 / 编辑待办 ----
   '请填写待办名称': 'Please enter a task name',
   '请至少选择一个星期': 'Please select at least one weekday',
-  '提醒时间已过，请调整日期或时间':
-      'Reminder time has passed, adjust the date or time',
+  '提醒时间已过，请调整日期或时间': 'Reminder time has passed, adjust the date or time',
   '明天': 'Tomorrow',
   '昨天': 'Yesterday',
   '{m}月{d}日': '{m}/{d}',
@@ -88,6 +87,9 @@ const Map<String, String> enHome = {
   '保留自定义提醒时间': 'Keep custom time',
   '不提醒': 'No reminder',
   '截止时提醒': 'At due time',
+  '提前 1 小时提醒': '1 hour before',
+  '提前 2 小时提醒': '2 hours before',
+  '提前 1 天提醒': '1 day before',
   '提前 {n} 分钟提醒': '{n} min before',
   '关闭': 'Close',
   '要做什么？': 'Task name',
@@ -102,8 +104,7 @@ const Map<String, String> enHome = {
   '每天': 'Daily',
   '每周': 'Weekly',
   '备注': 'Notes',
-  '可省略，填了可以直接点任务查看':
-      'Optional; if filled, tap the task to view it',
+  '可省略，填了可以直接点任务查看': 'Optional; if filled, tap the task to view it',
   '取消': 'Cancel',
   '保存修改': 'Save Changes',
   '保存': 'Save',

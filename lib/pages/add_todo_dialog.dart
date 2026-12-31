@@ -8,11 +8,16 @@ import '../theme/app_theme.dart';
 import '../widgets/entry_dialog.dart';
 import 'date_pick_dialog.dart';
 
+const todoReminderOptions = [-1, 0, 5, 10, 15, 30, 60, 120, 1440];
+
 /// 录入页与默认提醒页共用同一套文案。保留自定义偏移时不改写原时间。
 String todoReminderLabel(int minutes) => switch (minutes) {
       -2 => S.tr('保留自定义提醒时间'),
       < 0 => S.tr('不提醒'),
       0 => S.tr('截止时提醒'),
+      60 => S.tr('提前 1 小时提醒'),
+      120 => S.tr('提前 2 小时提醒'),
+      1440 => S.tr('提前 1 天提醒'),
       _ => S.trArgs('提前 {n} 分钟提醒', {'n': minutes}),
     };
 
@@ -178,6 +183,9 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
 
   /// 「每周几」选中的星期（1=周一 … 7=周日）。
   final Set<int> _weekdays = <int>{};
+
+  // 只有新选「每周」时自动勾选的星期跟随改期。已保存或手选的星期保留。
+  bool _followStartDay = false;
   String? _err;
 
   /// 编辑模式下的**原始**提醒时刻（2026-11-02）。
@@ -552,6 +560,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: () => setState(() {
+            _followStartDay = false;
             if (!_weekdays.remove(weekday)) _weekdays.add(weekday);
           }),
           child: SizedBox.square(
@@ -584,7 +593,14 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
     if (_pickingDate) {
       void closePicker([DateTime? picked]) {
         setState(() {
-          if (picked != null) _day = picked;
+          if (picked != null) {
+            _day = picked;
+            if (_followStartDay) {
+              _weekdays
+                ..clear()
+                ..add(picked.weekday);
+            }
+          }
           _pickingDate = false;
         });
         _syncWheels();
@@ -736,18 +752,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
                     _advance = v!;
                   }),
               items: [
-                for (final n in <int>{
-                  -1,
-                  0,
-                  5,
-                  10,
-                  15,
-                  30,
-                  60,
-                  120,
-                  1440,
-                  _advance
-                })
+                for (final n in {...todoReminderOptions, _advance})
                   DropdownMenuItem(
                       value: n,
                       child: Padding(
@@ -793,6 +798,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
                     _repeatType = type;
                     if (type == 'weekly' && _weekdays.isEmpty) {
                       _weekdays.add(_day.weekday);
+                      _followStartDay = true;
                     }
                   })
             ),
