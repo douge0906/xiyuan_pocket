@@ -166,6 +166,58 @@ class TodoRepository {
         return result;
       });
 
+  /// 批量处理手动单次待办。传入页面展示的快照，返回 null 代表删除。
+  /// 串行锁内一次读写，任一项过期、账号切换或改期撞键都不落库。
+  Future<bool> editManual(
+    List<Todo> selection,
+    Todo? Function(Todo) edit, {
+    required bool Function() isCurrent,
+  }) =>
+      _exclusive(() async {
+        if (!isCurrent() || selection.isEmpty) return false;
+        final expected = {for (final t in selection) t.compositeKey: t};
+        if (expected.length != selection.length) return false;
+        final all = await _db.readAll();
+        if (!isCurrent()) return false;
+        final occupied = all.map((t) => t.compositeKey).toSet();
+        final result = <Todo>[];
+        final seen = <String>{};
+        final changed = <(Todo, Todo?)>[];
+        for (final task in all) {
+          final snapshot = expected[task.compositeKey];
+          if (snapshot == null) {
+            result.add(task);
+            continue;
+          }
+          if (!seen.add(task.compositeKey) ||
+              !task.isManualOneOff ||
+              jsonEncode(task.toJson()) != jsonEncode(snapshot.toJson())) {
+            return false;
+          }
+          final next = edit(task);
+          if (next != null) {
+            if (next.id != task.id || !next.isManualOneOff) return false;
+            if (next.compositeKey != task.compositeKey &&
+                !occupied.add(next.compositeKey)) {
+              return false;
+            }
+            result.add(next);
+          }
+          changed.add((task, next));
+        }
+        if (changed.length != selection.length || !isCurrent()) return false;
+        await _db.writeAll(result);
+        for (final (previous, next) in changed) {
+          if (identical(previous, next)) continue;
+          if (next == null ||
+              !listEquals(previous.extraLeads, next.extraLeads)) {
+            await _cancelAllFor(previous);
+          }
+          if (next != null) await _syncNotification(next);
+        }
+        return true;
+      });
+
   /// 指定日期的待办。
   ///
   /// 🔴 用 [Todo.occursOn] 而不是「date 精确相等」：重复待办的 date 只是
