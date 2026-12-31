@@ -112,6 +112,31 @@ const Map<String, String> enHome = {
   '这里只显示手动添加的单次待办。右滑完成，左滑查看更多操作，勾选多项可一起处理。':
       'Only one-time tasks you add appear here. Swipe right to complete or left for more actions. Select multiple tasks to manage them together.',
 
+  // ---- 待办详情 ----
+  '待办详情': 'Task details',
+  '子任务': 'Subtasks',
+  '新子任务': 'New subtask',
+  '添加子任务': 'Add subtask',
+  '移除子任务': 'Remove subtask',
+  '分类与关联': 'Organize',
+  '分类': 'Category',
+  '标签': 'Tag',
+  '关联课程': 'Link course',
+  '关联笔记': 'Link note',
+  '打开关联笔记': 'Open linked note',
+  '原笔记暂不可用': 'Linked note unavailable',
+  '无标题笔记': 'Untitled note',
+  '单独设置提醒时间': 'Set a reminder',
+  '清除提醒': 'Clear reminder',
+  '请选择未来时间': 'Choose a time in the future',
+  '额外提醒 · 截止前': 'Extra reminders before due time',
+  '1 小时': '1 hour',
+  '1 天': '1 day',
+  '更改尚未保存，离开后将丢失。': 'Your changes have not been saved. Leave and discard them?',
+  '账号已切换，请重新打开待办': 'Account changed. Open the task again.',
+  '部分关联内容暂不可用': 'Some linked items are unavailable.',
+  '尚未设置': 'Not set',
+
   // ---- 新建 / 编辑待办 ----
   '请填写待办名称': 'Please enter a task name',
   '请至少选择一个星期': 'Please select at least one weekday',

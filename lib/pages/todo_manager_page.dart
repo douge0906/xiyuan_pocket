@@ -3,8 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/todo.dart';
 import '../repositories/todo_repository.dart';
 import '../services/app_locale.dart';
-import '../services/course_storage.dart';
-import '../services/notebook_store.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/action_panel.dart';
@@ -21,7 +19,7 @@ import '../widgets/task_confirmation.dart';
 import 'add_todo_dialog.dart';
 import 'date_pick_dialog.dart';
 import 'study_links.dart';
-import 'tools/notebook_page.dart';
+import 'todo_details_page.dart';
 
 class TodoPreferencesPage extends StatefulWidget {
   const TodoPreferencesPage({super.key});
@@ -230,30 +228,32 @@ class _Manager extends State<TodoManagerPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _apply(
+  Future<bool> _apply(
       int account, List<Todo> tasks, Todo? Function(Todo) change,
       {bool permission = false}) async {
-    if (!_current(account) || _busy || tasks.isEmpty) return;
+    if (!_current(account) || _busy || tasks.isEmpty) return false;
     setState(() => _busy = true);
     try {
       final granted = !permission || await _repo.ensureNotificationPermission();
-      if (!_current(account)) return;
+      if (!_current(account)) return false;
       final saved = await _repo.editManual(tasks, change,
           isCurrent: () => _current(account));
-      if (!_current(account)) return;
+      if (!_current(account)) return false;
       if (saved) todoChanges.value++;
       await _load();
-      if (!_current(account)) return;
+      if (!_current(account)) return false;
       if (!saved) {
         _notice(S.tr('待办已变化，已重新加载，请核对后再试'));
       } else if (!granted) {
         _notice(S.tr('提醒已保存，但通知权限未开启 —— 到系统设置里允许通知才会响'));
       }
+      return saved;
     } catch (_) {
-      if (!_current(account)) return;
+      if (!_current(account)) return false;
       todoChanges.value++;
       await _load();
       if (_current(account)) _notice(S.tr('未能完成操作，请核对清单后重试'));
+      return false;
     } finally {
       if (_current(account)) setState(() => _busy = false);
     }
@@ -313,11 +313,14 @@ class _Manager extends State<TodoManagerPage> {
 
   Future<void> _edit(Todo task) async {
     final account = _account;
-    final value = await Navigator.push<Todo>(
-        context, MaterialPageRoute(builder: (_) => _Steps(task)));
-    if (value == null || !_current(account)) return;
-    await _apply(account, [task], (_) => value,
-        permission: value.extraLeads.isNotEmpty || value.reminderTime != null);
+    await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => TodoDetailsPage(
+                task: task,
+                onSave: (value) => _apply(account, [task], (_) => value,
+                    permission: value.extraLeads.isNotEmpty ||
+                        value.reminderTime != null))));
   }
 
   void _selectFilter(_Filter filter, [String? label]) {
@@ -612,198 +615,5 @@ class _Manager extends State<TodoManagerPage> {
                                       ]))))
                   ]));
             })));
-  }
-}
-
-class _Steps extends StatefulWidget {
-  const _Steps(this.t);
-  final Todo t;
-  @override
-  State<_Steps> createState() => _StepEditor();
-}
-
-class _StepEditor extends State<_Steps> {
-  late final t = widget.t;
-  late String category = t.category,
-      tag = t.tag,
-      course = t.linkedCourse,
-      note = t.noteId;
-  late final steps = [...t.steps],
-      checked = t.checked.toSet(),
-      leads = t.extraLeads.toSet();
-  late DateTime? alarm = t.reminderTime;
-  final input = TextEditingController();
-  List<String> courses = [];
-  List<PocketNote> notes = [];
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  Future<void> load() async {
-    final c = await CourseStorage.loadCourses();
-    final n = await NotebookStore.read();
-    if (mounted) {
-      setState(() {
-        courses = c.map((e) => e.name).toSet().toList();
-        notes = n;
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    input.dispose();
-    super.dispose();
-  }
-
-  void add() {
-    if (input.text.trim().isNotEmpty) {
-      steps.add(input.text.trim());
-      input.clear();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final linked = notes.where((e) => e.id == note).firstOrNull;
-    return StyledPageScaffold(
-        appBar: AppBar(
-            backgroundColor: context.styledBarColor,
-            scrolledUnderElevation: 0,
-            centerTitle: true,
-            title: Text(t.title),
-            actions: [
-              TextButton(
-                  onPressed: () {
-                    add();
-                    Navigator.pop(
-                        context,
-                        t.copyWith(
-                            category: category.trim(),
-                            tag: tag.trim(),
-                            linkedCourse: course,
-                            noteId: note,
-                            steps: steps,
-                            checked: checked.toList(),
-                            extraLeads: leads.toList(),
-                            reminderTime: alarm,
-                            clearReminder: alarm == null,
-                            remindLeadMinutes: alarm == null
-                                ? 0
-                                : t.dueAt?.difference(alarm!).inMinutes ?? 0));
-                  },
-                  child: const Text('保存'))
-            ]),
-        body: SafeArea(
-            child: ListView(padding: const EdgeInsets.all(16), children: [
-          Text('子任务 · ${checked.length}/${steps.length}'),
-          for (var i = 0; i < steps.length; i++)
-            CheckboxListTile(
-                value: checked.contains(i),
-                title: Text(steps[i]),
-                onChanged: (v) => setState(() {
-                      if (v == true) {
-                        checked.add(i);
-                      } else {
-                        checked.remove(i);
-                      }
-                    }),
-                secondary: IconButton(
-                    icon: const Icon(Icons.remove_circle_outline),
-                    onPressed: () => setState(() {
-                          steps.removeAt(i);
-                          final next = checked
-                              .where((n) => n != i)
-                              .map((n) => n > i ? n - 1 : n)
-                              .toList();
-                          checked
-                            ..clear()
-                            ..addAll(next);
-                        }))),
-          TextField(
-              controller: input,
-              onSubmitted: (_) => setState(add),
-              decoration: InputDecoration(
-                  hintText: '新子任务',
-                  suffixIcon: IconButton(
-                      onPressed: () => setState(add),
-                      icon: const Icon(Icons.add)))),
-          TextFormField(
-              initialValue: category,
-              onChanged: (v) => category = v,
-              decoration: const InputDecoration(labelText: '分类')),
-          TextFormField(
-              initialValue: tag,
-              onChanged: (v) => tag = v,
-              decoration: const InputDecoration(labelText: '标签')),
-          DropdownButton<String>(
-              isExpanded: true,
-              value: course,
-              items: [
-                for (final c in {'', course, ...courses})
-                  DropdownMenuItem(
-                      value: c, child: Text(c.isEmpty ? '关联课程' : c))
-              ],
-              onChanged: (v) => setState(() => course = v!)),
-          DropdownButton<String>(
-              isExpanded: true,
-              value: linked?.id ?? '',
-              items: [
-                const DropdownMenuItem(value: '', child: Text('关联笔记')),
-                for (final n in notes)
-                  DropdownMenuItem(value: n.id, child: Text(n.heading))
-              ],
-              onChanged: (v) => setState(() => note = v!)),
-          if (linked != null)
-            TextButton(
-                onPressed: () async {
-                  await openNotebookEditor(context, note: linked);
-                  await load();
-                },
-                child: const Text('打开关联笔记')),
-          ListTile(
-              title: const Text('单独设置提醒时间'),
-              subtitle: Text(
-                  alarm == null ? '关闭' : alarm.toString().substring(0, 16)),
-              trailing: IconButton(
-                  icon: const Icon(Icons.clear),
-                  onPressed: () => setState(() => alarm = null)),
-              onTap: () async {
-                final now = DateTime.now();
-                final d = await showDatePicker(
-                    context: context,
-                    firstDate: todoDay(now),
-                    lastDate: DateTime(now.year + 5));
-                if (d == null || !context.mounted) return;
-                final a = await showTimePicker(
-                    context: context, initialTime: TimeOfDay.now());
-                if (a == null || !context.mounted) return;
-                final when = DateTime(d.year, d.month, d.day, a.hour, a.minute);
-                if (!when.isAfter(DateTime.now())) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('请选择未来时间')));
-                  return;
-                }
-                setState(() => alarm = when);
-              }),
-          if (t.dueAt != null) ...[
-            const Text('额外提醒 · 截止前'),
-            Wrap(spacing: 6, children: [
-              for (final n in [5, 15, 30, 60, 1440])
-                FilterChip(
-                    label: Text(n == 1440 ? '1 天' : '$n 分钟'),
-                    selected: leads.contains(n),
-                    onSelected: (v) => setState(() {
-                          if (v) {
-                            leads.add(n);
-                          } else {
-                            leads.remove(n);
-                          }
-                        }))
-            ])
-          ]
-        ])));
   }
 }

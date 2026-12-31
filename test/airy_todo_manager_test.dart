@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xiyuan_pocket/models/todo.dart';
 import 'package:xiyuan_pocket/pages/study_links.dart';
 import 'package:xiyuan_pocket/pages/todo_manager_page.dart';
+import 'package:xiyuan_pocket/pages/todo_details_page.dart';
 import 'package:xiyuan_pocket/repositories/todo_repository.dart';
 import 'package:xiyuan_pocket/services/app_locale.dart';
 import 'package:xiyuan_pocket/services/storage_service.dart';
@@ -196,6 +197,75 @@ void main() {
     todoChanges.value++;
     await t.pumpAndSettle();
     expect(find.text('还没有单次待办'), findsOneWidget);
+  });
+
+  testWidgets('详情中删除步骤后勾选序号跟随，直接保存也收下未提交的输入', (t) async {
+    await show(t);
+    await tap(t, find.text('实验报告'));
+    expect(find.byType(TodoDetailsPage), findsOneWidget);
+    await tap(t, find.byKey(const ValueKey('details-step-1')));
+    await tap(t, find.byTooltip('移除子任务').first);
+    await t.enterText(find.byKey(const ValueKey('details-step-input')), '复核图表');
+    await t.pumpAndSettle();
+    await tap(t, find.byKey(const ValueKey('details-save')));
+    expect(find.byType(TodoDetailsPage), findsNothing);
+    final saved = (await repo.getAll())[2];
+    expect(saved.steps, ['提交', '复核图表']);
+    expect(saved.checked, [0]);
+    expect(saved.tag, '实验');
+    expect(saved.dueAt, rows[2].dueAt);
+  });
+
+  testWidgets('离开前确认放弃，取消继续编辑，账号切换撤下旧详情', (t) async {
+    await show(t);
+    await tap(t, find.text('实验报告'));
+    await tap(t, find.byKey(const ValueKey('details-step-1')));
+    await back(t);
+    expect(find.text('放弃更改？'), findsOneWidget);
+    await tap(t, find.text('取消'));
+    expect(find.text('2/2'), findsOneWidget);
+    await back(t);
+    await tap(t, find.text('放弃更改'));
+    expect((await repo.getAll())[2].checked, [0]);
+    await tap(t, find.text('实验报告'));
+    seed([]);
+    StorageService.accountRevision.value++;
+    await t.pumpAndSettle();
+    expect(find.text('账号已切换，请重新打开待办'), findsOneWidget);
+    expect(find.text('实验报告'), findsNothing);
+    expect(find.byKey(const ValueKey('details-save')), findsNothing);
+  });
+
+  testWidgets('详情保存冲突后留在编辑页，保留输入且不覆盖外部更新', (t) async {
+    await show(t);
+    await tap(t, find.text('实验报告'));
+    await t.enterText(find.byKey(const ValueKey('details-step-input')), '待补图');
+    await t.pumpAndSettle();
+    await repo.update(rows[2].copyWith(title: '新标题'));
+    await tap(t, find.byKey(const ValueKey('details-save')));
+    expect(find.text('待补图'), findsOneWidget);
+    expect(find.textContaining('待办已变化'), findsOneWidget);
+    expect((await repo.getAll())[2].title, '新标题');
+  });
+
+  testWidgets('英文大字小窗独立提醒选日、滚轮确认、清除和取消', (t) async {
+    await AppLocale.setLanguage(AppLanguage.en);
+    seed([rows[2]]);
+    await show(t, compact: true, dark: true);
+    await tap(t, find.text('实验报告'));
+    final alarm = find.byKey(const ValueKey('details-alarm'));
+    await t.scrollUntilVisible(alarm, 120,
+        scrollable: find.byType(Scrollable).first);
+    await tap(t, alarm);
+    await tap(t, find.byTooltip(S.tr('下个月')));
+    await tap(t, find.text(S.tr('确定')));
+    await tap(t, find.text(S.tr('确定')));
+    expect(find.byTooltip(S.tr('清除提醒')), findsOneWidget);
+    await tap(t, find.byTooltip(S.tr('清除提醒')));
+    await tap(t, alarm);
+    await tap(t, find.text(S.tr('取消')));
+    expect(find.byTooltip(S.tr('清除提醒')), findsNothing);
+    expect(t.takeException(), isNull);
   });
 
   for (final english in [false, true]) {
