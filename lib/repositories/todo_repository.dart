@@ -54,16 +54,20 @@ class TodoRepository {
   ///    两个并发写（典型：课程待办同步的 addMany 与用户手动新增同时进来）
   ///    会各自读到同一份快照，后写者把前写者的记录整个覆盖 —— 丢一条待办
   ///    且无任何报错。course_todo_service.dart 的 _syncLock 是同一套做法。
-  static Future<void> _writeLock = Future<void>.value();
+  static Future<void>? _writeLock;
 
   static Future<T> _exclusive<T>(Future<T> Function() action) {
     final completer = Completer<T>();
-    final prev = _writeLock;
-    _writeLock = prev.then((_) async {
+    final prev = _writeLock ?? Future<void>.value();
+    late final Future<void> tail;
+    _writeLock = tail = prev.then((_) async {
       try {
         completer.complete(await action());
       } catch (e, st) {
         completer.completeError(e, st);
+      } finally {
+        // 只有队尾能释放锁。空闲时不保留已结束的调度区（Zone）。
+        if (identical(_writeLock, tail)) _writeLock = null;
       }
     });
     return completer.future;

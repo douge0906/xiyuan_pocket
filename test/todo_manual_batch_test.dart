@@ -19,6 +19,20 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({key: raw}));
   bool current() => true;
 
+  test('写入异常不会阻塞排队项，也不能让后来提交的修改插队', () async {
+    final failed = repo.editManual(
+        tasks, (_) => throw StateError('failed edit'),
+        isCurrent: current);
+    final a = tasks.first.copyWith(title: '第二项');
+    final second = repo.editManual([tasks.first], (_) => a, isCurrent: current);
+    final third = repo
+        .editManual([a], (t) => t.copyWith(title: '第三项'), isCurrent: current);
+    await expectLater(failed, throwsStateError);
+    expect(await second, isTrue);
+    expect(await third, isTrue);
+    expect((await repo.getAll()).first.title, '第三项');
+  });
+
   test('一次批量写入保留整批操作前的备份，未选中项和顺序不变', () async {
     expect(
         await repo.editManual([tasks[2], tasks[0]],
