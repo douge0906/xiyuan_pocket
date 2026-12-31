@@ -121,7 +121,17 @@ class Todo {
   ///    改用这个键后，跨天串写从根上消失。
   String get compositeKey => '$id@$dayKey';
 
-  /// 是否为重复任务。
+  /// 批量管理仅适用于手动创建的单次待办。
+  bool get isManualOneOff =>
+      !id.startsWith('course_') && !isLearningWork && !isRepeating;
+
+  /// 手动单次待办的完成标记属于任务所在日。改期时一起移动，
+  /// 不重写历史数据中缺省的完成日，也不改作业、课程或重复打卡记录。
+  String? completedDayAfterMove(DateTime target) =>
+      isManualOneOff && completed && completedDay != null
+          ? dayKeyOf(target)
+          : completedDay;
+
   static const learningPrefix = 'chaoxing_v3|';
   bool get isLearningWork => id.startsWith(learningPrefix);
   bool get hasEstimatedEnd =>

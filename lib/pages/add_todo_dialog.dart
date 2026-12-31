@@ -410,6 +410,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
             description: desc.isEmpty ? null : desc,
             clearDescription: desc.isEmpty,
             date: _day,
+            completedDay: base.completedDayAfterMove(_day),
             dueAt: dueAt,
             reminderTime: reminder,
             clearReminder: clearReminder,

@@ -56,6 +56,7 @@ Todo moveTodo(Todo t, DateTime date) {
   final delta = day.difference(todoDay(t.date));
   return t.copyWith(
       date: day,
+      completedDay: t.completedDayAfterMove(day),
       dueAt: t.dueAt?.add(delta),
       reminderTime: t.reminderTime?.add(delta));
 }
@@ -82,12 +83,7 @@ class _Manager extends State<TodoManagerPage> {
     final all = await repo.getAll();
     if (mounted) {
       setState(() {
-        tasks = all
-            .where((e) =>
-                !e.id.startsWith('course_') &&
-                !e.isLearningWork &&
-                !e.isRepeating)
-            .toList()
+        tasks = all.where((e) => e.isManualOneOff).toList()
           ..sort((a, b) => (a.dueAt ?? a.date).compareTo(b.dueAt ?? b.date));
         selected.clear();
       });
@@ -198,16 +194,17 @@ class _Manager extends State<TodoManagerPage> {
                       MaterialPageRoute(
                           builder: (_) => const TodoPreferencesPage())),
                   icon: const Icon(Icons.alarm)),
-              FeatureTip(FeatureHelp.tasks, child: IconButton(
-                  tooltip: '全选',
-                  icon: const Icon(Icons.select_all),
-                  onPressed: () => setState(() {
-                        if (active.length == rows.length) {
-                          selected.clear();
-                        } else {
-                          selected.addAll(rows.map((t) => t.compositeKey));
-                        }
-                      })))
+              FeatureTip(FeatureHelp.tasks,
+                  child: IconButton(
+                      tooltip: '全选',
+                      icon: const Icon(Icons.select_all),
+                      onPressed: () => setState(() {
+                            if (active.length == rows.length) {
+                              selected.clear();
+                            } else {
+                              selected.addAll(rows.map((t) => t.compositeKey));
+                            }
+                          })))
             ]),
         bottomNavigationBar: active.isEmpty
             ? null
