@@ -32,252 +32,227 @@ class DatePickPanel extends StatefulWidget {
 
 class _DatePickPanelState extends State<DatePickPanel> {
   static const _weekCn = ['一', '二', '三', '四', '五', '六', '日'];
-
+  static const _weekEn = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  final _selectedCell = GlobalKey();
   late DateTime _sel;
-  late DateTime _month;
+  late int _preferredDay;
+
+  DateTime get _first => DateUtils.dateOnly(widget.first);
+  DateTime get _last => DateUtils.dateOnly(widget.last);
+
+  DateTime _limit(DateTime date) {
+    final day = DateUtils.dateOnly(date);
+    return day.isBefore(_first)
+        ? _first
+        : day.isAfter(_last)
+            ? _last
+            : day;
+  }
 
   @override
   void initState() {
     super.initState();
-    _sel = _d(widget.initial);
-    _month = DateTime(_sel.year, _sel.month);
+    _sel = _limit(widget.initial);
+    _preferredDay = _sel.day;
+    _reveal();
   }
 
-  DateTime _d(DateTime v) => DateTime(v.year, v.month, v.day);
-
-  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
-  Color get _line => _isDark ? const Color(0xFF2C2C2C) : const Color(0xFFEDEEF1);
-  Color get _faint => _isDark ? const Color(0xFF8B8B8B) : const Color(0xFF9CA3AF);
-  Color get _text => _isDark ? const Color(0xFFEDEDED) : const Color(0xFF1F1F1F);
-
-  bool get _canPrev {
-    final prev = DateTime(_month.year, _month.month - 1);
-    return !prev.isBefore(DateTime(widget.first.year, widget.first.month));
-  }
-
-  bool get _canNext {
-    final next = DateTime(_month.year, _month.month + 1);
-    return !next.isAfter(DateTime(widget.last.year, widget.last.month));
-  }
-
-  void _shiftMonth(int delta) {
-    setState(() => _month = DateTime(_month.year, _month.month + delta));
-  }
-
-  void _goToday() {
-    final today = _d(DateTime.now());
-    final lo = _d(widget.first);
-    final hi = _d(widget.last);
-    final target = today.isBefore(lo) ? lo : (today.isAfter(hi) ? hi : today);
-    setState(() {
-      _sel = target;
-      _month = DateTime(target.year, target.month);
+  // 横屏时只有日历网格滚动，始终把已选日期带入视口。
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final cell = _selectedCell.currentContext;
+      if (mounted && cell != null) {
+        Scrollable.ensureVisible(cell, alignment: .5);
+      }
     });
   }
 
-  bool _inRange(DateTime date) =>
-      !date.isBefore(_d(widget.first)) && !date.isAfter(_d(widget.last));
+  void _choose(DateTime day, {bool keepDay = false}) {
+    setState(() {
+      _sel = _limit(day);
+      if (!keepDay) _preferredDay = _sel.day;
+    });
+  }
 
-  bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  void _shift(int delta) {
+    final target = DateTime(_sel.year, _sel.month + delta);
+    final last = DateUtils.getDaysInMonth(target.year, target.month);
+    _choose(
+        DateTime(target.year, target.month,
+            _preferredDay > last ? last : _preferredDay),
+        keepDay: true);
+    _reveal();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
-    final leading = DateTime(_month.year, _month.month, 1).weekday - 1;
-    final today = _d(DateTime.now());
-
-    final cells = <Widget>[];
-    for (var i = 0; i < leading; i++) {
-      cells.add(const SizedBox.shrink());
-    }
-    for (var day = 1; day <= daysInMonth; day++) {
-      cells.add(_dayCell(DateTime(_month.year, _month.month, day), today));
-    }
-    while (cells.length % 7 != 0) {
-      cells.add(const SizedBox.shrink());
-    }
-    final rows = <Widget>[];
-    for (var i = 0; i < cells.length; i += 7) {
-      rows.add(Row(
-        children: [
-          for (var j = 0; j < 7; j++)
-            Expanded(
-              child: i + j < cells.length
-                  ? cells[i + j]
-                  : const SizedBox.shrink(),
-            ),
-        ],
-      ));
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              S.tr('选择日期'),
-              style: TextStyle(
-                fontSize: AppTheme.fontTitle,
-                fontWeight: FontWeight.bold,
-                color: _text,
-              ),
-            ),
-            const Spacer(),
-            IconButton(
-              onPressed: widget.onCancel,
-              icon: const Icon(Icons.close_rounded, size: 20),
-              color: _faint,
-              tooltip: S.tr('关闭'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Row(
-          children: [
-            _arrow(Icons.chevron_left_rounded, _canPrev, () => _shiftMonth(-1)),
-            Expanded(
-              child: Center(
-                child: Text(
-                  S.trArgs('{y} 年 {m} 月',
-                      {'y': _month.year, 'm': _month.month}),
-                  style: TextStyle(
-                    fontSize: AppTheme.fontBody,
-                    fontWeight: FontWeight.w600,
-                    color: _text,
-                  ),
-                ),
-              ),
-            ),
-            _arrow(Icons.chevron_right_rounded, _canNext, () => _shiftMonth(1)),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Row(
-          children: [
-            for (final w in _weekCn)
+    final days = DateUtils.getDaysInMonth(_sel.year, _sel.month);
+    final first = DateTime(_sel.year, _sel.month);
+    final last = DateTime(_sel.year, _sel.month, days);
+    final offset = first.weekday - 1;
+    final now = DateUtils.dateOnly(DateTime.now());
+    return LayoutBuilder(builder: (context, box) {
+      final compact = box.maxHeight < 390;
+      final title = S.tr('选择日期');
+      final close = IconButton(
+          icon: const Icon(Icons.close_rounded, size: 20),
+          tooltip: S.tr('关闭'),
+          onPressed: widget.onCancel);
+      final dates = Column(mainAxisSize: MainAxisSize.min, children: [
+        for (var i = 1 - offset; i <= days; i += 7)
+          Row(children: [
+            for (var d = i; d < i + 7; d++)
               Expanded(
-                child: Center(
-                  child: Text(S.tr(w), style: TextStyle(fontSize: AppTheme.fontCaption, color: _faint)),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        ...rows,
-        const SizedBox(height: 8),
-        Container(height: 1, color: _line),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            GestureDetector(
-              onTap: _goToday,
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                child: Text(
-                  S.tr('今天'),
-                  style: TextStyle(
-                      fontSize: AppTheme.fontSmall,
-                      color: _faint,
-                      fontWeight: FontWeight.w500),
-                ),
-              ),
-            ),
-            const Spacer(),
-            GestureDetector(
-              onTap: widget.onCancel,
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                child: Text(S.tr('取消'),
-                    style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
-              ),
-            ),
-            const SizedBox(width: 6),
-            GestureDetector(
-              onTap: () => widget.onConfirm(_sel),
-              behavior: HitTestBehavior.opaque,
+                  child: d < 1 || d > days
+                      ? const SizedBox.shrink()
+                      : _day(DateTime(_sel.year, _sel.month, d), now)),
+          ]),
+      ]);
+      final header = Row(children: [
+        _arrow(false, first.isAfter(_first)),
+        Expanded(
+            child: Center(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                        S.trArgs(
+                            '{y} 年 {m} 月', {'y': _sel.year, 'm': _sel.month}),
+                        style: TextStyle(
+                            fontSize: AppTheme.fontBody,
+                            fontWeight: FontWeight.w600,
+                            color: context.textPrimary))))),
+        _arrow(true, last.isBefore(_last)),
+        if (compact) close,
+      ]);
+      final weekday = Row(children: [
+        for (final (i, w) in _weekCn.indexed)
+          Expanded(
+              child: Center(
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                              AppLocale.current == AppLanguage.en
+                                  ? _weekEn[i]
+                                  : w,
+                              semanticsLabel: S.tr(w),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontCaption,
+                                  color: context.textSecondary)))))),
+      ]);
+      final actions = Row(children: [
+        Expanded(
+            child: _button(S.tr('今天'), () {
+          _choose(now);
+          _reveal();
+        })),
+        const SizedBox(width: 6),
+        Expanded(child: _button(S.tr('取消'), widget.onCancel)),
+        const SizedBox(width: 6),
+        Expanded(
+            child: _button(S.tr('确定'), () => widget.onConfirm(_sel),
+                primary: true)),
+      ]);
+      if (box.maxHeight < 168) {
+        return SingleChildScrollView(
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [header, weekday, dates, actions]));
+      }
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        if (!compact)
+          Row(children: [
+            Expanded(
+                child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(title,
+                            style: TextStyle(
+                                fontSize: AppTheme.fontHeading,
+                                fontWeight: FontWeight.w600,
+                                color: context.textPrimary))))),
+            close,
+          ]),
+        header,
+        weekday,
+        const SizedBox(height: 4),
+        Flexible(child: SingleChildScrollView(child: dates)),
+        Divider(height: compact ? 8 : 16, color: context.borderColor),
+        actions,
+      ]);
+    });
+  }
+
+  Widget _button(String label, VoidCallback onPressed, {bool primary = false}) {
+    final child = FittedBox(fit: BoxFit.scaleDown, child: Text(label));
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+      padding:
+          const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
+    );
+    return primary
+        ? FilledButton(onPressed: onPressed, style: style, child: child)
+        : TextButton(onPressed: onPressed, style: style, child: child);
+  }
+
+  Widget _arrow(bool next, bool enabled) => IconButton(
+        tooltip: S.tr(next ? '下个月' : '上个月'),
+        icon: Icon(
+            next ? Icons.chevron_right_rounded : Icons.chevron_left_rounded),
+        onPressed: enabled ? () => _shift(next ? 1 : -1) : null,
+      );
+
+  Widget _day(DateTime day, DateTime today) {
+    final active = day == _sel;
+    final current = day == today;
+    final enabled = !day.isBefore(_first) && !day.isAfter(_last);
+    final accent = context.actionColor;
+    final fg = active
+        ? AppTheme.foregroundOn(accent)
+        : !enabled
+            ? context.textTertiary.withValues(alpha: .42)
+            : current
+                ? accent
+                : context.textPrimary;
+    final label = S.trArgs('{m} 月 {d} 日 · 周{wd}',
+        {'m': day.month, 'd': day.day, 'wd': S.tr(_weekCn[day.weekday - 1])});
+    void choose() => _choose(day);
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      selected: active,
+      label: current ? '${S.tr('今天')} · $label' : label,
+      excludeSemantics: true,
+      onTap: enabled ? choose : null,
+      child: InkWell(
+        key: ValueKey('pick-day-${day.year}-${day.month}-${day.day}'),
+        borderRadius: BorderRadius.circular(22),
+        onTap: enabled ? choose : null,
+        child: SizedBox(
+          key: active ? _selectedCell : null,
+          height: 44,
+          child: Center(
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryColor,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  S.tr('确定'),
-                  style: const TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _arrow(IconData icon, bool enabled, VoidCallback onTap) {
-    return IconButton(
-      onPressed: enabled ? onTap : null,
-      icon: Icon(icon, size: 20),
-      color: _faint,
-      disabledColor: _faint.withValues(alpha: 0.3),
-      visualDensity: VisualDensity.compact,
-      tooltip: icon == Icons.chevron_left_rounded ? S.tr('上个月') : S.tr('下个月'),
-    );
-  }
-
-  Widget _dayCell(DateTime date, DateTime today) {
-    final inRange = _inRange(date);
-    final selected = _sameDay(date, _sel);
-    final isToday = _sameDay(date, today);
-
-    Color fg;
-    if (selected) {
-      fg = Colors.white;
-    } else if (!inRange) {
-      fg = _faint.withValues(alpha: 0.35);
-    } else if (isToday) {
-      fg = AppTheme.primaryColor;
-    } else {
-      fg = _text;
-    }
-
-    return GestureDetector(
-      onTap: inRange ? () => setState(() => _sel = date) : null,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        height: 38,
-        child: Center(
-          child: Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? AppTheme.primaryColor : Colors.transparent,
-              shape: BoxShape.circle,
-              border: isToday && !selected
-                  ? Border.all(color: AppTheme.primaryColor, width: 1)
-                  : null,
-            ),
-            child: Text(
-              '${date.day}',
-              style: TextStyle(
-                fontSize: AppTheme.fontBody,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: fg,
-              ),
-            ),
-          ),
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: active ? accent : Colors.transparent,
+                      border: current && !active
+                          ? Border.all(color: accent)
+                          : null),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('${day.day}',
+                          style: TextStyle(
+                              fontSize: AppTheme.fontBody,
+                              fontWeight:
+                                  active ? FontWeight.w600 : FontWeight.w400,
+                              color: fg))))),
         ),
       ),
     );

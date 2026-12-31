@@ -8,6 +8,14 @@ import '../theme/app_theme.dart';
 import '../widgets/entry_dialog.dart';
 import 'date_pick_dialog.dart';
 
+/// 录入页与默认提醒页共用同一套文案。保留自定义偏移时不改写原时间。
+String todoReminderLabel(int minutes) => switch (minutes) {
+      -2 => S.tr('保留自定义提醒时间'),
+      < 0 => S.tr('不提醒'),
+      0 => S.tr('截止时提醒'),
+      _ => S.trArgs('提前 {n} 分钟提醒', {'n': minutes}),
+    };
+
 /// 新增待办弹窗（2026-10-17 第二版）。
 ///
 /// **强制居中盒子**：用户点名的 UI 铁律 —— 表单/弹窗一律用 Dialog，
@@ -410,39 +418,64 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
     Navigator.of(context).pop(built);
   }
 
-  Widget _priorityChip(String label, int value, Color color) {
-    final active = _priority == value;
-    return Expanded(
-        child: InkWell(
-      borderRadius: AppTheme.radiusMdAll,
-      onTap: () => setState(() => _priority = value),
-      child: Container(
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        decoration: BoxDecoration(
-          color: active
-              ? color.withValues(alpha: .13)
-              : context.textPrimary.withValues(alpha: .04),
-          border: Border.all(color: active ? color : Colors.transparent),
-          borderRadius: AppTheme.radiusMdAll,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: AppTheme.fontSmall,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-            color: active ? color : context.textTertiary,
+  Widget _choices(
+      List<({String label, bool selected, VoidCallback onTap, Color? tone})>
+          items) {
+    final textSize = MediaQuery.textScalerOf(context).scale(AppTheme.fontSmall);
+    final en = AppLocale.current == AppLanguage.en;
+    return LayoutBuilder(builder: (context, box) {
+      final stacked =
+          (textSize * (en ? 5.4 : 3.2) + 8) * items.length + 12 > box.maxWidth;
+      final children = <Widget>[];
+      for (final item in items) {
+        final active = item.selected;
+        final tone = item.tone;
+        final fill =
+            tone == null ? context.actionColor : tone.withValues(alpha: .12);
+        final fg = tone ?? AppTheme.foregroundOn(fill);
+        final option = Semantics(
+          selected: active,
+          button: true,
+          child: InkWell(
+            borderRadius: AppTheme.radiusMdAll,
+            onTap: item.onTap,
+            child: Container(
+              alignment: Alignment.center,
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              decoration: BoxDecoration(
+                color:
+                    active ? fill : context.textPrimary.withValues(alpha: .045),
+                border: Border.all(
+                    color: active && tone != null ? tone : Colors.transparent),
+                borderRadius: AppTheme.radiusMdAll,
+              ),
+              child: Text(item.label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: active ? fg : context.textSecondary,
+                      fontSize: AppTheme.fontSmall,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+            ),
           ),
-        ),
-      ),
-    ));
+        );
+        if (children.isNotEmpty) {
+          children
+              .add(SizedBox(width: stacked ? 0 : 6, height: stacked ? 6 : 0));
+        }
+        children.add(stacked ? option : Expanded(child: option));
+      }
+      return stacked ? Column(children: children) : Row(children: children);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surfaceColor;
     final border = context.borderColor;
     final labelColor = context.textSecondary;
+    final wheelExtent =
+        (MediaQuery.textScalerOf(context).scale(AppTheme.fontHeading) * 1.5)
+            .clamp(34.0, 80.0);
 
     Widget sectionLabel(String text) => Padding(
           padding: const EdgeInsets.only(left: 2, bottom: 7),
@@ -464,11 +497,8 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
       required ValueChanged<int> onChanged,
     }) {
       return SizedBox(
-        width: 62,
-        // 2026-10-18 第二轮：高度仍接近一行，但**上下各露出一点相邻数字**，
-        // 作为「这里可以上下转」的提示；边缘用渐变遮罩淡出，避免硬切边。
-        // 54 = 当前行 34 + 上下各 10px 的邻居露头。
-        height: 58,
+        width: wheelExtent.clamp(62.0, 78.0),
+        height: wheelExtent * 1.8,
         child: ShaderMask(
           shaderCallback: (rect) => const LinearGradient(
             begin: Alignment.topCenter,
@@ -485,22 +515,25 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
           blendMode: BlendMode.dstIn,
           child: CupertinoPicker(
             scrollController: ctrl,
-            itemExtent: 34,
+            itemExtent: wheelExtent,
             // 放大倍数压到最小，否则当前值会被上下裁边。
             useMagnifier: true,
-            magnification: 1.04,
+            magnification: 1.02,
             // 仍不画上下分隔线：外层 Container 已有 1px 边框。
             selectionOverlay: const SizedBox.shrink(),
             onSelectedItemChanged: onChanged,
             children: [
               for (int i = 0; i < count; i++)
                 Center(
-                  child: Text(
-                    i.toString().padLeft(2, '0'),
-                    style: const TextStyle(
-                        fontSize: AppTheme.fontHeading,
-                        fontWeight: FontWeight.w500),
-                  ),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        i.toString().padLeft(2, '0'),
+                        style: TextStyle(
+                            color: context.textPrimary,
+                            fontSize: AppTheme.fontHeading,
+                            fontWeight: FontWeight.w500),
+                      )),
                 ),
             ],
           ),
@@ -508,98 +541,81 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
       );
     }
 
-    /// 重复方式的小胶囊（不重复 / 每天 / 每周）。
-    Widget repeatChip(String label, bool active, VoidCallback onTap) {
-      final txtColor = context.textSecondary;
-      return Expanded(
-          child: InkWell(
-        borderRadius: AppTheme.radiusMdAll,
-        onTap: onTap,
-        child: Container(
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-          decoration: BoxDecoration(
-            color: active
-                ? context.textPrimary
-                : context.textPrimary.withValues(alpha: .05),
-            borderRadius: AppTheme.radiusMdAll,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: AppTheme.fontSmall,
-              color: active ? context.cardColor : txtColor,
-            ),
-          ),
-        ),
-      ));
-    }
-
-    /// 弹窗内容宽度（2026-11-03 自适应）。
-    ///
-    /// 原来写死 330：`minSdk = 21`，320dp 宽的小屏上 `330 + contentPadding(20×2)`
-    /// 直接超出屏幕，弹窗左右被裁、按钮点不到。现在取
-    /// `min(330, 屏宽 - 48)`，48 = 两侧各留 24 的呼吸位。
-    double dialogWidth() {
-      final w = MediaQuery.of(context).size.width;
-      final max = w - 48;
-      return max < 330 ? (max < 200 ? 200 : max) : 330;
-    }
-
-    /// 「每周几」的横向圆点（周一到周日，可多选）。
     Widget weekdayDot(int weekday) {
-      final lineColor = context.borderColor;
-      final txtColor = context.textTertiary;
       final active = _weekdays.contains(weekday);
-      return GestureDetector(
-        onTap: () => setState(() {
-          if (!_weekdays.remove(weekday)) _weekdays.add(weekday);
-        }),
-        behavior: HitTestBehavior.opaque,
-        child: Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: active ? AppTheme.primaryColor : Colors.transparent,
-            shape: BoxShape.circle,
-            border:
-                Border.all(color: active ? AppTheme.primaryColor : lineColor),
-          ),
-          child: Text(
-            S.tr(const ['一', '二', '三', '四', '五', '六', '日'][weekday - 1]),
-            style: TextStyle(
-              fontSize: AppTheme.fontSmall,
-              color: active ? Colors.white : txtColor,
-            ),
-          ),
+      final accent = context.actionColor;
+      final label =
+          S.tr(const ['一', '二', '三', '四', '五', '六', '日'][weekday - 1]);
+      return Semantics(
+        selected: active,
+        button: true,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => setState(() {
+            if (!_weekdays.remove(weekday)) _weekdays.add(weekday);
+          }),
+          child: SizedBox.square(
+              dimension: 44,
+              child: Center(
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  padding: const EdgeInsets.all(4),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: active ? accent : Colors.transparent,
+                      border: Border.all(
+                          color: active ? accent : context.borderColor)),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label,
+                          style: TextStyle(
+                              fontSize: AppTheme.fontSmall,
+                              color: active
+                                  ? AppTheme.foregroundOn(accent)
+                                  : context.textSecondary))),
+                ),
+              )),
         ),
       );
     }
 
-    // 日期选择态：同一个盒子里换成月历面板（标题、圆角、边框保持一致）。
     if (_pickingDate) {
-      return AlertDialog(
-        backgroundColor: surface,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-          side: BorderSide(color: border),
-        ),
-        contentPadding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-        content: SizedBox(
-          width: dialogWidth(),
-          child: DatePickPanel(
-            initial: _day,
-            first: _pickFirst,
-            last: _pickLast,
-            onCancel: () => setState(() => _pickingDate = false),
-            onConfirm: (picked) {
-              setState(() {
-                _day = DateTime(picked.year, picked.month, picked.day);
-                _pickingDate = false;
-              });
-            },
+      void closePicker([DateTime? picked]) {
+        setState(() {
+          if (picked != null) _day = picked;
+          _pickingDate = false;
+        });
+        _syncWheels();
+      }
+
+      return PopScope<Todo>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) closePicker();
+        },
+        child: Dialog(
+          backgroundColor: context.cardColor,
+          surfaceTintColor: Colors.transparent,
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+            side: BorderSide(color: border),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 410),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+              child: DatePickPanel(
+                initial: _day,
+                first: _pickFirst,
+                last: _pickLast,
+                onCancel: closePicker,
+                onConfirm: closePicker,
+              ),
+            ),
           ),
         ),
       );
@@ -653,6 +669,7 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               InkWell(
+                key: const ValueKey('task-change-date'),
                 onTap: _pickDay,
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(11)),
@@ -706,10 +723,12 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
         ),
         const SizedBox(height: 16),
 
-        // ③ 优先级
-        if (widget.editTodo?.id.startsWith('course_') != true)
+        if (widget.editTodo?.id.startsWith('course_') != true) ...[
+          sectionLabel(S.tr('提醒')),
           DropdownButton<int>(
               isExpanded: true,
+              itemHeight: null,
+              borderRadius: AppTheme.radiusMdAll,
               value: _advance,
               onChanged: (v) => setState(() {
                     if (v == _advance && _advance < -1) return;
@@ -731,55 +750,59 @@ class _AddTodoDialogState extends State<AddTodoDialog> {
                 })
                   DropdownMenuItem(
                       value: n,
-                      child: Text(n < 0
-                          ? (n == -2 ? '保留自定义提醒时间' : '不提醒')
-                          : n == 0
-                              ? '截止时提醒'
-                              : '提前 $n 分钟提醒'))
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Text(todoReminderLabel(n),
+                              style: TextStyle(
+                                  fontSize: AppTheme.fontBody,
+                                  color: context.textPrimary))))
               ]),
+          const SizedBox(height: 12),
+        ],
         sectionLabel(S.tr('优先级')),
-        Row(
-          children: [
-            _priorityChip(S.tr('普通'), 0, context.textPrimary),
-            const SizedBox(width: 6),
-            _priorityChip(S.tr('重要'), 1, AppTheme.warning),
-            const SizedBox(width: 6),
-            _priorityChip(S.tr('紧急'), 2, AppTheme.danger),
-          ],
-        ),
+        _choices([
+          for (final (value, label, tone) in [
+            (
+              0,
+              '普通',
+              context.tokens.isAiry ? context.actionColor : context.textPrimary
+            ),
+            (1, '重要', context.warningColor),
+            (2, '紧急', context.dangerColor),
+          ])
+            (
+              label: S.tr(label),
+              selected: _priority == value,
+              tone: tone,
+              onTap: () => setState(() => _priority = value)
+            ),
+        ]),
         const SizedBox(height: 16),
-
-        // ④ 重复（2026-10-18 用户要求：三种情况由点击决定展开）
-        //   不重复 / 每天 / 每周 → 点「每周」才展开周一到周日的横向选择。
         sectionLabel(S.tr('重复')),
-        Row(
-          children: [
-            repeatChip(S.tr('不重复'), _repeatType == null,
-                () => setState(() => _repeatType = null)),
-            const SizedBox(width: 8),
-            repeatChip(S.tr('每天'), _repeatType == 'daily',
-                () => setState(() => _repeatType = 'daily')),
-            const SizedBox(width: 8),
-            repeatChip(S.tr('每周'), _repeatType == 'weekly', () {
-              setState(() {
-                _repeatType = 'weekly';
-                // 首次点「每周」默认勾上当前这一天，避免空选。
-                if (_weekdays.isEmpty) {
-                  _weekdays.add(_day.weekday);
-                }
-              });
-            }),
-          ],
-        ),
+        _choices([
+          for (final (type, label) in const [
+            (null, '不重复'),
+            ('daily', '每天'),
+            ('weekly', '每周')
+          ])
+            (
+              label: S.tr(label),
+              selected: _repeatType == type,
+              tone: null,
+              onTap: () => setState(() {
+                    _repeatType = type;
+                    if (type == 'weekly' && _weekdays.isEmpty) {
+                      _weekdays.add(_day.weekday);
+                    }
+                  })
+            ),
+        ]),
         if (_repeatType == 'weekly') ...[
           const SizedBox(height: 10),
           Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 6,
-            children: [
-              for (var i = 1; i <= 7; i++) weekdayDot(i),
-            ],
-          ),
+              alignment: WrapAlignment.center,
+              runSpacing: 4,
+              children: [for (var i = 1; i <= 7; i++) weekdayDot(i)]),
         ],
       ],
     );
