@@ -1,8 +1,6 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/academic_term.dart';
-import '../services/app_locale.dart';
-import '../theme/app_theme.dart';
+import 'wheel_picker_dialog.dart';
 
 /// 统一的学期选择器。
 ///
@@ -11,7 +9,7 @@ import '../theme/app_theme.dart';
 /// **和待办里一致的滚轮选择器**，并且标签缩短成 `26-27-1` 这种写法。
 ///
 /// 样式沿用 `add_todo_dialog.dart` 里那套：`CupertinoPicker` +
-/// `itemExtent 40` + `useMagnifier 1.04` + 上下 `ShaderMask` 渐隐，
+/// `itemExtent` 至少 40 + `useMagnifier 1.04` + 上下 `ShaderMask` 渐隐，
 /// 不画分隔线（外框已有 1px 边框）。**纯白底**，不跟随深色模式 ——
 /// 用户明确要求过「选择类弹窗统一用白色」。
 ///
@@ -27,20 +25,8 @@ Future<int?> showSemesterPicker(
 
   return showDialog<int>(
     context: context,
-    builder: (ctx) {
-      const ink = Color(0xFF1F1F1F);
-      const sub = Color(0xFF9CA3AF);
-      const border = Color(0xFFE8E8EE);
-
-      return _SemesterWheelDialog(
-        labels: labels,
-        initialIndex: safeIndex,
-        title: title,
-        ink: ink,
-        sub: sub,
-        border: border,
-      );
-    },
+    builder: (_) => _SemesterWheelDialog(
+        labels: labels, initialIndex: safeIndex, title: title),
   );
 }
 
@@ -49,17 +35,11 @@ class _SemesterWheelDialog extends StatefulWidget {
     required this.labels,
     required this.initialIndex,
     required this.title,
-    required this.ink,
-    required this.sub,
-    required this.border,
   });
 
   final List<String> labels;
   final int initialIndex;
   final String title;
-  final Color ink;
-  final Color sub;
-  final Color border;
 
   @override
   State<_SemesterWheelDialog> createState() => _SemesterWheelDialogState();
@@ -77,128 +57,13 @@ class _SemesterWheelDialogState extends State<_SemesterWheelDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final mq = MediaQuery.of(context);
-    final compact =
-        mq.size.height - mq.viewInsets.vertical - mq.padding.vertical < 422;
-    final accent = AppTheme.primaryColor;
-    Widget caption(String label, {Color? color}) => FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(S.tr(label),
-            maxLines: 1,
-            style: TextStyle(
-                fontSize: AppTheme.fontBody,
-                color: color,
-                fontWeight: FontWeight.w600)));
-    return Dialog(
-      backgroundColor: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(
-          horizontal: compact ? 16 : 24, vertical: compact ? 10 : 40),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
-        side: BorderSide(color: widget.border),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: LayoutBuilder(builder: (ctx, box) {
-          // 优先保留可操作的滚轮和确认行。分屏或键盘正在收起时，标题退让。
-          final header = box.maxHeight >= 186;
-          return Semantics(
-              namesRoute: true,
-              label: header ? null : S.tr(widget.title),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                if (header) ...[
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(18, compact ? 4 : 12, 8, 4),
-                    child: Row(children: [
-                      Expanded(
-                          child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: caption(widget.title, color: widget.ink))),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: Icon(Icons.close_rounded,
-                            size: 20, color: widget.sub),
-                        tooltip: S.tr('关闭'),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ]),
-                  ),
-                  Divider(height: 1, color: widget.border),
-                ],
-                Flexible(child: _wheel()),
-                Padding(
-                    padding: EdgeInsets.fromLTRB(
-                        14, compact ? 4 : 8, 14, compact ? 6 : 12),
-                    child: Row(children: [
-                      Expanded(
-                          child: TextButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              child:
-                                  caption('取消', color: Colors.grey.shade700))),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: FilledButton(
-                              onPressed: () =>
-                                  Navigator.of(context).pop(_index),
-                              style: FilledButton.styleFrom(
-                                  backgroundColor: accent,
-                                  foregroundColor:
-                                      AppTheme.foregroundOn(accent),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  minimumSize: const Size(0, 44),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                          AppTheme.radiusMd))),
-                              child: caption('确定'))),
-                    ])),
-              ]));
-        }),
-      ),
-    );
-  }
-
-  Widget _wheel() {
-    return SizedBox(
-        height: 200,
-        child: ShaderMask(
-            shaderCallback: (rect) => const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.white,
-                      Colors.white,
-                      Colors.transparent
-                    ],
-                    stops: [
-                      0.0,
-                      0.18,
-                      0.82,
-                      1.0
-                    ]).createShader(rect),
-            blendMode: BlendMode.dstIn,
-            child: CupertinoPicker(
-                scrollController: _ctrl,
-                itemExtent: 40,
-                useMagnifier: true,
-                magnification: 1.04,
-                selectionOverlay: const SizedBox.shrink(),
-                onSelectedItemChanged: (i) => _index = i,
-                children: [
-                  for (final label in widget.labels)
-                    Center(
-                        child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(label,
-                                style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w500,
-                                    color: widget.ink)))),
-                ])));
-  }
+  Widget build(BuildContext context) => WheelPickerDialog(
+      title: widget.title,
+      onConfirm: () => Navigator.pop(context, _index),
+      child: PickerWheel(
+          labels: widget.labels,
+          controller: _ctrl,
+          onSelected: (i) => _index = i));
 }
 
 /// 生成最近 [terms] 个学期的短标签（默认 8 个 = 4 学年）。
