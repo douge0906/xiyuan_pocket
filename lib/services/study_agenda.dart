@@ -7,7 +7,7 @@ import 'course_storage.dart';
 import 'exam_storage.dart';
 import 'storage_service.dart';
 
-/// 校历与今日提醒共享一个本机快照。缺失的来源不影响其他来源。
+/// 校历、待办日历与今日提醒共用本机日程的读取逻辑。缺失的来源不影响其他来源。
 class StudyAgenda {
   StudyAgenda(
       {required this.start,
@@ -20,7 +20,10 @@ class StudyAgenda {
   final List<Todo> todos;
   final List<Map<String, dynamic>> exams;
   final List<String> unavailable;
-  static Future<StudyAgenda> load() async {
+  static Future<StudyAgenda> load() => _load(includeExams: true);
+  static Future<StudyAgenda> loadTasks() => _load(includeExams: false);
+
+  static Future<StudyAgenda> _load({required bool includeExams}) async {
     final epoch = StorageService.accountRevision.value;
     var start = CourseStorage.defaultSemesterStart(DateTime.now());
     List<Course> courses = [];
@@ -34,10 +37,12 @@ class StudyAgenda {
     } catch (_) {
       missing.add('课表');
     }
-    try {
-      exams = await ExamStorage.loadExams();
-    } catch (_) {
-      missing.add('考试');
+    if (includeExams) {
+      try {
+        exams = await ExamStorage.loadExams();
+      } catch (_) {
+        missing.add('考试');
+      }
     }
     try {
       todos = await TodoRepository.instance.getAll();
@@ -55,12 +60,15 @@ class StudyAgenda {
         unavailable: missing);
   }
 
-  List<String> day(DateTime date) {
+  List<Course> lessonsOn(DateTime date) {
     final week = CourseStorage.scheduledWeek(date, start);
-    final lessons = courses
-        .where((c) => week > 0 && c.occursOn(date.weekday, week))
-        .toList()
+    if (week == 0) return const [];
+    return courses.where((c) => c.occursOn(date.weekday, week)).toList()
       ..sort((a, b) => a.startSlot.compareTo(b.startSlot));
+  }
+
+  List<String> day(DateTime date) {
+    final lessons = lessonsOn(date);
     return [
       for (final e in exams)
         if (DateUtils.isSameDay(

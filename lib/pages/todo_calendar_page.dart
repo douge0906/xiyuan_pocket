@@ -2,25 +2,24 @@ import 'todo_manager_page.dart';
 import 'package:flutter/material.dart';
 
 import '../models/todo.dart';
-import '../models/course_model.dart';
-import '../repositories/todo_repository.dart';
+import '../services/study_agenda.dart';
+import '../services/storage_service.dart';
+import '../widgets/deer_art.dart';
+import '../widgets/campus_card_header.dart';
+import 'study_links.dart';
 import '../services/app_locale.dart';
 import '../services/chaoxing/chaoxing_sync_service.dart';
-import '../services/course_storage.dart';
 import '../widgets/empty_state_art.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_card.dart';
 import '../widgets/state_views.dart';
 import '../widgets/style_chrome.dart';
 
-/// 待办日历（2026-10-18 新增）。
-///
-/// 上半部分是月历：**有任务的日子按当天未完成数量染红，从很淡到很深**
-/// （1 件 → 最淡，4 件及以上 → 最深）。下半部分是选中那天的待办清单。
-///
-/// 只做「看」，不做拖拽改期：改期在详情/编辑里做，避免误触。
+/// 待办日历按天汇总未完成项和课程，点选日期只查看，不会触发改期或完成。
 class TodoCalendarPage extends StatefulWidget {
-  const TodoCalendarPage({super.key, this.initialDate});
+  const TodoCalendarPage(
+      {super.key, this.initialDate, this.loadAgenda = StudyAgenda.loadTasks});
+  final Future<StudyAgenda> Function() loadAgenda;
   final DateTime? initialDate;
 
   static Future<void> open(BuildContext context, {DateTime? date}) {
@@ -51,7 +50,9 @@ class TodoCalendarPage extends StatefulWidget {
   State<TodoCalendarPage> createState() => _TodoCalendarPageState();
 }
 
-class _TodoCalendarPageState extends State<TodoCalendarPage> {
+class _TodoCalendarPageState extends State<TodoCalendarPage>
+    with WidgetsBindingObserver {
+  static const _shortWeekEn = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
   static const _weekCn = ['一', '二', '三', '四', '五', '六', '日'];
 
   /// 红色由浅到深四档（0 件不着色）。
@@ -63,472 +64,514 @@ class _TodoCalendarPageState extends State<TodoCalendarPage> {
     Color(0xFFDB7070), // 4+
   ];
 
-  late DateTime _month;
   late DateTime _selected;
-  List<Todo> _all = const <Todo>[];
-  List<Course> _courses = const <Course>[];
-  DateTime? _semesterStart;
-  bool _loading = true;
+  late int _preferredDay;
+  StudyAgenda? _agenda;
+  int _request = 0;
+  bool _creating = false;
+  final _counts = <int, ({int pending, int courses})>{};
+
+  DateTime get _month => DateTime(_selected.year, _selected.month);
+  Color get _faint => context.textTertiary;
+  Color get _text => context.textPrimary;
 
   @override
   void initState() {
     super.initState();
-    final now = widget.initialDate ?? DateTime.now();
-    _selected = DateTime(now.year, now.month, now.day);
-    _month = DateTime(now.year, now.month);
+    _selected = DateUtils.dateOnly(widget.initialDate ?? DateTime.now());
+    _preferredDay = _selected.day;
+    WidgetsBinding.instance.addObserver(this);
     ChaoxingSyncService.revision.addListener(_load);
+    StorageService.accountRevision.addListener(_onAccountChanged);
+    todoChanges.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ChaoxingSyncService.revision.removeListener(_load);
+    StorageService.accountRevision.removeListener(_onAccountChanged);
+    todoChanges.removeListener(_load);
     super.dispose();
   }
 
-  Future<void> _load() async {
-    final all = await TodoRepository.instance.getAll();
-    final courses = await CourseStorage.loadCourses();
-    final start = await CourseStorage.loadSemesterStart();
-    if (!mounted) return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  void _onAccountChanged() {
     setState(() {
-      _all = all;
-      _courses = courses;
-      _semesterStart = start;
-      _loading = false;
+      _agenda = null;
+      _counts.clear();
+    });
+    _load();
+  }
+
+  Future<void> _load() async {
+    final current = ++_request;
+    final agenda = await widget.loadAgenda();
+    if (!mounted || current != _request) return;
+    setState(() {
+      _agenda = agenda;
+      _countMonth();
     });
   }
 
-  Color get _faint => context.textTertiary;
-  Color get _text => context.textPrimary;
-
-  static String _key(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-  /// 每一天「未完成」的待办数量（重复任务按规则展开计算）。
-  Map<String, int> get _counts {
-    final map = <String, int>{};
-    // 只统计当月前后一格范围内，避免每次遍历几十年的日期。
-    final first = DateTime(_month.year, _month.month, 1);
-    final last = DateTime(_month.year, _month.month + 1, 0);
-    for (var d = first;
-        !d.isAfter(last);
-        d = DateTime(d.year, d.month, d.day + 1)) {
-      var n = 0;
-      for (final t in _all) {
-        if (t.occursOn(d) && !t.isDoneOn(d)) n++;
-      }
-      if (n > 0) map[_key(d)] = n;
+  // 同月点选只读取当日详情，不再为每一次点击重算 31 天的重复任务。
+  void _countMonth() {
+    _counts.clear();
+    final agenda = _agenda;
+    if (agenda == null) return;
+    final now = DateTime.now();
+    final last = DateUtils.getDaysInMonth(_selected.year, _selected.month);
+    for (var i = 1; i <= last; i++) {
+      final d = DateTime(_selected.year, _selected.month, i);
+      final pending = agenda.todos
+          .where((task) => task.occursOn(d, now: now) && !task.isDoneOn(d))
+          .length;
+      _counts[i] = (pending: pending, courses: agenda.lessonsOn(d).length);
     }
-    return map;
   }
 
-  /// 每一天的**课程节数**（与待办联动展示，2026-10-20）。
-  ///
-  /// 周次用课表自己的开学日算，和课表页保持同一套（CourseStorage.teachingWeek）。
-  Map<String, int> get _courseCounts {
-    final start = _semesterStart;
-    if (start == null || _courses.isEmpty) return const <String, int>{};
-    final first = DateTime(_month.year, _month.month, 1);
-    final last = DateTime(_month.year, _month.month + 1, 0);
-    final map = <String, int>{};
-    for (var d = first;
-        !d.isAfter(last);
-        d = DateTime(d.year, d.month, d.day + 1)) {
-      final week = CourseStorage.teachingWeek(d, start);
-      var n = 0;
-      for (final c in _courses) {
-        if (c.occursOn(d.weekday, week)) n++;
-      }
-      if (n > 0) map[_key(d)] = n;
-    }
-    return map;
+  void _select(DateTime day, {bool keepDay = false}) {
+    final changed = !DateUtils.isSameMonth(_selected, day);
+    setState(() {
+      _selected = DateUtils.dateOnly(day);
+      if (!keepDay) _preferredDay = day.day;
+      if (changed) _countMonth();
+    });
   }
-
-  List<String> _courseNamesOf(DateTime day) {
-    final start = _semesterStart;
-    if (start == null) return const <String>[];
-    final week = CourseStorage.teachingWeek(day, start);
-    final names = <String>[];
-    for (final c in _courses) {
-      if (c.occursOn(day.weekday, week)) names.add(c.name);
-    }
-    return names;
-  }
-
-  List<Todo> _todosOf(DateTime day) =>
-      _all.where((t) => t.occursOn(day)).toList()
-        ..sort((a, b) => a.compareTimeOn(b, day));
 
   void _shiftMonth(int delta) {
-    setState(() => _month = DateTime(_month.year, _month.month + delta));
+    final month = DateTime(_selected.year, _selected.month + delta);
+    final last = DateUtils.getDaysInMonth(month.year, month.month);
+    _select(
+        DateTime(month.year, month.month,
+            _preferredDay > last ? last : _preferredDay),
+        keepDay: true);
   }
 
-  void _goToday() {
-    final now = DateTime.now();
-    setState(() {
-      _selected = DateTime(now.year, now.month, now.day);
-      _month = DateTime(now.year, now.month);
-    });
+  String _label(DateTime day) => S.trArgs('{m} 月 {d} 日 · 周{wd}', {
+        'm': day.month,
+        'd': day.day,
+        'wd': S.tr(_weekCn[day.weekday - 1]),
+      });
+
+  Future<void> _add() async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    try {
+      await openTodoDraft(context,
+          date: _selected, onSaved: (day) => _select(day));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(S.tr('保存待办失败，请重试'))));
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final counts = _counts;
-    final courseCounts = _courseCounts;
-    final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
-    final leading = DateTime(_month.year, _month.month, 1).weekday - 1;
-    final today = DateTime.now();
-
-    final cells = <Widget>[];
-    for (var i = 0; i < leading; i++) {
-      cells.add(const SizedBox.shrink());
-    }
-    for (var day = 1; day <= daysInMonth; day++) {
-      cells.add(_dayCell(DateTime(_month.year, _month.month, day), today,
-          counts, courseCounts));
-    }
-    while (cells.length % 7 != 0) {
-      cells.add(const SizedBox.shrink());
-    }
-    final rows = <Widget>[];
-    for (var i = 0; i < cells.length; i += 7) {
-      rows.add(Row(
-        children: [
-          for (var j = 0; j < 7; j++)
-            Expanded(
-              child:
-                  i + j < cells.length ? cells[i + j] : const SizedBox.shrink(),
-            ),
-        ],
-      ));
-    }
-
-    final dayTodos = _todosOf(_selected);
-    final courseNames = _courseNamesOf(_selected);
-
+    final agenda = _agenda;
+    final compact = MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(14) > 18;
     return StyledPageScaffold(
+      safeBottom: true,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        title: Text(
-          S.tr('待办日历'),
-          style: TextStyle(
-              fontSize: AppTheme.fontTitle,
-              fontWeight: FontWeight.bold,
-              color: _text),
-        ),
-        iconTheme: IconThemeData(color: _text),
-        actions: [
-          IconButton(
+          backgroundColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          title: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(S.tr('待办日历'),
+                  style: TextStyle(
+                      fontSize: AppTheme.fontTitle,
+                      fontWeight: FontWeight.bold,
+                      color: _text))),
+          iconTheme: IconThemeData(color: _text),
+          actions: [
+            IconButton(
               icon: const Icon(Icons.checklist_rounded),
-              tooltip: '待办管理',
-              onPressed: () async {
-                await Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const TodoManagerPage()));
-                if (mounted) await _load();
-              }),
-          TextButton(
-            onPressed: _goToday,
-            child: Text(S.tr('今天'),
-                style: TextStyle(
-                    fontSize: AppTheme.fontSmall, color: context.actionColor)),
-          ),
-        ],
-      ),
-      body: _loading
-          ? const LoadingState()
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-              children: [
-                AppCard(
-                  radius:
-                      context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
-                  bordered: true,
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          IconButton(
-                            tooltip: S.tr('上个月'),
-                            onPressed: () => _shiftMonth(-1),
-                            icon: const Icon(Icons.chevron_left_rounded,
-                                size: 22),
-                            color: _faint,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          Expanded(
-                            child: Center(
-                              child: Text(
-                                S.trArgs('{y} 年 {m} 月',
-                                    {'y': _month.year, 'm': _month.month}),
-                                style: TextStyle(
-                                    fontSize: AppTheme.fontBody,
-                                    fontWeight: FontWeight.w600,
-                                    color: _text),
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: S.tr('下个月'),
-                            onPressed: () => _shiftMonth(1),
-                            icon: const Icon(Icons.chevron_right_rounded,
-                                size: 22),
-                            color: _faint,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          for (final w in _weekCn)
-                            Expanded(
-                              child: Center(
-                                child: Text(S.tr(w),
-                                    style: TextStyle(
-                                        fontSize: AppTheme.fontCaption,
-                                        color: _faint)),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      // 图例：说清两种数字各代表什么
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _legendDot(context.dangerColor, S.tr('待办')),
-                          const SizedBox(width: 14),
-                          _legendDot(context.infoColor, S.tr('课程')),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      ...rows,
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
+              tooltip: S.tr('待办管理'),
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => const TodoManagerPage())),
+            ),
+            if (compact)
+              IconButton(
+                  tooltip: S.tr('今天'),
+                  onPressed: () => _select(DateTime.now()),
+                  icon: const Icon(Icons.today_outlined))
+            else
+              TextButton(
+                  onPressed: () => _select(DateTime.now()),
+                  child: Text(S.tr('今天'),
+                      style: TextStyle(
+                          fontSize: AppTheme.fontSmall,
+                          color: context.actionColor))),
+          ]),
+      body: agenda == null ? const LoadingState() : _content(agenda),
+    );
+  }
 
-                // 下半部分：选中那天的待办
-                AppCard(
-                  radius:
-                      context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
-                  bordered: true,
-                  patchIndex: 1,
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          Text(
-                            S.trArgs('{m} 月 {d} 日 · 周{wd}', {
-                              'm': _selected.month,
-                              'd': _selected.day,
-                              'wd': S.tr(_weekCn[_selected.weekday - 1]),
-                            }),
+  Widget _content(StudyAgenda agenda) {
+    final tasks = agenda.todos.where((t) => t.occursOn(_selected)).toList()
+      ..sort((a, b) => a.compareTimeOn(b, _selected));
+    final courses = agenda.lessonsOn(_selected);
+    final pending = tasks.where((t) => !t.isDoneOn(_selected)).length;
+    final airy = context.tokens.isAiry;
+    final date = _selected;
+    final dayInfo = [
+      if (!agenda.unavailable.contains('待办') && tasks.isNotEmpty)
+        S.trArgs('已完成 {done}/{n}',
+            {'done': tasks.length - pending, 'n': tasks.length}),
+      if (!agenda.unavailable.contains('课表'))
+        S.trArgs('{n} 节课', {'n': courses.length}),
+    ];
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+        children: [
+          if (agenda.unavailable.isNotEmpty) ...[
+            TextButton.icon(
+                onPressed: _load,
+                icon: const Icon(Icons.refresh),
+                label: Text('${S.trArgs('未能读取{source}', {
+                      'source': agenda.unavailable.map(S.tr).join(' · ')
+                    })} · ${S.tr('重新加载')}')),
+            const SizedBox(height: 8),
+          ],
+          if (airy && !agenda.unavailable.contains('待办')) ...[
+            _summary(pending, tasks.length, dayInfo.join(' · ')),
+            const SizedBox(height: 12),
+          ],
+          _calendar(),
+          const SizedBox(height: 12),
+          AppCard(
+            radius: context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
+            bordered: true,
+            patchIndex: 1,
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 2,
+                      children: [
+                        Text(_label(date),
+                            key: const ValueKey('todo-selected-date'),
                             style: TextStyle(
                                 fontSize: AppTheme.fontBody,
                                 fontWeight: FontWeight.w600,
-                                color: _text),
-                          ),
-                          Text(
-                            S.trArgs('{n} 条待办 · {c} 节课', {
-                              'n': dayTodos.length,
-                              'c': courseNames.length,
-                            }),
-                            style: TextStyle(
-                                fontSize: AppTheme.fontSmall, color: _faint),
-                          ),
-                        ],
-                      ),
-                      if (courseNames.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          S.trArgs(
-                              '课程：{names}', {'names': courseNames.join(' · ')}),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                                color: _text)),
+                        TextButton.icon(
+                            onPressed: _creating ? null : _add,
+                            icon: const Icon(Icons.add_rounded, size: 19),
+                            label: Text(S.tr('添加待办'))),
+                      ]),
+                  if (!airy && agenda.unavailable.isEmpty)
+                    Text(
+                        S.trArgs('{n} 条待办 · {c} 节课',
+                            {'n': tasks.length, 'c': courses.length}),
+                        style: TextStyle(
+                            fontSize: AppTheme.fontSmall, color: _faint)),
+                  if (courses.isNotEmpty) ...[
+                    Text(
+                        S.trArgs('课程：{names}',
+                            {'names': courses.map((c) => c.name).join(' · ')}),
+                        style: TextStyle(
+                            fontSize: AppTheme.fontSmall,
+                            height: 1.5,
+                            color: context.infoColor)),
+                    const SizedBox(height: 6),
+                  ],
+                  if (!agenda.unavailable.contains('待办') &&
+                      tasks.isEmpty &&
+                      !airy)
+                    AppEmptyState(
+                        variant: EmptyArtVariant.todo,
+                        title: S.tr('这一天没有待办'),
+                        compact: true)
+                  else
+                    for (final task in tasks) _todoLine(task),
+                ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summary(int pending, int total, String detail) {
+    final t = context.tokens;
+    final status = total == 0
+        ? S.tr('这一天没有待办')
+        : pending == 0
+            ? S.tr('当天待办已完成')
+            : S.trArgs('还有 {n} 项待办', {'n': pending});
+    return AppCard(
+      radius: AppTheme.radiusLg,
+      clipBehavior: Clip.antiAlias,
+      child: CampusCardHeader(
+        scene: CampusScene.tasks,
+        actions: detail.isEmpty
+            ? null
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (total > 0) ...[
+                  ExcludeSemantics(
+                      child: LinearProgressIndicator(
+                          value: (total - pending) / total,
+                          minHeight: 5,
+                          color: pending == 0 ? t.success : t.ctaFill,
+                          backgroundColor: t.ctaFill.withValues(alpha: .14),
+                          borderRadius: BorderRadius.circular(8))),
+                  const SizedBox(height: 6),
+                ],
+                Text(detail,
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        color: context.textSecondary)),
+              ]),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_label(_selected),
+              style: TextStyle(
+                  fontSize: AppTheme.fontSmall,
+                  color: t.actionInk,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Semantics(
+              liveRegion: true,
+              child: Text(status,
+                  style: TextStyle(
+                      fontSize: 20,
+                      height: 1.25,
+                      color: t.ink,
+                      fontWeight: FontWeight.bold))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _calendar() {
+    final month = _month;
+    final today = DateTime.now();
+    final offset = month.weekday - 1;
+    final days = DateUtils.getDaysInMonth(month.year, month.month);
+    final weeks = (days + offset + 6) ~/ 7;
+    final shortWeek = AppLocale.current == AppLanguage.en &&
+        MediaQuery.textScalerOf(context).scale(AppTheme.fontCaption) > 16;
+    return AppCard(
+      radius: context.designStyle.isClassic ? 16 : AppTheme.radiusLg,
+      bordered: true,
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
+      child: Column(children: [
+        Row(children: [
+          IconButton(
+              tooltip: S.tr('上个月'),
+              onPressed: () => _shiftMonth(-1),
+              icon: const Icon(Icons.chevron_left_rounded),
+              color: _faint),
+          Expanded(
+              child: Center(
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                          S.trArgs('{y} 年 {m} 月',
+                              {'y': month.year, 'm': month.month}),
                           style: TextStyle(
-                              fontSize: AppTheme.fontSmall,
-                              height: 1.5,
-                              color: context.infoColor),
-                        ),
-                      ],
-                      const SizedBox(height: 6),
-                      if (dayTodos.isEmpty)
-                        AppEmptyState(
-                          variant: EmptyArtVariant.todo,
-                          title: S.tr('这一天没有待办'),
-                          compact: true,
-                        )
-                      else
-                        for (final t in dayTodos) _todoLine(t),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+                              fontSize: AppTheme.fontBody,
+                              fontWeight: FontWeight.w600,
+                              color: _text))))),
+          IconButton(
+              tooltip: S.tr('下个月'),
+              onPressed: () => _shiftMonth(1),
+              icon: const Icon(Icons.chevron_right_rounded),
+              color: _faint),
+        ]),
+        Row(children: [
+          for (final (index, w) in _weekCn.indexed)
+            Expanded(
+                child: Center(
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(shortWeek ? _shortWeekEn[index] : S.tr(w),
+                            semanticsLabel: S.tr(w),
+                            style: TextStyle(
+                                fontSize: AppTheme.fontCaption,
+                                color: _faint))))),
+        ]),
+        const SizedBox(height: 6),
+        for (int row = 0; row < weeks; row++)
+          Row(children: [
+            for (int i = row * 7 + 1 - offset; i <= row * 7 + 7 - offset; i++)
+              Expanded(
+                  child: i < 1 || i > days
+                      ? const SizedBox.shrink()
+                      : _dayCell(DateTime(month.year, month.month, i), today)),
+          ]),
+        const SizedBox(height: 8),
+        Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              _legendDot(context.dangerColor, S.tr('未完成')),
+              _legendDot(context.infoColor, S.tr('课程')),
+            ]),
+      ]),
     );
   }
 
   Widget _legendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(label,
-            style: TextStyle(fontSize: AppTheme.fontCaption, color: _faint)),
-      ],
-    );
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 5),
+      Text(label,
+          style: TextStyle(fontSize: AppTheme.fontCaption, color: _faint)),
+    ]);
   }
 
-  Widget _dayCell(DateTime day, DateTime today, Map<String, int> counts,
-      Map<String, int> courseCounts) {
-    final n = counts[_key(day)] ?? 0;
-    final c = courseCounts[_key(day)] ?? 0;
-    final level = n == 0 ? 0 : (n >= 4 ? 4 : n);
-    // 经典日间保留原色阶，其余跟随卡片底色，避免深色模式混入浅粉底。
-    final bg = level == 0
-        ? Colors.transparent
-        : context.designStyle.isClassic && !context.isDark
-            ? _heat[level]
-            : Color.alphaBlend(
-                context.dangerColor.withValues(alpha: 0.08 * level),
-                context.surfaceColor,
-              );
-    final selected = _key(day) == _key(_selected);
-    final isToday = _key(day) == _key(today);
-    // 亮底用深色数字，暗底提亮；保留待办、课程的红蓝区分。
-    final fg = level == 0 ? _text : AppTheme.foregroundOn(bg);
-    final mix = 0.26 + level * 0.09;
-    final todoFg = Color.lerp(context.dangerColor, fg, mix);
-    final courseFg = Color.lerp(context.infoColor, fg, mix);
-
-    return GestureDetector(
-      onTap: () => setState(() => _selected = day),
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.all(2),
+  Widget _dayCell(DateTime day, DateTime today) {
+    final n = _counts[day.day]!.pending;
+    final c = _counts[day.day]!.courses;
+    final t = context.tokens;
+    final level = n.clamp(0, 4);
+    final selected = DateUtils.isSameDay(day, _selected);
+    final isToday = DateUtils.isSameDay(day, today);
+    final original =
+        context.designStyle.isClassic && !context.isDark && !t.isAiry;
+    final bg = selected && t.isAiry
+        ? t.accentWash
+        : level == 0
+            ? Colors.transparent
+            : original
+                ? _heat[level]
+                : Color.alphaBlend(
+                    context.dangerColor
+                        .withValues(alpha: (t.isAiry ? .05 : .08) * level),
+                    context.surfaceColor);
+    final fg = selected && t.isAiry
+        ? t.actionInk
+        : level == 0
+            ? _text
+            : AppTheme.foregroundOn(bg);
+    final mix = t.isAiry ? .10 : .26 + level * .09;
+    final caption = [
+      _label(day),
+      if (isToday) S.tr('今天'),
+      if (!_agenda!.unavailable.contains('待办')) S.trArgs('未完成 {n} 项', {'n': n}),
+      if (!_agenda!.unavailable.contains('课表')) S.trArgs('{n} 节课', {'n': c}),
+    ].join(' · ');
+    void choose() => _select(day);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: caption,
+      onTap: choose,
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('task-day-${Todo.dayKeyOf(day)}'),
+        onTap: choose,
+        borderRadius: BorderRadius.circular(10),
         child: Container(
+          margin: const EdgeInsets.all(2),
           height: 46,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected
-                  ? context.actionColor
-                  : (isToday ? _faint : Colors.transparent),
-              width: selected ? 1.6 : 1,
-            ),
-          ),
+              color: bg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                  color: selected
+                      ? context.actionColor
+                      : isToday
+                          ? _faint
+                          : Colors.transparent,
+                  width: selected ? 1.6 : 1)),
           child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${day.day}',
-                  style: TextStyle(
-                    fontSize: AppTheme.fontSmall,
-                    height: 1.1,
-                    fontWeight:
-                        isToday || selected ? FontWeight.w600 : FontWeight.w400,
-                    color: fg,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                // 同一个格子里两个数：左边红=待办，右边蓝=课程（图例在上方）
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+              fit: BoxFit.scaleDown,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('${day.day}',
+                    style: TextStyle(
+                        fontSize: AppTheme.fontSmall,
+                        height: 1.1,
+                        fontWeight: isToday || selected
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                        color: fg)),
+                if (n > 0 || c > 0) ...[
+                  const SizedBox(height: 3),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
                     if (n > 0)
                       Text('$n',
-                          style:
-                              TextStyle(fontSize: 9, height: 1, color: todoFg)),
-                    if (n > 0 && c > 0) const SizedBox(width: 4),
+                          style: TextStyle(
+                              fontSize: 10,
+                              height: 1,
+                              fontWeight: FontWeight.w600,
+                              color: Color.lerp(context.dangerColor, fg, mix))),
+                    if (n > 0 && c > 0) const SizedBox(width: 5),
                     if (c > 0)
                       Text('$c',
                           style: TextStyle(
-                              fontSize: 9, height: 1, color: courseFg)),
-                  ],
-                ),
-              ],
-            ),
-          ),
+                              fontSize: 10,
+                              height: 1,
+                              fontWeight: FontWeight.w600,
+                              color: Color.lerp(context.infoColor, fg, mix))),
+                  ]),
+                ],
+              ])),
         ),
       ),
     );
   }
 
-  Widget _todoLine(Todo t) {
-    final done = t.isDoneOn(_selected);
-    final t0 = t.displayTimeOn(_selected);
-    final time = t0 != null
-        ? '${t0.hour.toString().padLeft(2, '0')}:'
-            '${t0.minute.toString().padLeft(2, '0')}'
-        : S.tr('全天');
+  Widget _todoLine(Todo task) {
+    final done = task.isDoneOn(_selected);
+    final shown = task.displayTimeOn(_selected);
+    final time = shown == null
+        ? S.tr('全天')
+        : '${shown.hour.toString().padLeft(2, '0')}:${shown.minute.toString().padLeft(2, '0')}';
+    final title = Text(task.title,
+        style: TextStyle(
+            fontSize: AppTheme.fontBody,
+            color: done ? _faint : _text,
+            decoration: done ? TextDecoration.lineThrough : null));
+    final when = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (task.isRepeating) ...[
+        Icon(Icons.repeat_rounded,
+            size: 15, color: _faint, semanticLabel: S.tr('重复')),
+        const SizedBox(width: 5)
+      ],
+      Flexible(
+          child: Text(time,
+              style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint))),
+    ]);
+    final big = MediaQuery.textScalerOf(context).scale(14) > 18;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          Container(
-            width: 15,
-            height: 15,
-            decoration: BoxDecoration(
-              color: done ? context.actionColor : Colors.transparent,
-              border: Border.all(
-                color: done ? context.actionColor : _faint,
-                width: 1.4,
-              ),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: done
-                ? Icon(Icons.check_rounded,
-                    size: 11, color: AppTheme.foregroundOn(context.actionColor))
-                : null,
-          ),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(children: [
+          Icon(done ? Icons.check_circle_rounded : Icons.circle_outlined,
+              color: done ? context.actionColor : _faint,
+              size: 18,
+              semanticLabel: done ? S.tr('已完成') : S.tr('未完成')),
           const SizedBox(width: 9),
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    t.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTheme.fontBody,
-                      color: done ? _faint : _text,
-                      decoration: done ? TextDecoration.lineThrough : null,
-                    ),
-                  ),
-                ),
-                if (t.isRepeating) ...[
-                  const SizedBox(width: 4),
-                  Icon(Icons.repeat_rounded, size: 12, color: _faint),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(time,
-              style: TextStyle(fontSize: AppTheme.fontSmall, color: _faint)),
-        ],
-      ),
-    );
+          if (big)
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [title, when]))
+          else ...[Expanded(child: title), const SizedBox(width: 8), when],
+        ]));
   }
 }

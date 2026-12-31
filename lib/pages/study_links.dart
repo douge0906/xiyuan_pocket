@@ -1,4 +1,5 @@
 import '../services/course_storage.dart';
+import '../services/app_locale.dart';
 import '../services/storage_service.dart';
 import 'course_table_home_page.dart';
 import 'package:flutter/material.dart';
@@ -12,22 +13,33 @@ Future<void> openTodoDraft(BuildContext context,
     String courseRef = '',
     String? title,
     DateTime? date,
-    String? note}) async {
+    String? note,
+    ValueChanged<DateTime>? onSaved}) async {
+  final account = StorageService.accountRevision.value;
   final t = await AddTodoDialog.show(context,
       initialTitle: title ?? course,
       initialDate: date,
       initialDescription: note);
-  if (t == null) return;
+  if (t == null ||
+      !context.mounted ||
+      account != StorageService.accountRevision.value) {
+    return;
+  }
   final repo = TodoRepository.instance;
   if (t.reminderTime != null) await repo.ensureNotificationPermission();
+  if (!context.mounted || account != StorageService.accountRevision.value) {
+    return;
+  }
   await repo.add(t.copyWith(
       linkedCourse: course,
       courseRef:
           t.linkedCourse.isEmpty || course == t.linkedCourse ? courseRef : ''));
+  if (account != StorageService.accountRevision.value) return;
   todoChanges.value++;
   if (context.mounted) {
+    onSaved?.call(t.date);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('已加入待办')));
+        .showSnackBar(SnackBar(content: Text(S.tr('已加入待办'))));
   }
 }
 

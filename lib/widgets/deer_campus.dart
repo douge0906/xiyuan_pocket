@@ -12,6 +12,7 @@ enum CampusScene {
   study(EmptyArtVariant.book),
   calendar(EmptyArtVariant.calendar),
   textbooks(EmptyArtVariant.book),
+  tasks(EmptyArtVariant.todo),
   electricity(null);
 
   const CampusScene(this.prop);
@@ -86,6 +87,8 @@ extension _CampusDrawing on _DeerDrawing {
         _notebooks();
       case CampusScene.card:
         _payCard();
+      case CampusScene.tasks:
+        _tasks();
       case CampusScene.textbooks:
         _textbooks();
       case CampusScene.calendar:
@@ -288,6 +291,37 @@ extension _CampusDrawing on _DeerDrawing {
     sparkle(28, 34, 10, _gold);
     sparkle(182, 42, 7, _rose);
     sparkle(150, 89, 6, _gold);
+  }
+
+  void _tasks() {
+    // 左边是便签，右边的沙漏提醒还有时间。正中的小鹿拿着勾选清单。
+    c.save();
+    c.translate(34, 72);
+    c.rotate(-.19);
+    rect(-23, -23, 48, 56, 7, _amber);
+    rect(-23, -27, 48, 56, 7, _gold);
+    rect(-11, -32, 25, 11, 2, _rose);
+    for (final y in [-10.0, 2.0, 14.0]) {
+      line(-13, y, -10, y + 3, _teal, 3);
+      line(-10, y + 3, -5, y - 3, _teal, 3);
+      line(2, y, 15, y, _white, 3.5);
+    }
+    c.restore();
+    c.save();
+    c.translate(165, 82);
+    c.rotate(.15);
+    rect(-17, -25, 34, 50, 14, _white);
+    oval(0, -13, 26, 15, _gold);
+    line(0, -12, 0, 11, _amber, 3);
+    oval(0, 16, 26, 11, _amber);
+    for (final y in [-27.0, 19.0]) {
+      rect(-23, y, 46, 10, 5, _teal);
+      rect(-23, y, 46, 6, 3, _mint);
+    }
+    c.restore();
+    sparkle(174, 32, 10, _gold);
+    sparkle(38, 114, 8, _violet);
+    oval(15, 33, 6, 6, _mint);
   }
 
   void _calendar() {

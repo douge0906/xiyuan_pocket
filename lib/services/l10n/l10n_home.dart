@@ -64,6 +64,16 @@ const Map<String, String> enHome = {
   '{n} 条待办 · {c} 节课': '{n} tasks · {c} classes',
   '课程：{names}': 'Classes: {names}',
   '这一天没有待办': 'No Tasks on This Day',
+  '待办管理': 'Manage tasks',
+  '已加入待办': 'Task added',
+  '未完成': 'Pending',
+  '还有 {n} 项待办': '{n} left',
+  '当天待办已完成': 'All tasks done',
+  '已完成 {done}/{n}': '{done}/{n} done',
+  '{n} 节课': 'Classes {n}',
+  '未完成 {n} 项': 'Pending · {n}',
+  '保存待办失败，请重试': 'Could not save the task. Try again.',
+  '未能读取{source}': 'Could not load {source}',
 
   // ---- 新建 / 编辑待办 ----
   '请填写待办名称': 'Please enter a task name',
